@@ -37,6 +37,17 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { FlyScreen(app) } }
     }
 
+    // Switching to DJI Fly and back: let go of the remote when this app leaves the screen, take it back when it returns.
+    override fun onStart() {
+        super.onStart()
+        app.source.value.back()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleUsb(intent)

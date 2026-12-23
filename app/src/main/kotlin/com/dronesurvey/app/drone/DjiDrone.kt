@@ -1,6 +1,8 @@
 package com.dronesurvey.app.drone
 
 import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -10,6 +12,8 @@ import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
+import com.dronesurvey.core.Handoff
+import com.dronesurvey.core.LinkState
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
 import dji.common.camera.SettingsDefinitions
@@ -61,6 +65,52 @@ object DjiDrone : DroneSource {
     @Volatile private var takeoffAtMs: Long = 0
     /** Where to start the DJI simulator when the drone has no GPS fix yet (the phone's position, set by the screen). */
     @Volatile var fallbackLocation: LatLon? = null
+    @Volatile private var appContext: Context? = null
+
+    // Switching to DJI Fly and back: see core Handoff. Only one app can hold the remote's USB link at a time.
+    private val switch = Handoff { SystemClock.elapsedRealtime() }
+    private val _handoff = MutableStateFlow<HandoffInfo?>(null)
+    override val handoff: StateFlow<HandoffInfo?> = _handoff
+    private val tick = object : Runnable {
+        override fun run() { publishHandoff(); if (switch.state == LinkState.RECONNECTING) main.postDelayed(this, 1000) }
+    }
+
+    private fun publishHandoff() {
+        _handoff.value = switch.message()?.let { HandoffInfo(it, switch.wasFlying, switch.waitingMs >= Handoff.SLOW_MS) }
+    }
+
+    /**
+     * Lets go of the remote's USB link so DJI Fly can pick it up. Sends nothing to the drone: it keeps flying on the
+     * remote's sticks, and the remote's own pause and return-home buttons keep working.
+     */
+    override fun leave() = main.post {
+        val t = _telemetry.value
+        if (!registered || !switch.leave(t.connected, t.flying)) return@post
+        Log.i(TAG, "handing the remote off (flying=${t.flying})")
+        runCatching { DJISDKManager.getInstance().stopConnectionToProduct() }.onFailure { Log.w(TAG, "stopConnectionToProduct", it) }
+        runCatching { DJISDKManager.getInstance().closeAOAConnection() }.onFailure { Log.w(TAG, "closeAOAConnection", it) }
+        aircraft = null
+        _telemetry.value = Telemetry()
+        _status.value = "The remote is free for DJI Fly."
+        publishHandoff()
+    }.let { }
+
+    /** Asks for the remote's USB link again after a switch away. Sends nothing to the drone. */
+    override fun back() = main.post {
+        if (!registered || !switch.back()) return@post
+        Log.i(TAG, "taking the remote back")
+        _status.value = "Reconnecting to the remote…"
+        publishHandoff()
+        askForRemote()
+        main.removeCallbacks(tick); main.postDelayed(tick, 1000)
+    }.let { }
+
+    /** The same nudge DJI's sample apps give the SDK when the remote is plugged in. */
+    private fun askForRemote() {
+        runCatching { appContext?.sendBroadcast(Intent(DJISDKManager.USB_ACCESSORY_ATTACHED).setPackage(appContext?.packageName)) }
+            .onFailure { Log.w(TAG, "accessory broadcast", it) }
+        runCatching { DJISDKManager.getInstance().startConnectionToProduct() }.onFailure { Log.w(TAG, "startConnectionToProduct", it) }
+    }
 
     fun start(context: Context) {
         if (started) return
@@ -70,6 +120,7 @@ object DjiDrone : DroneSource {
             !BuildConfig.DJI_KEY_SET -> { _status.value = "No DJI app key in this build, so it can't talk to the drone yet. See Menu › About."; return }
         }
         started = true
+        appContext = context.applicationContext
         _status.value = "Checking the DJI app key (needs internet the first time)…"
         try {
             DJISDKManager.getInstance().registerApp(context.applicationContext, object : DJISDKManager.SDKManagerCallback {
@@ -104,13 +155,14 @@ object DjiDrone : DroneSource {
 
     /** Called when the remote is plugged in again (USB accessory intent). */
     fun reconnect() {
-        if (registered) runCatching { DJISDKManager.getInstance().startConnectionToProduct() }
+        if (registered) main.post { if (switch.state == LinkState.HANDED_OFF) switch.back(); askForRemote() }
     }
 
     private fun onDisconnected() {
         aircraft = null
         _telemetry.value = Telemetry()
-        _status.value = if (registered) "Drone disconnected. Plug in the remote and turn on the drone." else _status.value
+        // while handed to DJI Fly or reconnecting, the switch message says what's going on
+        if (switch.state == LinkState.HELD) _status.value = if (registered) "Drone disconnected. Plug in the remote and turn on the drone." else _status.value
     }
 
     private fun modelOf(m: Model?): DroneModel = when (m) {
@@ -127,6 +179,7 @@ object DjiDrone : DroneSource {
             return
         }
         aircraft = ac
+        main.post { if (switch.state != LinkState.HELD) { switch.connected(); publishHandoff(); Log.i(TAG, "remote taken back") } }
         val model = modelOf(ac.model)
         _status.value = when (model) {
             DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app is made for Mini 2 and Mavic Air 2; the camera view on the map may be off."
