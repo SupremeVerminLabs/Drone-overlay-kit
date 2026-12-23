@@ -7,7 +7,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -51,7 +53,9 @@ class DemoModeTest {
         runCatching { compose.onRoot(useUnmergedTree = true).printToLog("DS-TREE") }.onFailure { android.util.Log.e("DS-TREE", "tree dump failed", it) }
         compose.onNodeWithText("DEMO", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("pip-map").performClick()
+        compose.waitForIdle()
         Thread.sleep(9000)   // tiles load over the network
+        compose.waitForIdle()
         shot("2_map_footprint")
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(800)
@@ -59,6 +63,29 @@ class DemoModeTest {
         compose.onNodeWithText("Map layers (lidar, topo, satellite)").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4_layers")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+
+        // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
+        compose.onNodeWithText("Return home").performClick()
+        compose.waitForIdle()
+        // drive the test clock by hand so the one-second hold animation runs while the finger is down
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { down(center) }
+        repeat(30) { compose.mainClock.advanceTimeBy(100) }
+        runCatching { compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { up() } }
+        compose.mainClock.autoAdvance = true
+        try {
+            compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            shot("5_failed_return_home")
+            runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog("DS-TREE") }
+                .onFailure { android.util.Log.e("DS-TREE", "tree dump failed", it) }
+            throw e
+        }
+        Thread.sleep(3000)
+        shot("5_return_home")
+        compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
     }
 
     companion object {
