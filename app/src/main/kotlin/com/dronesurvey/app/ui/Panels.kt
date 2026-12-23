@@ -222,7 +222,7 @@ fun AboutDialog(status: String, onClose: () -> Unit) {
         title = { Text("About DroneSurvey") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Version ${BuildConfig.VERSION_NAME}")
+                Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})")
                 Text("For DJI Mini 2 and Mavic Air 2, using DJI Mobile SDK 4.18.")
                 Spacer(Modifier.height(8.dp))
                 Text("DJI app key: " + if (BuildConfig.DJI_KEY_SET) "included in this build" else "MISSING. The app can't connect to the drone until a key is added (see the repo's docs/DJI_APP_KEY.md).",
