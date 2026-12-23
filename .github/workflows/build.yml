@@ -96,6 +96,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # private repos get smaller runners; the emulator needs about 7 GB free for its data partition
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true; df -h /
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -108,9 +111,10 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          # private repos get 2-core runners, where the emulator takes longer than the 10-minute default to boot
+          # private repos get 2-core runners, where the emulator can take longer than the 10-minute default to boot
           emulator-boot-timeout: 1500
           ram-size: 3072M
+          disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           # one line, so the logs and screenshots are collected even when the test fails
           script: |
