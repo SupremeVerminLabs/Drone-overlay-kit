@@ -43,7 +43,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             drawRect(Brush.verticalGradient(listOf(Color(0xFF2B4F73), Color(0xFF8DB3D6))), size = size.copy(height = hy.coerceAtLeast(0f)))
             drawRect(Brush.verticalGradient(listOf(Color(0xFF55683F), Color(0xFF2C3A22)), startY = hy, endY = h), topLeft = Offset(0f, hy.coerceAtLeast(0f)))
             drawLine(Color.White.copy(alpha = 0.5f), Offset(0f, hy), Offset(w, hy), 2f)
-            small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.22f, small) }
+            small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.62f, small) }   // below the centre cross, clear of the buttons at the top
         }
         // centre cross
         drawLine(Color.White.copy(alpha = 0.6f), Offset(w / 2 - 22, h / 2), Offset(w / 2 + 22, h / 2), 2f)
