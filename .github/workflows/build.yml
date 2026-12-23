@@ -115,6 +115,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          # a phone-sized landscape screen (about 914 x 411 dp, close to a Galaxy S22+), so the screenshots match real phones
+          profile: pixel_6
           # private repos get 2-core runners, where the emulator can take longer than the 10-minute default to boot
           emulator-boot-timeout: 1500
           ram-size: 3072M
@@ -134,7 +136,7 @@ jobs:
           from PIL import Image
           for f in sorted(glob.glob("shots/*.png")):
               im = Image.open(f).convert("RGB")
-              im.thumbnail((720, 720))
+              im.thumbnail((1600, 1600))
               buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
               b = base64.b64encode(buf.getvalue()).decode()
               print("===SHOT %s===" % os.path.basename(f))
