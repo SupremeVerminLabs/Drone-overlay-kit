@@ -1,6 +1,16 @@
 package com.dronesurvey.app.ui
 
+import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -44,6 +54,7 @@ import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FootprintCalc
+import com.dronesurvey.core.Geo
 import com.dronesurvey.core.Severity
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
@@ -68,6 +79,11 @@ fun FlyScreen(app: AppState) {
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
     var videoAspect by remember { mutableStateOf(16f / 9f) }
     var showAllWarnings by remember { mutableStateOf(false) }
+    // the Mini 2 may not report its gimbal angle, so the up/down buttons step from the last angle asked for
+    var lastPitch by remember { mutableStateOf(0.0) }
+    var lastBackMs by remember { mutableStateOf(0L) }
+    val flash = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
 
     val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
@@ -77,6 +93,16 @@ fun FlyScreen(app: AppState) {
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
     val warnings = FlightSafety.warnings(t)
+
+    fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
+    val pitchNow = t.gimbalPitchDeg ?: lastPitch
+
+    // a stray back press mustn't close the app mid-flight
+    BackHandler(enabled = t.flying) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackMs < 2500) (ctx as? Activity)?.finish()
+        else { lastBackMs = now; toast(if (settings.demo) "Press back again to leave." else "The drone is still flying. Press back again to leave the app.") }
+    }
 
     fun ask(action: FlightAction) {
         val c = FlightSafety.check(action, t)
@@ -130,12 +156,12 @@ fun FlyScreen(app: AppState) {
             // 2 x 2, so the controls stay short enough to clear the numbers at the bottom on any phone
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallButton("▲", Modifier.width(72.dp), enabled = t.connected) { source.setGimbalPitch((t.gimbalPitchDeg ?: 0.0) + 10, toast) }
-                    SmallButton("Level", Modifier.width(72.dp), enabled = t.connected) { source.setGimbalPitch(0.0, toast) }
+                    SmallButton("▲", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow + 10) }
+                    SmallButton("Level", Modifier.width(72.dp), enabled = t.connected) { pitchTo(0.0) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallButton("▼", Modifier.width(72.dp), enabled = t.connected) { source.setGimbalPitch((t.gimbalPitchDeg ?: 0.0) - 10, toast) }
-                    SmallButton("Down", Modifier.width(72.dp), enabled = t.connected) { source.setGimbalPitch(-90.0, toast) }
+                    SmallButton("▼", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow - 10) }
+                    SmallButton("Down", Modifier.width(72.dp), enabled = t.connected) { pitchTo(-90.0) }
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -143,7 +169,7 @@ fun FlyScreen(app: AppState) {
                 SmallButton(if (photo) "Photo mode" else "Video mode", enabled = t.connected && !t.recording) {
                     source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                 }
-                if (photo) ShutterButton(Color.White, enabled = t.connected) { source.shootPhoto { e -> toast(e ?: "Photo taken") } }
+                if (photo) ShutterButton(Color.White, enabled = t.connected) { source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
                 else ShutterButton(if (t.recording) Danger else Color(0xFFEF9A9A), enabled = t.connected, label = if (t.recording) Units.clock(t.recordingSec) else "REC") {
                     source.setRecording(!t.recording, toast)
                 }
@@ -153,6 +179,16 @@ fun FlyScreen(app: AppState) {
 
         // ---- telemetry strip ----
         BottomStrip(t, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp).zIndex(5f))
+
+        // after dragging the big map, one tap puts the drone back in the middle
+        if (mapMain && !settings.map.follow && t.position != null) {
+            SmallButton("Re-center on drone", Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 72.dp).zIndex(5f)) {
+                app.settings.update { it.copy(map = it.map.copy(follow = true)) }
+            }
+        }
+
+        // a quick white flash when a photo is taken
+        if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
 
         when (sheet) {
             Sheet.MENU -> MenuDialog(settings.demo, settings.arPins, t.simulatorActive, t.connected,
@@ -171,7 +207,7 @@ fun FlyScreen(app: AppState) {
         confirm?.let { c ->
             HoldToConfirmDialog(c, onConfirm = {
                 confirm = null
-                source.perform(c.action) { e -> toast(e?.let { "${c.action.label} failed: $it" } ?: "${c.action.label}: sent") }
+                source.perform(c.action) { e -> toast(e?.let { "${c.action.label} failed: $it" } ?: "${c.action.label}: sent" + if (settings.demo) " to the demo drone" else "") }
             }, onCancel = { confirm = null })
         }
     }
@@ -206,19 +242,22 @@ private fun TopBar(t: Telemetry, status: String, demo: Boolean, onMenu: () -> Un
             t.connected -> (t.modelName ?: t.model.label) + if (t.simulatorActive) " (SIMULATOR)" else ""
             else -> "Not connected"
         }
-        Text(name, color = if (t.connected) Color.White else Color(0xFFFF8A80), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        if (t.connected) {
-            Text(t.flightMode ?: "", color = Color.LightGray, fontSize = 13.sp)
-            Text("GPS ${t.gpsLevel ?: 0}/5 · ${t.satellites ?: 0} sats", color = if ((t.gpsLevel ?: 0) >= 3) Color.White else Amber, fontSize = 13.sp)
-            val link = listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull()
-            Text("Signal ${link?.let { "$it%" } ?: "?"}", color = if ((link ?: 100) >= FlightSafety.WEAK_LINK_PCT) Color.White else Amber, fontSize = 13.sp)
-            Text("Battery ${t.batteryPct?.let { "$it%" } ?: "?"}", color = when { (t.batteryPct ?: 100) <= FlightSafety.CRITICAL_BATTERY -> Danger; (t.batteryPct ?: 100) <= FlightSafety.LOW_BATTERY -> Amber; else -> Color.White },
-                fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            if (t.flying) Text(Units.clock(t.flightTimeSec), color = Color.White, fontSize = 13.sp)
-        } else {
-            Text(status, color = Color.LightGray, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+        Text(name, color = if (t.connected) Color.White else Color(0xFFFF8A80), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        // most important first: on a narrow phone the rest can be swiped sideways instead of pushing Menu off the screen
+        Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (t.connected) {
+                Text("Battery ${t.batteryPct?.let { "$it%" } ?: "?"}", color = when { (t.batteryPct ?: 100) <= FlightSafety.CRITICAL_BATTERY -> Danger; (t.batteryPct ?: 100) <= FlightSafety.LOW_BATTERY -> Amber; else -> Color.White },
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                val link = listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull()
+                Text("Signal ${link?.let { "$it%" } ?: "?"}", color = if ((link ?: 100) >= FlightSafety.WEAK_LINK_PCT) Color.White else Amber, fontSize = 13.sp, maxLines = 1)
+                Text("GPS ${t.gpsLevel ?: 0}/5 · ${t.satellites ?: 0} sats", color = if ((t.gpsLevel ?: 0) >= 3) Color.White else Amber, fontSize = 13.sp, maxLines = 1)
+                if (t.flying) Text(Units.clock(t.flightTimeSec), color = Color.White, fontSize = 13.sp, maxLines = 1)
+                Text(t.flightMode ?: "", color = Color.LightGray, fontSize = 13.sp, maxLines = 1)
+            } else {
+                Text(status, color = Color.LightGray, fontSize = 12.sp, maxLines = 1)
+            }
         }
-        Box(Modifier.weight(1f))
         SmallButton("Menu", onClick = onMenu)
     }
 }
@@ -228,10 +267,26 @@ private fun BottomStrip(t: Telemetry, modifier: Modifier) {
     Row(modifier.background(Panel, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Stat("Height", t.heightM?.let { Units.ft(it) } ?: "—")
-        Stat("From home", t.distanceFromHomeM?.let { Units.distance(it) } ?: "—")
+        HomeStat(t)
         Stat("Speed", if (t.connected) Units.mph(t.horizontalSpeedMs) else "—")
         Stat("Climb", if (t.connected) "%.1f ft/s".format(t.verticalSpeedMs * 3.28084) else "—")
         Stat("Heading", t.aircraftYawDeg?.let { "%.0f°".format(com.dronesurvey.core.Geo.norm360(it)) } ?: "—")
+    }
+}
+
+/** Distance home, with an arrow pointing the way home relative to the drone's nose (up = straight ahead). */
+@Composable private fun HomeStat(t: Telemetry) {
+    val d = t.distanceFromHomeM
+    val p = t.position; val h = t.home; val yaw = t.aircraftYawDeg
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("To home", color = Color.LightGray, fontSize = 10.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (d != null && d > 3.0 && p != null && h != null && yaw != null) {
+                Text("↑", color = Color(0xFF81C784), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.rotate(Geo.norm180(Geo.bearingDeg(p, h) - yaw).toFloat()).padding(end = 2.dp))
+            }
+            Text(d?.let { Units.distance(it) } ?: "—", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

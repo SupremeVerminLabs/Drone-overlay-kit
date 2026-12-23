@@ -1,0 +1,132 @@
+package com.dronesurvey.core
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * A pretend drone for demo mode that answers the flight buttons, so takeoff, landing (with the landing confirm),
+ * return home and the stop buttons can all be practised with no aircraft. With no sticks to fly it, it circles the
+ * home point by itself whenever it isn't doing one of those. Pure maths: nothing here talks to any drone.
+ */
+class DemoSim(
+    private val home: LatLon,
+    private val radiusM: Double = 120.0,
+    private val cruiseHeightM: Double = 60.0,
+    startFlying: Boolean = true,
+) {
+    enum class Phase(val label: String) {
+        GROUND("on the ground"), TAKEOFF("taking off"), HOVER("hovering"), CLIMB_OUT("climbing to the circle"), CIRCLE("circling"),
+        LANDING("landing"), WAIT_CONFIRM("waiting for landing confirm"), TOUCHDOWN("touching down"),
+        RTH_CLIMB("return home: climbing"), RTH_FLY("return home: flying back"), RTH_LAND("return home: landing"),
+    }
+
+    var phase: Phase = if (startFlying) Phase.CIRCLE else Phase.GROUND; private set
+    private var pos: LatLon = if (startFlying) Geo.fromEastNorth(home, 0.0, radiusM) else home
+    private var height = if (startFlying) cruiseHeightM else 0.0
+    private var yaw = 90.0
+    private var velN = 0.0; private var velE = 0.0; private var velD = 0.0
+    private var phaseTime = 0.0
+    private var flightTime = 0.0
+    private var battery = 95.0
+    private var recordingTime = 0.0
+    var gimbalPitchDeg = -35.0
+    var cameraMode = CameraMode.VIDEO
+    var recording = false
+        set(v) { if (v && !field) recordingTime = 0.0; field = v }
+
+    val flying: Boolean get() = phase != Phase.GROUND
+
+    /** Applies a confirmed flight button. Returns an error to show, or null when the demo drone took it. */
+    fun perform(action: FlightAction): String? {
+        val next: Phase = when (action) {
+            FlightAction.TAKEOFF -> if (phase == Phase.GROUND) Phase.TAKEOFF else return "Already flying."
+            FlightAction.LAND -> if (flying) Phase.LANDING else return "Not flying."
+            FlightAction.CONFIRM_LANDING -> if (phase == Phase.WAIT_CONFIRM) Phase.TOUCHDOWN else return "Not waiting for a landing confirm."
+            FlightAction.CANCEL_LANDING -> if (phase == Phase.LANDING || phase == Phase.WAIT_CONFIRM) Phase.HOVER else return "Not landing."
+            FlightAction.RETURN_HOME -> if (flying) Phase.RTH_CLIMB else return "Not flying."
+            FlightAction.CANCEL_RETURN_HOME -> if (phase.name.startsWith("RTH")) Phase.HOVER else return "Not returning home."
+            FlightAction.START_SIMULATOR, FlightAction.STOP_SIMULATOR -> return "Not available in demo mode."
+        }
+        go(next)
+        return null
+    }
+
+    private fun go(p: Phase) { phase = p; phaseTime = 0.0 }
+
+    /** Moves the pretend drone on by [dt] seconds. */
+    fun step(dt: Double) {
+        phaseTime += dt
+        if (flying) { flightTime += dt; battery = (battery - dt / 30.0).coerceAtLeast(40.0) }
+        if (recording) recordingTime += dt
+        var tN = 0.0; var tE = 0.0; var climb = 0.0
+        when (phase) {
+            Phase.GROUND -> {}
+            Phase.TAKEOFF -> if (height >= TAKEOFF_HEIGHT_M - 0.001) go(Phase.HOVER) else climb = min(1.0, (TAKEOFF_HEIGHT_M - height) / dt)
+            Phase.HOVER -> if (phaseTime > HOVER_SEC) go(Phase.CLIMB_OUT)
+            Phase.CLIMB_OUT, Phase.CIRCLE -> {
+                val (e, n) = Geo.toEastNorth(home, pos)
+                // fly along the circle (clockwise), steering in or out by how far off the circle it is, so it joins from anywhere
+                val ang = atan2(e, n)
+                val err = radiusM - hypot(e, n)
+                val ve = cos(ang) + 0.05 * err * sin(ang)
+                val vn = -sin(ang) + 0.05 * err * cos(ang)
+                val len = hypot(ve, vn)
+                tE = ve / len * CRUISE_MS; tN = vn / len * CRUISE_MS
+                climb = towardHeight(cruiseHeightM, 3.0, dt)
+                if (phase == Phase.CLIMB_OUT && abs(height - cruiseHeightM) < 0.5 && abs(hypot(e, n) - radiusM) < 5.0) go(Phase.CIRCLE)
+            }
+            Phase.LANDING -> if (height <= CONFIRM_HEIGHT_M + 0.001) go(Phase.WAIT_CONFIRM)
+                else climb = -min(if (height > 10.0) DESCENT_MS else 1.0, (height - CONFIRM_HEIGHT_M) / dt)
+            Phase.WAIT_CONFIRM -> {}
+            Phase.TOUCHDOWN, Phase.RTH_LAND -> if (height <= 0.001) { height = 0.0; go(Phase.GROUND) }
+                else climb = -min(if (height > 10.0) DESCENT_MS else 0.8, height / dt)
+            Phase.RTH_CLIMB -> { climb = towardHeight(maxOf(RTH_HEIGHT_M, height), 4.0, dt); if (height >= RTH_HEIGHT_M - 0.1) go(Phase.RTH_FLY) }
+            Phase.RTH_FLY -> {
+                val d = Geo.distanceM(pos, home)
+                if (d < 0.5) { pos = home; go(Phase.RTH_LAND) } else { val v = toward(home, min(RTH_MS, d / dt)); tN = v.first; tE = v.second }
+            }
+        }
+        velN = tN; velE = tE; velD = -climb
+        if (tN != 0.0 || tE != 0.0) {
+            pos = Geo.fromEastNorth(pos, tE * dt, tN * dt)
+            yaw = Geo.norm360(Geo.deg(atan2(tE, tN)))
+        }
+        height = (height + climb * dt).coerceAtLeast(0.0)
+    }
+
+    private fun toward(target: LatLon, speed: Double): Pair<Double, Double> {
+        val (e, n) = Geo.toEastNorth(pos, target)
+        val d = hypot(e, n)
+        if (d < 1e-6) return 0.0 to 0.0
+        return n / d * speed to e / d * speed
+    }
+
+    private fun towardHeight(target: Double, rate: Double, dt: Double): Double {
+        val diff = target - height
+        return diff.coerceIn(-rate * dt, rate * dt) / dt
+    }
+
+    fun telemetry(): Telemetry = Telemetry(
+        connected = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
+        aircraftYawDeg = yaw, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
+        gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalYawDeg = yaw,
+        uplinkPct = 90, downlinkPct = 85, flightMode = "Demo: ${phase.label}",
+        goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
+        landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
+        recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(), timestampMs = (flightTime * 1000).toLong(),
+    )
+
+    companion object {
+        const val TAKEOFF_HEIGHT_M = 1.2
+        const val CONFIRM_HEIGHT_M = 0.6
+        const val RTH_HEIGHT_M = 40.0
+        const val CRUISE_MS = 8.0
+        const val RTH_MS = 10.0
+        const val DESCENT_MS = 3.0
+        const val HOVER_SEC = 4.0
+    }
+}
