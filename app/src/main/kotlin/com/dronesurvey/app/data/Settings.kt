@@ -22,6 +22,8 @@ data class AppSettings(
     val arMaxRangeM: Double = 3000.0,
     val safetyAcknowledged: Boolean = false,
     val demo: Boolean = false,
+    /** Let go of the remote's USB link when switching away, so DJI Fly can use it; take it back on return. */
+    val freeRemoteOnLeave: Boolean = true,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -47,11 +49,12 @@ class SettingsStore(context: Context) {
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
+            freeRemoteOnLeave = o.optBoolean("freeRemote", true),
         )
     }.getOrDefault(AppSettings())
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo)
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave)
 }

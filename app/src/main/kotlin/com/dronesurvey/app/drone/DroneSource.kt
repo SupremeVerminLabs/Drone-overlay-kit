@@ -3,6 +3,7 @@ package com.dronesurvey.app.drone
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.Telemetry
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Result of a command: null message means it went through. */
@@ -22,4 +23,15 @@ interface DroneSource {
     fun setCameraMode(mode: CameraMode, done: Done)
     /** Gimbal tilt in degrees: 0 level, -90 straight down. */
     fun setGimbalPitch(deg: Double, done: Done)
+
+    /** While the remote is handed to another app (DJI Fly) or being taken back: what to tell the pilot. Null otherwise. */
+    val handoff: StateFlow<HandoffInfo?> get() = NO_HANDOFF
+    /** The app went to the background: let go of the remote so DJI Fly can use it. Sends nothing to the drone. */
+    fun leave() {}
+    /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
+    fun back() {}
 }
+
+data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Boolean)
+
+private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)
