@@ -142,10 +142,13 @@ fun FlyScreen(app: AppState) {
             Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 // ---- flight buttons (left) ----
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
-                    if (!t.flying) SmallButton("Take off", enabled = t.connected) { ask(FlightAction.TAKEOFF) }
-                    else if (t.landing) SmallButton("Stop landing") { ask(FlightAction.CANCEL_LANDING) }
-                    else SmallButton("Land") { ask(FlightAction.LAND) }
+                    // Confirm landing shares a row with Land, so three buttons never reach down into the corner picture
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
+                        if (!t.flying) SmallButton("Take off", enabled = t.connected) { ask(FlightAction.TAKEOFF) }
+                        else if (t.landing) SmallButton("Stop landing") { ask(FlightAction.CANCEL_LANDING) }
+                        else SmallButton("Land") { ask(FlightAction.LAND) }
+                    }
                     if (t.goingHome) SmallButton("Stop return home", color = Color(0xCC5D4037)) { ask(FlightAction.CANCEL_RETURN_HOME) }
                     else SmallButton("Return home", color = Color(0xCC1B5E20), enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
                 }
