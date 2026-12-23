@@ -58,33 +58,30 @@ val Panel = Color(0xE6151A17)
 fun HoldToConfirmDialog(check: ActionCheck, onConfirm: () -> Unit, onCancel: () -> Unit) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    // The hold bar sits in the button row, which always stays on screen; the explanation above it scrolls on short screens.
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(check.action.label, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text(check.confirmText)
-                Spacer(Modifier.height(16.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF37474F))
-                        .pointerInput(check.action) {
-                            detectTapGestures(onPress = {
-                                val job = scope.launch {
-                                    progress.animateTo(1f, tween(1000, easing = LinearEasing))
-                                    onConfirm()
-                                }
-                                tryAwaitRelease()
-                                if (progress.value < 1f) { job.cancel(); scope.launch { progress.snapTo(0f) } }
-                            })
-                        },
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Amber))
-                    Text("Hold to ${check.action.label.lowercase()}", Modifier.align(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold)
-                }
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(check.confirmText) } },
+        confirmButton = {
+            Box(
+                Modifier.width(230.dp).height(52.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF37474F))
+                    .pointerInput(check.action) {
+                        detectTapGestures(onPress = {
+                            val job = scope.launch {
+                                progress.animateTo(1f, tween(1000, easing = LinearEasing))
+                                onConfirm()
+                            }
+                            tryAwaitRelease()
+                            if (progress.value < 1f) { job.cancel(); scope.launch { progress.snapTo(0f) } }
+                        })
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Amber))
+                Text("Hold to ${check.action.label.lowercase()}", Modifier.align(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
-        confirmButton = {},
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }
