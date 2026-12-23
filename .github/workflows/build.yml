@@ -1,0 +1,146 @@
+name: Build APK
+
+# Runs the :core unit tests, then builds the debug APK. On main it is published to the rolling "latest" release.
+# Secret (optional): DJI_API_KEY, the app key from developer.dji.com for package com.supremeverminlabs.dronesurvey.
+# Without it the APK still builds and demo mode works, but the app can't connect to a drone.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'publish-latest' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: write
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Core unit tests (pure Kotlin)
+        run: ./gradlew :core:test --no-daemon --stacktrace
+
+      - name: Restore signing key (optional secret, so builds install over each other)
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored"; else echo "No SIGNING_KEYSTORE_B64 secret: throwaway signing key for this build"; fi
+
+      - name: Build debug APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
+        run: |
+          if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: this APK can't connect to a drone (demo mode still works). See docs/DJI_APP_KEY.md"; fi
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Check the APK carries DJI's native libraries extracted and the key placeholder filled
+        run: |
+          APK=$(ls dist/*-debug.apk | head -1); ls -l "$APK"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libdjivideo.so" >/dev/null || { echo "::error::DJI native libraries missing from the APK"; exit 1; }
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libmaplibre.so" >/dev/null || { echo "::error::MapLibre native library missing from the APK"; exit 1; }
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -A2 "com.dji.sdk.API_KEY" | grep -q 'android:value' && echo "DJI key meta-data present"
+          "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -q 'extractNativeLibs.*=true\|extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff' && echo "extractNativeLibs=true" || echo "::warning::could not confirm extractNativeLibs"
+
+      - name: Publish rolling 'latest' release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAVE_KEY: ${{ secrets.DJI_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          CODE=$((GITHUB_RUN_NUMBER + 1))
+          APK=$(ls dist/*-debug.apk | head -1)
+          gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --target "$GITHUB_SHA" --title "Latest build" --notes "Rolling build from main"
+          VAPK="DroneSurvey-build-$CODE.apk"
+          cp "$APK" "dist/$VAPK"; cp "$APK" dist/DroneSurvey-latest.apk
+          gh release upload latest "dist/$VAPK" --clobber
+          gh release upload latest dist/DroneSurvey-latest.apk --clobber
+          KEYNOTE=$([ "$HAVE_KEY" = "true" ] && echo "DJI app key included." || echo "NO DJI app key yet: demo mode only, can't connect to a drone.")
+          gh release edit latest --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone."
+          gh release view latest --json assets --jq '.assets[].name' | grep -E '^DroneSurvey-build-[0-9]+\.apk$' | sort -t- -k3 -n | head -n -3 | while read -r old; do gh release delete-asset latest "$old" -y; done || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DroneSurvey-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-reports
+          path: core/build/reports/tests/test
+          if-no-files-found: ignore
+
+  # Opens the app in demo mode on an x86_64 emulator (the DJI part is skipped there) and saves screenshots.
+  # Evidence that the screen, map, lidar layer, footprint and AR pins draw. NOT evidence for anything that talks to a drone.
+  emulator-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Demo mode test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          # one line, so the logs and screenshots are collected even when the test fails
+          script: |
+            adb logcat -c; ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace; R=$?; mkdir -p shots; for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pull /data/local/tmp/$f shots/; done; adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150; exit $R
+      # Small JPEG copies of the screenshots printed into the log (base64), so they can be looked at without downloading artifacts
+      - name: Screenshots
+        if: always()
+        run: |
+          ls -l shots || exit 0
+          pip install --quiet pillow || exit 0
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              im = Image.open(f).convert("RGB")
+              im.thumbnail((720, 720))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
+              b = base64.b64encode(buf.getvalue()).decode()
+              print("===SHOT %s===" % os.path.basename(f))
+              for i in range(0, len(b), 2000): print(b[i:i+2000])
+              print("===END===")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-screenshots
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: androidTest-reports
+          path: app/build/reports/androidTests
+          if-no-files-found: ignore

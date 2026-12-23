@@ -1,0 +1,47 @@
+# DroneSurvey
+
+An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a Samsung Galaxy S22+ with the DJI RC-N1 remote.
+
+- **Fly:** live camera picture, take off, land, return home (each behind a hold-to-confirm), photo and video, gimbal tilt, and the
+  usual numbers: height, distance from home, speed, battery, GPS, signal, flight time. You steer with the remote's sticks as normal.
+- **Lidar map layers:** USGS 3DEP lidar hillshades (lit from all sides, from the north-west, coloured by height), slope, aspect,
+  5 ft and 10 ft contours, and where 1 m lidar exists, over a street, USGS topo, USGS satellite or OpenTopoMap background.
+- **Camera footprint on the map:** the patch of ground the camera sees, moving with the drone's position, height, heading and
+  gimbal tilt, with a line to where the middle of the picture lands.
+- **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
+  live video** (with ground heights from USGS lidar so pins sit at the right height).
+- **Demo mode:** a pretend drone circling, so the map, footprint and AR pins can be tried with no aircraft. Sends nothing.
+
+## Why DJI Mobile SDK 4.18
+
+DJI's Mobile SDK v5 only supports newer aircraft (Mini 3 / 3 Pro / 4 Pro, Mavic 3 Enterprise, M30, M300/M350 and so on). The
+Mini 2 and Mavic Air 2 are supported by **Mobile SDK v4**, whose last version is 4.18 (Mini 2 support arrived in 4.16).
+
+Limits DJI lists for the Mini 2 in SDK 4.16+: no panorama mode, no DJI Assistant 2 simulator (the built-in simulator works),
+gimbal angle may not be reported (the app then uses the last tilt it asked for), and the fly-zone notice API isn't available.
+DJI's geofencing is still enforced by the drone itself.
+
+## Safety design
+
+- Flight commands (take off, land, confirm landing, return home, stop return home, simulator) are only sent after you **hold** a
+  confirm button for a second. Nothing is sent automatically, and the app never uses virtual sticks or waypoints.
+- Return home is always offered while flying. The remote's pause and RTH buttons keep working whatever the app does.
+- DJI fly-zone limits are never switched off, not even in the simulator.
+- Warnings for battery, GPS, home point, radio link, height over 400 ft and distance.
+
+## Getting the APK
+
+Every merge to `main` builds a debug APK on GitHub Actions and puts it on the
+[latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`.
+Until the optional signing-key secret is set (see docs/DJI_APP_KEY.md), each build has its own throwaway signing key, so uninstall the old build before installing a newer one.
+
+The app needs a free **DJI app key** to talk to the drone: see [docs/DJI_APP_KEY.md](docs/DJI_APP_KEY.md).
+What needs testing on a real drone: [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md).
+
+## Code layout
+
+- `core/` pure Kotlin, unit-tested: camera field of view and ground footprint, AR projection, KML/KMZ reader, map layer
+  addresses, flight safety rules, demo flight.
+- `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
+
+Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Lidar Map.

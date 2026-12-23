@@ -1,0 +1,221 @@
+package com.dronesurvey.app.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.dronesurvey.app.data.KmlFile
+import com.dronesurvey.app.data.MapSettings
+import com.dronesurvey.core.Footprint
+import com.dronesurvey.core.KmlGeometry
+import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.MapLayers
+import com.dronesurvey.core.Telemetry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+
+private const val GLYPHS = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+private const val FONT = "Open Sans Semibold"
+private const val FALLBACK_CENTER_LAT = 39.5
+private const val FALLBACK_CENTER_LON = -98.35
+
+/**
+ * The map: one background, any lidar layers, KML shapes, the flight track, the camera's footprint and the drone.
+ * All picture layers are in the style from the start and only switch on and off, so changing layers never reloads the map.
+ */
+@Composable
+fun MapPanel(
+    modifier: Modifier,
+    settings: MapSettings,
+    telemetry: Telemetry,
+    footprint: Footprint?,
+    track: List<LatLon>,
+    kml: List<KmlFile>,
+    onUserMovedMap: () -> Unit,
+    interactive: Boolean = true,
+) {
+    val ctx = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // TextureView mode so the small corner map stacks correctly over and under the video
+    val mapView = remember { MapLibre.getInstance(ctx); MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx, null).textureMode(true)).apply { onCreate(null) } }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var centred by remember { mutableStateOf(false) }
+    val movedCb by rememberUpdatedState(onUserMovedMap)
+
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_START -> mapView.onStart(); Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause(); Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(obs)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+        onDispose { lifecycle.removeObserver(obs); runCatching { mapView.onStop(); mapView.onDestroy() } }
+    }
+
+    LaunchedEffect(Unit) {
+        mapView.getMapAsync { m ->
+            map = m
+            m.uiSettings.isCompassEnabled = true
+            m.uiSettings.isAttributionEnabled = true
+            m.uiSettings.isLogoEnabled = false
+            m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedCb() }
+            m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_CENTER_LAT, FALLBACK_CENTER_LON), 3.0))
+            m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
+                st.addImage("drone", droneIcon())
+                style = st
+            }
+        }
+    }
+
+    // picture layers: switch on what the settings say
+    LaunchedEffect(style, settings.baseId, settings.lidarOn) {
+        val st = style ?: return@LaunchedEffect
+        for (l in MapLayers.all) {
+            val on = l.id == settings.baseId || settings.lidarOn.containsKey(l.id)
+            val op = settings.lidarOn[l.id] ?: 1f
+            runCatching { st.getLayer(l.id)?.setProperties(PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE), PropertyFactory.rasterOpacity(op)) }
+        }
+    }
+
+    LaunchedEffect(style, kml, settings.showKml) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
+    }
+    LaunchedEffect(style, track, settings.showTrack) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "track", if (settings.showTrack && track.size >= 2) line(track) else empty())
+    }
+    LaunchedEffect(style, footprint, settings.showFootprint, telemetry.position) {
+        val st = style ?: return@LaunchedEffect
+        val f = footprint
+        setData(st, "footprint", if (settings.showFootprint && f != null && f.outline.size >= 3) footprintGeoJson(f, telemetry.position) else empty())
+    }
+    LaunchedEffect(style, telemetry.position, telemetry.aircraftYawDeg, telemetry.home) {
+        val st = style ?: return@LaunchedEffect
+        val p = telemetry.position
+        setData(st, "drone", if (p != null) point(p, JSONObject().put("yaw", telemetry.aircraftYawDeg ?: 0.0)) else empty())
+        setData(st, "home", telemetry.home?.let { point(it, JSONObject().put("label", "H")) } ?: empty())
+    }
+    // follow the drone (or jump to it once when it first appears)
+    LaunchedEffect(map, telemetry.position, settings.follow) {
+        val m = map ?: return@LaunchedEffect
+        val p = telemetry.position ?: telemetry.home ?: return@LaunchedEffect
+        if (!centred) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0)); centred = true }
+        else if (settings.follow) m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 300)
+    }
+    LaunchedEffect(map, interactive) {
+        map?.uiSettings?.let { it.isScrollGesturesEnabled = interactive; it.isZoomGesturesEnabled = interactive; it.isRotateGesturesEnabled = interactive; it.isTiltGesturesEnabled = interactive }
+    }
+
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+private fun setData(st: Style, id: String, json: String) { runCatching { st.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) } }
+
+private fun empty() = """{"type":"FeatureCollection","features":[]}"""
+private fun coord(p: LatLon) = JSONArray().put(p.lon).put(p.lat)
+private fun feature(geom: JSONObject, props: JSONObject = JSONObject()) = JSONObject().put("type", "Feature").put("geometry", geom).put("properties", props)
+private fun fc(features: List<JSONObject>) = JSONObject().put("type", "FeatureCollection").put("features", JSONArray(features)).toString()
+private fun point(p: LatLon, props: JSONObject) = fc(listOf(feature(JSONObject().put("type", "Point").put("coordinates", coord(p)), props)))
+private fun line(ps: List<LatLon>) = fc(listOf(feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray(ps.map { coord(it) })))))
+
+private fun footprintGeoJson(f: Footprint, drone: LatLon?): String {
+    val ring = JSONArray(f.outline.map { coord(it) }).put(coord(f.outline.first()))
+    val list = mutableListOf(feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(ring)), JSONObject().put("kind", "area").put("clipped", f.clipped)))
+    val c = f.center
+    if (c != null && drone != null) {
+        list += feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(drone)).put(coord(c))), JSONObject().put("kind", "aim"))
+        list += feature(JSONObject().put("type", "Point").put("coordinates", coord(c)), JSONObject().put("kind", "centre"))
+    }
+    return fc(list)
+}
+
+private fun kmlGeoJson(files: List<KmlFile>): String {
+    val out = ArrayList<JSONObject>()
+    for (f in files) if (f.visible) for (pm in f.doc.placemarks) {
+        val props = JSONObject().put("name", pm.name).put("color", pm.colorHex ?: "#FF3D00")
+        for (g in pm.geometries) out += when (g) {
+            is KmlGeometry.Point -> feature(JSONObject().put("type", "Point").put("coordinates", coord(g.coord.latLon)), props)
+            is KmlGeometry.Line -> feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray(g.coords.map { coord(it.latLon) })), props)
+            is KmlGeometry.Polygon -> feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray(g.outer.map { coord(it.latLon) }))), props)
+        }
+        if (out.size > 20_000) break   // keeps a huge file from freezing the map
+    }
+    return fc(out)
+}
+
+/** The style: every picture layer (hidden), then KML, track, footprint, home and drone on top. */
+private fun styleJson(): String {
+    val sources = JSONObject(); val layers = JSONArray()
+    layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", "#1E2621")))
+    for (l in MapLayers.all) {
+        sources.put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(l.tiles)).put("tileSize", l.tileSize)
+            .put("minzoom", l.minZoom).put("maxzoom", l.maxZoom).put("attribution", l.attribution))
+        layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
+            .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
+    }
+    for (id in listOf("kml", "track", "footprint", "home", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
+        JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
+    fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
+    fun geom(t: String) = JSONArray().put("==").put(JSONArray().put("geometry-type")).put(t)
+    val color = JSONArray().put("get").put("color")
+
+    layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
+    layers.put(layer("kml-line", "line", "kml", JSONObject().put("line-color", color).put("line-width", 2.5), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
+    layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), geom("Point")))
+    layers.put(layer("kml-label", "symbol", "kml", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
+        JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
+    layers.put(layer("track", "line", "track", JSONObject().put("line-color", "#00E5FF").put("line-width", 2.5).put("line-opacity", 0.8)))
+    layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", "#FFB300").put("fill-opacity", 0.22), eq("kind", "area")))
+    layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", "#FFB300").put("line-width", 2), eq("kind", "area")))
+    layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", "#FFB300").put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
+    layers.put(layer("fp-centre", "circle", "footprint", JSONObject().put("circle-color", "#FFB300").put("circle-radius", 4), eq("kind", "centre")))
+    layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", "#2E7D32").put("circle-radius", 9).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
+    layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
+        layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    layers.put(layer("drone", "symbol", "drone", JSONObject(), layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw"))
+        .put("icon-rotation-alignment", "map").put("icon-allow-overlap", true).put("icon-ignore-placement", true).put("icon-size", 1.0)))
+    return JSONObject().put("version", 8).put("glyphs", GLYPHS).put("sources", sources).put("layers", layers).toString()
+}
+
+/** A white arrow with a dark edge, pointing up (north) before rotation. */
+private fun droneIcon(): Bitmap {
+    val s = 72
+    val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = Canvas(b)
+    val path = Path().apply { moveTo(s / 2f, 4f); lineTo(s - 12f, s - 10f); lineTo(s / 2f, s - 24f); lineTo(12f, s - 10f); close() }
+    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); style = Paint.Style.STROKE; strokeWidth = 6f; strokeJoin = Paint.Join.ROUND })
+    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL })
+    return b
+}

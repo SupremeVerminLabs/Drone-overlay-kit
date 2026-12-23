@@ -1,0 +1,59 @@
+package com.dronesurvey.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.dronesurvey.app.drone.DjiDrone
+import com.dronesurvey.app.ui.FlyScreen
+
+class MainActivity : ComponentActivity() {
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.phoneLocation() }
+
+    private val app: AppState get() = holder ?: AppState(applicationContext).also { holder = it }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        askPermissions()
+        handleUsb(intent)
+        setContent { MaterialTheme(colorScheme = darkColorScheme()) { FlyScreen(app) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleUsb(intent)
+    }
+
+    /** The DJI remote was plugged in: tell the SDK to look for it. */
+    private fun handleUsb(intent: Intent?) {
+        if (intent?.action == UsbManager.ACTION_USB_ACCESSORY_ATTACHED) DjiDrone.reconnect()
+    }
+
+    private fun askPermissions() {
+        val want = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
+        }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (want.isNotEmpty()) permissions.launch(want.toTypedArray()) else app.phoneLocation()
+    }
+
+    companion object { private var holder: AppState? = null }
+}
