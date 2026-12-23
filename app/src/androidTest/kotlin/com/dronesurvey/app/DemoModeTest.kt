@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,7 +74,14 @@ class DemoModeTest {
         repeat(30) { compose.mainClock.advanceTimeBy(100) }
         runCatching { compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { up() } }
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            shot("5_failed_return_home")
+            runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog("DS-TREE") }
+                .onFailure { android.util.Log.e("DS-TREE", "tree dump failed", it) }
+            throw e
+        }
         Thread.sleep(3000)
         shot("5_return_home")
         compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
