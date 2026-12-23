@@ -1,0 +1,57 @@
+package com.dronesurvey.app.data
+
+import android.content.Context
+import com.dronesurvey.core.MapLayers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+
+data class MapSettings(
+    val baseId: String = "base:topo",
+    /** Lidar layer id to opacity, for the layers that are on. */
+    val lidarOn: Map<String, Float> = emptyMap(),
+    val showFootprint: Boolean = true,
+    val showTrack: Boolean = true,
+    val showKml: Boolean = true,
+    val follow: Boolean = true,
+)
+
+data class AppSettings(
+    val map: MapSettings = MapSettings(),
+    val arPins: Boolean = true,
+    val arMaxRangeM: Double = 3000.0,
+    val safetyAcknowledged: Boolean = false,
+    val demo: Boolean = false,
+)
+
+/** Saved choices. Small, so it's one JSON string in SharedPreferences. */
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val _s = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _s
+
+    fun update(f: (AppSettings) -> AppSettings) {
+        val n = f(_s.value); _s.value = n
+        runCatching { prefs.edit().putString("json", toJson(n).toString()).apply() }
+    }
+
+    private fun load(): AppSettings = runCatching {
+        val o = JSONObject(prefs.getString("json", null) ?: return AppSettings())
+        val m = o.optJSONObject("map") ?: JSONObject()
+        val lidar = m.optJSONObject("lidar")?.let { l -> l.keys().asSequence().filter { MapLayers.byId(it) != null }.associateWith { l.getDouble(it).toFloat() } } ?: emptyMap()
+        AppSettings(
+            map = MapSettings(
+                baseId = m.optString("base", "base:topo").takeIf { MapLayers.byId(it) != null } ?: "base:topo",
+                lidarOn = lidar, showFootprint = m.optBoolean("footprint", true), showTrack = m.optBoolean("track", true),
+                showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true),
+            ),
+            arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
+            safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
+        )
+    }.getOrDefault(AppSettings())
+
+    private fun toJson(s: AppSettings) = JSONObject()
+        .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
+            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow))
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo)
+}

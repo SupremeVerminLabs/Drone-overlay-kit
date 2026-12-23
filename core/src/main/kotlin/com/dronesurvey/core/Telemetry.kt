@@ -1,0 +1,76 @@
+package com.dronesurvey.core
+
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/** Everything the screen shows about the drone, in one snapshot. Values the drone hasn't sent yet are null. */
+data class Telemetry(
+    val connected: Boolean = false,
+    val model: DroneModel = DroneModel.OTHER,
+    val modelName: String? = null,
+    val position: LatLon? = null,
+    /** Height above the takeoff point, metres (what DJI reports as altitude). */
+    val heightM: Double? = null,
+    val home: LatLon? = null,
+    val homeSet: Boolean = false,
+    val aircraftYawDeg: Double? = null,
+    /** Velocity north, east, down in m/s (DJI's X, Y, Z). */
+    val velN: Double = 0.0, val velE: Double = 0.0, val velD: Double = 0.0,
+    val flying: Boolean = false,
+    val motorsOn: Boolean = false,
+    /** DJI GPS signal level 0 (none) to 5 (best); null when unknown. */
+    val gpsLevel: Int? = null,
+    val satellites: Int? = null,
+    val batteryPct: Int? = null,
+    val batteryLow: Boolean = false,
+    val batteryCritical: Boolean = false,
+    val gimbalPitchDeg: Double? = null,
+    /** Gimbal compass direction; on these drones it follows the aircraft. */
+    val gimbalYawDeg: Double? = null,
+    /** Remote-to-drone and drone-to-remote link quality, 0 to 100. */
+    val uplinkPct: Int? = null,
+    val downlinkPct: Int? = null,
+    val flightMode: String? = null,
+    val goingHome: Boolean = false,
+    val landing: Boolean = false,
+    val landingConfirmationNeeded: Boolean = false,
+    val cameraMode: CameraMode = CameraMode.VIDEO,
+    val recording: Boolean = false,
+    val recordingSec: Int = 0,
+    val simulatorActive: Boolean = false,
+    val flightTimeSec: Int = 0,
+    /** Latest fly-zone notice from DJI's geofencing, if any. */
+    val flySafeNotice: String? = null,
+    val timestampMs: Long = 0,
+) {
+    val horizontalSpeedMs: Double get() = hypot(velN, velE)
+    val verticalSpeedMs: Double get() = -velD
+    val distanceFromHomeM: Double? get() = if (position != null && home != null && position.valid && home.valid) Geo.distanceM(home, position) else null
+
+    /** The camera's pose for the footprint and AR: gimbal direction if known, else the aircraft's. */
+    fun cameraPose(groundOffsetM: Double = 0.0): CameraPose? {
+        val p = position?.takeIf { it.valid } ?: return null
+        val h = heightM ?: return null
+        val yaw = gimbalYawDeg ?: aircraftYawDeg ?: return null
+        return CameraPose(p, h - groundOffsetM, Geo.norm360(yaw), gimbalPitchDeg ?: 0.0)
+    }
+}
+
+/** A drone that flies a slow circle with no aircraft attached, for trying the map, footprint and AR pins on the ground. */
+class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0, private val heightM: Double = 60.0, private val periodSec: Double = 90.0) {
+    fun at(tSec: Double, gimbalPitchDeg: Double = -35.0, mode: CameraMode = CameraMode.VIDEO): Telemetry {
+        val a = 2 * Math.PI * (tSec / periodSec)
+        val pos = Geo.fromEastNorth(center, radiusM * sin(a), radiusM * cos(a))
+        // flying clockwise round the centre; the nose points along the circle
+        val heading = Geo.norm360(Geo.deg(a) + 90.0)
+        val speed = 2 * Math.PI * radiusM / periodSec
+        return Telemetry(
+            connected = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = heightM, home = center, homeSet = true,
+            aircraftYawDeg = heading, velN = speed * cos(Geo.rad(heading)), velE = speed * sin(Geo.rad(heading)), flying = true, motorsOn = true,
+            gpsLevel = 5, satellites = 18, batteryPct = (95 - (tSec / 30).toInt()).coerceAtLeast(35), gimbalPitchDeg = gimbalPitchDeg,
+            gimbalYawDeg = heading, uplinkPct = 90, downlinkPct = 85, flightMode = "Demo", cameraMode = mode,
+            flightTimeSec = tSec.toInt(), timestampMs = (tSec * 1000).toLong(),
+        )
+    }
+}

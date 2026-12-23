@@ -1,0 +1,56 @@
+package com.dronesurvey.app.video
+
+import android.graphics.SurfaceTexture
+import android.util.Log
+import android.view.TextureView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import dji.sdk.camera.VideoFeeder
+import dji.sdk.codec.DJICodecManager
+
+/**
+ * The drone's live camera picture. DJI's decoder draws straight onto a TextureView. [onSize] reports the stream's own
+ * width and height so the AR layer can match its shape.
+ */
+@Composable
+fun DjiVideoView(modifier: Modifier, onSize: (Int, Int) -> Unit) {
+    val ctx = LocalContext.current
+    val holder = remember { VideoHolder(onSize) }
+    DisposableEffect(Unit) { onDispose { holder.release() } }
+    AndroidView(modifier = modifier, factory = {
+        TextureView(ctx).apply { surfaceTextureListener = holder.listener(ctx) }
+    })
+}
+
+private class VideoHolder(private val onSize: (Int, Int) -> Unit) {
+    @Volatile private var codec: DJICodecManager? = null
+    private val data = VideoFeeder.VideoDataListener { buf, size -> codec?.sendDataToDecoder(buf, size) }
+    private var attached = false
+
+    fun listener(ctx: android.content.Context) = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            try {
+                if (codec == null) codec = DJICodecManager(ctx, surface, width, height).apply {
+                    setOnVideoSizeChangedListener { w, h -> if (w > 0 && h > 0) onSize(w, h) }
+                }
+                if (!attached) attached = VideoFeeder.getInstance()?.primaryVideoFeed?.addVideoDataListener(data) == true
+            } catch (t: Throwable) { Log.e("DroneSurvey/Video", "video start failed", t) }
+        }
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+            runCatching { codec?.onSurfaceSizeChanged(width, height, 0) }
+        }
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { release(); return true }
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+    }
+
+    fun release() {
+        runCatching { if (attached) VideoFeeder.getInstance()?.primaryVideoFeed?.removeVideoDataListener(data) }
+        attached = false
+        runCatching { codec?.cleanSurface(); codec?.destroyCodec() }
+        codec = null
+    }
+}

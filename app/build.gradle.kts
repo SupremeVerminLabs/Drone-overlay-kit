@@ -1,0 +1,134 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// ---- Versioning: CI builds count up, local builds stay at 1 ------------------------------------
+val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val appVersionName = if (ciRun != null) "0.1.$ciRun" else "0.1.0-local"
+val appVersionCode = if (ciRun != null) ciRun + 1 else 1
+
+// ---- DJI app key ------------------------------------------------------------------------------
+// DJI ties each key to one package name (applicationId below). The key comes from, in order:
+//   local.properties   dji.apiKey=...      (your own computer; never committed)
+//   environment        DJI_API_KEY=...     (GitHub Actions secret of the same name)
+// Without a key the app still builds and runs: Demo mode works, and the screen says the key is missing.
+val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+val djiApiKey: String = (localProps.getProperty("dji.apiKey") ?: System.getenv("DJI_API_KEY"))?.trim()?.takeIf { it.isNotEmpty() } ?: ""
+
+android {
+    namespace = "com.dronesurvey.app"
+    compileSdk = 36
+
+    defaultConfig {
+        // DJI's key is registered for exactly this package name. Don't add a suffix to debug builds.
+        applicationId = "com.supremeverminlabs.dronesurvey"
+        minSdk = 26
+        // DJI Mobile SDK 4.18 was built and tested against Android 14 (API 34); a higher target changes behaviour it doesn't know.
+        targetSdk = 34
+        versionCode = appVersionCode
+        versionName = appVersionName
+        // DJI ships 32 and 64-bit ARM. x86_64 is only so the emulator can run the app's demo mode (the DJI part is skipped there).
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        manifestPlaceholders["djiApiKey"] = djiApiKey.ifEmpty { "MISSING_DJI_KEY" }
+        buildConfigField("boolean", "DJI_KEY_SET", djiApiKey.isNotEmpty().toString())
+        buildConfigField("String", "REPO_RELEASES", "\"https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        // This repo is public, so no signing key is kept in it. CI restores one from the SIGNING_KEYSTORE_B64 secret when it
+        // exists, so every build installs over the last one; without it each build gets a throwaway key (uninstall before
+        // installing a newer build). See docs/DJI_APP_KEY.md.
+        val ks = file("debug.keystore")
+        if (ks.exists()) getByName("debug") {
+            storeFile = ks
+            storePassword = System.getenv("SIGNING_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "android"
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "androiddebugkey"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "android"
+        }
+    }
+
+    buildTypes {
+        debug { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // DJI's loader reads its native libraries from disk, so they must be extracted at install time, and unstripped.
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/*.so"
+        }
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}", "META-INF/rxjava.properties", "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/*.version", "assets/location_map_gps_locked.png", "assets/location_map_gps_3d.png",
+            )
+            pickFirsts += listOf("META-INF/io.netty.versions.properties", "**/okhttp3/internal/publicsuffix/publicsuffixes.gz")
+        }
+    }
+    testOptions { unitTests.isReturnDefaultValues = true }
+    lint { abortOnError = false; checkReleaseBuilds = false }
+}
+
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.dji.sdk) {
+        exclude(module = "library-anti-distortion")   // only for Mavic 2 Pro/Zoom
+    }
+    compileOnly(libs.dji.sdk.provided)
+    implementation(libs.maplibre.android)
+    implementation(libs.okhttp)                        // DJI's bundled Retrofit needs OkHttp at run time
+    implementation(libs.kotlinx.coroutines.android)
+
+    implementation(libs.androidx.appcompat)            // DJI layouts use app:srcCompat
+    implementation(libs.androidx.constraintlayout)     // and ConstraintLayout attributes
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Copies the built APK to dist/ with a versioned name, e.g. DroneSurvey-v0.1.12-13-debug.apk
+afterEvaluate {
+    listOf("Debug", "Release").forEach { variant ->
+        val lower = variant.lowercase()
+        val copy = tasks.register<Copy>("copyVersioned${variant}Apk") {
+            from(layout.buildDirectory.file("outputs/apk/$lower"))
+            include("*.apk")
+            into(rootProject.layout.projectDirectory.dir("dist"))
+            rename { "DroneSurvey-v$appVersionName-$appVersionCode-$lower.apk" }
+        }
+        tasks.matching { it.name == "assemble$variant" }.configureEach { finalizedBy(copy) }
+    }
+}
