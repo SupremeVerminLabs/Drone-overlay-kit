@@ -72,6 +72,12 @@ class DemoModeTest {
         shot("5_return_home")
         compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
 
+        // the slow emulator may have taken the demo drone most of the way home by now: stop the return (or take off
+        // again if it already landed) so there's a Land button to press
+        fun has(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        if (has("Stop return home")) holdConfirm("Stop return home", "Hold to stop return home", until = "Return home", failShot = "6_failed_stop_rth")
+        if (has("Take off")) holdConfirm("Take off", "Hold to take off", until = "Land", timeoutMs = 20_000, failShot = "6_failed_takeoff")
+
         // land: it stops just above the ground and asks for the landing confirm, then touches down
         compose.onNodeWithText("Land").performClick()
         compose.waitForIdle(); Thread.sleep(800)
