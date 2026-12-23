@@ -173,7 +173,9 @@ fun FlyScreen(app: AppState) {
                 else ShutterButton(if (t.recording) Danger else Color(0xFFEF9A9A), enabled = t.connected, label = if (t.recording) Units.clock(t.recordingSec) else "REC") {
                     source.setRecording(!t.recording, toast)
                 }
-                Text("Gimbal ${t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "?"}", color = Color.White, fontSize = 12.sp)
+                // on a dark pill so it stays readable over a light map
+                Text("Gimbal ${t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "?"}", color = Color.White, fontSize = 12.sp,
+                    modifier = Modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
 
@@ -269,7 +271,8 @@ private fun BottomStrip(t: Telemetry, modifier: Modifier) {
         Stat("Height", t.heightM?.let { Units.ft(it) } ?: "—")
         HomeStat(t)
         Stat("Speed", if (t.connected) Units.mph(t.horizontalSpeedMs) else "—")
-        Stat("Climb", if (t.connected) "%.1f ft/s".format(t.verticalSpeedMs * 3.28084) else "—")
+        // round tiny values to zero so it never shows "-0.0"
+        Stat("Climb", if (t.connected) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
         Stat("Heading", t.aircraftYawDeg?.let { "%.0f°".format(com.dronesurvey.core.Geo.norm360(it)) } ?: "—")
     }
 }

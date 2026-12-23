@@ -53,7 +53,9 @@ class DemoModeTest {
         runCatching { compose.onRoot(useUnmergedTree = true).printToLog("DS-TREE") }.onFailure { android.util.Log.e("DS-TREE", "tree dump failed", it) }
         compose.onNodeWithText("DEMO", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("pip-map").performClick()
+        compose.waitForIdle()
         Thread.sleep(9000)   // tiles load over the network
+        compose.waitForIdle()
         shot("2_map_footprint")
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(800)
