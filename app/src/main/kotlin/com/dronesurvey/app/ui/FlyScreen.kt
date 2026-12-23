@@ -1,6 +1,7 @@
 package com.dronesurvey.app.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -58,6 +59,8 @@ import com.dronesurvey.core.Geo
 import com.dronesurvey.core.Severity
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
+import com.dronesurvey.core.Warning
+import com.dronesurvey.app.drone.HandoffInfo
 
 private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT }
 
@@ -73,6 +76,7 @@ fun FlyScreen(app: AppState) {
     val kmlFiles by app.kml.files.collectAsState()
     val pins by app.kml.pins.collectAsState()
     val kmlMessage by app.kml.message.collectAsState()
+    val handoff by source.handoff.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -92,7 +96,14 @@ fun FlyScreen(app: AppState) {
     val fov = CameraFov.of(model, t.cameraMode)
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
-    val warnings = FlightSafety.warnings(t)
+    // while the remote is handed to DJI Fly or being taken back, that comes first in the banner
+    val warnings = listOfNotNull(handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) }) + FlightSafety.warnings(t)
+
+    fun openDjiFly() {
+        val i = ctx.packageManager.getLaunchIntentForPackage(DJI_FLY_PACKAGE)
+        if (i == null) toast("DJI Fly isn't installed on this phone.")
+        else runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { toast("Couldn't open DJI Fly: ${it.message}") }
+    }
 
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
@@ -129,7 +140,7 @@ fun FlyScreen(app: AppState) {
 
         // ---- top bar ----
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).zIndex(5f)) {
-            TopBar(t, status, settings.demo) { sheet = Sheet.MENU }
+            TopBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) { sheet = Sheet.MENU }
             val top = warnings.firstOrNull()
             if (top != null) {
                 val col = when (top.severity) { Severity.DANGER -> Danger; Severity.CAUTION -> Color(0xFFF57C00); Severity.INFO -> Color(0xFF455A64) }
@@ -142,6 +153,9 @@ fun FlyScreen(app: AppState) {
             Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 // ---- flight buttons (left) ----
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  // after switching back from DJI Fly the buttons wait for the drone; Take off would be wrong if it's in the air
+                  if (handoff != null && !t.connected) SmallButton("Reconnecting…", enabled = false) {}
+                  else {
                     // Confirm landing shares a row with Land, so three buttons never reach down into the corner picture
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
@@ -151,6 +165,7 @@ fun FlyScreen(app: AppState) {
                     }
                     if (t.goingHome) SmallButton("Stop return home", color = Color(0xCC5D4037)) { ask(FlightAction.CANCEL_RETURN_HOME) }
                     else SmallButton("Return home", color = Color(0xCC1B5E20), enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
+                  }
                 }
 
                 // ---- camera and gimbal (top right): gimbal buttons beside the camera, clear of the numbers at the bottom ----
@@ -197,8 +212,9 @@ fun FlyScreen(app: AppState) {
         if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
 
         when (sheet) {
-            Sheet.MENU -> MenuDialog(settings.demo, settings.arPins, t.simulatorActive, t.connected,
+            Sheet.MENU -> MenuDialog(settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave,
                 onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
+                onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                 onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
                 onToggleDemo = { app.setDemo(!settings.demo); sheet = Sheet.NONE },
                 onSimulator = { sheet = Sheet.NONE; app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
@@ -240,15 +256,16 @@ private fun VideoArea(
 }
 
 @Composable
-private fun TopBar(t: Telemetry, status: String, demo: Boolean, onMenu: () -> Unit) {
+private fun TopBar(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, onDjiFly: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         val name = when {
             demo -> "DEMO"
             t.connected -> (t.modelName ?: t.model.label) + if (t.simulatorActive) " (SIMULATOR)" else ""
+            handoff != null -> "Switching"
             else -> "Not connected"
         }
-        Text(name, color = if (t.connected) Color.White else Color(0xFFFF8A80), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text(name, color = when { t.connected -> Color.White; handoff != null -> Amber; else -> Color(0xFFFF8A80) }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
         // most important first: on a narrow phone the rest can be swiped sideways instead of pushing Menu off the screen
         Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -264,9 +281,15 @@ private fun TopBar(t: Telemetry, status: String, demo: Boolean, onMenu: () -> Un
                 Text(status, color = Color.LightGray, fontSize = 12.sp, maxLines = 1)
             }
         }
+        // one tap to DJI Fly; this app lets go of the remote as it leaves the screen and takes it back on return
+        SmallButton("DJI Fly ⇄", onClick = onDjiFly)
         SmallButton("Menu", onClick = onMenu)
     }
 }
+
+/** DJI Fly's Android package name. */
+const val DJI_FLY_PACKAGE = "dji.go.v5"
+
 
 @Composable
 private fun BottomStrip(t: Telemetry, modifier: Modifier) {

@@ -21,6 +21,11 @@
     <!-- The remote controller plugs into the phone's USB port as a USB accessory. Not required, so demo mode installs anywhere. -->
     <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
 
+    <!-- So the DJI Fly button can find and open DJI Fly (Android 11+ hides other apps unless they're named here) -->
+    <queries>
+        <package android:name="dji.go.v5" />
+    </queries>
+
     <application
         android:name=".DroneApp"
         android:allowBackup="false"
