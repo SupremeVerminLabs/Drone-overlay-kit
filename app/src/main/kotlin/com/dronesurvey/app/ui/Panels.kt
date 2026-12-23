@@ -88,8 +88,8 @@ fun HoldToConfirmDialog(check: ActionCheck, onConfirm: () -> Unit, onCancel: () 
 
 @Composable
 fun MenuDialog(
-    demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean,
-    onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit,
+    demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean,
+    onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit,
 ) {
     AlertDialog(
@@ -101,6 +101,7 @@ fun MenuDialog(
                 MenuRow("KML / KMZ files", onKml)
                 ToggleRow("AR pins on the video", arOn, onToggleAr)
                 ToggleRow("Demo mode (pretend drone, sends nothing)", demo, onToggleDemo)
+                ToggleRow("Free the remote for DJI Fly when I switch away", freeRemote, onToggleFreeRemote)
                 if (connected && !demo) MenuRow(if (simulatorActive) "Stop DJI simulator" else "DJI simulator (bench test, props off)", onSimulator)
                 MenuRow("Safety notes", onSafety)
                 MenuRow("About and DJI app key", onAbout)
