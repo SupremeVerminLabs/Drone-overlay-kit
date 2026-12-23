@@ -8,7 +8,7 @@ plugins {
 
 // ---- Versioning: CI builds count up, local builds stay at 1 ------------------------------------
 val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-val appVersionName = if (ciRun != null) "0.1.$ciRun" else "0.1.0-local"
+val appVersionName = if (ciRun != null) "0.2.$ciRun" else "0.2.0-local"
 val appVersionCode = if (ciRun != null) ciRun + 1 else 1
 
 // ---- DJI app key ------------------------------------------------------------------------------

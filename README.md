@@ -10,7 +10,8 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   gimbal tilt, with a line to where the middle of the picture lands.
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
-- **Demo mode:** a pretend drone circling, so the map, footprint and AR pins can be tried with no aircraft. Sends nothing.
+- **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
+- **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18
 
@@ -32,7 +33,9 @@ DJI's geofencing is still enforced by the drone itself.
 ## Getting the APK
 
 Every merge to `main` builds a debug APK on GitHub Actions and puts it on the
-[latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`.
+[latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`
+(on the repo's front page it's under **Releases** on the right, or below the files on a phone; open **Assets** to see the APK).
+The repo is private, so be signed in to GitHub in the phone's browser to download it.
 Until the optional signing-key secret is set (see docs/DJI_APP_KEY.md), each build has its own throwaway signing key, so uninstall the old build before installing a newer one.
 
 The app needs a free **DJI app key** to talk to the drone: see [docs/DJI_APP_KEY.md](docs/DJI_APP_KEY.md).

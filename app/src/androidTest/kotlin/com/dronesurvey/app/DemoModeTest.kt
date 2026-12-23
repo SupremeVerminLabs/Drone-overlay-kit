@@ -7,7 +7,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -59,6 +61,18 @@ class DemoModeTest {
         compose.onNodeWithText("Map layers (lidar, topo, satellite)").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4_layers")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+
+        // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
+        compose.onNodeWithText("Return home").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { down(center) }
+        compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        runCatching { compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { up() } }
+        Thread.sleep(3000)
+        shot("5_return_home")
+        compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
     }
 
     companion object {
