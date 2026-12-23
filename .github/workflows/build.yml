@@ -74,18 +74,15 @@ jobs:
           gh release edit latest --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone."
           gh release view latest --json assets --jq '.assets[].name' | grep -E '^DroneSurvey-build-[0-9]+\.apk$' | sort -t- -k3 -n | head -n -3 | while read -r old; do gh release delete-asset latest "$old" -y; done || true
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DroneSurvey-apk
-          path: dist/*.apk
-          if-no-files-found: error
-
+      # The APK lives on the 'latest' release, so it is not also kept as an artifact (private repos share a small artifact quota).
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: core-test-reports
           path: core/build/reports/tests/test
           if-no-files-found: ignore
+          retention-days: 3
 
   # Opens the app in demo mode on an x86_64 emulator (the DJI part is skipped there) and saves screenshots.
   # Evidence that the screen, map, lidar layer, footprint and AR pins draw. NOT evidence for anything that talks to a drone.
@@ -99,6 +96,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # private repos get smaller runners; the emulator needs about 7 GB free for its data partition
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true; df -h /
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,6 +111,11 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          # private repos get 2-core runners, where the emulator can take longer than the 10-minute default to boot
+          emulator-boot-timeout: 1500
+          ram-size: 3072M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           # one line, so the logs and screenshots are collected even when the test fails
           script: |
             adb logcat -c; ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace; R=$?; mkdir -p shots; for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pull /data/local/tmp/$f shots/; done; adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150; exit $R
@@ -134,13 +139,17 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: demo-screenshots
           path: shots
           if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: androidTest-reports
           path: app/build/reports/androidTests
           if-no-files-found: ignore
+          retention-days: 3
