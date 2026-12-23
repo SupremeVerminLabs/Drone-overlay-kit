@@ -67,25 +67,57 @@ class DemoModeTest {
         compose.waitForIdle()
 
         // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
-        compose.onNodeWithText("Return home").performClick()
-        compose.waitForIdle()
+        holdConfirm("Return home", "Hold to return home", until = "Stop return home", failShot = "5_failed_return_home")
+        Thread.sleep(3000)
+        shot("5_return_home")
+        compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
+
+        // the slow emulator may have taken the demo drone most of the way home by now: stop the return (or take off
+        // again if it already landed) so there's a Land button to press
+        fun has(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        if (has("Stop return home")) holdConfirm("Stop return home", "Hold to stop return home", until = "Return home", failShot = "6_failed_stop_rth")
+        if (has("Take off")) holdConfirm("Take off", "Hold to take off", until = "Land", timeoutMs = 20_000, failShot = "6_failed_takeoff")
+
+        // land: it stops just above the ground and asks for the landing confirm, then touches down
+        compose.onNodeWithText("Land").performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        shot("6_confirm_dialog")
+        holdConfirm(null, "Hold to land", until = "Confirm landing", timeoutMs = 90_000, failShot = "7_failed_land")
+        Thread.sleep(1500)
+        shot("7_landing_confirm")
+        holdConfirm("Confirm landing", "Hold to confirm landing", until = "Take off", timeoutMs = 20_000, failShot = "8_failed_touchdown")
+        Thread.sleep(1500)
+        shot("8_on_the_ground")
+
+        // the other screens, for the record
+        for ((item, name) in listOf("KML / KMZ files" to "9_kml", "Safety notes" to "10_safety", "About and DJI app key" to "11_about")) {
+            compose.onNodeWithText("Menu").performClick()
+            compose.waitForIdle(); Thread.sleep(600)
+            compose.onNodeWithText(item).performClick()
+            compose.waitForIdle(); Thread.sleep(800)
+            shot(name)
+            compose.onNodeWithText(if (name == "9_kml") "Done" else "Close").performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    /** Opens a flight button's confirm (if [button] is given), holds its bar for 3 s of test time, and waits for [until] to show. */
+    private fun holdConfirm(button: String?, bar: String, until: String, timeoutMs: Long = 8000, failShot: String) {
+        if (button != null) { compose.onNodeWithText(button).performClick(); compose.waitForIdle() }
         // drive the test clock by hand so the one-second hold animation runs while the finger is down
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { down(center) }
+        compose.onNodeWithText(bar, useUnmergedTree = true).performTouchInput { down(center) }
         repeat(30) { compose.mainClock.advanceTimeBy(100) }
-        runCatching { compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { up() } }
+        runCatching { compose.onNodeWithText(bar, useUnmergedTree = true).performTouchInput { up() } }
         compose.mainClock.autoAdvance = true
         try {
-            compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(until, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: Throwable) {
-            shot("5_failed_return_home")
+            shot(failShot)
             runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog("DS-TREE") }
                 .onFailure { android.util.Log.e("DS-TREE", "tree dump failed", it) }
             throw e
         }
-        Thread.sleep(3000)
-        shot("5_return_home")
-        compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
     }
 
     companion object {

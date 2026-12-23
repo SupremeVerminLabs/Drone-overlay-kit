@@ -138,44 +138,48 @@ fun FlyScreen(app: AppState) {
                     if (!showAllWarnings && warnings.size > 1) Text("+${warnings.size - 1} more (tap)", color = Color.White, fontSize = 11.sp)
                 }
             }
-        }
+            // the controls sit below the bar and any warning banner, so a banner can never cover them
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                // ---- flight buttons (left) ----
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Confirm landing shares a row with Land, so three buttons never reach down into the corner picture
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
+                        if (!t.flying) SmallButton("Take off", enabled = t.connected) { ask(FlightAction.TAKEOFF) }
+                        else if (t.landing) SmallButton("Stop landing") { ask(FlightAction.CANCEL_LANDING) }
+                        else SmallButton("Land") { ask(FlightAction.LAND) }
+                    }
+                    if (t.goingHome) SmallButton("Stop return home", color = Color(0xCC5D4037)) { ask(FlightAction.CANCEL_RETURN_HOME) }
+                    else SmallButton("Return home", color = Color(0xCC1B5E20), enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
+                }
 
-        // ---- flight buttons (left) ----
-        // top left, clear of the corner picture at the bottom left
-        Column(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 84.dp).zIndex(5f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
-            if (!t.flying) SmallButton("Take off", enabled = t.connected) { ask(FlightAction.TAKEOFF) }
-            else if (t.landing) SmallButton("Stop landing") { ask(FlightAction.CANCEL_LANDING) }
-            else SmallButton("Land") { ask(FlightAction.LAND) }
-            if (t.goingHome) SmallButton("Stop return home", color = Color(0xCC5D4037)) { ask(FlightAction.CANCEL_RETURN_HOME) }
-            else SmallButton("Return home", color = Color(0xCC1B5E20), enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
-        }
-
-        // ---- camera and gimbal (top right): gimbal buttons beside the camera, clear of the numbers at the bottom ----
-        Row(Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 84.dp).zIndex(5f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 2 x 2, so the controls stay short enough to clear the numbers at the bottom on any phone
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallButton("▲", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow + 10) }
-                    SmallButton("Level", Modifier.width(72.dp), enabled = t.connected) { pitchTo(0.0) }
+                // ---- camera and gimbal (top right): gimbal buttons beside the camera, clear of the numbers at the bottom ----
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 2 x 2, so the controls stay short enough to clear the numbers at the bottom on any phone
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallButton("▲", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow + 10) }
+                            SmallButton("Level", Modifier.width(72.dp), enabled = t.connected) { pitchTo(0.0) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallButton("▼", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow - 10) }
+                            SmallButton("Down", Modifier.width(72.dp), enabled = t.connected) { pitchTo(-90.0) }
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val photo = t.cameraMode == CameraMode.PHOTO
+                        SmallButton(if (photo) "Photo mode" else "Video mode", enabled = t.connected && !t.recording) {
+                            source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
+                        }
+                        if (photo) ShutterButton(Color.White, enabled = t.connected) { source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
+                        else ShutterButton(if (t.recording) Danger else Color(0xFFEF9A9A), enabled = t.connected, label = if (t.recording) Units.clock(t.recordingSec) else "REC") {
+                            source.setRecording(!t.recording, toast)
+                        }
+                        // on a dark pill so it stays readable over a light map
+                        Text("Gimbal ${t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "?"}", color = Color.White, fontSize = 12.sp,
+                            modifier = Modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SmallButton("▼", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow - 10) }
-                    SmallButton("Down", Modifier.width(72.dp), enabled = t.connected) { pitchTo(-90.0) }
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val photo = t.cameraMode == CameraMode.PHOTO
-                SmallButton(if (photo) "Photo mode" else "Video mode", enabled = t.connected && !t.recording) {
-                    source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
-                }
-                if (photo) ShutterButton(Color.White, enabled = t.connected) { source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
-                else ShutterButton(if (t.recording) Danger else Color(0xFFEF9A9A), enabled = t.connected, label = if (t.recording) Units.clock(t.recordingSec) else "REC") {
-                    source.setRecording(!t.recording, toast)
-                }
-                // on a dark pill so it stays readable over a light map
-                Text("Gimbal ${t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "?"}", color = Color.White, fontSize = 12.sp,
-                    modifier = Modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
 
