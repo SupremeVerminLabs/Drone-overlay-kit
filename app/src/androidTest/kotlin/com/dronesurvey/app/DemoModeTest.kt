@@ -67,9 +67,13 @@ class DemoModeTest {
         // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
         compose.onNodeWithText("Return home").performClick()
         compose.waitForIdle()
+        // drive the test clock by hand so the one-second hold animation runs while the finger is down
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { down(center) }
-        compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        repeat(30) { compose.mainClock.advanceTimeBy(100) }
         runCatching { compose.onNodeWithText("Hold to return home", useUnmergedTree = true).performTouchInput { up() } }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(8000) { compose.onAllNodesWithText("Stop return home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(3000)
         shot("5_return_home")
         compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
