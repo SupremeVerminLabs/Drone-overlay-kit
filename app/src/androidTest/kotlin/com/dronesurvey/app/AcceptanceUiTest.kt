@@ -16,7 +16,6 @@ import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.core.DemoSim
 import com.dronesurvey.core.Telemetry
 import kotlin.math.abs
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -63,9 +62,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
 
     // ---------------------------------------------------------------- U03
 
-    // Known failure (pack 02 U03, see docs/ACCEPTANCE.md): at font scale 1.3 the telemetry values and the status sub-label
-    // are cut off. Parked so CI stays green; remove @Ignore together with the layout fix and it must pass.
-    @Ignore("U03 known failure: text clipping at font scale 1.3, see docs/ACCEPTANCE.md")
+    // Pack 02 U03, restored in pack 06: every label is laid out at the real font scale 1.3 (no font cap on the bars), so the
+    // telemetry values, the status labels and the button captions must all show in full.
     @Test fun u03_largeFontAndBrightSun() {
         Ds.shell("settings put system font_scale 1.3")
         try {
@@ -84,6 +82,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
             checkNoOverlap(rail, "U03")
             checkReadable("battery", battery(), "U03")
             for (l in listOf("Confirm landing", "Land", "Return home", "DANGER")) checkReadable(l, text(l), "U03")
+            // the numbers along the bottom are shown in full at the real font size, not capped and not cut off sideways
+            for (l in listOf("Height", "To home", "Speed", "Climb", "Heading")) checkReadable("$l value", compose.onNodeWithTag("tele-$l", useUnmergedTree = true), "U03")
             checkNoTextCutVertically("U03")
 
             button("Confirm landing").performClick()

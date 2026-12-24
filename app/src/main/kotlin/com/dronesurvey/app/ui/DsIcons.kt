@@ -35,6 +35,7 @@ object DsIcons {
     val Level: ImageVector by lazy { icon("level", "M2 12h7m6 0h7M12 9v6") }
     val Link: ImageVector by lazy { icon("link", "M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3M8 16l8-8") }
     val Menu: ImageVector by lazy { icon("menu", "M3 5h18M3 12h18M3 19h18") }
+    val Minus: ImageVector by lazy { icon("minus", "M3 12h18") }
     val Nadir: ImageVector by lazy { icon("nadir", "M5 5l7 7 7-7M5 12l7 7 7-7") }
     val Pin: ImageVector by lazy { icon("pin", "M12 22Q4 14 4 10a8 8 0 1 1 16 0q0 4-8 12ZM12 7a3 3 0 1 0 .01 0") }
     val Plus: ImageVector by lazy { icon("plus", "M3 12h18M12 3v18") }

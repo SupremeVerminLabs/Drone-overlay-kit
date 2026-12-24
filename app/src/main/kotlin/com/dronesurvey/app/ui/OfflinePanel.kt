@@ -266,6 +266,26 @@ private fun SavedRow(title: String, sub: String, actions: List<Pair<String, () -
 
 private fun tilesText(n: Long) = "%,d".format(Locale.US, n) + " pieces"
 
+/** One line to show next to "Going offline" (menu and Lidar tab): what is downloading now, or what is saved and how big. */
+@Composable
+fun rememberOfflineStatus(offline: GoingOffline): String {
+    val maps by offline.maps.areas.collectAsState()
+    val heights by offline.heights.areas.collectAsState()
+    val work by offline.work.collectAsState()
+    val running = maps.firstOrNull { it.running }
+    val w = work
+    return when {
+        running != null -> "Saving ${running.name}" + (running.required.takeIf { it > 0 }?.let { " · ${running.done * 100 / it}%" } ?: "…")
+        w != null && w.running -> w.text
+        maps.isEmpty() && heights.isEmpty() -> "Nothing saved for offline yet"
+        else -> {
+            val n = maps.size + heights.size
+            val unfinished = maps.count { !it.complete } + heights.count { !it.complete }
+            "$n area${if (n == 1) "" else "s"} saved · ${mb(maps.sumOf { it.bytes } + heights.sumOf { it.bytes })}" + if (unfinished > 0) " · $unfinished unfinished" else ""
+        }
+    }
+}
+
 fun mb(bytes: Long): String = when {
     bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
     bytes < 1024L * 1024 * 1024 -> String.format(Locale.ROOT, "%.0f MB", bytes / 1048576.0)

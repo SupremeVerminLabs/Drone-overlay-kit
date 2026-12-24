@@ -131,7 +131,7 @@ fun CenterPanel(title: String, onClose: (() -> Unit)?, modifier: Modifier = Modi
 }
 
 @Composable
-fun DsSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun DsSwitch(checked: Boolean, enabled: Boolean = true, onChange: ((Boolean) -> Unit)?) {
     val p = LocalPalette.current
     Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
         checkedTrackColor = p.accent, checkedThumbColor = p.base, checkedBorderColor = p.accent,
