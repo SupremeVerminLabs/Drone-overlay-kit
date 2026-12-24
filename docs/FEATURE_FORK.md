@@ -105,7 +105,19 @@ ideas; 03B must frames; 03C later frames and component sheets). Built from the m
 - G: Voice call-outs panel; says so when the phone has no speech engine.
 - H: framing grid under the AR pins, with a gap in the horizon line for the centre cross.
 
-Not yet: the later frames (I to S), the bright-sun map colours for coverage, and "partial log" marking after a failed write.
+Later frames built (Dec 24):
+
+- J: Tools › Site marks: pick Camera centre or Under the drone, then one press saves a typed mark (portal / adit, shaft, stope,
+  waste dump, mill, hazard, other) to My spots, with the type in KML ExtendedData (siteType). Undo takes back marks made in
+  that panel. On the map each type has its own yellow icon.
+- K: Tools › Measure on map: the big map stops following the drone, each tap adds a numbered point; the badge shows the last
+  leg (distance and true bearing) and the total, or area and edge once the shape is closed. Undo, Close shape, Done.
+- R: Daily checklist (six items) offered once a day before the first take-off, on the ground with a real drone (not in demo);
+  all six ticked or Skip today closes it for the day, and a skip is saved as skipped. Take off still needs its own hold.
+  Tools › Open checklist shows it any time.
+
+Not yet: the other later frames (I, L to Q, S), the bright-sun map colours for coverage, and "partial log" marking after a
+failed write.
 
 ## In-app updates in the fork
 

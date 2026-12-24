@@ -88,7 +88,7 @@ private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: B
 /** Tools (pack 03 frames A02 / A03): the fork's switches as a two-column grid. Voice and Flight logs open their own panels. */
 @Composable
 fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
-    onMark: () -> Unit = {}, onMeasure: () -> Unit = {}) {
+    onMark: () -> Unit = {}, onMeasure: () -> Unit = {}, onChecklist: () -> Unit = {}) {
     val pal = LocalPalette.current
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
         Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
@@ -104,7 +104,8 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         // later frames (pack 03 J, K, R)
         Pair2({ ToolCell(ForkIcons.site("portal"), "Site marks", it, onClick = onMark) }, { ToolCell(ForkIcons.Measure, "Measure on map", it, onClick = onMeasure) })
         Gap(6.dp)
-        Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } }, null)
+        Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } },
+            { ToolCell(ForkIcons.Checklist, "Open checklist", it, onClick = onChecklist) })
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
@@ -410,9 +411,9 @@ fun MeasureBadge(points: List<LatLon>, closed: Boolean) {
 fun MeasureControls(modifier: Modifier, count: Int, closed: Boolean, onUndo: () -> Unit, onClose: () -> Unit, onDone: () -> Unit) {
     val pal = LocalPalette.current
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionButton("Undo", Modifier.width(130.dp).testTag("measure-undo"), onClick = { if (count > 0) onUndo() })
-        ActionButton(if (closed) "Open shape" else "Close shape", Modifier.width(150.dp), onClick = { if (count >= 3 || closed) onClose() })
-        Box(Modifier.width(150.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onDone).testTag("measure-done"), contentAlignment = Alignment.Center) {
+        ActionButton("Undo", Modifier.width(110.dp).testTag("measure-undo"), onClick = { if (count > 0) onUndo() })
+        ActionButton(if (closed) "Open shape" else "Close shape", Modifier.width(130.dp), onClick = { if (count >= 3 || closed) onClose() })
+        Box(Modifier.width(130.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onDone).testTag("measure-done"), contentAlignment = Alignment.Center) {
             Text("Done", color = pal.onLight, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }

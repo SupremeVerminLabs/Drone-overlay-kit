@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -128,6 +128,13 @@ private fun FlyScreenBody(app: AppState) {
     val forkMessage by app.fork.message.collectAsState()
     val speechProblem by app.fork.speechProblem.collectAsState()
     var chosenLog by remember { mutableStateOf<com.dronesurvey.app.fork.LogSummary?>(null) }
+    // feature fork, later frames: site marks (J), measuring (K), daily checklist (R)
+    var markAt by remember { mutableStateOf(com.dronesurvey.app.fork.MarkAt.CAMERA) }
+    var marksMade by remember { mutableStateOf(0) }
+    var measuring by remember { mutableStateOf(false) }
+    var measurePts by remember { mutableStateOf<List<LatLon>>(emptyList()) }
+    var measureClosed by remember { mutableStateOf(false) }
+    var checkTicks by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val upd by app.updater.state.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
@@ -204,13 +211,22 @@ private fun FlyScreenBody(app: AppState) {
         else runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { toast("Couldn't open DJI Fly: ${it.message}") }
     }
 
+    // feature fork (pack 03 R): offer the daily checklist once per local day, on the ground with a real drone whose state is known
+    val checklistNow = forkPrefs.checklist && forkPrefs.checklistDay != app.fork.today() && !settings.demo && settings.safetyAcknowledged &&
+        t.connected && t.stateFresh && !t.flying && handoff == null
+    LaunchedEffect(checklistNow, sheet, confirm) { if (checklistNow && sheet == Sheet.NONE && confirm == null) { checkTicks = emptySet(); sheet = Sheet.CHECKLIST } }
+
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
 
     // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
-    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null) {
+    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || measuring) {
         when {
             confirm != null -> confirm = null
+            // back on the checklist counts as Skip today (never as checked), so it doesn't come straight back
+            sheet == Sheet.CHECKLIST -> { app.fork.finishChecklist(false); sheet = Sheet.NONE }
+            sheet == Sheet.MARK -> sheet = Sheet.TOOLS
+            measuring && sheet == Sheet.NONE -> measuring = false
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
             sheet == Sheet.VOICE || sheet == Sheet.LOGS -> sheet = Sheet.TOOLS
             sheet == Sheet.EXPORT || sheet == Sheet.DELETE -> sheet = Sheet.LOGS
@@ -243,7 +259,9 @@ private fun FlyScreenBody(app: AppState) {
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null,
-                    target = target?.second, onPinTapped = { name, pos -> target = name to pos })
+                    target = target?.second, onPinTapped = { name, pos -> target = name to pos },
+                    measure = if (measuring) measurePts else emptyList(), measureClosed = measureClosed,
+                    onMapTap = if (measuring && mapMain && sheet == Sheet.NONE && confirm == null) ({ ll: LatLon -> if (!measureClosed) measurePts = measurePts + ll }) else null)
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
@@ -331,7 +349,14 @@ private fun FlyScreenBody(app: AppState) {
 
             // feature fork (Astra pack 03 E, C): line-of-sight badge and photo-coverage badge at the top of the view, between the rails
             // (below the target chip when a pin is picked)
-            if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
+            if (measuring && confirm == null && sheet == Sheet.NONE) {
+                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp)).clipToBounds()) {
+                    com.dronesurvey.app.fork.MeasureBadge(measurePts, measureClosed)
+                }
+                com.dronesurvey.app.fork.MeasureControls(Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 10.dp),
+                    measurePts.size, measureClosed, onUndo = { if (measureClosed) measureClosed = false else measurePts = measurePts.dropLast(1) },
+                    onClose = { measureClosed = !measureClosed }, onDone = { measuring = false })
+            } else if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
                 Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp)).clipToBounds(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
@@ -428,7 +453,14 @@ private fun FlyScreenBody(app: AppState) {
                         }
                     }, onSwitchChannel = { scope.launch { app.updater.check(app.updater.channel.other) } })
                     Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, onChange = { n -> app.fork.prefs.update { n } },
-                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE })
+                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE },
+                        onMark = { app.kml.clearMessage(); marksMade = 0; sheet = Sheet.MARK },
+                        onMeasure = {
+                            // measuring happens on the big map, which stops following the drone so taps land where they're meant
+                            sheet = Sheet.NONE; mapMain = true; measuring = true; measurePts = emptyList(); measureClosed = false
+                            if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) }
+                        },
+                        onChecklist = { checkTicks = emptySet(); sheet = Sheet.CHECKLIST })
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
                     Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
@@ -444,6 +476,28 @@ private fun FlyScreenBody(app: AppState) {
                         com.dronesurvey.app.fork.DeletePanel(panel, l, onDelete = { app.fork.delete(l.id); chosenLog = null; sheet = Sheet.LOGS }, onCancel = { sheet = Sheet.LOGS })
                     } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
+                    Sheet.MARK -> {
+                        val camPos = footprint?.center
+                        val dronePos = t.position?.takeIf { t.connected }
+                        com.dronesurvey.app.fork.MarkPanel(panel, markAt, camPos != null, dronePos != null, kmlMessage, marksMade > 0,
+                            onAt = { markAt = it },
+                            onMark = { type ->
+                                val pos = if (markAt == com.dronesurvey.app.fork.MarkAt.CAMERA) camPos else dronePos
+                                if (pos != null) {
+                                    val note = (if (markAt == com.dronesurvey.app.fork.MarkAt.CAMERA) "camera centre on the ground" else "under the drone" + (t.heightM?.let { h -> ", " + Units.ft(h) + " up" } ?: "")) +
+                                        if (settings.demo) " (demo)" else ""
+                                    app.kml.addSpot(pos, note, type); marksMade++
+                                }
+                            },
+                            onUndo = { if (marksMade > 0) { app.kml.removeLastSpot(); marksMade-- } },
+                            onClose = { app.kml.clearMessage(); sheet = Sheet.NONE })
+                    }
+                    Sheet.CHECKLIST -> com.dronesurvey.app.fork.ChecklistPanel(panel, checkTicks,
+                        onTick = { i ->
+                            checkTicks = if (i in checkTicks) checkTicks - i else checkTicks + i
+                            if (checkTicks.size == com.dronesurvey.app.fork.CHECKLIST_ITEMS.size) { app.fork.finishChecklist(true); sheet = Sheet.NONE }
+                        },
+                        onSkip = { app.fork.finishChecklist(false); sheet = Sheet.NONE })
                     Sheet.NONE -> {}
                 }
             }
