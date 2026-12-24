@@ -142,7 +142,7 @@ private fun LocalHold(label: String, key: Any, enabled: Boolean = true, modifier
 
 private fun ago(ms: Long?): String = when {
     ms == null -> "never"
-    ms < 1_000 -> "${ms} ms ago"
+    ms < 1_000 -> "under 1 s ago"
     ms < 120_000 -> "${ms / 1000} s ago"
     else -> "${ms / 60_000} min ago"
 }

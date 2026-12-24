@@ -407,16 +407,22 @@ class AutoSticksController(
     private fun publish(inp: StickInput = input(now()), n: Long = now()) {
         val g = guard
         val t = inp.t
+        // off and nothing latched: a view that doesn't change every tick, so the flying screen isn't redrawn 10 times a second
+        if (!g.enabled && !g.auth.latched && !g.stopShown) {
+            _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
+                real = real, trace = trace.toList())
+            return
+        }
         val leg = legReview(inp)
         val shadow = if (real && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
         _view.value = AutoSticksView(
             auth = g.auth, enabled = g.enabled, motion = g.motion, reason = g.reason, note = g.note, message = message,
-            preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { n - submittedAt },
-            answeredAgoMs = if (answeredAt == 0L) null else n - answeredAt,
-            countdownSec = g.countdownLeftSec(n), weakForSec = g.weakForSec(n), inStateMs = g.inStateMs(n),
-            pilot = inp.pilot, pilotAgeMs = inp.pilotAgeMs, stateAgeMs = inp.stateAgeMs, failSafe = inp.failSafe,
-            failSafeAgeMs = inp.failSafeAgeMs, failSafeAsked = failSafeAsked?.takeIf { it != inp.failSafe },
-            offVerifiedAgeMs = inp.offVerifiedAgeMs, uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct,
+            preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { sec(n - submittedAt) },
+            answeredAgoMs = if (answeredAt == 0L) null else sec(n - answeredAt),
+            countdownSec = g.countdownLeftSec(n), weakForSec = g.weakForSec(n),
+            pilot = inp.pilot, pilotAgeMs = inp.pilotAgeMs?.let(::sec), stateAgeMs = inp.stateAgeMs?.let(::sec), failSafe = inp.failSafe,
+            failSafeAgeMs = inp.failSafeAgeMs?.let(::sec), failSafeAsked = failSafeAsked?.takeIf { it != inp.failSafe },
+            offVerifiedAgeMs = inp.offVerifiedAgeMs?.let(::sec), uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct,
             armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),
             leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
@@ -424,6 +430,9 @@ class AutoSticksController(
             locksSinceLanding = g.locksSinceLanding,
         )
     }
+
+    /** Ages rounded down to whole seconds for the screen (the checks themselves use exact ages). */
+    private fun sec(ms: Long): Long = ms / 1000 * 1000
 
     private fun legReview(inp: StickInput): LegReview? {
         val s = scanSession() ?: return null
