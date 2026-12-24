@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -118,6 +118,14 @@ private fun FlyScreenBody(app: AppState) {
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
+    // feature fork
+    val forkPrefs by app.fork.prefs.prefs.collectAsState()
+    val terrain by app.fork.terrain.collectAsState()
+    val pilot by app.fork.pilot.collectAsState()
+    val coverage by app.fork.coverage.collectAsState()
+    val recording by app.fork.recording.collectAsState()
+    val flightLogs by app.fork.logs.collectAsState()
+    val forkMessage by app.fork.message.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -136,11 +144,19 @@ private fun FlyScreenBody(app: AppState) {
     val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
+    // feature fork: one save-as screen per file type, for exporting a flight log
+    var pendingExport by remember { mutableStateOf<Pair<String, com.dronesurvey.app.fork.ExportFormat>?>(null) }
+    val logSavers = com.dronesurvey.app.fork.ExportFormat.entries.associateWith { f ->
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(f.mime)) { uri -> val pe = pendingExport; pendingExport = null; if (uri != null && pe != null) app.fork.export(pe.first, pe.second, uri) }
+    }
 
     val model = if (t.model == DroneModel.OTHER) DroneModel.MINI_2 else t.model
     val fov = CameraFov.of(model, t.cameraMode)
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
+    // feature fork: the pilot as an AR pin ("You"), at the pilot's ground height when lidar knows it
+    val pilotPin = pilot?.takeIf { forkPrefs.pilotMarker }?.let { com.dronesurvey.core.ArPin("fork-pilot", "You", it, terrain.pilotAboveHomeM ?: 0.0, terrain.pilotAboveHomeM != null, "#70F2DF") }
+    val arPins = if (pilotPin != null) pins + pilotPin else pins
 
     // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
     var lastKnownWarnings by remember { mutableStateOf<List<Warning>>(emptyList()) }
@@ -211,12 +227,13 @@ private fun FlyScreenBody(app: AppState) {
             Box((if (mapMain) Modifier.fillMaxSize() else preview.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
-                    lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw)
+                    lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
+                    coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null)
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, pins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain)
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, arPins,
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, grid = forkPrefs.grid && !mapMain)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -273,7 +290,7 @@ private fun FlyScreenBody(app: AppState) {
                         source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                     }
                     Shutter(photo, t.recording, on) {
-                        if (photo) source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
+                        if (photo) source.shootPhoto { e -> if (e != null) toast(e) else { app.fork.photoTaken(app.telemetry.value, footprint); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
                         else source.setRecording(!t.recording, toast)
                     }
                     Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f)),
@@ -290,6 +307,12 @@ private fun FlyScreenBody(app: AppState) {
 
             // ---- numbers along the bottom ----
             TelemetryStrip(t, Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+
+            // feature fork: height above ground, line of sight and the log's red dot, just above the numbers
+            if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected) {
+                com.dronesurvey.app.fork.TerrainChips(terrain, forkPrefs, recording, t.flying,
+                    Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)) { sheet = Sheet.SIGHT }
+            }
 
             // after dragging the big map, one tap puts the drone back in the middle
             if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE) {
@@ -342,7 +365,7 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                         onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
-                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
+                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onTools = { sheet = Sheet.TOOLS })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
@@ -353,6 +376,12 @@ private fun FlyScreenBody(app: AppState) {
                         onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
                     Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
+                    Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, recording, flightLogs.size, onChange = { n -> app.fork.prefs.update { n } },
+                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onTestVoice = { app.fork.testVoice() }, onClose = { sheet = Sheet.NONE })
+                    Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
+                        onExport = { l, f -> pendingExport = l.id to f; com.dronesurvey.app.MainActivity.ownScreenOpen = true; logSavers.getValue(f).launch(com.dronesurvey.app.fork.logFileName(l, f)) },
+                        onDelete = { app.fork.delete(it.id) }, onClose = { app.fork.clearMessage(); sheet = Sheet.TOOLS })
+                    Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
                     Sheet.NONE -> {}
                 }
             }
@@ -378,13 +407,14 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean,
+    switching: Boolean, small: Boolean, grid: Boolean = false,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true)
+                if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -393,6 +423,7 @@ private fun VideoArea(
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
                 if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
+                if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
