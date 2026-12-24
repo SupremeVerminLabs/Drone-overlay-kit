@@ -72,8 +72,8 @@ on the bench with a real Mini 2 and Air 2. **Art** means it waits for Astra's fr
 
 | # | Idea | Needs | State |
 |---|---|---|---|
-| 24 | **Automated sticks**: the app moves the drone with DJI virtual sticks after a 5-second warning with a stick preview; weak link for 5 s hovers and locks until a manual restart; shows and sets the drone's signal-loss setting | SDK write (virtual sticks, fail-safe setting); demo and DJI simulator first | Built (pre-alpha, never flown) |
-| 25 | **Guided scan flights** that feed moves into automated sticks | Builds on 24 | Separate task |
+| 24 | **Automated sticks** (Astra pack 05): 15-state supervisor, 5-second warning with a stick preview, the drone's read-backs as proof, any weak moment locks, lost link or weak 5 s means land first, lockouts survive restarts; axis checks in demo and DJI's simulator; shows and sets the drone's signal-loss setting | SDK write (virtual sticks, fail-safe setting); demo and DJI simulator first | Built (pre-alpha, never flown) |
+| 25 | **One leg to a scan spot** with automated sticks: review against the scan boundary, turn, fly, brake, wait for the photo | Builds on 24 | Demo only; shadow on a real drone |
 
 ### Left out on purpose
 
