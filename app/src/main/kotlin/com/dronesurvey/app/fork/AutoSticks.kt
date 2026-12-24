@@ -216,7 +216,8 @@ class AutoSticksController(
             // virtual sticks off (or maybe still on): zero, ask off, read back; again every second until a readback says off
             if (!out.virtualSticks && vsMaybeOn && modeOp == 0 && n - lastReleaseTry > RELEASE_RETRY_MS) release(l)
             // nothing asked for them: read back now and then, to unlock arming and the ground reset, and to catch them on unexpectedly
-            if (!vsMaybeOn && !guard.active && readOp == 0 && n - lastRead > READBACK_MS && (guard.enabled || guard.auth.latched)) readBack(l)
+            // (also during the warning, so the end-of-warning check finds a fresh read-back)
+            if (!vsMaybeOn && !guard.auth.motionCapable && readOp == 0 && n - lastRead > READBACK_MS && (guard.enabled || guard.auth.latched)) readBack(l)
             // a command, only after the send boundary's own check: state, epoch and a confirmed mode
             out.send?.let { c -> if (vsOn && sendOp == 0 && out.epoch == guard.epoch && guard.auth in SENDING) submit(l, c, n) }
         }
@@ -341,14 +342,13 @@ class AutoSticksController(
                 if (readOp != id) return@launch
                 readOp = 0
                 val n = now()
-                val mayBeOn = guard.auth == Authority.RELEASE || guard.auth == Authority.CANCELING || guard.auth == Authority.UNKNOWN
                 when (on) {
                     false -> {
                         offVerifiedAt = n
                         if (vsMaybeOn) { vsMaybeOn = false; vsOn = false; persistOpen(false) }
                         guard.offVerified(n)
                     }
-                    true -> if (!guard.active || mayBeOn) {
+                    true -> if (guard.auth !in ON_STATES) {
                         offVerifiedAt = null
                         if (!vsMaybeOn) { vsMaybeOn = true; persistOpen(true); guard.unexpectedOn(n) }
                     }
@@ -505,5 +505,7 @@ class AutoSticksController(
         const val FAILSAFE_REFRESH_MS = 5_000L
         const val TRACE_LINES = 40
         private val SENDING = setOf(Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
+        /** States where virtual sticks are meant to be on: a read-back saying on is expected there and nowhere else. */
+        private val ON_STATES = setOf(Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
     }
 }

@@ -49,8 +49,14 @@ class AutoSticksDemoTest {
             compose.waitUntil(timeoutMs) { has(text) }
         } catch (e: Throwable) {
             shot(failShot)
+            // the panel's status, in the failure message itself (the log is cut to its last lines)
+            val status = runCatching {
+                compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("authority-status")), useUnmergedTree = true)
+                    .fetchSemanticsNodes().mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString() }
+                    .joinToString(" | ")
+            }.getOrDefault("?")
             runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog("DS-TREE") }
-            throw e
+            throw AssertionError("Waited for '$text'; the panel says: $status", e)
         }
     }
 
