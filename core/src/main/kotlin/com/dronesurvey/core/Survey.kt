@@ -233,26 +233,30 @@ object SurveyRecords {
 
     // ---------------------------------------------------------------- JSON (one record per line)
 
-    fun toJson(r: SurveyRecord): String {
+    /**
+     * The record as one JSON object. With [includeLocation] false the coordinates are left out entirely (drone position,
+     * home, ground centre, footprint), not written as null, so an unknown value and a withheld one can't be confused.
+     */
+    fun toJson(r: SurveyRecord, includeLocation: Boolean = true): String {
         val o = JsonOut()
         o.num("schema_version", SCHEMA_VERSION)
         o.str("id", r.id); o.str("time_utc", r.timeUtc); o.num("epoch_ms", r.epochMs); o.str("kind", r.kind.id); o.bool("demo", r.demo)
         o.str("app_version", r.appVersion); o.str("drone_model", r.droneModel); o.str("camera_mode", r.cameraMode); o.str("camera_setting", r.cameraSetting)
-        o.dec("lat", r.position?.lat, 7); o.dec("lon", r.position?.lon, 7)
+        if (includeLocation) { o.dec("lat", r.position?.lat, 7); o.dec("lon", r.position?.lon, 7) }
         o.dec("height_above_takeoff_m", r.heightAboveTakeoffM, 2); o.dec("height_above_ground_m", r.heightAboveGroundM, 2)
         o.dec("takeoff_above_ground_m", r.takeoffAboveGroundM, 2); o.dec("ground_at_home_m", r.groundAtHomeM, 2); o.dec("ground_below_m", r.groundBelowM, 2)
-        o.dec("home_lat", r.home?.lat, 7); o.dec("home_lon", r.home?.lon, 7)
+        if (includeLocation) { o.dec("home_lat", r.home?.lat, 7); o.dec("home_lon", r.home?.lon, 7) }
         o.dec("camera_heading_deg", r.cameraHeadingDeg, 2); o.str("heading_source", r.headingSource)
         o.dec("gimbal_pitch_deg", r.gimbalPitchDeg, 2); o.str("gimbal_pitch_source", r.gimbalPitchSource)
         o.dec("aircraft_yaw_deg", r.aircraftYawDeg, 2); o.dec("aircraft_pitch_deg", r.aircraftPitchDeg, 2); o.dec("aircraft_roll_deg", r.aircraftRollDeg, 2)
         o.dec("hfov_deg", r.hfovDeg, 2); o.dec("vfov_deg", r.vfovDeg, 2)
-        o.dec("ground_center_lat", r.groundCenter?.lat, 7); o.dec("ground_center_lon", r.groundCenter?.lon, 7)
+        if (includeLocation) { o.dec("ground_center_lat", r.groundCenter?.lat, 7); o.dec("ground_center_lon", r.groundCenter?.lon, 7) }
         o.dec("ground_center_distance_m", r.groundCenterDistanceM, 1)
-        o.raw("footprint", r.footprint.joinToString(",", "[", "]") { "[" + fmt(it.lat, 7) + "," + fmt(it.lon, 7) + "]" })
+        if (includeLocation) o.raw("footprint", r.footprint.joinToString(",", "[", "]") { "[" + fmt(it.lat, 7) + "," + fmt(it.lon, 7) + "]" })
         o.bool("footprint_clipped", r.footprintClipped)
         o.num("gps_level", r.gpsLevel); o.num("satellites", r.satellites)
         o.raw("flags", r.flags.joinToString(",", "[", "]") { jsonString(it) })
-        o.raw("drone_files", r.droneFiles.joinToString(",", "[", "]") { jsonString(it) })
+        o.raw("drone_files", r.droneFiles.joinToString(",", "[", "]") { jsonString(if (includeLocation) it else baseName(it)) })
         o.num("drone_file_index", r.droneFileIndex)
         return o.done()
     }
@@ -425,6 +429,9 @@ object SurveyRecords {
     /** A number with at most [decimals] places and no exponent or trailing zeros ("12.5", "-90", "38.9071"). */
     fun fmt(d: Double, decimals: Int): String =
         BigDecimal.valueOf(d).setScale(decimals, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().let { if (it == "-0") "0" else it }
+
+    /** A file's name without any folder path before it ("DCIM/100MEDIA/DJI_0001.JPG" becomes "DJI_0001.JPG"). */
+    fun baseName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
 
     /** A JSON string literal: quotes, backslashes and control characters escaped. */
     fun jsonString(s: String): String {

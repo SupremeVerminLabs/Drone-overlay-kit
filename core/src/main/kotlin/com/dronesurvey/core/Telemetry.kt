@@ -41,6 +41,8 @@ data class Telemetry(
     val gimbalPitchReported: Boolean = false,
     /** Gimbal compass direction; on these drones it follows the aircraft. */
     val gimbalYawDeg: Double? = null,
+    /** Gimbal roll as the gimbal reported it; null when it hasn't (never guessed as level). */
+    val gimbalRollDeg: Double? = null,
     /** Remote-to-drone and drone-to-remote link quality, 0 to 100. */
     val uplinkPct: Int? = null,
     val downlinkPct: Int? = null,

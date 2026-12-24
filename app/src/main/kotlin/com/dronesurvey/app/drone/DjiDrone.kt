@@ -90,6 +90,8 @@ object DjiDrone : DroneSource {
         val pitch: Double? = null,
         val relYaw: Double = 0.0,
         val commandedPitch: Double? = null,
+        /** Gimbal roll as reported (survey log); null until the gimbal reports one. */
+        val roll: Double? = null,
     )
     private val gimbal = AtomicReference(GimbalView(0))
     @Volatile private var takeoffAtMs: Long = 0
@@ -361,7 +363,8 @@ object DjiDrone : DroneSource {
             val att = g.attitudeInDegrees ?: return@setStateCallback
             val pitch = att.pitch.toDouble()
             val relYaw = g.yawRelativeToAircraftHeading.toDouble()
-            gimbal.updateAndGet { v -> if (v.session != s) v else v.copy(reported = true, pitch = pitch, relYaw = relYaw) }
+            val roll = att.roll.toDouble().takeIf { it.isFinite() }
+            gimbal.updateAndGet { v -> if (v.session != s) v else v.copy(reported = true, pitch = pitch, relYaw = relYaw, roll = roll) }
         }
         ac.airLink?.let { link ->
             runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(uplinkPct = q) } } }
@@ -429,6 +432,7 @@ object DjiDrone : DroneSource {
                 gimbalPitchDeg = pitch,
                 gimbalPitchReported = g.reported && g.pitch != null,
                 gimbalYawDeg = yaw?.let { y -> y + relYaw },
+                gimbalRollDeg = if (g.reported) g.roll else null,
                 flightMode = s.flightModeString,
                 goingHome = s.isGoingHome,
                 landing = mode == FlightMode.AUTO_LANDING || mode == FlightMode.ATTI_LANDING || mode == FlightMode.CONFIRM_LANDING || mode == FlightMode.MOTOR_STOP_LANDING,
