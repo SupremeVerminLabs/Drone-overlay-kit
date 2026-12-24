@@ -129,6 +129,8 @@ private fun FlyScreenBody(app: AppState) {
     var confirmSeq by remember { mutableStateOf(0) }
     var cmd by remember { mutableStateOf<CommandState>(CommandState.Ready) }
     var videoAspect by remember { mutableStateOf(16f / 9f) }
+    // true once the decoder has reported a picture size on this link; until then the screen says "Waiting for video"
+    var videoSeen by remember { mutableStateOf(false) }
     var showAllWarnings by remember { mutableStateOf(false) }
     // the Mini 2 may not report its gimbal angle, so the up/down buttons step from the last angle asked for
     var lastPitch by remember { mutableStateOf(0.0) }
@@ -160,6 +162,7 @@ private fun FlyScreenBody(app: AppState) {
     // back from DJI Fly: say so once the link is back (pack 01 frame 10), and only claim video if this build can show it
     var wasSwitching by remember { mutableStateOf(false) }
     var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(t.connected, handoff != null) { if (!t.connected || handoff != null) videoSeen = false }
     LaunchedEffect(handoff != null, t.connected) {
         if (handoff != null) wasSwitching = true
         else if (wasSwitching && t.connected) { wasSwitching = false; restored = true; delay(6000); restored = false }
@@ -167,7 +170,7 @@ private fun FlyScreenBody(app: AppState) {
 
     val warnings = listOfNotNull(
         handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
-        if (restored) Warning("restored", Severity.INFO, if (source.hasLiveVideo && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
+        if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
     ) + staleWarnings + liveWarnings
@@ -219,8 +222,8 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, pins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second)
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, pins,
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -236,10 +239,11 @@ private fun FlyScreenBody(app: AppState) {
             val centreBottom = STRIP_H + EDGE + 6.dp
 
             Column(Modifier.fillMaxWidth()) {
-                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
+                // the 48 dp top bar and 54 dp numbers strip are fixed heights, so very large phone font sizes are capped there
+                CappedFont { StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
-                }
+                } }
                 if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
             }
 
@@ -293,7 +297,9 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- numbers along the bottom ----
-            TelemetryStrip(t, Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                CappedFont { TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H)) }
+            }
 
             // after dragging the big map, one tap puts the drone back in the middle
             if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE) {
@@ -408,7 +414,7 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean, target: LatLon? = null,
+    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -422,6 +428,10 @@ private fun VideoArea(
             }
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
+                // linked, but no picture decoded yet: say so instead of a plain black screen
+                if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
+                    Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
+                }
                 if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -522,10 +532,11 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
         StripDivider()
         HomeCell(t)
         StripDivider()
-        Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—")
+        val fresh = on && t.stateFresh
+        Cell("Speed", if (fresh) Units.mph(t.horizontalSpeedMs) else "—")
         StripDivider()
         // round tiny values to zero so it never shows "-0.0"
-        Cell("Climb", if (on) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
+        Cell("Climb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
         StripDivider()
         Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—")
     }
@@ -568,4 +579,11 @@ private fun Shutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClic
         if (recording) Box(Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(c))
         else Box(Modifier.size(46.dp).clip(CircleShape).background(c))
     }
+}
+
+/** Caps the phone's font scale at [max] for fixed-height bars, so large font settings can't cut their numbers off. */
+@Composable
+private fun CappedFont(max: Float = 1.15f, content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, max)), content = content)
 }
