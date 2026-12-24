@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -93,7 +94,7 @@ fun HoldPanel(
 fun MenuPanel(
     modifier: Modifier, demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean, brightSun: Boolean,
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
-    onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {},
+    onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
 ) {
     CenterPanel("Menu", onClose, modifier) {
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
@@ -104,6 +105,8 @@ fun MenuPanel(
         GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
         Gap(6.dp)
         PanelRow(DsIcons.Down, "Going offline", "Save lidar, maps and ground heights for an area before you lose signal", onClick = onOffline)
+        Gap(6.dp)
+        PanelRow(DsIcons.Warn, "Fly zones", zoneNote ?: "DJI's zones nearby, warnings, and unlocks with your DJI account", modifier = androidx.compose.ui.Modifier.testTag("menu-flyzones"), onClick = onFlyZones)
         Gap(10.dp)
         PanelRow(DsIcons.Switch, "Free the remote for DJI Fly", "Let go of the remote when I switch to DJI Fly; take it back when I return",
             checked = freeRemote, onClick = onToggleFreeRemote)
@@ -179,6 +182,8 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
                 Gap(6.dp)
                 PanelRow(null, "KML / KMZ shapes and pins", checked = s.showKml) { onChange(s.copy(showKml = !s.showKml)) }
                 Gap(6.dp)
+                PanelRow(null, "DJI fly zones", "Restricted, authorization, warning and height-limit zones", checked = s.showZones) { onChange(s.copy(showZones = !s.showZones)) }
+                Gap(6.dp)
                 PanelRow(null, "Keep the drone in the middle", checked = s.follow) { onChange(s.copy(follow = !s.follow)) }
             }
         }
@@ -250,7 +255,7 @@ val SAFETY_NOTES = listOf(
     "This is a new, untested app. Fly the first flights low, slow and close, with the DJI Fly app installed as a backup.",
     "You fly with the remote's sticks, as usual. The app only adds takeoff, landing and return home, each behind a hold-to-confirm.",
     "Return home and the remote's pause button always work. If anything looks wrong in this app, pause with the remote and fly back with the sticks.",
-    "DJI's fly-zone limits (geofencing) stay on. This app never turns them off or unlocks zones.",
+    "DJI's fly-zone limits (geofencing) stay on and the app shows DJI's zones and warnings. It unlocks a zone only when you ask, signed in to your own DJI account, for zones DJI lets pilots unlock.",
     "Keep the drone where you can see it, under 400 ft, and away from people and airports. In the US, recreational flights need the TRUST certificate and FAA rules apply.",
     "The camera footprint and AR pins are calculated from GPS, compass and gimbal angle. They can be off by several metres or degrees; never use them to fly near obstacles.",
     "Lidar layers come from USGS over the internet and only cover the US.",

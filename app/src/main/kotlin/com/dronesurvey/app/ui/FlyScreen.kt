@@ -70,6 +70,8 @@ import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
+import com.dronesurvey.core.FlyZone
+import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.FootprintCalc
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.HoldGate
@@ -81,7 +83,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, OFFLINE }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -119,6 +121,12 @@ private fun FlyScreenBody(app: AppState) {
     val handoff by source.handoff.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     val upd by app.updater.state.collectAsState()
+    val zv by app.flyZones.collectAsState()
+    val ackedZones by app.acknowledgedZoneNotices.collectAsState()
+    // the zone whose unlock statement is open, and how that unlock went
+    var unlockZone by remember { mutableStateOf<FlyZone?>(null) }
+    var unlockBusy by remember { mutableStateOf(false) }
+    var unlockError by remember { mutableStateOf<String?>(null) }
 
     var mapMain by remember { mutableStateOf(false) }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
@@ -164,7 +172,8 @@ private fun FlyScreenBody(app: AppState) {
     var lastKnownWarnings by remember { mutableStateOf<List<Warning>>(emptyList()) }
     var lastPos by remember { mutableStateOf<LatLon?>(null) }
     var lastYaw by remember { mutableStateOf<Double?>(null) }
-    val liveWarnings = FlightSafety.warnings(t)
+    // DJI's fly-zone messages go in the banner with the app's own warnings
+    val liveWarnings = FlightSafety.warnings(t) + FlyZones.warnings(zv)
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
         if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
@@ -200,8 +209,9 @@ private fun FlyScreenBody(app: AppState) {
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
 
     // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
-    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null) {
+    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || unlockZone != null) {
         when {
+            unlockZone != null && confirm == null -> { unlockZone = null; unlockError = null }
             confirm != null -> confirm = null
             sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
             t.flying -> {
@@ -217,7 +227,10 @@ private fun FlyScreenBody(app: AppState) {
         if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first."); return }
         // a command still waiting for the drone's answer keeps its panel
         if (confirm != null && cmd is CommandState.Sending) { toast("Waiting for the drone to answer the last command."); return }
-        val c = FlightSafety.check(action, t)
+        val c0 = FlightSafety.check(action, t)
+        // say before take-off if DJI's zones will stop it, so a refusal is never a surprise
+        val zoneNote = if (c0.allowed && action == FlightAction.TAKEOFF) FlyZones.takeoffNote(zv, t.position ?: t.home) else null
+        val c = if (zoneNote != null) c0.copy(confirmText = c0.confirmText + "\n\nFly zone: " + zoneNote) else c0
         if (c.allowed) { sheet = Sheet.NONE; cmd = CommandState.Ready; confirmSeq++; confirm = c } else toast(c.reason)
     }
 
@@ -231,7 +244,8 @@ private fun FlyScreenBody(app: AppState) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
-                    target = target?.second, onPinTapped = { name, pos -> target = name to pos })
+                    target = target?.second, onPinTapped = { name, pos -> target = name to pos },
+                    zones = zv.zones, onZoneTapped = { if (confirm == null) sheet = Sheet.ZONES })
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
@@ -364,7 +378,29 @@ private fun FlyScreenBody(app: AppState) {
                 bottom = if (confirm != null) EDGE else centreBottom)
             Box(centre.fillMaxSize().zIndex(if (confirm != null) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                 val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
-                if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
+                val zoneNotice = FlyZones.nextToAcknowledge(zv, ackedZones)
+                // a DJI fly-zone message that needs "I understand" comes first (but never over a command waiting for its answer)
+                if (zoneNotice != null && cmd !is CommandState.Sending) ZoneNoticePanel(panel.heightIn(max = screenH), zoneNotice, zv,
+                    onUnderstood = { app.acknowledgeZoneNotice(zoneNotice.key) },
+                    onOpenZones = { app.acknowledgeZoneNotice(zoneNotice.key); if (confirm == null) sheet = Sheet.ZONES })
+                else if (unlockZone != null && confirm == null) {
+                    val z = unlockZone!!
+                    UnlockPanel(panel, z, zv, t.connected, unlockBusy, unlockError,
+                        onConfirm = {
+                            unlockBusy = true; unlockError = null
+                            source.unlockZone(z.id) { e ->
+                                unlockBusy = false
+                                if (e == null) { unlockZone = null; toast("${z.name} unlocked. If the drone still refuses, restart it so it reloads the unlock.") } else unlockError = e
+                            }
+                        },
+                        onSignIn = {
+                            val act = ctx as? Activity
+                            if (act == null) toast("Couldn't open DJI's sign-in.")
+                            else { com.dronesurvey.app.MainActivity.ownScreenOpen = true; source.signIn(act) { e -> if (e != null) unlockError = e } }
+                        },
+                        onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
+                }
+                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -377,8 +413,11 @@ private fun FlyScreenBody(app: AppState) {
                             scope.launch {
                                 gate.result(e)
                                 val label = c.action.label
-                                if (confirm === c) { if (e == null) { confirm = null; cmd = CommandState.Ready } else cmd = CommandState.Failed(e) }
-                                toast(e?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
+                                // a refusal gets DJI's fly-zone reason with it when there is one
+                                val why = if (e != null) FlyZones.explainRefusal(app.flyZones.value, app.telemetry.value.position ?: app.telemetry.value.home) else null
+                                val err = e?.let { if (why != null) "$it\n\nFly zones: $why" else it }
+                                if (confirm === c) { if (err == null) { confirm = null; cmd = CommandState.Ready } else cmd = CommandState.Failed(err) }
+                                toast(err?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
                             }
                         }
                     }, onCancel = { confirm = null; cmd = CommandState.Ready })
@@ -394,7 +433,21 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                         onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
-                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE })
+                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
+                        onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText)
+                    Sheet.ZONES -> FlyZonesPanel(panel, zv, t.position ?: t.home ?: zv.loadedAt, t.connected,
+                        onUnlock = { z -> unlockError = null; unlockBusy = false; unlockZone = z },
+                        onSignIn = {
+                            val act = ctx as? Activity
+                            if (act == null) toast("Couldn't open DJI's sign-in.")
+                            else { com.dronesurvey.app.MainActivity.ownScreenOpen = true; source.signIn(act, toast) }
+                        },
+                        onSignOut = { source.signOut(toast) },
+                        onRefresh = { (t.position ?: zv.loadedAt ?: app.phoneLocation())?.let { source.refreshZones(it) } ?: toast("No position yet.") },
+                        onLoadCustom = { source.loadCustomUnlocks { e -> toast(e ?: "Custom unlocks loaded onto the drone.") } },
+                        onSetCustom = { id, on -> source.setCustomUnlock(id, on, toast) },
+                        onSample = { source.sampleZoneWarning() },
+                        onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
