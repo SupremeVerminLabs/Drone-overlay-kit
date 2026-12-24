@@ -205,6 +205,28 @@ private fun FlyScreenBody(app: AppState) {
     val scanTarget = scanSession?.targetSpot?.takeIf { scanGuiding }
     val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", "Spot ${it.index + 1}", it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
     val arPins = (if (pilotPin != null) pins + pilotPin else pins) + listOfNotNull(scanPin)
+    // feature fork (pack 03 N): sun times for the picked pin, else home, else the drone, else the phone; refreshed each minute
+    var sunMinute by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }
+    LaunchedEffect(forkPrefs.sun) { while (forkPrefs.sun) { sunMinute = System.currentTimeMillis() / 60_000; kotlinx.coroutines.delay(30_000) } }
+    val homeOk = t.home?.takeIf { t.homeSet && it.valid }
+    val sunSite: Pair<String, LatLon>? = when {
+        target != null -> target
+        homeOk != null -> "home" to homeOk
+        t.position?.valid == true -> "the drone" to t.position!!
+        pilot != null -> "your phone" to pilot!!
+        else -> null
+    }
+    val sunKey = sunSite?.second?.let { LatLon(Math.round(it.lat * 1000) / 1000.0, Math.round(it.lon * 1000) / 1000.0) }
+    val sunDay = remember(forkPrefs.sun, sunKey, sunMinute / 60) {
+        if (forkPrefs.sun && sunKey != null) com.dronesurvey.core.Sun.day(sunMinute * 60_000, sunKey, java.util.TimeZone.getDefault()) else null
+    }
+    val sunMap = if (forkPrefs.sun && sunSite != null) com.dronesurvey.core.Sun.position(sunMinute * 60_000, sunSite.second).let {
+        com.dronesurvey.app.fork.SunMapData(sunSite.second, it.azimuthDeg, com.dronesurvey.app.fork.sunLabel(it.azimuthDeg, it.elevationDeg), it.elevationDeg > com.dronesurvey.core.Sun.HORIZON_DEG)
+    } else null
+    // feature fork (pack 03 S): a saved flight being played back; closes itself the moment a live flight starts
+    var replay by remember { mutableStateOf<com.dronesurvey.core.ReplayTrack?>(null) }
+    var replayPos by remember { mutableStateOf(0L) }
+    LaunchedEffect(t.flying, recording) { if (replay != null && (t.flying || recording)) { replay = null; toast("A flight is live, so the replay closed.") } }
     val scanMap = remember(scanSession, scanDraft, scanDrawing, scanPreview) {
         val ses = scanSession
         when {
@@ -259,8 +281,9 @@ private fun FlyScreenBody(app: AppState) {
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
 
     // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
-    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || scanDrawing || measuring) {
+    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || scanDrawing || measuring || replay != null) {
         when {
+            replay != null -> replay = null
             confirm != null -> confirm = null
             // drawing a scan area: back keeps the corners and goes back to the scan panel
             scanDrawing -> { app.scan.finishDrawing(); sheet = Sheet.SCAN }
@@ -301,7 +324,7 @@ private fun FlyScreenBody(app: AppState) {
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
-                    scan = scanMap,
+                    scan = scanMap, sun = sunMap,
                     measure = if (measuring) measurePts else emptyList(), measureClosed = measureClosed,
                     onMapTap = if (scanDrawing) ({ ll: LatLon -> app.scan.addCorner(ll) })
                         else if (measuring && mapMain && sheet == Sheet.NONE && confirm == null) ({ ll: LatLon -> if (!measureClosed) measurePts = measurePts + ll }) else null)
@@ -400,10 +423,19 @@ private fun FlyScreenBody(app: AppState) {
                     measurePts.size, measureClosed, onUndo = { if (measureClosed) measureClosed = false else measurePts = measurePts.dropLast(1) },
                     onClose = { measureClosed = !measureClosed }, onDone = { measuring = false })
             } else if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
-                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp)).clipToBounds(),
+                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp,
+                    top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp) + (if (forkPrefs.sun) 54.dp else 0.dp)).clipToBounds(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
                     if (forkPrefs.coverage && mapMain && coverage.isNotEmpty()) com.dronesurvey.app.fork.CoverageBadge(coverage.size)
+                }
+            }
+
+            // feature fork (pack 03 N01): sun times across the top, between the rails
+            if (forkPrefs.sun && !measuring && !scanDrawing && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+                Box(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp)),
+                    contentAlignment = Alignment.TopCenter) {
+                    com.dronesurvey.app.fork.SunBanner(sunDay, sunSite?.first ?: "—")
                 }
             }
 
@@ -527,7 +559,16 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
                         onExport = { app.fork.clearMessage(); chosenLog = it; sheet = Sheet.EXPORT },
                         onDelete = { if (app.fork.isActive(it.id)) toast("This flight is still being recorded.") else { chosenLog = it; sheet = Sheet.DELETE } },
-                        onClose = { app.fork.clearMessage(); sheet = Sheet.TOOLS })
+                        onClose = { app.fork.clearMessage(); sheet = Sheet.TOOLS },
+                        onReplay = { l ->
+                            if (t.flying || recording) toast("Replay opens once the drone has landed.")
+                            else scope.launch {
+                                val log = app.fork.loadForReplay(l.id)
+                                val tr = log?.let { com.dronesurvey.core.ReplayTrack(it) }
+                                if (tr == null || !tr.playable) toast("This flight is too short to replay.")
+                                else if (!t.flying && !recording) { replayPos = 0; replay = tr; sheet = Sheet.NONE }
+                            }
+                        })
                     Sheet.EXPORT -> chosenLog?.let { l ->
                         com.dronesurvey.app.fork.ExportPanel(panel, l, forkMessage, onPick = { f ->
                             pendingExport = l.id to f; com.dronesurvey.app.MainActivity.ownScreenOpen = true; logSavers.getValue(f).launch(com.dronesurvey.app.fork.logFileName(l, f))
@@ -592,6 +633,28 @@ private fun FlyScreenBody(app: AppState) {
                         onOpen = { e -> if (t.flying || real.flying) toast("Land first: the 3D viewer covers the flying screen.") else { app.scan.models.clearMessage(); app.scan.openModel.value = e } },
                         onDelete = { app.scan.models.delete(it.id) }, onClose = { app.scan.models.clearMessage(); sheet = Sheet.TOOLS })
                     Sheet.NONE -> {}
+                }
+            }
+        }
+
+        // feature fork (pack 03 S01): replay of a saved flight, over the whole screen, never while a flight is live
+        replay?.let { tr ->
+            val frame = tr.at(replayPos)
+            if (frame != null) {
+                val rt = com.dronesurvey.app.fork.replayTelemetry(frame, tr.log.points.firstOrNull()?.position)
+                Column(Modifier.fillMaxSize().zIndex(6f).background(p.base).testTag("replay-screen")) {
+                    com.dronesurvey.app.fork.ReplayHeader(tr.startMs, onExit = { replay = null }, modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout))
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        MapPanel(Modifier.fillMaxSize(), settings.map.copy(follow = true, showFootprint = false), rt, null, emptyList(), kmlFiles,
+                            onUserMovedMap = {}, interactive = true, trackParts = frame.flown)
+                    }
+                    Gap(6.dp)
+                    com.dronesurvey.app.fork.ReplayScrubber(tr, frame.offsetMs, frame.inGap, onSeek = { replayPos = it })
+                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 16.dp, end = 12.dp, bottom = EDGE, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        com.dronesurvey.app.fork.ReplayPlayhead(rt.batteryPct, frame.photosSoFar, Modifier.width(150.dp))
+                        CappedFont { TelemetryStrip(rt, Modifier.weight(1f).height(STRIP_H)) }
+                    }
                 }
             }
         }

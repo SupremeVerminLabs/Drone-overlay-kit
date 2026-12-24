@@ -74,6 +74,10 @@ fun MapPanel(
     scan: com.dronesurvey.app.fork.ScanMapData? = null,
     /** Feature fork: while drawing a scan area, every tap on the map adds a corner here; while measuring, a measuring point (and no pin is picked). */
     onMapTap: ((LatLon) -> Unit)? = null,
+    /** Feature fork (pack 03 S): a replayed track split at gaps in the log, drawn in place of [track] when not null. */
+    trackParts: List<List<LatLon>>? = null,
+    /** Feature fork (pack 03 N): the sun's direction from the chosen site. */
+    sun: com.dronesurvey.app.fork.SunMapData? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -144,9 +148,19 @@ fun MapPanel(
         val st = style ?: return@LaunchedEffect
         setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
     }
-    LaunchedEffect(style, track, settings.showTrack) {
+    LaunchedEffect(style, track, trackParts, settings.showTrack) {
         val st = style ?: return@LaunchedEffect
-        setData(st, "track", if (settings.showTrack && track.size >= 2) line(track) else empty())
+        val parts = trackParts
+        setData(st, "track", when {
+            parts != null -> if (parts.isEmpty()) empty() else fc(listOf(feature(JSONObject().put("type", "MultiLineString")
+                .put("coordinates", JSONArray(parts.map { seg -> JSONArray(seg.map { coord(it) }) })))))
+            settings.showTrack && track.size >= 2 -> line(track)
+            else -> empty()
+        })
+    }
+    LaunchedEffect(style, sun) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "sun", sun?.let { com.dronesurvey.app.fork.sunGeoJson(it) } ?: empty())
     }
     LaunchedEffect(style, footprint, settings.showFootprint, telemetry.position) {
         val st = style ?: return@LaunchedEffect
@@ -260,7 +274,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "coverage", "scan", "track", "footprint", "target", "home", "pilot", "measure", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("kml", "coverage", "scan", "track", "footprint", "target", "home", "pilot", "measure", "sun", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -319,6 +333,14 @@ private fun styleJson(): String {
     layers.put(layer("measure-handle", "circle", "measure", JSONObject().put("circle-color", "#081522").put("circle-radius", 12).put("circle-stroke-color", com.dronesurvey.app.fork.ForkColors.PILOT_HEX).put("circle-stroke-width", 3), geom("Point")))
     layers.put(layer("measure-num", "symbol", "measure", JSONObject().put("text-color", "#FFFFFF"), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    // feature fork (pack 03 N01): a dashed yellow line from the site toward the sun, a sun disc and the bearing
+    val sunHex = com.dronesurvey.app.fork.SunReplayColors.SUN_HEX
+    layers.put(layer("sun-casing", "line", "sun", JSONObject().put("line-color", "#081522").put("line-width", 6), eq("kind", "line")))
+    layers.put(layer("sun-line", "line", "sun", JSONObject().put("line-color", sunHex).put("line-width", 3).put("line-dasharray", JSONArray().put(2).put(1.2)), eq("kind", "line")))
+    layers.put(layer("sun-disc", "circle", "sun", JSONObject().put("circle-color", sunHex).put("circle-radius", 13).put("circle-stroke-color", "#081522").put("circle-stroke-width", 3), eq("kind", "sun")))
+    layers.put(layer("sun-label", "symbol", "sun", JSONObject().put("text-color", sunHex).put("text-halo-color", "#081522").put("text-halo-width", 2.5), eq("kind", "sun"),
+        JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 14)
+            .put("text-anchor", "left").put("text-offset", JSONArray().put(1.6).put(0)).put("text-allow-overlap", true)))
     layers.put(layer("stale", "symbol", "stale", JSONObject().put("icon-opacity", 0.6).put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
         layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw")).put("icon-rotation-alignment", "map")
             .put("icon-allow-overlap", true).put("text-field", "Last known position").put("text-font", JSONArray().put(FONT)).put("text-size", 13)
