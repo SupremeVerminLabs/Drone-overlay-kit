@@ -47,4 +47,5 @@ object DsIcons {
     val Up: ImageVector by lazy { icon("up", "M5 15l7-7 7 7") }
     val Video: ImageVector by lazy { icon("video", "M2 6h13v12H2ZM15 10l7-4v12l-7-4") }
     val Warn: ImageVector by lazy { icon("warn", "M12 2 1 21h22ZM12 9v5m0 3v.1") }
+    val Zoom: ImageVector by lazy { icon("zoom", "M10 3a7 7 0 1 0 .01 0M15 15l6 6M7 10h6M10 7v6") }
 }

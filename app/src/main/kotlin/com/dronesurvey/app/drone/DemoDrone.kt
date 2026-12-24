@@ -8,6 +8,7 @@ import com.dronesurvey.core.CamLabels
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.LiveExposure
 import com.dronesurvey.core.StorageInfo
+import com.dronesurvey.core.ZoomFlow
 import com.dronesurvey.core.DemoSim
 import android.app.Activity
 import com.dronesurvey.core.DjiAccount
@@ -71,7 +72,8 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     override val histogram: StateFlow<IntArray?> = _histogram
     private var histJob: Job? = null
 
-    private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).copy(mode = sim.cameraMode).let {
+    private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).copy(mode = sim.cameraMode)
+        .let { ZoomFlow.readBack(ZoomFlow.supported(it, true), it.zoom.generation, "1") }.let {
         it.copy(storage = StorageInfo("SD card", remainingMb = 41_200, photosLeft = 5_480, videoSecLeft = 6_900), live = liveFor(it))
     }
 
@@ -83,14 +85,44 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         if (s[CamKey.EXPOSURE_MODE] == "MANUAL") LiveExposure(s[CamKey.ISO]?.removePrefix("ISO_")?.toIntOrNull(), s[CamKey.SHUTTER], "N_0_0")
         else LiveExposure(100, "SHUTTER_SPEED_1_640", s[CamKey.EV])
 
+    /**
+     * Plays the camera's part after a mode or format change made the zoom unknown: a moment later it reports its zoom, kept or
+     * brought down to the new mode's limit, as the real camera does. Nothing in the app writes a zoom to fit the mode.
+     */
+    private fun demoZoomReport(was: String?) {
+        val gen = _camera.value.zoom.generation
+        if (_camera.value[CamKey.ZOOM] != null) return
+        scope.launch {
+            delay(600)
+            _camera.update { s -> ZoomFlow.readBack(s, gen, CameraBook.cameraClampsZoom(s, was)) }
+        }
+    }
+
+    /** A zoom tap: one request, the camera's OK, then the read-back a moment later (pack 06 frame 05 shows the wait). */
+    private fun demoZoom(value: String, done: Done) {
+        val start = ZoomFlow.start(_camera.value, value, _telemetry.value.recording) ?: run { done(null); return }
+        val (n, t) = start
+        _camera.value = n
+        scope.launch {
+            delay(900)
+            _camera.update { ZoomFlow.answered(it, t, null) }
+            delay(300)
+            _camera.update { ZoomFlow.readBack(it, t.generation, value, t) }
+        }
+        done(null)
+    }
+
     override fun setCameraSetting(key: CamKey, value: String, done: Done) {
         val s = _camera.value
         CameraBook.check(s, key, value, _telemetry.value.recording)?.let { done(it); return }
+        if (key == CamKey.ZOOM) { demoZoom(value, done); return }
+        val was = s[CamKey.ZOOM]
         val n = CameraBook.apply(s, key, value)
         _camera.value = n.copy(live = liveFor(n))
         // choosing a photo or video mode switches the camera to it, as on the real drone
         if (key == CamKey.PHOTO_MODE) { publish { sim.cameraMode = CameraMode.PHOTO }; _camera.value = CameraBook.withMode(_camera.value, CameraMode.PHOTO) }
         if (key == CamKey.VIDEO_MODE) { publish { sim.cameraMode = CameraMode.VIDEO }; _camera.value = CameraBook.withMode(_camera.value, CameraMode.VIDEO) }
+        demoZoomReport(was)
         syncHistogram()
         done(null)
     }
@@ -128,7 +160,10 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     }
     override fun stopShootPhoto(done: Done) { publish { timed = false }; done(null) }
     override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
-    override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; _camera.value = CameraBook.withMode(_camera.value, mode); done(null) }
+    override fun setCameraMode(mode: CameraMode, done: Done) {
+        val was = _camera.value[CamKey.ZOOM]
+        publish { sim.cameraMode = mode }; _camera.value = CameraBook.withMode(_camera.value, mode); demoZoomReport(was); done(null)
+    }
     // Pretend fly zones round the demo centre, so the zone map, warnings and unlock screens can be practised.
     // Nothing here talks to DJI; the unlock only marks the pretend zone.
     private val _zones = MutableStateFlow(FlyZoneView(supported = true, zones = FlyZones.demoZones(center), loadedAt = center, loadedMs = System.currentTimeMillis(),

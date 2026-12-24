@@ -97,6 +97,8 @@ data class CameraState(
     val linked: Boolean = false,
     /** Photo or video right now: digital zoom's limit depends on it. */
     val mode: CameraMode = CameraMode.VIDEO,
+    /** Digital zoom's request in flight, kept apart from the last confirmed factor in [values] (see [ZoomFlow]). */
+    val zoom: ZoomStatus = ZoomStatus(),
 ) {
     operator fun get(k: CamKey): String? = values[k]
 }
@@ -303,6 +305,7 @@ object CameraBook {
 
     /** Why [key] can't be changed right now, though the drone has it. */
     fun locked(s: CameraState, key: CamKey, recording: Boolean): String? = when {
+        key == CamKey.ZOOM -> ZoomFlow.locked(s)
         recording && key in notWhileRecording -> "Stop recording to change this."
         (key == CamKey.ISO || key == CamKey.SHUTTER) && s[CamKey.EXPOSURE_MODE] != "MANUAL" -> "The camera sets this in Auto. Switch Exposure to Manual to choose it."
         key == CamKey.EV && s[CamKey.EXPOSURE_MODE] == "MANUAL" -> "EV is for Auto exposure. In Manual, set ISO and shutter instead."
@@ -327,6 +330,7 @@ object CameraBook {
 
     fun setting(s: CameraState, key: CamKey, recording: Boolean = false): CamSetting {
         val unavailable = s.droneSays[key] ?: CameraProfiles.missing(s.model, key)
+            ?: if (key == CamKey.ZOOM && s.zoom.supported == false) "This drone says its camera has no digital zoom." else null
         return CamSetting(key, options(s, key), s[key], unavailable, if (unavailable == null) locked(s, key, recording) else null, key in s.confirmed)
     }
 
@@ -345,6 +349,8 @@ object CameraBook {
     /**
      * Applies a change the way the camera does (used by the demo drone, and to show the new value at once after the real drone
      * accepts it): a new video mode or format moves a frame rate or interval that no longer fits to the nearest one that does.
+     * Digital zoom is never written or guessed here: a mode or format change makes it unknown until the camera reports it
+     * ([ZoomFlow.reset]), and a zoom itself goes through [ZoomFlow].
      */
     fun apply(s: CameraState, key: CamKey, value: String): CameraState {
         var v = s.values + (key to value)
@@ -354,23 +360,23 @@ object CameraBook {
         }
         if (key == CamKey.VIDEO_MODE) fit(CamKey.RES_FPS)
         if (key == CamKey.PHOTO_FORMAT || key == CamKey.PHOTO_MODE) fit(CamKey.INTERVAL_SEC)
-        if (key == CamKey.VIDEO_MODE || key == CamKey.RES_FPS || key == CamKey.PHOTO_MODE) fitZoom(s.copy(values = v)).let { z -> v = v + (CamKey.ZOOM to z) }
-        return s.copy(values = v)
+        val n = s.copy(values = v)
+        return if (key in ZoomFlow.resetsZoom && s[key] != value) ZoomFlow.reset(n) else n
     }
 
-    /** The zoom value that fits the current mode: the same, or the largest allowed below it. */
-    fun fitZoom(s: CameraState): String {
-        val cur = s[CamKey.ZOOM]?.toDoubleOrNull() ?: 1.0
+    /**
+     * What a camera does to its own zoom when the mode or format changes under it: keeps it, or brings it down to the largest
+     * factor the new mode allows. Only the demo drone uses this, to play the camera's part; the app itself never writes a zoom
+     * to fit a mode.
+     */
+    fun cameraClampsZoom(s: CameraState, was: String?): String {
+        val cur = was?.toDoubleOrNull() ?: 1.0
         val max = CameraProfiles.zoomLimit(s.values, s.mode).first
-        return if (cur <= max) s[CamKey.ZOOM] ?: "1" else listOf(4, 2, 1).first { it <= max }.toString()
+        return if (cur <= max) was ?: "1" else listOf(4, 2, 1).first { it <= max }.toString()
     }
 
-    /** The camera's state in photo or video mode, with a zoom past the new mode's limit brought down. */
-    fun withMode(s: CameraState, mode: CameraMode): CameraState =
-        if (s.mode == mode) s else s.copy(mode = mode).let { n -> n.copy(values = n.values + (CamKey.ZOOM to fitZoom(n))) }
-
-    /** The zoom factor (1.0 when unknown), for the camera view on the map and the AR pins. */
-    fun zoomFactor(s: CameraState): Double = s[CamKey.ZOOM]?.toDoubleOrNull()?.coerceIn(1.0, 8.0) ?: 1.0
+    /** The camera's state in photo or video mode. A real change makes the zoom unknown until the camera reports it again. */
+    fun withMode(s: CameraState, mode: CameraMode): CameraState = if (s.mode == mode) s else ZoomFlow.reset(s.copy(mode = mode))
 
     /** "ISO 100 · 1/1000 · EV 0" for the strip under the shutter. */
     fun readout(s: CameraState): String {
@@ -382,7 +388,7 @@ object CameraBook {
     }
 
     /** "4K 30" in video mode, "Single · JPEG" in photo mode: the short line next to the shutter button. */
-    fun summary(s: CameraState, mode: CameraMode): String = base(s, mode) + (zoomFactor(s).takeIf { it > 1.0 }?.let { " " + CamLabels.label(CamKey.ZOOM, s[CamKey.ZOOM]!!) } ?: "")
+    fun summary(s: CameraState, mode: CameraMode): String = base(s, mode)
 
     private fun base(s: CameraState, mode: CameraMode): String = if (mode == CameraMode.VIDEO) {
         listOfNotNull(s[CamKey.RES_FPS]?.let { CamLabels.resFps(it) }, s[CamKey.VIDEO_MODE]?.takeIf { it != "VIDEO_NORMAL" }?.let { CamLabels.label(CamKey.VIDEO_MODE, it) })
@@ -397,4 +403,111 @@ object CameraBook {
 fun Fov.zoomed(factor: Double): Fov {
     if (factor <= 1.0) return this
     return Fov(Geo.deg(2 * kotlin.math.atan(tanHalfH / factor)), Geo.deg(2 * kotlin.math.atan(tanHalfV / factor)))
+}
+
+/**
+ * Where digital zoom stands (Astra pack 06, frames 01-07, 33 and 37). The last factor the camera confirmed stays in
+ * [CameraState.values]; this holds what is asked for and not yet confirmed.
+ */
+data class ZoomStatus(
+    /** The factor asked for and not yet read back from the camera. Null: nothing in flight. */
+    val pending: String? = null,
+    /** Id of the latest request: an answer for an older one is ignored. */
+    val request: Int = 0,
+    /** Why the last request didn't take (the camera's error, or no answer). The verified factor, if any, is kept. */
+    val refused: String? = null,
+    /** Bumped by every photo/video, mode or format change: an answer tagged with an older one can't change anything. */
+    val generation: Int = 0,
+    /** The camera's own word on whether it has digital zoom; null until it says (writes stay off). */
+    val supported: Boolean? = null,
+)
+
+/** One zoom request, so its answers can be matched to it. */
+data class ZoomTicket(val request: Int, val generation: Int, val factor: String)
+
+/**
+ * Digital zoom as a request and a read-back, never a guess. A tap on a new allowed factor makes exactly one request; while it
+ * is in flight the row is locked and the last confirmed factor is still shown. The camera's "OK" alone doesn't change the
+ * factor: only reading it back does. An error keeps the verified factor and shows the error; no answer makes the factor
+ * unknown. A mode or format change makes it unknown too ("—"), until the camera reports it again, and nothing writes a zoom to
+ * make up for a mode change. While the factor is uncertain the map's camera view and the AR pins are hidden ([factor] is null).
+ */
+object ZoomFlow {
+    /** Settings that change what zoom the camera allows, so the zoom is checked again after them. */
+    val resetsZoom = setOf(CamKey.PHOTO_MODE, CamKey.VIDEO_MODE, CamKey.RES_FPS)
+
+    /** How long to wait for the camera's read-back before calling the zoom unknown. */
+    const val TIMEOUT_MS = 4_000L
+
+    /** Why the zoom row can't take a tap right now, though the camera has zoom. */
+    fun locked(s: CameraState): String? = when {
+        s.zoom.supported == null -> "Checking whether this camera has digital zoom."
+        s.zoom.pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, s.zoom.pending)} with the camera."
+        else -> null
+    }
+
+    private fun same(a: String?, b: String?): Boolean {
+        val x = a?.toDoubleOrNull() ?: return false
+        val y = b?.toDoubleOrNull() ?: return false
+        return kotlin.math.abs(x - y) < 0.05
+    }
+
+    /**
+     * A tap on [factor]. Returns the state with the request in flight and its ticket, or null when nothing should be sent:
+     * the factor is already the confirmed one, a request is in flight, or the choice isn't allowed now.
+     */
+    fun start(s: CameraState, factor: String, recording: Boolean = false): Pair<CameraState, ZoomTicket>? {
+        if (s.zoom.pending != null) return null
+        if (same(factor, s[CamKey.ZOOM]) && CamKey.ZOOM in s.confirmed) return null
+        if (CameraBook.check(s, CamKey.ZOOM, factor, recording) != null) return null
+        val t = ZoomTicket(s.zoom.request + 1, s.zoom.generation, factor)
+        return s.copy(zoom = s.zoom.copy(pending = factor, request = t.request, refused = null)) to t
+    }
+
+    private fun stale(s: CameraState, t: ZoomTicket) = t.request != s.zoom.request || t.generation != s.zoom.generation || s.zoom.pending == null
+
+    /** The camera's answer to the setter. [error] null: accepted, still waiting for the read-back. */
+    fun answered(s: CameraState, t: ZoomTicket, error: String?): CameraState =
+        if (stale(s, t) || error == null) s else s.copy(zoom = s.zoom.copy(pending = null, refused = error))
+
+    /**
+     * The camera reported its zoom. With [t] it is the read-back after a request: it settles the request whatever it says (a
+     * camera that chose 3x shows 3x). Without one it is a plain read, which fills in the factor only when nothing is in flight.
+     * Either way an answer from before the latest mode change is ignored.
+     */
+    fun readBack(s: CameraState, generation: Int, factor: String?, t: ZoomTicket? = null): CameraState {
+        if (generation != s.zoom.generation || factor == null) return s
+        if (t != null && stale(s, t)) return s
+        if (t == null && s.zoom.pending != null) return s
+        val zoom = if (t != null) s.zoom.copy(pending = null, refused = if (same(factor, t.factor)) null else
+            "The camera chose ${CamLabels.label(CamKey.ZOOM, factor)}, not ${CamLabels.label(CamKey.ZOOM, t.factor)}.") else s.zoom
+        return s.copy(values = s.values + (CamKey.ZOOM to factor), confirmed = s.confirmed + CamKey.ZOOM, zoom = zoom)
+    }
+
+    /** No read-back in time: the zoom is unknown. */
+    fun timedOut(s: CameraState, t: ZoomTicket): CameraState = if (stale(s, t)) s else s.copy(
+        values = s.values - CamKey.ZOOM, confirmed = s.confirmed - CamKey.ZOOM,
+        zoom = s.zoom.copy(pending = null, refused = "The camera didn't confirm the zoom, so it's unknown. Tap a factor to try again."))
+
+    /** A mode or format change: the zoom is unknown until the camera reports it, and older answers can't land. */
+    fun reset(s: CameraState): CameraState = s.copy(values = s.values - CamKey.ZOOM, confirmed = s.confirmed - CamKey.ZOOM,
+        zoom = s.zoom.copy(pending = null, refused = null, generation = s.zoom.generation + 1))
+
+    /** The camera's word on whether it has digital zoom. */
+    fun supported(s: CameraState, yes: Boolean?): CameraState = s.copy(zoom = s.zoom.copy(supported = yes))
+
+    /**
+     * The confirmed zoom factor for the map's camera view and the AR pins, or null while it is uncertain (in flight, unknown or
+     * not confirmed), when both are hidden. A camera without digital zoom is always at 1x.
+     */
+    fun factor(s: CameraState): Double? {
+        // no camera linked (phone GPS only): nothing is zoomed
+        if (!s.linked || s.zoom.supported == false) return 1.0
+        if (s.zoom.pending != null || CamKey.ZOOM !in s.confirmed) return null
+        return s[CamKey.ZOOM]?.toDoubleOrNull()?.coerceIn(1.0, 8.0)
+    }
+
+    /** "2x", or "—" while unknown, for the camera button and the zoom row. */
+    fun label(s: CameraState): String =
+        if (s.zoom.supported == false) "1x" else s[CamKey.ZOOM]?.takeIf { CamKey.ZOOM in s.confirmed }?.let { CamLabels.label(CamKey.ZOOM, it) } ?: "—"
 }

@@ -113,27 +113,106 @@ class CameraSettingsTest {
         assertEquals("Single", CameraBook.summary(air, CameraMode.PHOTO))
     }
 
+    /** A linked Air 2 whose camera said it has digital zoom and reported [z]. */
+    private fun zoomAt(s: CameraState, z: String = "1"): CameraState =
+        ZoomFlow.readBack(ZoomFlow.supported(s, true), ZoomFlow.supported(s, true).zoom.generation, z)
+
     @Test fun zoom_limits_follow_mode_and_resolution() {
-        val video4k = air.copy(mode = CameraMode.VIDEO)
+        val video4k = zoomAt(air.copy(mode = CameraMode.VIDEO))
         assertNull(CameraBook.check(video4k, CamKey.ZOOM, "2"))
         assertNotNull(CameraBook.check(video4k, CamKey.ZOOM, "4"))
-        val fhd = CameraBook.apply(video4k, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS")
+        val fhd = zoomAt(CameraBook.apply(video4k, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"))
         assertNull(CameraBook.check(fhd, CamKey.ZOOM, "4"))
-        // going back to 4K brings a 4x zoom down to 2x
-        val z4 = CameraBook.apply(fhd, CamKey.ZOOM, "4")
-        assertEquals("2", CameraBook.apply(z4, CamKey.RES_FPS, "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS")[CamKey.ZOOM])
+        // a format change never writes a zoom to fit: it makes the zoom unknown until the camera reports it
+        val z4 = zoomAt(fhd, "4")
+        val back4k = CameraBook.apply(z4, CamKey.RES_FPS, "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS")
+        assertNull(back4k[CamKey.ZOOM])
+        assertEquals("—", ZoomFlow.label(back4k))
+        assertNull(ZoomFlow.factor(back4k))
+        // the demo camera plays the drone's part and brings 4x down to 2x
+        assertEquals("2", CameraBook.cameraClampsZoom(back4k, "4"))
         // photos: 2x, and none in 48 MP
-        val photo = CameraBook.withMode(z4, CameraMode.PHOTO)
-        assertEquals("2", photo[CamKey.ZOOM])
+        val photo = zoomAt(CameraBook.withMode(z4, CameraMode.PHOTO), "2")
         assertNotNull(CameraBook.check(photo, CamKey.ZOOM, "4"))
-        assertEquals("1", CameraBook.apply(photo, CamKey.PHOTO_MODE, "PHOTO_HIGH_RESOLUTION")[CamKey.ZOOM])
+        assertNull(CameraBook.check(photo, CamKey.ZOOM, "2"))
+        val hi = zoomAt(CameraBook.apply(photo, CamKey.PHOTO_MODE, "PHOTO_HIGH_RESOLUTION"))
+        assertNotNull(CameraBook.check(hi, CamKey.ZOOM, "2"))
+        assertEquals("1", CameraBook.cameraClampsZoom(hi, "2"))
         // the Mini 2 has the same limits
-        assertNull(CameraBook.check(CameraBook.apply(mini, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"), CamKey.ZOOM, "4"))
+        assertNull(CameraBook.check(zoomAt(CameraBook.apply(mini, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS")), CamKey.ZOOM, "4"))
         // zoom is on both the Photo and Video tabs
         assertTrue(CameraBook.view(air, CamGroup.PHOTO).any { it.key == CamKey.ZOOM })
         assertTrue(CameraBook.view(air, CamGroup.VIDEO).any { it.key == CamKey.ZOOM })
-        assertEquals("1080p 30 4x", CameraBook.summary(z4, CameraMode.VIDEO))
+        assertEquals("4x", ZoomFlow.label(z4))
         assertEquals("3x", CamLabels.label(CamKey.ZOOM, "3.0"))
+    }
+
+    @Test fun zoom_writes_stay_off_until_the_camera_says_it_has_zoom() {
+        assertNotNull(CameraBook.check(air, CamKey.ZOOM, "2"))
+        assertNull(ZoomFlow.start(air, "2"))
+        val no = ZoomFlow.supported(air, false)
+        assertNotNull(CameraBook.setting(no, CamKey.ZOOM).unavailable)
+        assertEquals(1.0, ZoomFlow.factor(no)!!, 0.0)
+    }
+
+    @Test fun one_tap_one_request_and_only_a_read_back_confirms() {
+        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
+        // the current choice sends nothing
+        assertNull(ZoomFlow.start(fhd, "2"))
+        val (p, t) = ZoomFlow.start(fhd, "4")!!
+        // a second tap while waiting sends nothing, and the confirmed 2x is still shown
+        assertNull(ZoomFlow.start(p, "1"))
+        assertEquals("2x", ZoomFlow.label(p))
+        assertNotNull(CameraBook.setting(p, CamKey.ZOOM).locked)
+        // no map view or AR while it's uncertain
+        assertNull(ZoomFlow.factor(p))
+        // the camera's OK alone changes nothing
+        val ok = ZoomFlow.answered(p, t, null)
+        assertEquals("4", ok.zoom.pending)
+        assertEquals("2", ok[CamKey.ZOOM])
+        // a plain read while waiting doesn't settle it
+        assertEquals(ok, ZoomFlow.readBack(ok, ok.zoom.generation, "2"))
+        // the read-back does
+        val done = ZoomFlow.readBack(ok, ok.zoom.generation, "4", t)
+        assertNull(done.zoom.pending)
+        assertNull(done.zoom.refused)
+        assertEquals(4.0, ZoomFlow.factor(done)!!, 0.0)
+        // a camera that chose another factor shows that factor, with a note
+        val three = ZoomFlow.readBack(ok, ok.zoom.generation, "3", t)
+        assertEquals("3x", ZoomFlow.label(three))
+        assertNotNull(three.zoom.refused)
+    }
+
+    @Test fun a_refusal_keeps_the_verified_zoom_and_a_timeout_makes_it_unknown() {
+        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
+        val (p, t) = ZoomFlow.start(fhd, "4")!!
+        val no = ZoomFlow.answered(p, t, "Camera busy")
+        assertEquals("Camera busy", no.zoom.refused)
+        assertEquals("2x", ZoomFlow.label(no))
+        assertEquals(2.0, ZoomFlow.factor(no)!!, 0.0)
+        // a retry needs a new tap, and that tap is allowed
+        assertNotNull(ZoomFlow.start(no, "4"))
+        val lost = ZoomFlow.timedOut(p, t)
+        assertEquals("—", ZoomFlow.label(lost))
+        assertNull(ZoomFlow.factor(lost))
+        assertNotNull(lost.zoom.refused)
+        // a timeout after the answer came changes nothing
+        val done = ZoomFlow.readBack(p, p.zoom.generation, "4", t)
+        assertEquals(done, ZoomFlow.timedOut(done, t))
+    }
+
+    @Test fun a_late_answer_from_before_a_mode_change_cant_land() {
+        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
+        val (p, t) = ZoomFlow.start(fhd, "4")!!
+        val photo = CameraBook.withMode(p, CameraMode.PHOTO)
+        assertNull(photo.zoom.pending)
+        assertEquals("—", ZoomFlow.label(photo))
+        // the old request's read-back and a plain read tagged with the old generation are both ignored
+        assertEquals(photo, ZoomFlow.readBack(photo, p.zoom.generation, "4", t))
+        assertEquals(photo, ZoomFlow.readBack(photo, p.zoom.generation, "4"))
+        assertEquals(photo, ZoomFlow.answered(photo, t, "error"))
+        // the new mode's read fills it in
+        assertEquals("1x", ZoomFlow.label(ZoomFlow.readBack(photo, photo.zoom.generation, "1")))
     }
 
     @Test fun zoom_narrows_the_field_of_view() {
