@@ -24,7 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import com.dronesurvey.core.SurveyRecords
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -125,9 +128,23 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         // a Timed shot series keeps going until the shutter is pressed again
         if (_camera.value[CamKey.PHOTO_MODE] == "PHOTO_INTERVAL") publish { timed = true }
         done(null)
+        pretendFile("JPG", SurveyRecords.FileKind.PHOTO)
     }
     override fun stopShootPhoto(done: Done) { publish { timed = false }; done(null) }
-    override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
+    override fun setRecording(on: Boolean, done: Done) {
+        val was = _telemetry.value.recording
+        publish { sim.recording = on }; done(null)
+        if (was && !on) pretendFile("MP4", SurveyRecords.FileKind.VIDEO)
+    }
+
+    // pretend file names, reported a moment after the capture the way the drone's camera does, so the survey log's matching runs in demo too
+    private val _mediaFiles = MutableSharedFlow<DroneMediaFile>(extraBufferCapacity = 8)
+    override val mediaFiles: SharedFlow<DroneMediaFile> = _mediaFiles
+    private var fileIndex = 0
+    private fun pretendFile(ext: String, kind: SurveyRecords.FileKind) {
+        val n = synchronized(lock) { ++fileIndex }
+        scope.launch { delay(400); _mediaFiles.tryEmit(DroneMediaFile(String.format(java.util.Locale.US, "DEMO_%04d.%s", n, ext), n, kind)) }
+    }
     override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; done(null) }
     // Pretend fly zones round the demo centre, so the zone map, warnings and unlock screens can be practised.
     // Nothing here talks to DJI; the unlock only marks the pretend zone.

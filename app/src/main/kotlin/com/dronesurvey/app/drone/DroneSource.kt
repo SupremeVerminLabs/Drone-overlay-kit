@@ -8,7 +8,10 @@ import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlyZoneView
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.SurveyRecords
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Result of a command: null message means it went through. */
@@ -69,7 +72,13 @@ interface DroneSource {
     fun setCustomUnlock(id: Int, on: Boolean, done: Done) = done("Custom unlocks aren't available here.")
     /** Demo only: makes up a DJI fly-zone message so the warning panel can be tried. */
     fun sampleZoneWarning() {}
+
+    /** Each photo or video file the drone's camera saves, as the drone reports it (for the survey log). Only read; nothing is sent. */
+    val mediaFiles: SharedFlow<DroneMediaFile> get() = NO_FILES
 }
+
+/** A file the drone's camera just saved: its name on the drone's card, DJI's file index, and whether it is a photo or a video. */
+data class DroneMediaFile(val name: String, val index: Int?, val kind: SurveyRecords.FileKind)
 
 data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Boolean)
 
@@ -78,3 +87,4 @@ private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)
 private val NO_CAMERA: StateFlow<CameraState> = MutableStateFlow(CameraState())
 private val NO_HISTOGRAM: StateFlow<IntArray?> = MutableStateFlow(null)
 private val NOT_BUSY: StateFlow<Boolean> = MutableStateFlow(false)
+private val NO_FILES: SharedFlow<DroneMediaFile> = MutableSharedFlow()
