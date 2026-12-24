@@ -1,206 +1,212 @@
 package com.dronesurvey.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.data.KmlFile
 import com.dronesurvey.app.data.MapSettings
 import com.dronesurvey.core.ActionCheck
+import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.MapLayers
-import kotlinx.coroutines.launch
+import com.dronesurvey.core.Severity
 
-val Amber = Color(0xFFFFB300)
-val Danger = Color(0xFFD32F2F)
-val Panel = Color(0xE6151A17)
+/** What a flight command's confirm panel shows after the hold: ready, waiting for the drone, or the drone's refusal. */
+sealed interface CommandState {
+    data object Ready : CommandState
+    data object Sending : CommandState
+    data class Failed(val error: String) : CommandState
+}
 
 /**
- * The confirm screen for every flight command. The button must be held for a moment, so a stray tap in a pocket or a bump
- * mid-flight can't send anything.
+ * The confirm panel for every flight command (pack 01 frames 14, 15, 25; pack 02 hold rules). It opens over the centre of
+ * the screen; the rails and the numbers stay visible around it. The hold bar is in the footer, which never scrolls.
+ * [live] is the action checked again against the current telemetry: if it stops being allowed, the bar turns off and says why.
  */
 @Composable
-fun HoldToConfirmDialog(check: ActionCheck, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    // The hold bar sits in the button row, which always stays on screen; the explanation above it scrolls on short screens.
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(check.action.label, fontWeight = FontWeight.Bold) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(check.confirmText) } },
-        confirmButton = {
+fun HoldPanel(
+    check: ActionCheck, live: ActionCheck, gate: HoldGate, eligibilityKey: Any, state: CommandState, demo: Boolean,
+    modifier: Modifier, onFire: () -> Unit, onCancel: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val verb = check.action.label.lowercase()
+    CenterPanel(check.action.label + "?", onClose = onCancel, modifier = modifier, footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HoldBar(
+                if (state is CommandState.Sending) "Sending…" else "Hold to $verb · 1 s", gate, eligibilityKey,
+                Modifier.weight(1f).widthIn(max = 309.dp), enabled = live.allowed && state !is CommandState.Sending, onFire = onFire,
+            )
             Box(
-                Modifier.width(230.dp).height(52.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF37474F))
-                    .pointerInput(check.action) {
-                        detectTapGestures(onPress = {
-                            val job = scope.launch {
-                                progress.animateTo(1f, tween(1000, easing = LinearEasing))
-                                onConfirm()
-                            }
-                            tryAwaitRelease()
-                            if (progress.value < 1f) { job.cancel(); scope.launch { progress.snapTo(0f) } }
-                        })
-                    },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Amber))
-                Text("Hold to ${check.action.label.lowercase()}", Modifier.align(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
-    )
+                Modifier.width(110.dp).height(50.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onCancel),
+                contentAlignment = Alignment.Center,
+            ) { Text("Cancel", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        }
+    }) {
+        Text(check.confirmText, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (demo) { Gap(6.dp); Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        Gap(8.dp)
+        when {
+            state is CommandState.Failed -> Text("The drone said no: ${state.error}\nNothing was retried. Check the drone, then hold again if you still want this.",
+                color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            state is CommandState.Sending -> Text("Sent. Waiting for the drone to answer…", color = p.secondary, fontSize = 13.sp)
+            !live.allowed -> Text(live.reason ?: "Not available right now.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            else -> Text("Release early to cancel the hold.", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
+/** Menu (pack 01 frame 16): a 2 x 3 grid, then the less used switches underneath. */
 @Composable
-fun MenuDialog(
-    demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean,
-    onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit,
+fun MenuPanel(
+    modifier: Modifier, demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean, brightSun: Boolean,
+    onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        title = { Text("Menu") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                MenuRow("Map layers (lidar, topo, satellite)", onLayers)
-                MenuRow("KML / KMZ files", onKml)
-                ToggleRow("AR pins on the video", arOn, onToggleAr)
-                ToggleRow("Demo mode (pretend drone, sends nothing)", demo, onToggleDemo)
-                ToggleRow("Free the remote for DJI Fly when I switch away", freeRemote, onToggleFreeRemote)
-                if (connected && !demo) MenuRow(if (simulatorActive) "Stop DJI simulator" else "DJI simulator (bench test, props off)", onSimulator)
-                MenuRow("Safety notes", onSafety)
-                MenuRow("About and DJI app key", onAbout)
-            }
-        },
-    )
-}
-
-@Composable private fun MenuRow(text: String, onClick: () -> Unit) {
-    Text(text, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), fontSize = 16.sp)
-    HorizontalDivider()
-}
-
-@Composable private fun ToggleRow(text: String, on: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), fontSize = 16.sp); Switch(checked = on, onCheckedChange = { onClick() })
+    CenterPanel("Menu", onClose, modifier) {
+        GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
+        Gap(6.dp)
+        GridRow({ PanelRow(DsIcons.Pin, "AR pins on video", modifier = it, checked = arOn, onClick = onToggleAr) },
+            { PanelRow(DsIcons.Video, "Demo mode", modifier = it, checked = demo, onClick = onToggleDemo) })
+        Gap(6.dp)
+        GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
+        Gap(10.dp)
+        PanelRow(DsIcons.Switch, "Free the remote for DJI Fly", "Let go of the remote when I switch to DJI Fly; take it back when I return",
+            checked = freeRemote, onClick = onToggleFreeRemote)
+        Gap(6.dp)
+        PanelRow(DsIcons.Center, "Bright-sun colours", "Black panels and white text, easier to read in full sun", checked = brightSun, onClick = onToggleSun)
+        if (connected && !demo) {
+            Gap(6.dp)
+            PanelRow(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test with the props off", onClick = onSimulator)
+        }
     }
-    HorizontalDivider()
 }
 
+@Composable private fun GridRow(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { a(Modifier.weight(1f)); b(Modifier.weight(1f)) }
+}
+
+/** Map layers (pack 01 frames 17 to 19): Background, Lidar and Map options tabs, using the app's real layers. */
 @Composable
-fun LayersDialog(s: MapSettings, onChange: (MapSettings) -> Unit, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
-        title = { Text("Map layers") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Background", fontWeight = FontWeight.Bold)
-                for (b in MapLayers.bases) Row(Modifier.fillMaxWidth().clickable { onChange(s.copy(baseId = b.id)) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = s.baseId == b.id, onClick = { onChange(s.copy(baseId = b.id)) }); Text(b.label)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Lidar (USGS 3DEP, US only, needs signal)", fontWeight = FontWeight.Bold)
-                Text("1 m lidar shows once you zoom in close; further out it's the 10 m model.", fontSize = 12.sp, color = Color.Gray)
+fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    var tab by remember { mutableStateOf(if (s.lidarOn.isEmpty()) 0 else 1) }
+    CenterPanel("Map layers", onClose, modifier) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Background", "Lidar", "Map options").forEachIndexed { i, label ->
+                val on = tab == i
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f)).clickable { tab = i },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Gap(10.dp)
+        when (tab) {
+            0 -> for (b in MapLayers.bases) {
+                PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
+                Gap(6.dp)
+            }
+            1 -> {
+                Row { Caption("USGS 3DEP · US only · needs signal", Modifier.weight(1f)); Caption("Opacity") }
+                Text("1 m lidar shows once you zoom in close; further out it's the 10 m model.", color = p.secondary, fontSize = 11.sp)
+                Gap(6.dp)
                 for (l in MapLayers.lidar) {
                     val on = s.lidarOn.containsKey(l.id)
-                    Row(Modifier.fillMaxWidth().clickable {
-                        onChange(s.copy(lidarOn = if (on) s.lidarOn - l.id else s.lidarOn + (l.id to l.defaultOpacity)))
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = on, onCheckedChange = { onChange(s.copy(lidarOn = if (on) s.lidarOn - l.id else s.lidarOn + (l.id to l.defaultOpacity))) })
-                        Text(l.label)
+                    val op = s.lidarOn[l.id] ?: l.defaultOpacity
+                    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DsSwitch(on) { onChange(s.copy(lidarOn = if (on) s.lidarOn - l.id else s.lidarOn + (l.id to l.defaultOpacity))) }
+                        Text(l.label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 2)
+                        Slider(op, { v -> onChange(s.copy(lidarOn = s.lidarOn + (l.id to v))) }, Modifier.width(120.dp), enabled = on, valueRange = 0.1f..1f,
+                            colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.accent, inactiveTrackColor = p.raised))
+                        Text("${(op * 100).toInt()}%", color = if (on) p.text else p.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
                     }
-                    if (on) Slider(value = s.lidarOn[l.id] ?: l.defaultOpacity, onValueChange = { v -> onChange(s.copy(lidarOn = s.lidarOn + (l.id to v))) },
-                        valueRange = 0.1f..1f, modifier = Modifier.padding(start = 48.dp, end = 8.dp))
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("On the map", fontWeight = FontWeight.Bold)
-                CheckRow("Camera footprint (what the camera sees)", s.showFootprint) { onChange(s.copy(showFootprint = it)) }
-                CheckRow("Flight track", s.showTrack) { onChange(s.copy(showTrack = it)) }
-                CheckRow("KML / KMZ shapes and pins", s.showKml) { onChange(s.copy(showKml = it)) }
-                CheckRow("Keep the drone in the middle", s.follow) { onChange(s.copy(follow = it)) }
-            }
-        },
-    )
-}
-
-@Composable private fun CheckRow(text: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { set(!on) }, verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = on, onCheckedChange = set); Text(text) }
-}
-
-@Composable
-fun KmlDialog(files: List<KmlFile>, message: String?, onImport: () -> Unit, onVisible: (String, Boolean) -> Unit, onRemove: (String) -> Unit, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose, confirmButton = { TextButton(onClick = onImport) { Text("Add a KML or KMZ") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Done") } },
-        title = { Text("KML / KMZ files") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                message?.let { Text(it, color = Amber); Spacer(Modifier.height(8.dp)) }
-                if (files.isEmpty()) Text("No files yet. Points become AR pins on the video and pins on the map; lines and shapes show on the map. " +
-                    "Google Earth, Google My Maps and CalTopo exports all work.")
-                for (f in files) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = f.visible, onCheckedChange = { onVisible(f.id, it) })
-                        Column(Modifier.weight(1f)) {
-                            Text(f.name, fontWeight = FontWeight.Bold)
-                            Text("${f.doc.placemarks.size} places, ${f.doc.pointCount} pins", fontSize = 12.sp, color = Color.Gray)
-                        }
-                        TextButton(onClick = { onRemove(f.id) }) { Text("Remove") }
-                    }
-                    HorizontalDivider()
                 }
             }
-        },
-    )
+            else -> {
+                PanelRow(null, "Camera footprint", "What the camera sees, on the ground", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
+                Gap(6.dp)
+                PanelRow(null, "Flight track", checked = s.showTrack) { onChange(s.copy(showTrack = !s.showTrack)) }
+                Gap(6.dp)
+                PanelRow(null, "KML / KMZ shapes and pins", checked = s.showKml) { onChange(s.copy(showKml = !s.showKml)) }
+                Gap(6.dp)
+                PanelRow(null, "Keep the drone in the middle", checked = s.follow) { onChange(s.copy(follow = !s.follow)) }
+            }
+        }
+    }
 }
 
+/** KML / KMZ files (pack 01 frame 20). */
 @Composable
-fun SafetyDialog(firstTime: Boolean, onOk: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = { if (!firstTime) onOk() },
-        confirmButton = { TextButton(onClick = onOk) { Text(if (firstTime) "I understand" else "Close") } },
-        title = { Text("Before you fly") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (line in SAFETY_NOTES) { Text("• $line"); Spacer(Modifier.height(6.dp)) }
+fun KmlPanel(modifier: Modifier, files: List<KmlFile>, message: String?, onImport: () -> Unit, onVisible: (String, Boolean) -> Unit, onRemove: (String) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("KML / KMZ files", onClose, modifier, footer = {
+        DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
+    }) {
+        message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
+        if (files.isEmpty()) Text("No files yet. Points become AR pins on the video and pins on the map; lines and shapes show on the map. " +
+            "Google Earth, Google My Maps and CalTopo exports all work.", color = p.secondary, fontSize = 13.sp)
+        for (f in files) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DsSwitch(f.visible) { onVisible(f.id, it) }
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("${f.doc.placemarks.size} places, ${f.doc.pointCount} pins", color = p.secondary, fontSize = 11.sp)
+                }
+                Text("Remove", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRemove(f.id) }.padding(10.dp))
             }
-        },
-    )
+            Gap(6.dp)
+        }
+    }
+}
+
+/** Safety notes (pack 01 frame 21). The first time, the only way out is "I understand". */
+@Composable
+fun SafetyPanel(modifier: Modifier, firstTime: Boolean, onOk: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Before you fly", if (firstTime) null else onOk, modifier, footer = if (firstTime) ({
+        DsButton("I understand", DsIcons.Check, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onOk)
+    }) else null) {
+        for (line in SAFETY_NOTES) {
+            Row(Modifier.padding(vertical = 3.dp)) {
+                Box(Modifier.padding(top = 7.dp, end = 8.dp).size(6.dp).clip(RoundedCornerShape(3.dp)).background(p.accent))
+                Text(line, color = p.text, fontSize = 13.sp)
+            }
+        }
+    }
 }
 
 val SAFETY_NOTES = listOf(
@@ -213,41 +219,40 @@ val SAFETY_NOTES = listOf(
     "Lidar layers come from USGS over the internet and only cover the US.",
 )
 
+/** About (pack 01 frame 22). */
 @Composable
-fun AboutDialog(status: String, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        title = { Text("About DroneSurvey") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})")
-                Text("For DJI Mini 2 and Mavic Air 2, using DJI Mobile SDK 4.18.")
-                Spacer(Modifier.height(8.dp))
-                Text("DJI app key: " + if (BuildConfig.DJI_KEY_SET) "included in this build" else "MISSING. The app can't connect to the drone until a key is added (see the repo's docs/DJI_APP_KEY.md).",
-                    color = if (BuildConfig.DJI_KEY_SET) Color.Unspecified else Danger)
-                Text("Package name for DJI: ${BuildConfig.APPLICATION_ID}")
-                Spacer(Modifier.height(8.dp))
-                Text("Status: $status")
-                Spacer(Modifier.height(8.dp))
-                Text("Map data: OpenStreetMap contributors, USGS The National Map, USGS 3DEP lidar (public domain), OpenTopoMap.", fontSize = 12.sp, color = Color.Gray)
-            }
-        },
-    )
-}
-
-@Composable
-fun SmallButton(text: String, modifier: Modifier = Modifier, color: Color = Color(0xCC263238), enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        modifier.clip(RoundedCornerShape(10.dp)).background(if (enabled) color else Color(0x66263238)).clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, color = if (enabled) Color.White else Color.Gray, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, softWrap = false) }
-}
-
-@Composable
-fun Placeholder(text: String) {
-    Box(Modifier.fillMaxSize().background(Color(0xFF101412)), contentAlignment = Alignment.Center) {
-        Text(text, color = Color.LightGray, modifier = Modifier.padding(32.dp).width(420.dp), style = MaterialTheme.typography.bodyLarge)
+fun AboutPanel(modifier: Modifier, status: String, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("About DroneSurvey", onClose, modifier) {
+        Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("For DJI Mini 2 and Mavic Air 2, using DJI Mobile SDK 4.18.", color = p.secondary, fontSize = 13.sp)
+        Gap()
+        Text("DJI app key: " + if (BuildConfig.DJI_KEY_SET) "included in this build" else "MISSING. The app can't connect to the drone until a key is added (see the repo's docs/DJI_APP_KEY.md).",
+            color = if (BuildConfig.DJI_KEY_SET) p.text else p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Package name for DJI: ${BuildConfig.APPLICATION_ID}", color = p.secondary, fontSize = 13.sp)
+        Gap()
+        Text("Status: $status", color = p.secondary, fontSize = 13.sp)
+        Gap()
+        Text("Map data: OpenStreetMap contributors, USGS The National Map, USGS 3DEP lidar (public domain), OpenTopoMap.", color = p.secondary, fontSize = 11.sp)
     }
 }
 
+/** No drone yet (pack 01 frame 23). */
+@Composable
+fun Placeholder(text: String) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp).widthIn(max = 440.dp)) {
+            Icon(DsIcons.Link, null, Modifier.size(36.dp), tint = p.secondary)
+            Gap(10.dp)
+            Text(text, color = p.secondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Banner colours by severity (pack 01 frame 11). */
+fun severityColor(p: Palette, s: Severity): Color = when (s) {
+    Severity.DANGER -> p.danger
+    Severity.CAUTION -> p.caution
+    Severity.INFO -> p.info
+}
