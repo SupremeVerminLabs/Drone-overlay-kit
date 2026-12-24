@@ -232,7 +232,8 @@ private fun SticksPanelOn(
         }
         Gap(10.dp)
 
-        // the drone's own choice when the signal is lost completely
+        // the drone's own choice when the signal is lost completely (hidden mid-move, so the countdown, STOP and sticks fit)
+        if (!v.active) {
         Text("If the signal is lost completely, the drone will:", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
         val pick = chosenFs ?: v.failSafe
@@ -255,6 +256,7 @@ private fun SticksPanelOn(
         Gap(4.dp)
         Text("This is DJI's own setting on the drone; DJI Fly shows it too. The app can't run a hover timer after the signal is gone.",
             color = p.secondary, fontSize = 11.sp)
+        }
 
         if (demo && demoControls != null) {
             Gap(10.dp)
