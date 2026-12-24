@@ -124,6 +124,8 @@ data class StickInput(
     val supported: Boolean = true,
     /** How long since the drone's state last changed (the heartbeat; DJI sends it up to 10 times a second). */
     val stateAgeMs: Long = 0,
+    /** DJI's current fly-zone notice, if any (main moved these off Telemetry into the fly-zone view). Stops and blocks moves. */
+    val flyZoneNotice: String? = null,
     /** How long since the signal-loss setting was last read back from the drone; null if never. */
     val failSafeAgeMs: Long? = 0,
 )
@@ -381,7 +383,7 @@ class AutoStickGuard(
             t.landing || t.landingConfirmationNeeded -> "The drone is landing."
             t.batteryCritical || t.batteryLow || (t.batteryPct ?: 0) <= STOP_BATTERY -> "Battery ${t.batteryPct ?: "?"}%: time to fly back by hand."
             (t.gpsLevel ?: 0) < MIN_GPS_RUNNING -> "GPS too weak to hold position."
-            t.flySafeNotice != null -> "DJI fly-zone notice."
+            i.flyZoneNotice != null -> "DJI fly-zone notice."
             else -> null
         }
     }

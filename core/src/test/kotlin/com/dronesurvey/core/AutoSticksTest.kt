@@ -152,7 +152,7 @@ class AutoSticksTest {
             "battery" to ok.copy(t = flyingT.copy(batteryLow = true)),
             "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 2)),
             "app left" to ok.copy(appInFront = false),
-            "fly zone" to ok.copy(t = flyingT.copy(flySafeNotice = "Restricted")),
+            "fly zone" to ok.copy(t = flyingT, flyZoneNotice = "Restricted"),
         )
         for ((name, bad) in cases) {
             val g = armed()

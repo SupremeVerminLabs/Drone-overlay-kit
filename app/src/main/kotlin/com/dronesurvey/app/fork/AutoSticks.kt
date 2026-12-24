@@ -107,6 +107,8 @@ class AutoSticksController(
             t = t, pilot = l?.pilot?.value ?: PilotInput(), failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
             appInFront = appInFront, supported = l != null, stateAgeMs = n - lastTChangeAt,
             failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it },
+            // DJI's FlySafe messages live in the fly-zone view now; they expire there once DJI stops repeating them
+            flyZoneNotice = source.value.flyZones.value.notices.firstOrNull()?.djiText,
         )
     }
 
