@@ -74,7 +74,7 @@ class OfflineMaps(private val context: Context) {
             manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
                 override fun onList(offlineRegions: Array<OfflineRegion>?) {
                     val list = offlineRegions ?: emptyArray()
-                    list.forEach { regions[it.id] = it }
+                    list.forEach { regions[it.id] = it; restoreStyle(it) }
                     val known = list.map { it.id }.toSet()
                     val kept = _areas.value.filter { it.regionId in known }.map { it.copy(running = false) }
                     val added = list.filter { r -> kept.none { it.regionId == r.id } }.mapNotNull { fromMetadata(it) }
@@ -94,7 +94,12 @@ class OfflineMaps(private val context: Context) {
         val styleFile = File(styleDir, "s" + System.currentTimeMillis() + ".json")
         runCatching { styleFile.writeText(styleJson(layers)) }.onFailure { onStarted(null, "Couldn't write on the phone: ${it.message}"); return }
         val bounds = LatLngBounds.Builder().include(LatLng(box.n, box.e)).include(LatLng(box.s, box.w)).build()
-        val def = OfflineTilePyramidRegionDefinition("file://" + styleFile.absolutePath, bounds, zMin.toDouble(), zMax.toDouble(), 1f)
+        // MapLibre's offline downloader fetches the style through its online file source, which can't read files on the phone
+        // (a file:// style never loads, and the download sits at 0 of 1). It looks in its own store first, though, so the style
+        // goes in there under an address that can never be reached on the internet.
+        val styleUrl = STYLE_HOST + styleFile.name
+        putStyle(styleUrl, styleFile)
+        val def = OfflineTilePyramidRegionDefinition(styleUrl, bounds, zMin.toDouble(), zMax.toDouble(), 1f)
         val meta = JSONObject().put("name", name).put("s", box.s).put("w", box.w).put("n", box.n).put("e", box.e).put("zMin", zMin).put("zMax", zMax)
             .put("layers", JSONArray(layers.map { it.id })).put("style", styleFile.name).put("saved", System.currentTimeMillis())
         manager.createOfflineRegion(def, meta.toString().toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
@@ -107,6 +112,24 @@ class OfflineMaps(private val context: Context) {
             }
             override fun onError(error: String) { styleFile.delete(); onStarted(null, "Couldn't start the download: $error") }
         })
+    }
+
+    /** Puts a saved area's style into MapLibre's store under [url], so the offline downloader finds it without the network. */
+    private fun putStyle(url: String, file: File) = runCatching {
+        val nowS = System.currentTimeMillis() / 1000
+        manager.putResourceWithUrl(url, file.readBytes(), nowS, nowS + 10L * 365 * 24 * 3600, "", false)
+    }.onFailure { Log.w("DroneSurvey/Offline", "style not stored for $url: ${it.message}") }
+
+    /**
+     * Areas saved by builds 92 to 107 point at a file:// style, which the downloader can't read, so they stayed at 0%. Putting the
+     * same file into the store under that address lets Resume finish them.
+     */
+    private fun restoreStyle(r: OfflineRegion) {
+        val def = r.definition as? OfflineTilePyramidRegionDefinition ?: return
+        val url = def.styleURL ?: return
+        val name = runCatching { JSONObject(String(r.metadata)).optString("style") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+        val f = File(styleDir, name)
+        if (f.isFile && (url.startsWith("file://") || url.startsWith(STYLE_HOST))) putStyle(url, f)
     }
 
     private fun start(r: OfflineRegion) {
@@ -187,6 +210,9 @@ class OfflineMaps(private val context: Context) {
     }.getOrDefault(emptyList())
 
     companion object {
+        /** Where saved areas' styles live in MapLibre's store. ".invalid" names can never exist on the internet (RFC 2606). */
+        const val STYLE_HOST = "https://offline-styles.dronesurvey.invalid/"
+
         /** A style with only [layers] as raster sources, using the same tile addresses as the live map so it finds the saved tiles. */
         fun styleJson(layers: List<com.dronesurvey.core.MapLayer>): String {
             val sources = JSONObject(); val out = JSONArray()
