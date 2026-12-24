@@ -3,7 +3,9 @@ package com.dronesurvey.app
 import android.Manifest
 import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -149,5 +151,23 @@ class AutoSticksDemoTest {
         compose.waitForIdle()
         waitFor("Hold to clear the lockout", 90_000, "s_failed_ground_reset")
         shot("s9_ground_reset")
+
+        // leave the app as the other tests expect it (they share this process): lockout cleared, the feature off, the demo
+        // drone flying again
+        hold("Hold to clear the lockout")
+        waitFor("Lockout cleared", 4_000, "s_failed_final_clear")
+        compose.onNodeWithText("Turn automated sticks off", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        waitFor("Hold to turn on", 3_000, "s_failed_off")
+        compose.onAllNodesWithContentDescription("Close").onFirst().performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        compose.onNodeWithText("Take off").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Hold to take off", substring = true, useUnmergedTree = true).performTouchInput { down(center) }
+        repeat(30) { compose.mainClock.advanceTimeBy(100) }
+        compose.onRoot().performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        waitFor("Land", 20_000, "s_failed_takeoff")
     }
 }
