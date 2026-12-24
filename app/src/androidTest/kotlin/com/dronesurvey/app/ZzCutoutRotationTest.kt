@@ -5,6 +5,7 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
