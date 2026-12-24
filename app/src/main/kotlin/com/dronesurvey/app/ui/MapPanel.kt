@@ -67,6 +67,10 @@ fun MapPanel(
     target: LatLon? = null,
     /** A KML or My spots pin was tapped on the full-screen map. */
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
+    /** Feature fork (pack 03 K): points being measured, whether the shape is closed, and a tap handler that takes map taps while measuring. */
+    measure: List<LatLon> = emptyList(),
+    measureClosed: Boolean = false,
+    onMapTap: ((LatLon) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -77,6 +81,7 @@ fun MapPanel(
     var centred by remember { mutableStateOf(false) }
     val movedCb by rememberUpdatedState(onUserMovedMap)
     val tapCb by rememberUpdatedState(onPinTapped)
+    val mapTapCb by rememberUpdatedState(onMapTap)
     val canTap by rememberUpdatedState(interactive)
 
     DisposableEffect(lifecycle) {
@@ -102,6 +107,8 @@ fun MapPanel(
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedCb() }
             // tap a pin to make it the target; a tap anywhere else does nothing
             m.addOnMapClickListener { ll ->
+                // feature fork: while measuring, every tap on the big map is a measure point
+                mapTapCb?.let { cb -> cb(LatLon(ll.latitude, ll.longitude)); return@addOnMapClickListener true }
                 if (!canTap) return@addOnMapClickListener false
                 val pt = m.projection.toScreenLocation(ll)
                 val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
@@ -114,6 +121,7 @@ fun MapPanel(
             m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
                 st.addImage("drone", droneIcon())
                 st.addImage("pilot", pilotIcon())
+                for ((id, d) in com.dronesurvey.app.fork.ForkIcons.SITE_PATHS) st.addImage("site-$id", siteIcon(d))
                 style = st
             }
         }
@@ -170,6 +178,17 @@ fun MapPanel(
                 JSONObject().put("newest", i == coverage.lastIndex))
         }))
     }
+    LaunchedEffect(style, measure, measureClosed) {
+        val st = style ?: return@LaunchedEffect
+        val fs = ArrayList<JSONObject>()
+        if (measure.size >= 2) {
+            val ring = if (measureClosed && measure.size >= 3) measure + measure.first() else measure
+            fs += feature(JSONObject().put("type", if (measureClosed && measure.size >= 3) "Polygon" else "LineString")
+                .put("coordinates", if (measureClosed && measure.size >= 3) JSONArray().put(JSONArray(ring.map { coord(it) })) else JSONArray(ring.map { coord(it) })))
+        }
+        measure.forEachIndexed { i, p -> fs += feature(JSONObject().put("type", "Point").put("coordinates", coord(p)), JSONObject().put("n", (i + 1).toString())) }
+        setData(st, "measure", fc(fs))
+    }
     LaunchedEffect(style, pilot) {
         val st = style ?: return@LaunchedEffect
         setData(st, "pilot", pilot?.let { point(it, JSONObject()) } ?: empty())
@@ -212,6 +231,8 @@ private fun kmlGeoJson(files: List<KmlFile>): String {
     val out = ArrayList<JSONObject>()
     for (f in files) if (f.visible) for (pm in f.doc.placemarks) {
         val props = JSONObject().put("name", pm.name).put("color", pm.colorHex ?: "#FF3D00")
+        // feature fork: site marks carry their type, drawn with their own icon
+        pm.data["siteType"]?.takeIf { it in com.dronesurvey.app.fork.ForkIcons.SITE_PATHS }?.let { props.put("site", it) }
         for (g in pm.geometries) out += when (g) {
             is KmlGeometry.Point -> feature(JSONObject().put("type", "Point").put("coordinates", coord(g.coord.latLon)), props)
             is KmlGeometry.Line -> feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray(g.coords.map { coord(it.latLon) })), props)
@@ -232,7 +253,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "coverage", "track", "footprint", "target", "home", "pilot", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("kml", "coverage", "track", "footprint", "target", "home", "pilot", "measure", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -241,7 +262,8 @@ private fun styleJson(): String {
 
     layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
     layers.put(layer("kml-line", "line", "kml", JSONObject().put("line-color", color).put("line-width", 2.5), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
-    layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), geom("Point")))
+    val plainPoint = JSONArray().put("all").put(geom("Point")).put(JSONArray().put("!").put(JSONArray().put("has").put("site")))
+    layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), plainPoint))
     layers.put(layer("kml-label", "symbol", "kml", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
@@ -268,6 +290,16 @@ private fun styleJson(): String {
     layers.put(layer("pilot", "symbol", "pilot", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
         layout = JSONObject().put("icon-image", "pilot").put("icon-allow-overlap", true).put("text-field", "You").put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(1.5)).put("text-allow-overlap", true)))
+    // feature fork (pack 03 J02): site marks as yellow discs with their type's icon (the name comes from kml-label)
+    layers.put(layer("kml-site", "symbol", "kml", JSONObject(), JSONArray().put("has").put("site"),
+        JSONObject().put("icon-image", JSONArray().put("concat").put("site-").put(JSONArray().put("get").put("site"))).put("icon-allow-overlap", true)))
+    // feature fork (pack 03 K): measure line or area, with numbered handles
+    layers.put(layer("measure-fill", "fill", "measure", JSONObject().put("fill-color", com.dronesurvey.app.fork.ForkColors.PILOT_HEX).put("fill-opacity", 0.28), geom("Polygon")))
+    layers.put(layer("measure-casing", "line", "measure", JSONObject().put("line-color", "#081522").put("line-width", 6), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
+    layers.put(layer("measure-line", "line", "measure", JSONObject().put("line-color", com.dronesurvey.app.fork.ForkColors.PILOT_HEX).put("line-width", 3), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
+    layers.put(layer("measure-handle", "circle", "measure", JSONObject().put("circle-color", "#081522").put("circle-radius", 12).put("circle-stroke-color", com.dronesurvey.app.fork.ForkColors.PILOT_HEX).put("circle-stroke-width", 3), geom("Point")))
+    layers.put(layer("measure-num", "symbol", "measure", JSONObject().put("text-color", "#FFFFFF"), geom("Point"),
+        JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
     layers.put(layer("stale", "symbol", "stale", JSONObject().put("icon-opacity", 0.6).put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
         layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw")).put("icon-rotation-alignment", "map")
             .put("icon-allow-overlap", true).put("text-field", "Last known position").put("text-font", JSONArray().put(FONT)).put("text-size", 13)
@@ -300,5 +332,22 @@ private fun pilotIcon(): Bitmap {
     val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark }
     c.drawCircle(s / 2f, s * 0.36f, s * 0.12f, ink)
     c.drawPath(Path().apply { moveTo(s * 0.24f, s * 0.76f); quadTo(s * 0.26f, s * 0.52f, s / 2f, s * 0.52f); quadTo(s * 0.74f, s * 0.52f, s * 0.76f, s * 0.76f); close() }, ink)
+    return b
+}
+
+/** Feature fork (pack 03 J02): a site mark as a yellow disc (01A demo colour) with a dark ring and its dark icon. */
+private fun siteIcon(pathData: String): Bitmap {
+    val s = 64
+    val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = Canvas(b)
+    val dark = 0xFF081522.toInt()
+    c.drawCircle(s / 2f, s / 2f, s / 2f - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFDA47.toInt() })
+    c.drawCircle(s / 2f, s / 2f, s / 2f - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 4f })
+    runCatching {
+        val path = androidx.core.graphics.PathParser.createPathFromPathData(pathData)
+        c.save(); c.translate(s * 0.2f, s * 0.2f); c.scale(s * 0.6f / 24f, s * 0.6f / 24f)
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 2.4f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
+        c.restore()
+    }
     return b
 }

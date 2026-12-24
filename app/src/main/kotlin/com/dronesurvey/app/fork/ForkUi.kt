@@ -87,7 +87,8 @@ private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: B
 
 /** Tools (pack 03 frames A02 / A03): the fork's switches as a two-column grid. Voice and Flight logs open their own panels. */
 @Composable
-fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit) {
+fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
+    onMark: () -> Unit = {}, onMeasure: () -> Unit = {}) {
     val pal = LocalPalette.current
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
         Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
@@ -99,6 +100,11 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Los, "Sight to me", it, p.lineOfSight) { onChange(p.copy(lineOfSight = !p.lineOfSight)) } },
             { ToolCell(DsIcons.Time, "Save flights", it, p.logging) { onChange(p.copy(logging = !p.logging)) } })
+        Gap(6.dp)
+        // later frames (pack 03 J, K, R)
+        Pair2({ ToolCell(ForkIcons.site("portal"), "Site marks", it, onClick = onMark) }, { ToolCell(ForkIcons.Measure, "Measure on map", it, onClick = onMeasure) })
+        Gap(6.dp)
+        Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } }, null)
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
@@ -329,3 +335,116 @@ fun pilotLabel(drone: LatLon?, pilot: LatLon): String {
 
 fun logFileName(l: LogSummary, f: ExportFormat): String =
     "DroneSurvey " + SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(Date(l.startMs)) + (if (l.demo) " demo" else "") + "." + f.ext
+
+// ---------------- J: site marks ----------------
+
+/** Where a site mark goes: the middle of the camera picture on the ground, or straight under the drone. */
+enum class MarkAt(val label: String) { CAMERA("Camera centre"), DRONE("Under the drone") }
+
+/** Mark selected spot (pack 03 frame J01): pick where, then one press saves a typed point to My spots. Undo takes the last one back. */
+@Composable
+fun MarkPanel(modifier: Modifier, at: MarkAt, cameraOk: Boolean, droneOk: Boolean, message: String?, canUndo: Boolean,
+              onAt: (MarkAt) -> Unit, onMark: (com.dronesurvey.core.SiteType) -> Unit, onUndo: () -> Unit, onClose: () -> Unit) {
+    val pal = LocalPalette.current
+    CenterPanel("Mark selected spot", onClose, modifier.testTag("mark-panel"), tag = "SAVE TO KML") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (a in MarkAt.entries) {
+                val ok = if (a == MarkAt.CAMERA) cameraOk else droneOk
+                val on = a == at
+                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) pal.accent else pal.raised.copy(alpha = 0.6f))
+                    .clickable(enabled = ok) { onAt(a) }, contentAlignment = Alignment.Center) {
+                    Text(a.label, color = if (on) pal.onLight else if (ok) pal.text else pal.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Gap(8.dp)
+        val types = com.dronesurvey.core.SiteType.entries
+        val ready = if (at == MarkAt.CAMERA) cameraOk else droneOk
+        for (row in types.chunked(4)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (t in row) {
+                    Column(Modifier.weight(1f).height(79.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).border(1.dp, pal.border, RoundedCornerShape(8.dp))
+                        .clickable(enabled = ready) { onMark(t) }.semantics { contentDescription = "Mark ${t.label}" },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(ForkIcons.site(t.id), null, Modifier.size(26.dp), tint = if (ready) pal.demo else pal.disabledText)
+                        Gap(6.dp)
+                        Text(t.label, color = if (ready) pal.text else pal.disabledText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+            Gap(6.dp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(message ?: if (ready) "One press saves a point with its type to My spots (KML)." else "Waiting for the drone's position.",
+                color = if (message != null) pal.accent else pal.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (canUndo) ActionButton("Undo", Modifier.width(96.dp), onClick = onUndo)
+        }
+    }
+}
+
+// ---------------- K: measure ----------------
+
+/** The badge at the top while measuring (pack 03 K01 / K02). */
+@Composable
+fun MeasureBadge(points: List<LatLon>, closed: Boolean) {
+    val pal = LocalPalette.current
+    val text = when {
+        points.isEmpty() -> "Tap the map to add points"
+        points.size == 1 -> "Tap the next point"
+        closed -> "Area · " + com.dronesurvey.core.Measure.areaText(com.dronesurvey.core.Measure.areaM2(points)) + " · edge " + Units.distance(com.dronesurvey.core.Measure.lengthM(points, true))
+        else -> com.dronesurvey.core.Measure.legs(points).last().let { "Last leg · " + Units.distance(it.distanceM) + " / " + String.format(Locale.US, "%.0f°", it.bearingDeg) } +
+            if (points.size > 2) " · total " + Units.distance(com.dronesurvey.core.Measure.lengthM(points)) else ""
+    }
+    Box(Modifier.height(48.dp).testTag("measure-badge"), contentAlignment = Alignment.Center) {
+        Row(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, ForkColors.of(pal).pilot, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(ForkIcons.Measure, null, Modifier.size(18.dp), tint = ForkColors.of(pal).pilot)
+            Text(text, color = ForkColors.of(pal).pilot, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+/** Undo, Close shape and Done along the bottom while measuring (pack 03 K01). */
+@Composable
+fun MeasureControls(modifier: Modifier, count: Int, closed: Boolean, onUndo: () -> Unit, onClose: () -> Unit, onDone: () -> Unit) {
+    val pal = LocalPalette.current
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionButton("Undo", Modifier.width(130.dp).testTag("measure-undo"), onClick = { if (count > 0) onUndo() })
+        ActionButton(if (closed) "Open shape" else "Close shape", Modifier.width(150.dp), onClick = { if (count >= 3 || closed) onClose() })
+        Box(Modifier.width(150.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onDone).testTag("measure-done"), contentAlignment = Alignment.Center) {
+            Text("Done", color = pal.onLight, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// ---------------- R: daily checklist ----------------
+
+val CHECKLIST_ITEMS = listOf("Props checked", "Battery checked", "SD card ready", "Compass checked", "Home verified", "People clear")
+
+/** Daily checklist (pack 03 R01): six ticks; all ticked or Skip today closes it for the day. Take off still needs its own hold. */
+@Composable
+fun ChecklistPanel(modifier: Modifier, ticked: Set<Int>, onTick: (Int) -> Unit, onSkip: () -> Unit) {
+    val pal = LocalPalette.current
+    CenterPanel("Daily checklist", onSkip, modifier.testTag("checklist-panel"), tag = "${ticked.size} / ${CHECKLIST_ITEMS.size}") {
+        for (pair in CHECKLIST_ITEMS.indices.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (i in pair) {
+                    val on = i in ticked
+                    Row(Modifier.weight(1f).height(49.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).clickable { onTick(i) }.padding(horizontal = 12.dp)
+                        .semantics { contentDescription = CHECKLIST_ITEMS[i] + if (on) ", checked" else ", not checked" },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)).background(if (on) pal.accent else Color.Transparent).border(2.dp, if (on) pal.accent else pal.secondary, RoundedCornerShape(5.dp)),
+                            contentAlignment = Alignment.Center) { if (on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = pal.onLight) }
+                        Text(CHECKLIST_ITEMS[i], color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Gap(6.dp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ticking all six closes this for today. Skipping is saved as skipped, never as checked.", color = pal.secondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            ActionButton("Skip today", Modifier.width(120.dp).testTag("checklist-skip"), onClick = onSkip)
+        }
+    }
+}
