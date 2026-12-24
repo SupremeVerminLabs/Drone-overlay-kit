@@ -36,4 +36,8 @@ object ForkIcons {
     val Agl by lazy { icon("agl", "M2 21l6-5 6 3 8-5M10 6l4-4 4 4M14 2v12m-4-4 4 4 4-4") }
     val Sun by lazy { icon("sun", "M12 7a5 5 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1") }
     val Los by lazy { icon("los", "M2 20l7-10 6 9 3-4 4 5M2 11l20-8") }
+    /** A cube: imported 3D results (WebODM / Meshroom). */
+    val Model3d by lazy { icon("model3d", "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10") }
+    /** Circular arrow: reset the 3D view. */
+    val Reset by lazy { icon("reset", "M4 12a8 8 0 1 0 2.5-5.8M4 3v4h4") }
 }
