@@ -14,6 +14,18 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +196,15 @@ private class OrbitCamera(private val radius: Float, startUp: UpAxis) {
         return FloatArray(3) { a[it] * ca + b[it] * cb + u[it] * cu }
     }
 
+    /** The view matrix alone (for the axis triad overlay); a new array each call. */
+    @Synchronized fun viewMatrix(): FloatArray {
+        val d = direction()
+        val u = axis(upAxis)
+        val view = FloatArray(16)
+        Matrix.setLookAtM(view, 0, target[0] + d[0] * dist, target[1] + d[1] * dist, target[2] + d[2] * dist, target[0], target[1], target[2], u[0], u[1], u[2])
+        return view
+    }
+
     /** Fills [mvp] and the light direction (a headlight from the camera), for this aspect ratio. */
     @Synchronized fun matrices(aspect: Float, mvp: FloatArray, light: FloatArray) {
         val d = direction()
@@ -267,6 +288,8 @@ void main() { gl_FragColor = vec4(vColor.rgb, 1.0); }
 private const val MESH_VS = """
 uniform mat4 uMvp;
 uniform vec3 uLight;
+uniform vec3 uUp;
+uniform vec2 uRange;
 attribute vec3 aPos;
 attribute vec4 aColor;
 attribute vec2 aUv;
@@ -274,11 +297,13 @@ attribute vec3 aNormal;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vShade;
+varying float vT;
 void main() {
     gl_Position = uMvp * vec4(aPos, 1.0);
     vColor = aColor;
     vUv = aUv;
     vShade = 0.35 + 0.65 * abs(dot(normalize(aNormal), uLight));
+    vT = clamp((dot(aPos, uUp) - uRange.x) / max(uRange.y - uRange.x, 0.000001), 0.0, 1.0);
 }
 """
 
@@ -294,10 +319,24 @@ uniform vec3 uKd;
 varying vec4 vColor;
 varying vec2 vUv;
 varying float vShade;
+varying float vT;
+vec3 ramp(float t) {
+    vec3 c0 = vec3(0.267, 0.005, 0.329);
+    vec3 c1 = vec3(0.231, 0.322, 0.545);
+    vec3 c2 = vec3(0.129, 0.569, 0.549);
+    vec3 c3 = vec3(0.369, 0.788, 0.384);
+    vec3 c4 = vec3(0.992, 0.906, 0.145);
+    float s = t * 4.0;
+    if (s < 1.0) return mix(c0, c1, s);
+    if (s < 2.0) return mix(c1, c2, s - 1.0);
+    if (s < 3.0) return mix(c2, c3, s - 2.0);
+    return mix(c3, c4, s - 3.0);
+}
 void main() {
     if (uMode < 0.5) gl_FragColor = vec4(texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb, 1.0);
     else if (uMode < 1.5) gl_FragColor = vec4(vColor.rgb * (0.55 + 0.45 * vShade), 1.0);
-    else gl_FragColor = vec4(uKd * vShade, 1.0);
+    else if (uMode < 2.5) gl_FragColor = vec4(uKd * vShade, 1.0);
+    else gl_FragColor = vec4(ramp(0.15 + 0.85 * vT) * (0.55 + 0.45 * vShade), 1.0);
 }
 """
 
@@ -446,6 +485,12 @@ private class ModelRenderer(
         val uMode = GLES20.glGetUniformLocation(p, "uMode")
         val uKd = GLES20.glGetUniformLocation(p, "uKd")
         GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uTex"), 0)
+        // relative height colouring (pack 04 frame 23 legend), the same ramp as the point cloud's
+        val up = cam.up()
+        val ua = OrbitCamera.axis(up)
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(p, "uUp"), ua[0], ua[1], ua[2])
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(p, "uRange"), model.min[up.ordinal], model.max[up.ordinal])
+        val byHeight = settings.heightColours
         attrib(A_POS, vbo[0], 3, GLES20.GL_FLOAT, false)
         if (model.colors != null) attrib(A_COLOR, vbo[1], 4, GLES20.GL_UNSIGNED_BYTE, true)
         else { GLES20.glDisableVertexAttribArray(A_COLOR); GLES20.glVertexAttrib4f(A_COLOR, 0.8f, 0.8f, 0.8f, 1f) }
@@ -459,6 +504,7 @@ private class ModelRenderer(
             if (g.count <= 0) continue
             val tex = groupTex[i]
             when {
+                byHeight -> GLES20.glUniform1f(uMode, 3f)
                 tex != 0 && model.uvs != null -> { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex); GLES20.glUniform1f(uMode, 0f) }
                 model.colors != null -> GLES20.glUniform1f(uMode, 1f)
                 else -> {
@@ -541,15 +587,17 @@ private class DepthConfigChooser : GLSurfaceView.EGLConfigChooser {
 /** The GL view: one finger orbits, two fingers pan, pinch zooms, double-tap resets. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 private class ModelGlView(ctx: Context, val renderer: ModelRenderer, private val cam: OrbitCamera) : GLSurfaceView(ctx) {
+    /** Called on the main thread after a gesture moved the camera (the axis triad follows it). */
+    var onCameraChanged: (() -> Unit)? = null
     private var lastX = 0f
     private var lastY = 0f
     private var lastCount = 0
     private val scale = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScale(detector: ScaleGestureDetector): Boolean { cam.zoom(detector.scaleFactor); requestRender(); return true }
+        override fun onScale(detector: ScaleGestureDetector): Boolean { cam.zoom(detector.scaleFactor); requestRender(); onCameraChanged?.invoke(); return true }
     })
     private val taps = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
-        override fun onDoubleTap(e: MotionEvent): Boolean { cam.reset(); requestRender(); return true }
+        override fun onDoubleTap(e: MotionEvent): Boolean { cam.reset(); requestRender(); onCameraChanged?.invoke(); return true }
     })
 
     init {
@@ -581,6 +629,7 @@ private class ModelGlView(ctx: Context, val renderer: ModelRenderer, private val
                 if (n == lastCount) {
                     if (n == 1 && !scale.isInProgress) cam.orbit(dx, dy, height) else if (n >= 2) cam.pan(dx, dy, height)
                     requestRender()
+                    onCameraChanged?.invoke()
                 }
                 lastX = fx; lastY = fy; lastCount = n
             }
@@ -592,24 +641,50 @@ private class ModelGlView(ctx: Context, val renderer: ModelRenderer, private val
 
 // ---------------------------------------------------------------------------------------------------- screen
 
+/** A viewer control, 48 dp tall. [selected] fills it with the accent; its label always says the state in words. */
 @Composable
-private fun ViewerButton(label: String?, icon: ImageVector?, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ViewerButton(
+    label: String?, icon: ImageVector?, description: String, enabled: Boolean = true, selected: Boolean = false, minWidth: Dp = 48.dp,
+    onClick: () -> Unit,
+) {
     val p = LocalPalette.current
-    val fg = if (enabled) p.text else p.disabledText
+    val on = selected && enabled
+    val fg = when { !enabled -> p.disabledText; on -> p.onLight; else -> p.text }
+    val bg = when { !enabled -> p.surface.copy(alpha = 0.9f); on -> p.accent; else -> p.raised.copy(alpha = 0.95f) }
+    val edge = when { !enabled -> p.border.copy(alpha = 0.5f); on -> p.accent; else -> p.border.copy(alpha = 0.7f) }
     Row(
-        Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.9f))
-            .border(1.5.dp, if (enabled) p.border else p.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = description }.padding(horizontal = 10.dp),
+        Modifier.height(48.dp).widthIn(min = minWidth).clip(RoundedCornerShape(8.dp)).background(bg)
+            .border(1.5.dp, edge, RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = description }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = fg)
-        if (label != null) Text(label, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (label != null) Text(label, color = fg, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
+/** True when the file carries real colour: point or vertex colours, a texture with uvs, or material colours. */
+private fun Model3d.hasPhotoColour(): Boolean =
+    colors != null || (kind == ModelKind.MESH && ((uvs != null && textureCount > 0) || groups.any { it.kd != null }))
+
+/** The counts line (frames 22-23), from the reader's own numbers: what is drawn and what the file holds. */
+private fun Model3d.countLine(): String {
+    val noun = if (kind == ModelKind.POINTS) "points" else "triangles"
+    val counts = if (shown < total) "Showing ${fullCount(shown)} of ${fullCount(total)} $noun" else "${fullCount(shown)} $noun"
+    if (kind == ModelKind.POINTS) return counts
+    val t = textureCount
+    val what = when {
+        t > 0 && uvs != null -> "Textured mesh" + (if (t > 1) " · $t textures" else "")
+        colors != null -> "Coloured mesh"
+        else -> "Mesh"
+    }
+    return "$counts · $what"
+}
+
 /**
- * Full-screen 3D view of an imported WebODM / Meshroom result. Loads the file off the main thread, then draws it with
- * OpenGL ES 2.0. Never crashes on a bad file: it shows the reason instead.
+ * Full-screen 3D view of an imported WebODM / Meshroom result (pack 04 frames 22-24). Loads the file off the main thread,
+ * then draws it with OpenGL ES 2.0. Never crashes on a bad file: it shows the reason instead. The caller only opens it
+ * on the ground (FlyScreen's guard, and ScanFeatures closes it on take-off).
  */
 @Composable
 fun ModelViewerScreen(entry: ModelEntry, onClose: () -> Unit) {
@@ -639,68 +714,126 @@ fun ModelViewerScreen(entry: ModelEntry, onClose: () -> Unit) {
     val model = ready?.model
     var glProblem by remember(entry.id) { mutableStateOf<String?>(null) }
     val density = LocalDensity.current.density
-    val settings = remember(model) { ViewSettings(max(2f, (density * 1.2f).toInt().toFloat()), heightColours = model?.colors == null) }
+    val hasPhoto = model?.hasPhotoColour() == true
+    val settings = remember(model) { ViewSettings(max(2f, (density * 1.2f).toInt().toFloat()), heightColours = model != null && !model.hasPhotoColour()) }
     var pointSize by remember(model) { mutableFloatStateOf(settings.pointSize) }
     var heightColours by remember(model) { mutableStateOf(settings.heightColours) }
     var up by remember(model) { mutableStateOf(model?.upGuess ?: UpAxis.Z) }
     val cam = remember(model) { model?.let { OrbitCamera(it.radius, it.upGuess) } }
     val holder = remember(model) { arrayOfNulls<ModelGlView>(1) }
-    fun redraw() { holder[0]?.requestRender() }
+    // bumped whenever the camera moves; only the axis triad reads it, so a drag doesn't recompose the whole screen
+    val camTick = remember(model) { mutableIntStateOf(0) }
+    fun redraw() { holder[0]?.requestRender(); camTick.intValue++ }
+    val showing = model != null && cam != null && glProblem == null
 
     Box(Modifier.fillMaxSize().background(p.base).testTag("model-viewer")) {
         if (ready != null && cam != null && glProblem == null) {
-            ModelGl(ready, cam, settings, onProblem = { glProblem = it }, onView = { holder[0] = it })
+            ModelGl(ready, cam, settings, onProblem = { glProblem = it }, onView = { v ->
+                holder[0] = v
+                v?.onCameraChanged = { camTick.intValue++ }
+            })
         }
-        when {
-            s is LoadState.Loading -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Loading ${entry.name}…", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Gap(6.dp)
-                Text("Big point clouds and textured models can take a minute.", color = p.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
-            }
-            s is LoadState.Failed || glProblem != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(DsIcons.Warn, null, Modifier.size(32.dp), tint = p.caution)
+        if (s is LoadState.Loading) {
+            // frame 24
+            Column(Modifier.align(Alignment.Center).padding(horizontal = 72.dp, vertical = 24.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(ModelIcons04.Cube, null, Modifier.size(48.dp), tint = p.accent)
+                Gap(18.dp)
+                Text("Loading ${entry.name}…", color = p.text, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Gap(8.dp)
-                Text("Can't show this model", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Gap(6.dp)
-                Text((s as? LoadState.Failed)?.message ?: glProblem ?: "", color = p.secondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+                Text("Large models can take a minute.", color = p.secondary, fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+                Gap(18.dp)
+                LoadingDots()
             }
-        }
+            Box(Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp).size(48.dp).clip(RoundedCornerShape(8.dp))
+                .background(p.raised).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                Icon(DsIcons.Close, null, Modifier.size(22.dp), tint = p.text)
+            }
+        } else Column(Modifier.fillMaxSize()) {
+            // top bar (frames 22-23): close, name / format, the real counts
+            Row(Modifier.fillMaxWidth().background(p.base.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.displayCutout)
+                .heightIn(min = 57.dp).padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClose).semantics { contentDescription = "Close" },
+                    contentAlignment = Alignment.Center) {
+                    Icon(DsIcons.Close, null, Modifier.size(22.dp), tint = p.text)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("${entry.name} / ${entry.kind}", color = p.text, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val stats = if (model != null) (listOf(model.countLine()) + model.warnings.filterNot { it.startsWith("Showing ") } + ready?.notes.orEmpty()).joinToString(" · ")
+                        else entry.kind
+                    Text(stats, color = p.secondary, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text("3D RESULTS / OFFLINE", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
 
-        // top bar
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ViewerButton(null, DsIcons.Close, "Close", onClick = onClose)
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.9f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(entry.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val stats = if (model != null) (listOf(model.statsLine()) + model.warnings + ready?.notes.orEmpty()).joinToString(" · ") else entry.kind
-                Text(stats, color = p.secondary, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (s is LoadState.Failed || glProblem != null) {
+                    Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp, vertical = 16.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(DsIcons.Warn, null, Modifier.size(32.dp), tint = p.caution)
+                        Gap(8.dp)
+                        Text("Can't show this model", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Gap(6.dp)
+                        Text((s as? LoadState.Failed)?.message ?: glProblem ?: "", color = p.secondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    }
+                }
+                if (showing && cam != null) {
+                    // proposed overlays: axis triad and the relative height legend
+                    CameraTriad(cam, camTick, up, Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 12.dp, bottom = 8.dp))
+                    if (heightColours || !hasPhoto) HeightLegend(Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(end = 16.dp))
+                }
             }
+
             if (model != null && cam != null) {
-                ViewerButton("Reset", ForkIcons.Reset, "Reset view") { cam.reset(); redraw() }
-                ViewerButton("Up: ${if (up == UpAxis.Y) "Y" else if (up == UpAxis.X) "X" else "Z"}", null, "Up axis, tap to switch between Z and Y") {
-                    up = if (up == UpAxis.Z) UpAxis.Y else UpAxis.Z
-                    cam.setUp(up); cam.reset(); redraw()
-                }
-                if (model.kind == ModelKind.POINTS) {
-                    ViewerButton("−", null, "Smaller points", enabled = pointSize > 1f) {
-                        pointSize = max(1f, pointSize - 1f); settings.pointSize = pointSize; redraw()
+                // bottom bar: Reset, Up, colour mode, point size (points only), gesture hint
+                Row(Modifier.fillMaxWidth().background(p.base.copy(alpha = 0.92f)).windowInsetsPadding(WindowInsets.displayCutout)
+                    .heightIn(min = 61.dp).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ViewerButton("Reset", null, "Reset view", minWidth = 88.dp) { cam.reset(); redraw() }
+                        val upName = if (up == UpAxis.Y) "Y" else if (up == UpAxis.X) "X" else "Z"
+                        ViewerButton("Up · $upName", null, "Up axis is $upName, tap to switch between Z and Y", minWidth = 88.dp) {
+                            up = if (up == UpAxis.Z) UpAxis.Y else UpAxis.Z
+                            cam.setUp(up); cam.reset(); redraw()
+                        }
+                        val byHeight = heightColours || !hasPhoto
+                        ViewerButton(if (byHeight) "Height" else "Photo", null,
+                            if (hasPhoto) "Colours: ${if (byHeight) "relative height" else "photo"}, tap to switch" else "Colours: relative height. This file has no photo colours",
+                            enabled = hasPhoto, selected = true, minWidth = 104.dp) {
+                            heightColours = !heightColours; settings.heightColours = heightColours; redraw()
+                        }
+                        if (model.kind == ModelKind.POINTS) {
+                            Spacer(Modifier.width(8.dp))
+                            ViewerButton("−", null, "Smaller points", enabled = pointSize > 1f) {
+                                pointSize = max(1f, pointSize - 1f); settings.pointSize = pointSize; redraw()
+                            }
+                            Text("Points · ${pointSize.toInt()}", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp))
+                            ViewerButton("+", null, "Bigger points", enabled = pointSize < 16f) {
+                                pointSize = min(16f, pointSize + 1f); settings.pointSize = pointSize; redraw()
+                            }
+                        }
                     }
-                    ViewerButton("+", null, "Bigger points", enabled = pointSize < 16f) {
-                        pointSize = min(16f, pointSize + 1f); settings.pointSize = pointSize; redraw()
-                    }
-                    val hasPhoto = model.colors != null
-                    ViewerButton(if (heightColours || !hasPhoto) "Height" else "Photo", null, "Colours: photo or height", enabled = hasPhoto) {
-                        heightColours = !heightColours; settings.heightColours = heightColours; redraw()
+                    if (glProblem == null) {
+                        Spacer(Modifier.width(12.dp))
+                        val points = model.kind == ModelKind.POINTS
+                        Text(if (points) "Drag to orbit · Pinch to zoom · Double-tap to reset" else "Drag to orbit · Two fingers to pan · Pinch to zoom · Double-tap to reset",
+                            color = p.secondary, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End, modifier = Modifier.widthIn(max = if (points) 200.dp else 300.dp))
                     }
                 }
             }
-        }
-
-        if (model != null && glProblem == null) {
-            Text("Drag: orbit · Two fingers: pan · Pinch: zoom · Double-tap: reset", color = p.secondary, fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp))
         }
     }
+}
+
+@Composable
+private fun CameraTriad(cam: OrbitCamera, tick: MutableIntState, up: UpAxis, modifier: Modifier) {
+    val t = tick.intValue
+    val view = remember(cam, t, up) { cam.viewMatrix() }
+    AxisTriad(view, t, modifier)
 }
 
 @Composable
