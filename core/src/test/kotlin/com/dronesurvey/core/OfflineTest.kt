@@ -92,14 +92,14 @@ class OfflineTest {
 
     @Test fun readsPlainDeflateAndFloatPredictorTiffs() {
         val asked = GridPlace(3, 2, -120.84, 38.91, 0.0001, 0.0001)
-        val heights = floatArrayOf(800f, 801f, 802f, 810f, -9999f, 812f)
+        val heights = floatArrayOf(800f, 801f, 802f, 810f, 811f, -9999f)
         for ((comp, pred) in listOf(1 to 1, 8 to 1, 8 to 3, 32946 to 1)) for (order in listOf(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)) {
             val g = HeightTiff.read(tiff(3, 2, heights, order, comp, pred, rowsPerStrip = 1, west = -120.84, north = 38.91, cell = 0.0001), asked)
             assertEquals(3, g.place.cols); assertEquals(2, g.place.rows)
             assertEquals(-120.84, g.place.west, 1e-12); assertEquals(38.91, g.place.north, 1e-12)
             assertEquals("comp $comp pred $pred $order", 800f, g.at(0, 0), 0f)
-            assertEquals(812f, g.at(2, 1), 0f)
-            assertTrue("noData becomes missing", g.at(1, 1).isNaN())
+            assertEquals(811f, g.at(1, 1), 0f)
+            assertTrue("noData becomes missing", g.at(2, 1).isNaN())
             assertNotNull(g.heightAt(LatLon(38.90995, -120.83995)))
         }
     }
