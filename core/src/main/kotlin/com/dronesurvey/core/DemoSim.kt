@@ -111,7 +111,7 @@ class DemoSim(
     }
 
     fun telemetry(): Telemetry = Telemetry(
-        connected = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
+        connected = true, stateFresh = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
         aircraftYawDeg = yaw, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
         gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalYawDeg = yaw,
         uplinkPct = 90, downlinkPct = 85, flightMode = "Demo: ${phase.label}",

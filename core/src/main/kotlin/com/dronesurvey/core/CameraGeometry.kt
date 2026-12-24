@@ -85,7 +85,7 @@ object FootprintCalc {
 
     /**
      * Ground footprint on flat ground [pose].heightM below the camera. Samples the picture's edge so a view that reaches the
-     * horizon still gives a sensible shape (cut at [maxRangeM]). Null when the camera is on the ground or the pose is unknown.
+     * horizon still gives a sensible shape (cut at [maxRangeM]). Null when the camera is on the ground, the pose is unknown, or no part of the picture reaches the ground.
      */
     fun compute(pose: CameraPose, fov: Fov, maxRangeM: Double = DEFAULT_MAX_RANGE_M, samplesPerEdge: Int = 6): Footprint? {
         if (!pose.position.valid || !pose.heightM.isFinite() || pose.heightM < 0.5) return null
@@ -97,7 +97,10 @@ object FootprintCalc {
         for (i in 0 until n) edge += (1.0 - 2.0 * i / n) to 1.0        // top, right to left
         for (i in 0 until n) edge += -1.0 to (1.0 - 2.0 * i / n)       // left, top to bottom
         var clipped = false
-        val pts = edge.map { (x, y) -> ground(pose, axes, fov, x, y, maxRangeM).also { if (it.second) clipped = true }.first }
+        var hits = 0
+        val pts = edge.map { (x, y) -> ground(pose, axes, fov, x, y, maxRangeM).also { if (it.second) clipped = true else hits++ }.first }
+        // no ray of the picture reaches the ground (camera above the horizon): no footprint at all, rather than a made-up band
+        if (hits == 0) return null
         val center = ground(pose, axes, fov, 0.0, 0.0, maxRangeM).let { if (it.second) null else it.first }
         return Footprint(pts, center, clipped)
     }
