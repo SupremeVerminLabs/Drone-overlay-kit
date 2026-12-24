@@ -47,7 +47,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly
         val own = ownScreenOpen; ownScreenOpen = false
-        if (!isChangingConfigurations && !own && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
+        // nor is the screen turning off (power button, timeout) while the drone is on the bench or in the air
+        val screenOn = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isInteractive
+        if (!isChangingConfigurations && !own && screenOn && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
     }
 
     override fun onNewIntent(intent: Intent) {
