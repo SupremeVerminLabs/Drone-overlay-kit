@@ -20,6 +20,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.dronesurvey.app.data.KmlFile
 import com.dronesurvey.app.data.MapSettings
+import com.dronesurvey.core.FlyZone
+import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.Footprint
 import com.dronesurvey.core.KmlGeometry
 import com.dronesurvey.core.LatLon
@@ -64,6 +66,12 @@ fun MapPanel(
     target: LatLon? = null,
     /** A KML or My spots pin was tapped on the full-screen map. */
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
+    /** DJI fly zones to draw (shown unless switched off in Map layers). */
+    zones: List<FlyZone> = emptyList(),
+    /** A fly zone was tapped on the full-screen map. */
+    onZoneTapped: (Int) -> Unit = {},
+    // which way the camera faces, drawn under the footprint (also on the ground, or looking at the horizon)
+    viewCone: List<LatLon> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -74,6 +82,7 @@ fun MapPanel(
     var centred by remember { mutableStateOf(false) }
     val movedCb by rememberUpdatedState(onUserMovedMap)
     val tapCb by rememberUpdatedState(onPinTapped)
+    val zoneTapCb by rememberUpdatedState(onZoneTapped)
     val canTap by rememberUpdatedState(interactive)
 
     DisposableEffect(lifecycle) {
@@ -103,7 +112,13 @@ fun MapPanel(
                 val pt = m.projection.toScreenLocation(ll)
                 val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
                 val g = f?.geometry() as? org.maplibre.geojson.Point
-                if (f == null || g == null) return@addOnMapClickListener false
+                if (f == null || g == null) {
+                    // not a pin: a fly zone opens its details
+                    val z = runCatching { m.queryRenderedFeatures(pt, "zone-fill") }.getOrNull()?.firstOrNull()
+                    val id = z?.let { runCatching { it.getNumberProperty("id")?.toInt() }.getOrNull() } ?: return@addOnMapClickListener false
+                    zoneTapCb(id)
+                    return@addOnMapClickListener true
+                }
                 tapCb(f.getStringProperty("name") ?: "Pin", LatLon(g.latitude(), g.longitude()))
                 true
             }
@@ -125,6 +140,10 @@ fun MapPanel(
         }
     }
 
+    LaunchedEffect(style, zones, settings.showZones) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "zones", if (settings.showZones) zonesGeoJson(zones) else empty())
+    }
     LaunchedEffect(style, kml, settings.showKml) {
         val st = style ?: return@LaunchedEffect
         setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
@@ -137,6 +156,11 @@ fun MapPanel(
         val st = style ?: return@LaunchedEffect
         val f = footprint
         setData(st, "footprint", if (settings.showFootprint && f != null && f.outline.size >= 3) footprintGeoJson(f, telemetry.position) else empty())
+    }
+    LaunchedEffect(style, viewCone, settings.showFootprint) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "cone", if (settings.showFootprint && viewCone.size >= 4)
+            fc(listOf(feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray(viewCone.map { coord(it) })))))) else empty())
     }
     LaunchedEffect(style, telemetry.position, telemetry.aircraftYawDeg, telemetry.home) {
         val st = style ?: return@LaunchedEffect
@@ -193,6 +217,31 @@ private fun footprintGeoJson(f: Footprint, drone: LatLon?): String {
     return fc(list)
 }
 
+/** Every zone part as a filled shape (height-limit parts grey, unlocked zones green), plus a label point per zone. */
+private fun zonesGeoJson(zones: List<FlyZone>): String {
+    val out = ArrayList<JSONObject>()
+    fun ring(ps: List<LatLon>) = JSONArray().put(JSONArray(ps.map { coord(it) }).put(coord(ps.first())))
+    // big zones first, so smaller ones (drawn later) stay on top and tappable
+    for (z in zones.sortedByDescending { it.radiusM }) {
+        val base = if (z.unlocked) ZoneColors.UNLOCKED else ZoneColors.hex(z.category)
+        fun props(color: String) = JSONObject().put("id", z.id).put("color", color).put("name", z.name)
+            .put("strong", if (z.category == com.dronesurvey.core.ZoneCategory.RESTRICTED && !z.unlocked) 1 else 0)
+        val shapes = if (z.parts.isEmpty()) listOfNotNull(z.center?.takeIf { z.radiusM > 0 }?.let { FlyZones.circle(it, z.radiusM) to null })
+        else z.parts.mapNotNull { part ->
+            val ps = if (part.isPolygon) part.polygon else part.center?.takeIf { part.radiusM > 0 }?.let { FlyZones.circle(it, part.radiusM) }
+            ps?.let { it to part.maxHeightM }
+        }
+        for ((ps, h) in shapes) if (ps.size >= 3) {
+            val color = if (h != null && h > 0 && !z.unlocked) ZoneColors.HEIGHT else base
+            out += feature(JSONObject().put("type", "Polygon").put("coordinates", ring(ps)), props(color).put("height", h?.let { FlyZones.feet(it) } ?: ""))
+        }
+        val c = z.center ?: z.parts.firstOrNull()?.let { it.center ?: FlyZones.centroid(it.polygon) }
+        if (c != null) out += feature(JSONObject().put("type", "Point").put("coordinates", coord(c)), props(base))
+        if (out.size > 5_000) break
+    }
+    return fc(out)
+}
+
 private fun kmlGeoJson(files: List<KmlFile>): String {
     val out = ArrayList<JSONObject>()
     for (f in files) if (f.visible) for (pm in f.doc.placemarks) {
@@ -217,13 +266,19 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "track", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
     fun geom(t: String) = JSONArray().put("==").put(JSONArray().put("geometry-type")).put(t)
     val color = JSONArray().put("get").put("color")
 
+    // DJI fly zones under everything else of ours
+    layers.put(layer("zone-fill", "fill", "zones", JSONObject().put("fill-color", color)
+        .put("fill-opacity", JSONArray().put("case").put(JSONArray().put("==").put(JSONArray().put("get").put("strong")).put(1)).put(0.28).put(0.16)), geom("Polygon")))
+    layers.put(layer("zone-line", "line", "zones", JSONObject().put("line-color", color).put("line-width", 2).put("line-opacity", 0.9), geom("Polygon")))
+    layers.put(layer("zone-label", "symbol", "zones", JSONObject().put("text-color", color).put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
+        JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 11).put("text-optional", true)))
     layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
     layers.put(layer("kml-line", "line", "kml", JSONObject().put("line-color", color).put("line-width", 2.5), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
     layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), geom("Point")))
@@ -231,6 +286,8 @@ private fun styleJson(): String {
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
     layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
+    layers.put(layer("cone-fill", "fill", "cone", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY * 0.6)))
+    layers.put(layer("cone-line", "line", "cone", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 1.5).put("line-dasharray", JSONArray().put(3).put(2))))
     layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
     layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))
     layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", MapColors.AIM).put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
