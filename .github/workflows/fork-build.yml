@@ -81,3 +81,26 @@ jobs:
           gh release upload feature-fork dist/DroneSurvey-feature-fork.apk --clobber
           gh release edit feature-fork --prerelease --latest=false --title "DroneSurvey feature fork, build $CODE (test build)" \
             --notes "Test build $CODE of the feature fork ($GITHUB_SHA). Not the main app: new tools that haven't flown yet. Install DroneSurvey-feature-fork.apk under Assets; it installs over the main build, and the next main build installs back over it. What's in it: docs/FEATURE_FORK.md on the experimental/feature-fork branch."
+
+      # For the fork's in-app updater: the same public releases repo as main, but as a pre-release tagged fork-build-N with
+      # DroneSurvey-fork.apk, never marked Latest. Main installs read only the Latest release, so they never see these; fork
+      # installs read only fork-build-N pre-releases. Needs the RELEASES_TOKEN secret; without it this step only says so.
+      - name: Publish to the public releases repo (fork channel)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: SupremeVerminLabs/DroneSurvey-releases
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "No RELEASES_TOKEN secret: skipping the public releases repo"; exit 0; fi
+          CODE=$((DS_RUN_NUMBER + 1))
+          mkdir -p pub; cp dist/DroneSurvey-feature-fork.apk pub/DroneSurvey-fork.apk
+          (cd pub && sha256sum DroneSurvey-fork.apk > SHA256SUMS)
+          TAG="fork-build-$CODE"
+          if gh release view "$TAG" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" pub/DroneSurvey-fork.apk pub/SHA256SUMS --clobber -R "$RELEASES_REPO"
+          else
+            gh release create "$TAG" pub/DroneSurvey-fork.apk pub/SHA256SUMS -R "$RELEASES_REPO" --prerelease --latest=false \
+              --title "DroneSurvey feature fork, build $CODE (test build)" \
+              --notes "Test build $CODE of the DroneSurvey feature fork. Not the main app. Fork installs update from these; main installs ignore them."
+          fi
+          echo "Published fork build $CODE to $RELEASES_REPO"
