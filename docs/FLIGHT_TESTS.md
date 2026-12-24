@@ -76,3 +76,49 @@ Try it on the bench first (propellers off, drone on, simulator off), then in a h
 18. **Weak signal / low battery warnings** show up as you'd expect (don't push these on purpose).
 
 If anything fails, note the step number, what the screen showed, and the build number from Menu › About.
+
+## Pack 02 acceptance checks that need the drone (Mavic Air 2 first, then Mini 2)
+
+These are the parts of Astra's 23 acceptance tests that the emulator can't show (see [ACCEPTANCE.md](ACCEPTANCE.md)).
+Do them on the bench first: **propellers off**, drone on a table, RC-N1 plugged into the phone, DJI Fly installed. Do each
+on the **Mavic Air 2** first; repeat on the Mini 2 only after the Air 2 passes. Note the build number (Menu › About) with
+every result.
+
+B1. **Cutout and both rotations (U02):** on the S22+, rotate the phone both ways in landscape. Nothing you need (battery,
+    warnings, Land, Return home, Confirm landing, the hold bar) may sit under the camera hole or off the edge.
+B2. **Product name (Air 2):** the top bar says "DJI Mavic Air 2" (Mini 2: "DJI Mini 2"). If it says anything else, the
+    camera footprint uses the wrong lens width (Air 2: 84°, Mini 2: 83°).
+B3. **No commands before state (C01):** turn the drone on *after* opening the app. Until the numbers appear, the flight
+    buttons read "Waiting for drone state…" and can't be pressed. Note how long until they come alive.
+B4. **Telemetry without video (C02):** with the link up, cover the drone's camera or wait for video to start. The numbers
+    and the flight buttons follow the drone, not the picture. Note whether the screen says video is missing or just shows
+    black, and whether a banner says video is back before a picture appears.
+B5. **Gimbal angle reported (Air 2):** tilt with the remote's wheel. If the gimbal number follows the wheel, the Air 2
+    reports its pitch and the footprint/AR use it. If it stays put, note it (that's the Mini 2 firmware gap).
+B6. **Hold and the drone's answer (H02, H05):** in the DJI simulator (Menu › DJI simulator, props off), hold Take off.
+    The bar fires once; the panel waits for the drone's answer, then closes. If the drone ever refuses a command (for
+    example Land while it is already landing), the panel must show DJI's reason and send nothing again by itself. Don't
+    force a refusal on purpose.
+B7. **Link lost mid-hold (H03):** start holding Return home in the simulator and unplug the RC cable before the bar
+    fills. Nothing may be sent, then or after you replug.
+B8. **Old answers after a reconnect (C01, C03):** in the simulator, hold Land, and right as it fires unplug and replug the
+    cable. The screen must not show a stale "Land: sent" or old numbers as live after the replug; the buttons wait for
+    fresh state.
+B9. **DJI Fly switch on the bench (C04, C05):** steps 11-14 above, five round trips, propellers off. Count the reconnect
+    time each way. After 10 s the banner must give the Recents tip, and the numbers must show "—", never old values as
+    live. No command may be sent by a switch.
+B10. **Demo with the real drone connected (D01):** turn demo on, connect the drone, hold Take off in demo. The banner says
+    a real drone is connected; the real drone must not react at all (motors stay still, DJI Fly's log shows nothing).
+B11. **Long session and repeated rotate/background (P01, P02):** leave the app on the map in the simulator for 20 minutes,
+    panning fast now and then; then rotate and background it 10 times. Settings › Apps › DroneSurvey › Storage/memory, or
+    just watch for stutter, a hot phone or the video freezing. Note anything.
+
+Flight checks (only after B1-B11 pass, low, slow, close, in an open field):
+
+F1. Steps 7-10 above on the Air 2.
+F2. **Footprint (Air 2):** step 15.
+F3. **AR across north (A01):** hover facing a pin, then yaw slowly through north (heading 359 → 0). The pin must slide
+    smoothly, no jump.
+F4. **AR pin accuracy:** step 16.
+F5. **DJI Fly switch in a hover (C04):** step 14, three round trips at 10-15 m.
+F6. Repeat F1-F5 on the Mini 2.
