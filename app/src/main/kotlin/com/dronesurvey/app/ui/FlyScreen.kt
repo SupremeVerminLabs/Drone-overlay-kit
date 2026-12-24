@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -128,6 +128,7 @@ private fun FlyScreenBody(app: AppState) {
     val real by DjiDrone.telemetry.collectAsState()
     // feature fork
     val forkPrefs by app.fork.prefs.prefs.collectAsState()
+    val returnCheck by app.fork.returnCheck.collectAsState()
     val terrain by app.fork.terrain.collectAsState()
     val pilot by app.fork.pilot.collectAsState()
     val coverage by app.fork.coverage.collectAsState()
@@ -262,7 +263,10 @@ private fun FlyScreenBody(app: AppState) {
         if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
-    ) + staleWarnings + liveWarnings
+    ) + staleWarnings +
+        // feature fork (pack 03 I): ridge above the return height along the straight line home (terrain estimate only)
+        listOfNotNull(if (t.connected && t.flying && returnCheck?.state == com.dronesurvey.core.ReturnState.BELOW)
+            Warning("fork-return", Severity.CAUTION, com.dronesurvey.app.fork.RETURN_CAUTION) else null) + liveWarnings
     // most serious first; the order within a level stays as FlightSafety gives it
     val sorted = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
 
@@ -290,6 +294,7 @@ private fun FlyScreenBody(app: AppState) {
             sheet == Sheet.SCAN || sheet == Sheet.MODELS -> { app.scan.models.clearMessage(); sheet = Sheet.TOOLS }
             sheet == Sheet.CHECKLIST -> { app.fork.finishChecklist(false); sheet = Sheet.NONE }
             sheet == Sheet.MARK -> sheet = Sheet.TOOLS
+            sheet == Sheet.RETURN -> sheet = Sheet.NONE
             measuring && sheet == Sheet.NONE -> measuring = false
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
             sheet == Sheet.VOICE || sheet == Sheet.LOGS || sheet == Sheet.STICKS -> sheet = Sheet.TOOLS
@@ -427,6 +432,7 @@ private fun FlyScreenBody(app: AppState) {
                     top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp) + (if (forkPrefs.sun) 54.dp else 0.dp)).clipToBounds(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
+                    if (forkPrefs.returnCheck && returnCheck != null) com.dronesurvey.app.fork.ReturnBadge(returnCheck) { app.sticks.refreshFailSafe(); sheet = Sheet.RETURN }
                     if (forkPrefs.coverage && mapMain && coverage.isNotEmpty()) com.dronesurvey.app.fork.CoverageBadge(coverage.size)
                 }
             }
@@ -553,6 +559,7 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onChecklist = { checkTicks = emptySet(); sheet = Sheet.CHECKLIST },
                         onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS }, sticksOn = sticksView.on,
+                        onReturn = { app.sticks.refreshFailSafe(); sheet = Sheet.RETURN },
                         onScan = { app.scan.clearMessage(); sheet = Sheet.SCAN }, onModels = { app.scan.models.clearMessage(); sheet = Sheet.MODELS }, scanning = scanSession != null)
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
@@ -578,6 +585,7 @@ private fun FlyScreenBody(app: AppState) {
                         com.dronesurvey.app.fork.DeletePanel(panel, l, onDelete = { app.fork.delete(l.id); chosenLog = null; sheet = Sheet.LOGS }, onCancel = { sheet = Sheet.LOGS })
                     } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
+                    Sheet.RETURN -> com.dronesurvey.app.fork.ReturnPanel(panel, returnCheck) { sheet = Sheet.NONE }
                     Sheet.MARK -> {
                         val camPos = footprint?.center
                         val dronePos = t.position?.takeIf { t.connected }

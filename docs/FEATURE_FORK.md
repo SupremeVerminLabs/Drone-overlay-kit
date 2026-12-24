@@ -135,7 +135,13 @@ Later frames built (Dec 24):
   the path is split there, the drone holds at the last real point and the screen says no data. It won't open while a flight
   is live or being recorded, and it closes by itself if a flight starts.
 
-Not yet: the other later frames (I, L, M, O to Q), the bright-sun map colours for coverage, and "partial log" marking after
+- I: Tools › Terrain to home (and a "Return ·" badge in flight): bare-earth ground under the straight line from home to the
+  drone against one height, the drone's return-home setting (read from it, never written) or its own height if higher.
+  Under 15 m spare says Close; ground above it says Ridge above and puts a caution in the warning banner ("Return height
+  may be below the ridge. Terrain estimate only."). It can't predict the real return path; nothing is sent. Unknown when
+  the drone doesn't report its return height or lidar has no heights there.
+
+Not yet: the other later frames (L, M, O to Q), the bright-sun map colours for coverage, and "partial log" marking after
 a failed write.
 
 ## In-app updates in the fork

@@ -91,7 +91,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
     onMark: () -> Unit = {}, onMeasure: () -> Unit = {}, onChecklist: () -> Unit = {},
     /** Automated sticks (opens its own panel); null hides the cell. */
     onSticks: (() -> Unit)? = null, sticksOn: Boolean = false,
-    onScan: () -> Unit = {}, onModels: () -> Unit = {}, scanning: Boolean = false) {
+    onScan: () -> Unit = {}, onModels: () -> Unit = {}, scanning: Boolean = false,
+    /** Pack 03 I: open the terrain-to-home sketch. */
+    onReturn: () -> Unit = {}) {
     val pal = LocalPalette.current
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
         Pair2({ ToolCell(ForkIcons.Scan, if (scanning) "Scan an area · running" else "Scan an area", it.testTag("tool-scan"), onClick = onScan) },
@@ -117,6 +119,10 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         if (onSticks != null) Pair2({ ToolCell(ForkIcons.Sun, "Sun times", it.testTag("tool-sun"), p.sun) { onChange(p.copy(sun = !p.sun)) } },
             { ToolCell(DsIcons.Drone, if (sticksOn) "Auto sticks · ON" else "Auto sticks", it.testTag("tool-sticks"), onClick = onSticks) })
         else Pair2({ ToolCell(ForkIcons.Sun, "Sun times", it.testTag("tool-sun"), p.sun) { onChange(p.copy(sun = !p.sun)) } }, null)
+        Gap(6.dp)
+        // later frame I: ground along the line home against the return height (read only)
+        Pair2({ ToolCell(DsIcons.Home, "Return check", it.testTag("tool-return-check"), p.returnCheck) { onChange(p.copy(returnCheck = !p.returnCheck)) } },
+            { ToolCell(DsIcons.Home, "Terrain to home", it.testTag("tool-return"), onClick = onReturn) })
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)

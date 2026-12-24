@@ -94,5 +94,15 @@ class ForkSunReplayTest {
         compose.onNodeWithContentDescription("Exit replay").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         compose.onNodeWithTag("replay-screen").assertDoesNotExist()
+
+        // I: Terrain to home opens and, with no drone, says when it will show (nothing is sent)
+        openTools()
+        compose.onNodeWithTag("tool-return").performScrollTo().performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        compose.onNodeWithTag("return-panel").assertExists()
+        compose.onNodeWithText("Illustrative straight line only", substring = true).assertExists()
+        shot("i1_return_empty")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
     }
 }
