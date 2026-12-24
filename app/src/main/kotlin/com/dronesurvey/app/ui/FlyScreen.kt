@@ -168,10 +168,13 @@ private fun FlyScreenBody(app: AppState) {
     // AR pins are placed relative to the take-off ground, so the AR view keeps height above take-off
     val pose = t.cameraPose()
     val groundPose = t.heightM?.let { h -> t.cameraPose(com.dronesurvey.core.GroundHeight.groundOffsetM(h, settings.map.takeoffAboveGroundM, homeGround, groundBelow)) }
-    val footprint = groundPose?.let { FootprintCalc.compute(it, fov) }
+    // no footprint while the gimbal's tilt is unknown: guessing level would draw the biggest possible area
+    val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null }?.let { FootprintCalc.compute(it, fov) }
     // a wedge always shows which way the camera faces, even on the ground or looking at the horizon where no footprint exists
+    // the direction cone reaches as far as the camera usefully sees from this height (25-150 m), not a fixed 150 m
+    val coneLengthM = groundPose?.let { FootprintCalc.usefulRangeM(it.heightM).coerceIn(25.0, 150.0) } ?: 150.0
     val viewCone = t.position?.takeIf { it.valid }?.let { pos ->
-        (t.gimbalYawDeg ?: t.aircraftYawDeg)?.let { yaw -> com.dronesurvey.core.ViewCone.wedge(pos, yaw, fov.hDeg) } } ?: emptyList()
+        (t.gimbalYawDeg ?: t.aircraftYawDeg)?.let { yaw -> com.dronesurvey.core.ViewCone.wedge(pos, yaw, fov.hDeg, coneLengthM) } } ?: emptyList()
 
     // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
     var lastKnownWarnings by remember { mutableStateOf<List<Warning>>(emptyList()) }
