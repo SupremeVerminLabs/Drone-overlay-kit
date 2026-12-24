@@ -50,6 +50,9 @@ import com.dronesurvey.core.StickMove
 import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.TestMoves
 
+/** How to take the sticks back if they don't respond (research spec finding 3 and S10). */
+const val ESCAPE = "If the sticks don't respond, flip the remote's mode switch to Sport and straight back to Normal, then fly."
+
 /** Demo-only buttons for trying the fallbacks with no drone. */
 data class DemoStickControls(
     val weak: Boolean, val lost: Boolean,
@@ -144,7 +147,7 @@ private fun stateLine(s: State, v: AutoSticksView): Pair<String, String?> = when
 fun SticksPanel(
     modifier: Modifier, v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
     onTurnOn: () -> Unit, onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStart: (StickMove) -> String?,
-    onStop: () -> Unit, onClearLock: () -> Unit, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
+    onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -155,7 +158,9 @@ fun SticksPanel(
             Text("• It never arms, takes off or moves without your press, and only while the drone is already flying.\n" +
                 "• Every move waits 5 seconds first, showing where it will push the sticks. Tap STOP any time; touching the sticks or pressing pause also stops it.\n" +
                 "• If the remote's link is weak, it stops sending (the drone hovers); weak for 5 seconds locks it until you clear it and arm again.\n" +
-                "• If the signal is lost completely, the app can't reach the drone; the drone's own signal-loss setting (below, once on) decides.",
+                "• If the signal is lost completely, the app can't reach the drone; the drone's own signal-loss setting (below, once on) decides.\n" +
+                "• Close DJI Fly fully first, so only this app is in charge.\n" +
+                "• $ESCAPE Practise that flip before the first automated move.",
                 color = p.secondary, fontSize = 12.sp)
             Gap(8.dp)
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -168,7 +173,7 @@ fun SticksPanel(
 private fun SticksPanelOn(
     v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
     onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStart: (StickMove) -> String?,
-    onStop: () -> Unit, onClearLock: () -> Unit, onSetFailSafe: (FailSafe) -> Unit,
+    onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
 ) {
     val p = LocalPalette.current
     val s = v.state
@@ -185,12 +190,19 @@ private fun SticksPanelOn(
                 if (v.message != null && v.message != note) Text(v.message, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
+        if (v.escapeHint || locked) {
+            Gap(6.dp)
+            Text(ESCAPE, color = if (v.escapeHint) p.danger else p.secondary, fontSize = if (v.escapeHint) 14.sp else 12.sp, fontWeight = FontWeight.Bold)
+        }
         Gap(8.dp)
 
         // the main action for this state
         when {
             v.active -> BigStop(onStop, Modifier.fillMaxWidth())
-            locked -> LocalHold("Hold to clear the lockout · 1 s", "clear") { onClearLock(); null }
+            locked -> {
+                if ((s as State.Locked).landFirst) Text("Land, then take off by hand before this can be cleared.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                LocalHold("Hold to clear the lockout · 1 s", listOf("clear", s.landFirst), enabled = !s.landFirst) { onClearLock() }
+            }
             s is State.Disarmed -> {
                 if (v.armBlock != null) Text(v.armBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 LocalHold("Hold to arm · 1 s", listOf("arm", v.armBlock == null), enabled = v.armBlock == null) { onArm() }
@@ -231,6 +243,10 @@ private fun SticksPanelOn(
         }
         Gap(4.dp)
         Text(if (v.failSafe == FailSafe.UNKNOWN && chosenFs == null) FailSafe.UNKNOWN.explain else pick.explain, color = p.secondary, fontSize = 12.sp)
+        if (pick == FailSafe.RETURN_HOME) v.returnHeightM?.let { h ->
+            Text("Return height: ${com.dronesurvey.core.Units.ft(h.toDouble())} above takeoff. Trees upslope of takeoff can be taller than that.",
+                color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
         val fs = chosenFs
         if (fs != null && fs != v.failSafe) {
             Gap(6.dp)
@@ -266,7 +282,7 @@ private fun SticksPanelOn(
 fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
     val s = v.state
-    if (!v.active && s !is State.Locked) return
+    if (!v.active && s !is State.Locked && !v.escapeHint) return
     Column(modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.96f))
         .border(2.dp, if (s is State.Locked || s is State.Holding) p.danger else p.caution, RoundedCornerShape(12.dp))
         .padding(10.dp).testTag("sticks-overlay"), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -276,6 +292,7 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 Column(Modifier.weight(1f, fill = false)) {
                     Text("Automated sticks locked", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Text(s.reason, color = p.secondary, fontSize = 12.sp)
+                    Text(ESCAPE, color = if (v.escapeHint) p.danger else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
             }
@@ -289,6 +306,7 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
             is State.Holding -> Text("Weak link: hovering (${v.weakForSec ?: 0} of ${AutoStickGuard.WEAK_LINK_MS / 1000} s)", color = p.danger, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             else -> {}
         }
+        if (v.escapeHint) Text(ESCAPE, color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Gap(6.dp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             StickPair("Next move", v.preview?.asSticks() ?: StickPositions.CENTRE, p.caution)

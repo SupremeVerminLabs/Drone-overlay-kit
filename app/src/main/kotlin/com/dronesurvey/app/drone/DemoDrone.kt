@@ -62,6 +62,8 @@ class DemoDrone(center: LatLon) : DroneSource {
 
     private val _pilot = MutableStateFlow(PilotInput(sticks = StickPositions.CENTRE))
     private val _failSafe = MutableStateFlow(FailSafe.RETURN_HOME)
+    @Volatile private var failSafeReadAt: Long? = null
+    private val _returnHeight = MutableStateFlow<Int?>(DemoSim.RTH_HEIGHT_M.toInt())
 
     /** Demo-only test controls: a weak or lost link, and the pilot nudging the sticks. */
     fun demoWeakLink(on: Boolean) = publish { sim.linkPct = if (on) 20 else 90 }
@@ -76,10 +78,12 @@ class DemoDrone(center: LatLon) : DroneSource {
     override val sticks: StickLink = object : StickLink {
         override val pilot: StateFlow<PilotInput> = _pilot
         override val failSafe: StateFlow<FailSafe> = _failSafe
-        override fun refreshFailSafe() { _failSafe.value = synchronized(lock) { sim.failSafe } }
+        override val failSafeReadAtMs: Long? get() = failSafeReadAt
+        override val returnHeightM: StateFlow<Int?> = _returnHeight
+        override fun refreshFailSafe() { _failSafe.value = synchronized(lock) { sim.failSafe }; failSafeReadAt = android.os.SystemClock.elapsedRealtime() }
         override fun setFailSafe(value: FailSafe, done: Done) {
             if (value == FailSafe.UNKNOWN) { done("Pick hover, land or return home."); return }
-            publish { sim.failSafe = value }; _failSafe.value = value; done(null)
+            publish { sim.failSafe = value }; refreshFailSafe(); done(null)
         }
         override fun armed(on: Boolean) { if (on) publish { sim.holdHere() } }
         override fun setVirtualSticks(on: Boolean, done: Done) { var e: String? = null; publish { e = sim.setVirtualSticks(on) }; done(e) }
