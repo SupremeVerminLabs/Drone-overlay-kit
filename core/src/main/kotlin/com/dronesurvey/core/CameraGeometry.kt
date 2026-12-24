@@ -143,3 +143,14 @@ object ArProjection {
         return ScreenPoint((xn + 1) / 2, (1 - yn) / 2, dist, inView)
     }
 }
+
+/** A flat wedge on the map showing which way the camera faces, for when no ground footprint can be drawn (on the ground, or looking at the horizon). */
+object ViewCone {
+    /** Closed outline: the drone, then an arc [lengthM] out spanning [hfovDeg] around [yawDeg]. */
+    fun wedge(origin: LatLon, yawDeg: Double, hfovDeg: Double, lengthM: Double = 150.0, steps: Int = 8): List<LatLon> {
+        if (!origin.valid || !yawDeg.isFinite() || hfovDeg <= 0.0 || lengthM <= 0.0) return emptyList()
+        val half = hfovDeg.coerceAtMost(170.0) / 2
+        val arc = (0..steps).map { i -> Geo.destination(origin, Geo.norm360(yawDeg - half + 2 * half * i / steps), lengthM) }
+        return listOf(origin) + arc + origin
+    }
+}
