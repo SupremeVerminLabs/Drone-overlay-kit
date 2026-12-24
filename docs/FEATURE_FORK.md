@@ -126,8 +126,17 @@ Later frames built (Dec 24):
   all six ticked or Skip today closes it for the day, and a skip is saved as skipped. Take off still needs its own hold.
   Tools › Open checklist shows it any time.
 
-Not yet: the other later frames (I, L to Q, S), the bright-sun map colours for coverage, and "partial log" marking after a
-failed write.
+- N: Tools › Sun times: a banner with sunrise, the evening golden hour (an estimate, sun below 6 degrees on a flat horizon)
+  and sunset for the picked pin, else home, else the drone, else the phone, in the phone's time zone and clock style; the map
+  shows a dashed yellow line toward the sun with its true bearing ("238° SW"). NOAA's sun equations; a ridge can shade a
+  portal sooner, and the banner says so.
+- S: Flight logs › Replay: plays a saved flight back on its own screen (lavender, "REPLAY / Saved flight", Exit replay).
+  The scrubber moves the drone and the numbers along the log; holes longer than 15 s (lost link, no GPS) are shown as gaps:
+  the path is split there, the drone holds at the last real point and the screen says no data. It won't open while a flight
+  is live or being recorded, and it closes by itself if a flight starts.
+
+Not yet: the other later frames (I, L, M, O to Q), the bright-sun map colours for coverage, and "partial log" marking after
+a failed write.
 
 ## In-app updates in the fork
 

@@ -26,6 +26,8 @@ import org.junit.runner.RunWith
 class ForkToolsTest {
     private val setup = object : ExternalResource() {
         override fun before() {
+            // one AppState lives for the whole test process; drop it so this test's saved settings are read fresh
+            Ds.resetApp()
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("json",
                 """{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","lidar":{},"footprint":true,"track":true,"kml":true,"follow":true}}""").commit()

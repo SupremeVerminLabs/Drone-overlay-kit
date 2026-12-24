@@ -112,10 +112,11 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } },
             { ToolCell(ForkIcons.Checklist, "Open checklist", it, onClick = onChecklist) })
-        if (onSticks != null) {
-            Gap(6.dp)
-            Pair2({ ToolCell(DsIcons.Drone, if (sticksOn) "Auto sticks · ON" else "Auto sticks", it.testTag("tool-sticks"), onClick = onSticks) }, null)
-        }
+        Gap(6.dp)
+        // later frame N: sun times banner and the sun's direction on the map
+        if (onSticks != null) Pair2({ ToolCell(ForkIcons.Sun, "Sun times", it.testTag("tool-sun"), p.sun) { onChange(p.copy(sun = !p.sun)) } },
+            { ToolCell(DsIcons.Drone, if (sticksOn) "Auto sticks · ON" else "Auto sticks", it.testTag("tool-sticks"), onClick = onSticks) })
+        else Pair2({ ToolCell(ForkIcons.Sun, "Sun times", it.testTag("tool-sun"), p.sun) { onChange(p.copy(sun = !p.sun)) } }, null)
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
@@ -155,7 +156,9 @@ private fun length(sec: Int) = if (sec >= 60) String.format(Locale.US, "%dm %02d
 
 /** Saved flights (pack 03 frames B01 / B02). Export and Delete open their own panels (B03, B04). */
 @Composable
-fun LogsPanel(modifier: Modifier, logs: List<LogSummary>, recording: Boolean, message: String?, onExport: (LogSummary) -> Unit, onDelete: (LogSummary) -> Unit, onClose: () -> Unit) {
+fun LogsPanel(modifier: Modifier, logs: List<LogSummary>, recording: Boolean, message: String?, onExport: (LogSummary) -> Unit, onDelete: (LogSummary) -> Unit, onClose: () -> Unit,
+    /** Pack 03 S: play the flight back (the app refuses while a flight is live). */
+    onReplay: (LogSummary) -> Unit = {}) {
     val pal = LocalPalette.current
     CenterPanel("Flight logs", onClose, modifier.testTag("logs-panel"), tag = if (recording) "● Recording this flight" else null) {
         if (message != null) { Text(message, color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
@@ -176,6 +179,7 @@ fun LogsPanel(modifier: Modifier, logs: List<LogSummary>, recording: Boolean, me
                     Text(listOfNotNull(l.maxHeightM?.let { "Max height " + Units.ft(it) }, l.maxHomeDistM?.let { "Max range " + Units.distance(it) }).joinToString(" · "),
                         color = pal.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                ActionButton("Replay", Modifier.width(78.dp).testTag("replay-${l.id}")) { onReplay(l) }
                 ActionButton("Export", Modifier.width(78.dp)) { onExport(l) }
                 ActionButton("Delete", Modifier.width(78.dp)) { onDelete(l) }
             }
