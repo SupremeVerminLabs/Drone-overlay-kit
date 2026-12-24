@@ -29,6 +29,7 @@ class AppState(private val context: Context) {
     val settings = SettingsStore(context)
     val elevation = Elevation(context)
     val kml = KmlLibrary(context, elevation)
+    val updater = com.dronesurvey.app.update.Updater(context)
     private var demo: DemoDrone? = null
 
     private val _source = MutableStateFlow<DroneSource>(DjiDrone)
