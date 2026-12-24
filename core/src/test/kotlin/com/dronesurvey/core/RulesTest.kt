@@ -8,7 +8,7 @@ import org.junit.Test
 
 class RulesTest {
     private val home = LatLon(38.9071, -120.8388)
-    private val ground = Telemetry(connected = true, model = DroneModel.MINI_2, position = home, heightM = 0.0, home = home, homeSet = true,
+    private val ground = Telemetry(connected = true, stateFresh = true, model = DroneModel.MINI_2, position = home, heightM = 0.0, home = home, homeSet = true,
         batteryPct = 90, gpsLevel = 5)
 
     @Test fun takeoffNeedsBatteryAndGround() {
