@@ -137,6 +137,8 @@ object FlyZones {
     const val RELOAD_DISTANCE_M = 5_000.0
     /** And at least this often while connected, so new temporary restrictions show. */
     const val RELOAD_EVERY_MS = 10 * 60_000L
+    /** After a failed read (DJI's database still loading, no signal), try again this soon. */
+    const val RETRY_AFTER_ERROR_MS = 60_000L
 
     /** A message DJI has stopped repeating for this long no longer stands: serious ones repeat every second or two. */
     fun noticeLifetimeMs(kind: NoticeKind): Long = when (kind) { NoticeKind.SERIOUS -> 15_000L; else -> 60_000L }
@@ -150,6 +152,7 @@ object FlyZones {
     fun needsReload(v: FlyZoneView, at: LatLon?, nowMs: Long): Boolean {
         if (!v.supported || v.loading || at == null || !at.valid) return false
         val last = v.loadedAt ?: return true
+        if (v.error != null && nowMs - v.loadedMs > RETRY_AFTER_ERROR_MS) return true
         return Geo.distanceM(last, at) > RELOAD_DISTANCE_M || nowMs - v.loadedMs > RELOAD_EVERY_MS
     }
 

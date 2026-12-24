@@ -14,6 +14,8 @@ data class MapSettings(
     val showTrack: Boolean = true,
     val showKml: Boolean = true,
     val follow: Boolean = true,
+    /** DJI fly zones on the map. */
+    val showZones: Boolean = true,
 )
 
 data class AppSettings(
@@ -47,7 +49,7 @@ class SettingsStore(context: Context) {
             map = MapSettings(
                 baseId = m.optString("base", "base:topo").takeIf { MapLayers.byId(it) != null } ?: "base:topo",
                 lidarOn = lidar, showFootprint = m.optBoolean("footprint", true), showTrack = m.optBoolean("track", true),
-                showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true),
+                showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true), showZones = m.optBoolean("zones", true),
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
@@ -57,6 +59,6 @@ class SettingsStore(context: Context) {
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
-            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow))
+            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun)
 }
