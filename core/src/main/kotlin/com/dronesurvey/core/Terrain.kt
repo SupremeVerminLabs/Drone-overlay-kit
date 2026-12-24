@@ -29,9 +29,9 @@ object Terrain {
     /** Points along the line from [a] to [b], ends included, about every [stepM] metres (at least [minPoints], at most [maxPoints]). */
     fun samples(a: LatLon, b: LatLon, stepM: Double = 25.0, minPoints: Int = 8, maxPoints: Int = 40): List<Pair<Double, LatLon>> {
         val d = Geo.distanceM(a, b)
-        val n = (d / stepM).toInt().coerceIn(minPoints - 1, maxPoints - 1)
+        val n = kotlin.math.ceil(d / stepM - 1e-6).toInt().coerceIn(minPoints - 1, maxPoints - 1)
         val (e, nn) = Geo.toEastNorth(a, b)
-        return (0..n).map { i -> val f = i.toDouble() / n; f to Geo.fromEastNorth(a, e * f, nn * f) }
+        return (0..n).map { i -> val f = i.toDouble() / n; f to if (i == n) b else Geo.fromEastNorth(a, e * f, nn * f) }
     }
 
     /**
