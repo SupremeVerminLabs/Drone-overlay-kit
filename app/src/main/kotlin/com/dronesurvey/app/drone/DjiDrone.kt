@@ -21,6 +21,7 @@ import com.dronesurvey.core.Handoff
 import com.dronesurvey.core.LinkState
 import com.dronesurvey.core.RemoteWatch
 import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.SurveyRecords
 import com.dronesurvey.core.Telemetry
 import dji.common.camera.SettingsDefinitions
 import dji.common.error.DJIError
@@ -38,10 +39,13 @@ import dji.sdk.base.BaseComponent
 import dji.sdk.base.BaseProduct
 import dji.sdk.camera.Camera
 import dji.sdk.flightcontroller.FlightController
+import dji.sdk.media.MediaFile
 import dji.sdk.products.Aircraft
 import dji.sdk.sdkmanager.DJISDKInitEvent
 import dji.sdk.sdkmanager.DJISDKManager
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,6 +68,8 @@ object DjiDrone : DroneSource {
     private val _status = MutableStateFlow("Starting…")
     override val status: StateFlow<String> = _status
     override val hasLiveVideo: Boolean get() = _telemetry.value.connected
+    private val _mediaFiles = MutableSharedFlow<DroneMediaFile>(extraBufferCapacity = 32)
+    override val mediaFiles: SharedFlow<DroneMediaFile> = _mediaFiles
 
     @Volatile private var started = false
     @Volatile private var registered = false
@@ -373,6 +379,13 @@ object DjiDrone : DroneSource {
             }
             if (s == session.get()) cam?.onFlatMode(st.flatMode?.name)
         }
+        // the drone's own name for each new photo or video file, for the survey log. Only listens; sends nothing to the drone.
+        // Nothing else in the app sets this callback.
+        runCatching {
+            ac.camera?.setMediaFileCallback(MediaFile.Callback { f ->
+                if (f != null && s == session.get()) _mediaFiles.tryEmit(DroneMediaFile(f.fileName ?: "", f.index, SurveyRecords.fileKind(f.mediaType?.name)))
+            })
+        }.onFailure { Log.w(TAG, "media file callback", it) }
     }
 
     private fun gpsLevel(l: GPSSignalLevel?): Int? = when (l) {
@@ -405,6 +418,8 @@ object DjiDrone : DroneSource {
                 home = home,
                 homeSet = s.isHomeLocationSet,
                 aircraftYawDeg = yaw,
+                aircraftPitchDeg = s.attitude?.pitch?.takeIf { a -> a.isFinite() },
+                aircraftRollDeg = s.attitude?.roll?.takeIf { a -> a.isFinite() },
                 velN = s.velocityX.toDouble(), velE = s.velocityY.toDouble(), velD = s.velocityZ.toDouble(),
                 flying = s.isFlying,
                 motorsOn = s.areMotorsOn(),
@@ -413,6 +428,7 @@ object DjiDrone : DroneSource {
                 batteryLow = s.isLowerThanBatteryWarningThreshold,
                 batteryCritical = s.isLowerThanSeriousBatteryWarningThreshold,
                 gimbalPitchDeg = pitch,
+                gimbalPitchReported = g.reported && g.pitch != null,
                 gimbalYawDeg = yaw?.let { y -> y + relYaw },
                 flightMode = s.flightModeString,
                 goingHome = s.isGoingHome,

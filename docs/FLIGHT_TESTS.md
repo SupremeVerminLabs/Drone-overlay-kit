@@ -157,3 +157,22 @@ K10. **Digital zoom:** in 4K video pick 2x (4x is greyed), in 2.7K up to 3x on t
     dimmed 4x in 4K: a line explains why and nothing is sent. Switch photo/video: zoom reads "—" until the camera reports it.
 K9. **While recording:** start a recording; mode, resolution and format rows say "Stop recording to change this"; EV still
     changes.
+
+## Survey log (bench, propellers OFF, then one short hover; Mavic Air 2 first, then Mini 2)
+
+Every photo, and every video start and stop, taken with this app's shutter gets a record on the phone (Menu › Survey log):
+time, drone position and heights, camera heading and tilt, where the middle of the picture meets the ground, GPS, and the
+drone's file name. Nothing below has run on a real drone yet.
+
+S1. **File names (bench):** take one photo. Within a second or two the newest row in Survey log should show the drone's file
+    name (DJI_xxxx.JPG). Compare it with the file on the card. With JPEG + RAW both names should show on the one row.
+S2. **Video (bench):** start a recording, stop it after 5 s. Two rows (Video start, Video stop), both with the same .MP4 / .MOV
+    name as the card.
+S3. **Timed shot:** Timed shot 5 s, run it for three shots. Each shot should get its own row (the second and later marked
+    timed_shot_series in the export), each with its own file name.
+S4. **Heading and tilt (hover at 20-30 m):** point the camera north and straight down (-90), take a photo; then east at -45,
+    take a photo. The line that pops up and the log rows should say heading about 000 and 090, tilt -90 and -45. On the Mini 2
+    note whether the export says gimbal_pitch_source "reported" or "commanded".
+S5. **Ground point:** export KML and open it in Google Earth. The -45° photo's ground_center_lat/lon should be about as far
+    from the drone as it is high, in the camera's direction; check it against the picture.
+S6. **Exports:** share CSV, KML and GeoJSON to Drive or e-mail; each opens (spreadsheet, Google Earth, geojson.io).

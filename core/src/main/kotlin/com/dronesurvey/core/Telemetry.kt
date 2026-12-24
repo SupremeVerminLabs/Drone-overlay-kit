@@ -20,6 +20,9 @@ data class Telemetry(
     val home: LatLon? = null,
     val homeSet: Boolean = false,
     val aircraftYawDeg: Double? = null,
+    /** Aircraft nose up (+) or down (-) and roll (right wing down +), degrees, from the flight controller's attitude. */
+    val aircraftPitchDeg: Double? = null,
+    val aircraftRollDeg: Double? = null,
     /** Velocity north, east, down in m/s (DJI's X, Y, Z). */
     val velN: Double = 0.0, val velE: Double = 0.0, val velD: Double = 0.0,
     val flying: Boolean = false,
@@ -31,6 +34,11 @@ data class Telemetry(
     val batteryLow: Boolean = false,
     val batteryCritical: Boolean = false,
     val gimbalPitchDeg: Double? = null,
+    /**
+     * True when [gimbalPitchDeg] is an angle the gimbal itself reported. False when it is the last tilt the app asked for
+     * (the Mini 2 may never report one) or unknown.
+     */
+    val gimbalPitchReported: Boolean = false,
     /** Gimbal compass direction; on these drones it follows the aircraft. */
     val gimbalYawDeg: Double? = null,
     /** Remote-to-drone and drone-to-remote link quality, 0 to 100. */
@@ -73,7 +81,7 @@ class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0
         return Telemetry(
             connected = true, stateFresh = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = heightM, home = center, homeSet = true,
             aircraftYawDeg = heading, velN = speed * cos(Geo.rad(heading)), velE = speed * sin(Geo.rad(heading)), flying = true, motorsOn = true,
-            gpsLevel = 5, satellites = 18, batteryPct = (95 - (tSec / 30).toInt()).coerceAtLeast(35), gimbalPitchDeg = gimbalPitchDeg,
+            gpsLevel = 5, satellites = 18, batteryPct = (95 - (tSec / 30).toInt()).coerceAtLeast(35), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true,
             gimbalYawDeg = heading, uplinkPct = 90, downlinkPct = 85, flightMode = "Demo", cameraMode = mode,
             flightTimeSec = tSec.toInt(), timestampMs = (tSec * 1000).toLong(),
         )

@@ -87,7 +87,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -130,6 +130,8 @@ private fun FlyScreenBody(app: AppState) {
     val histogram by source.histogram.collectAsState()
     val phoneFix by app.phoneGps.fix.collectAsState()
     val zv by app.flyZones.collectAsState()
+    val surveyRecords by app.survey.records.collectAsState()
+    var surveyBusy by remember { mutableStateOf(false) }
     val ackedZones by app.acknowledgedZoneNotices.collectAsState()
     // the zone whose unlock statement is open, and how that unlock went
     var unlockZone by remember { mutableStateOf<FlyZone?>(null) }
@@ -155,6 +157,11 @@ private fun FlyScreenBody(app: AppState) {
     val scope = rememberCoroutineScope()
 
     val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
+    // a capture that went through is logged (survey log), with a short line of where the camera pointed
+    val logCapture: (com.dronesurvey.core.CaptureKind) -> Unit = { kind ->
+        val r = app.recordCapture(kind)
+        Toast.makeText(ctx, com.dronesurvey.core.SurveyRecords.shortLine(r), Toast.LENGTH_SHORT).show()
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
 
@@ -178,6 +185,8 @@ private fun FlyScreenBody(app: AppState) {
     val groundPose = t.heightM?.let { h -> t.cameraPose(com.dronesurvey.core.GroundHeight.groundOffsetM(h, settings.map.takeoffAboveGroundM, homeGround, groundBelow)) }
     // no footprint while the gimbal's tilt is unknown: guessing level would draw the biggest possible area
     val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
+    // the survey log works out each capture's ground point with these same ground values
+    SideEffect { app.survey.ground = com.dronesurvey.core.SurveyGround(settings.map.takeoffAboveGroundM, homeGround, groundBelow) }
     // a wedge always shows which way the camera faces, even on the ground or looking at the horizon where no footprint exists
     // the direction cone reaches as far as the camera usefully sees from this height (25-150 m), not a fixed 150 m
     val coneLengthM = groundPose?.let { FootprintCalc.usefulRangeM(it.heightM).coerceIn(25.0, 150.0) } ?: 150.0
@@ -341,8 +350,12 @@ private fun FlyScreenBody(app: AppState) {
                         when {
                             // a Timed shot series runs until the shutter is pressed again
                             photo && t.shootingTimed -> source.stopShootPhoto(toast)
-                            photo -> source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
-                            else -> source.setRecording(!t.recording, toast)
+                            photo -> source.shootPhoto { e ->
+                                if (e != null) toast(e) else { logCapture(com.dronesurvey.core.CaptureKind.PHOTO); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
+                            }
+                            else -> { val start = !t.recording; source.setRecording(start) { e ->
+                                if (e != null) toast(e) else logCapture(if (start) com.dronesurvey.core.CaptureKind.VIDEO_START else com.dronesurvey.core.CaptureKind.VIDEO_STOP)
+                            } }
                         }
                     }
                     // the zoom and what the camera is set to ("2x" over "4K 30"); a tap opens the camera settings, as in DJI Fly
@@ -497,7 +510,20 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
-                        onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText)
+                        onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,
+                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.size)
+                    Sheet.SURVEY -> SurveyPanel(panel, surveyRecords, surveyBusy, onClose = { sheet = Sheet.NONE }, onExport = { f ->
+                        surveyBusy = true
+                        scope.launch {
+                            runCatching { app.survey.export(f) }
+                                .onSuccess { file ->
+                                    com.dronesurvey.app.MainActivity.ownScreenOpen = true
+                                    runCatching { ctx.startActivity(app.survey.shareIntent(file, f)) }.onFailure { com.dronesurvey.app.MainActivity.ownScreenOpen = false; toast("Couldn't open sharing: ${it.message}") }
+                                }
+                                .onFailure { toast("Couldn't write the ${f.label} file: ${it.message}") }
+                            surveyBusy = false
+                        }
+                    })
                     Sheet.ZONES -> FlyZonesPanel(panel, zv, t.position ?: t.home ?: zv.loadedAt, t.connected,
                         onUnlock = { z -> unlockError = null; unlockBusy = false; unlockZone = z },
                         onSignIn = {
