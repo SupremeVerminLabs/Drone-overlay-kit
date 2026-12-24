@@ -219,6 +219,7 @@ private fun FlyScreenBody(app: AppState) {
 
         // ---- everything drawn over the views keeps clear of the camera cutout ----
         BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f).windowInsetsPadding(WindowInsets.displayCutout)) {
+            val screenH = maxHeight
             val banner = sorted.firstOrNull()
             val railTop = STATUS_H + (if (banner != null) BANNER_H else 0.dp) + EDGE
             val centreBottom = STRIP_H + EDGE + 6.dp
@@ -298,7 +299,7 @@ private fun FlyScreenBody(app: AppState) {
             val centre = Modifier.padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 1.dp, bottom = centreBottom)
             Box(centre.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
-                if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = maxHeight)) { showAllWarnings = false }
+                if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)

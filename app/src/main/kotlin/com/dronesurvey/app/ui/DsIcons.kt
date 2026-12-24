@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * The 30 stroke icons from Astra pack 01 (icons/*.svg, 24 x 24, 2.2 stroke, round caps), as Compose vectors.
+ * The 30 stroke icons from Astra pack 01 (its icons folder, 24 x 24, 2.2 stroke, round caps), as Compose vectors.
  * White strokes; tint them where they are drawn.
  */
 object DsIcons {
