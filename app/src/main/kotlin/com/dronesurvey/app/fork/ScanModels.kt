@@ -28,15 +28,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dronesurvey.app.ui.BtnStyle
 import com.dronesurvey.app.ui.CenterPanel
-import com.dronesurvey.app.ui.DsButton
 import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.LocalPalette
@@ -61,8 +61,11 @@ import java.util.Locale
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
-/** One imported 3D result. [file] is the .ply, .las or .obj to open; its textures sit beside it. */
-data class ModelEntry(val id: String, val name: String, val file: File, val sizeBytes: Long, val importedMs: Long, val kind: String)
+/**
+ * One imported 3D result. [file] is the .ply, .las or .obj to open; its textures sit beside it. [cloud] is true for a
+ * point cloud (LAS, or a PLY without faces), false for a mesh; it only picks the library row's icon.
+ */
+data class ModelEntry(val id: String, val name: String, val file: File, val sizeBytes: Long, val importedMs: Long, val kind: String, val cloud: Boolean = false)
 
 /**
  * 3D results the pilot brings back from WebODM or Meshroom, kept in the app's private storage under
@@ -138,6 +141,7 @@ class ScanModels(private val context: Context, private val scope: CoroutineScope
             val size = dest.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             val kind = main.extension.uppercase(Locale.US)
             val meta = JSONObject().put("name", stem).put("file", mainRel).put("size", size).put("imported", System.currentTimeMillis()).put("kind", kind)
+                .put("cloud", isCloud(main))
             File(dest, META).writeText(meta.toString())
             _models.value = scan()
             _message.value = "Imported $stem$note"
@@ -156,7 +160,7 @@ class ScanModels(private val context: Context, private val scope: CoroutineScope
     private fun refuse(ext: String) {
         when (ext) {
             "laz" -> throw ImportProblem(Model3dReader.LAZ_MESSAGE)
-            "glb", "gltf" -> throw ImportProblem("glTF/GLB isn't supported yet: download the OBJ zip (Textured model) or the point cloud as PLY instead.")
+            "glb", "gltf" -> throw ImportProblem(Model3dReader.GLTF_MESSAGE)
         }
     }
 
@@ -251,12 +255,36 @@ class ScanModels(private val context: Context, private val scope: CoroutineScope
                 val j = JSONObject(File(d, META).readText())
                 val f = File(d, j.getString("file"))
                 if (!f.isFile || !f.canonicalPath.startsWith(d.canonicalPath + File.separator)) return@mapNotNull null
-                ModelEntry(d.name, j.optString("name", d.name), f, j.optLong("size", f.length()), j.optLong("imported", d.lastModified()), j.optString("kind", f.extension.uppercase(Locale.US)))
+                val cloud = if (j.has("cloud")) j.optBoolean("cloud") else isCloud(f) // folders from before pack 04 have no "cloud"
+                ModelEntry(d.name, j.optString("name", d.name), f, j.optLong("size", f.length()), j.optLong("imported", d.lastModified()),
+                    j.optString("kind", f.extension.uppercase(Locale.US)), cloud)
             } catch (e: Exception) {
                 null
             }
         }.sortedByDescending { it.importedMs }
     }
+
+    /** LAS is always points; OBJ always a mesh; a PLY is points unless its header declares faces. */
+    private fun isCloud(f: File): Boolean = when (f.extension.lowercase(Locale.US)) {
+        "las" -> true
+        "ply" -> !plyHasFaces(f)
+        else -> false
+    }
+
+    /** Reads only the PLY header (at most 64 KB) and looks for "element face N" with N above zero. */
+    private fun plyHasFaces(f: File): Boolean = runCatching {
+        val buf = ByteArray(64 * 1024)
+        val n = f.inputStream().use { input ->
+            var got = 0
+            while (got < buf.size) { val r = input.read(buf, got, buf.size - got); if (r < 0) break; got += r }
+            got
+        }
+        val header = String(buf, 0, n, Charsets.ISO_8859_1).substringBefore("end_header")
+        header.lineSequence().any { line ->
+            val parts = line.trim().split(Regex("\\s+"))
+            parts.size >= 3 && parts[0] == "element" && parts[1] == "face" && (parts[2].toLongOrNull() ?: 0L) > 0L
+        }
+    }.getOrDefault(false)
 
     companion object {
         private const val META = "meta.json"
@@ -276,6 +304,13 @@ private fun sizeText(bytes: Long): String = when {
     else -> String.format(Locale.US, "%d KB", (bytes + 1023) / 1024)
 }
 
+private fun dayText(ms: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    val pattern = if (now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)) "MMM d" else "MMM d, yyyy"
+    return SimpleDateFormat(pattern, Locale.US).format(Date(ms))
+}
+
 @Composable
 private fun RowAction(label: String, modifier: Modifier = Modifier, fill: Color, text: Color, onClick: () -> Unit) {
     Box(modifier.height(48.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(8.dp)).background(fill).clickable(onClick = onClick).padding(horizontal = 12.dp),
@@ -284,49 +319,135 @@ private fun RowAction(label: String, modifier: Modifier = Modifier, fill: Color,
     }
 }
 
-/** Imported 3D results: Import, a how-to line, and one row per model with Open and Delete (Delete needs a second tap). */
+/** The pinned full-width footer button (pack 04 frames 18-21): Import file, or Back to flight while airborne. */
+@Composable
+private fun WideButton(label: String, icon: ImageVector?, tag: String, onClick: () -> Unit) {
+    val pal = LocalPalette.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onClick).testTag(tag)
+        .padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = pal.onLight)
+        Text(label, color = pal.onLight, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center)
+    }
+}
+
+/** What the panel's message line is: progress or done (one accent line), a refused format, or another import problem. */
+private enum class NoticeKind { INFO, LAZ, GLTF, ERROR }
+
+private fun noticeKind(message: String): NoticeKind = when {
+    message == Model3dReader.LAZ_MESSAGE -> NoticeKind.LAZ
+    message == Model3dReader.GLTF_MESSAGE -> NoticeKind.GLTF
+    message.startsWith("Importing ") || message.startsWith("Imported ") || message.startsWith("Deleted ") -> NoticeKind.INFO
+    else -> NoticeKind.ERROR
+}
+
+/** An import problem explained inline (frame 20): an icon (shape cue), what happened, and what to pick instead. */
+@Composable
+private fun ImportProblemBlock(kind: NoticeKind, message: String) {
+    val pal = LocalPalette.current
+    val (title, sub) = when (kind) {
+        NoticeKind.LAZ -> "Compressed LAZ is unsupported" to "Choose an uncompressed LAS or PLY instead."
+        NoticeKind.GLTF -> "glTF and GLB are unsupported" to "Choose an OBJ ZIP, a PLY or an uncompressed LAS instead."
+        else -> "Couldn't import that file" to message
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(if (kind == NoticeKind.ERROR) DsIcons.Warn else DsIcons.Info, null, Modifier.size(32.dp), tint = pal.caution)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = pal.text, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
+            Gap(2.dp)
+            Text(sub, color = pal.secondary, fontSize = 13.sp, lineHeight = 16.sp)
+        }
+    }
+    if (kind != NoticeKind.ERROR) {
+        Gap(8.dp)
+        Text("For textures, use an OBJ ZIP with materials and images.", color = pal.secondary, fontSize = 12.sp, lineHeight = 15.sp)
+    }
+}
+
+/**
+ * Imported 3D results (pack 04 frames 18-21): an empty state or one row per model with Open and Delete (Delete needs a
+ * second tap), import problems explained inline, and Import file pinned at the bottom. While [flying], Open shows an
+ * inline "land first" note with Back to flight instead of opening the full-screen viewer (the caller keeps its own
+ * guard as well). [onBackToFlight] defaults to [onClose].
+ */
 @Composable
 fun ModelsPanel(
     modifier: Modifier, models: List<ModelEntry>, message: String?, onImport: () -> Unit, onOpen: (ModelEntry) -> Unit,
     onDelete: (ModelEntry) -> Unit, onClose: () -> Unit,
+    flying: Boolean = false, onBackToFlight: () -> Unit = onClose,
 ) {
     val pal = LocalPalette.current
     var armed by remember { mutableStateOf<String?>(null) }
+    var locked by remember { mutableStateOf<ModelEntry?>(null) }
     LaunchedEffect(armed) { if (armed != null) { delay(3000); armed = null } }
-    CenterPanel("3D results", onClose, modifier.testTag("models-panel"), tag = "TEST BUILD") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DsButton("Import file", DsIcons.File, style = BtnStyle.ACCENT, width = 150.dp, onClick = onImport)
-            Text("From WebODM: download the Textured model (OBJ zip) or Point cloud as PLY/LAS. From Meshroom: zip the texturedMesh folder.",
-                color = pal.secondary, fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f))
-        }
-        if (message != null) {
-            Gap(8.dp)
-            Text(message, color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
-        Gap(10.dp)
-        if (models.isEmpty()) {
-            Text("No 3D results yet", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Gap(4.dp)
-            Text("Fly a photo grid, process the photos on a PC, then import the result here to look around it.",
-                color = pal.secondary, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Gap(8.dp)
-        }
-        val date = remember { SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US) }
-        for (m in models) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(ForkIcons.Model3d, null, Modifier.size(22.dp), tint = pal.accent)
+    LaunchedEffect(flying) { if (!flying) locked = null }
+    val lock = locked?.takeIf { flying }
+    CenterPanel("3D results", onClose, modifier.testTag("models-panel"), tag = if (flying) "GROUND ONLY" else "LOCAL FILES",
+        footer = {
+            if (lock != null) WideButton("Back to flight", null, "models-back-to-flight") { locked = null; onBackToFlight() }
+            else WideButton("Import file", ModelIcons04.Import, "models-import") { armed = null; onImport() }
+        }) {
+        if (lock != null) {
+            // frame 21: the viewer fills the screen, so it waits for the ground
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(if (lock.cloud) ModelIcons04.Cloud else ModelIcons04.Cube, null, Modifier.size(36.dp), tint = pal.accent)
                 Column(Modifier.weight(1f)) {
-                    Text(m.name, color = pal.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${m.kind} · ${sizeText(m.sizeBytes)} · ${date.format(Date(m.importedMs))}", color = pal.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                RowAction("Open", fill = pal.accent, text = pal.onLight) { armed = null; onOpen(m) }
-                val isArmed = armed == m.id
-                RowAction(if (isArmed) "Tap again to delete" else "Delete", Modifier.widthIn(max = if (isArmed) 128.dp else 96.dp), fill = if (isArmed) pal.danger else pal.raised, text = pal.text) {
-                    if (isArmed) { armed = null; onDelete(m) } else armed = m.id
+                    Text("${lock.name} / ${lock.kind}", color = pal.text, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Gap(4.dp)
+                    Text("Land first. The viewer fills the screen.", color = pal.caution, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Gap(6.dp)
+        } else LibraryBody(models, message, armed, onOpenRow = { m -> armed = null; if (flying) locked = m else onOpen(m) },
+            onDeleteRow = { m -> if (armed == m.id) { armed = null; onDelete(m) } else armed = m.id })
+    }
+}
+
+/** The library itself: an import notice or problem, the empty state, and the rows (frames 18-20). */
+@Composable
+private fun LibraryBody(models: List<ModelEntry>, message: String?, armed: String?, onOpenRow: (ModelEntry) -> Unit, onDeleteRow: (ModelEntry) -> Unit) {
+    val pal = LocalPalette.current
+    val kind = message?.let { noticeKind(it) }
+    if (message != null && kind != null && kind != NoticeKind.INFO) {
+        ImportProblemBlock(kind, message)
+        Gap(10.dp)
+    } else if (message != null) {
+        Text(message, color = pal.accent, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+        Gap(8.dp)
+    }
+    if (models.isEmpty() && (kind == null || kind == NoticeKind.INFO)) {
+        // frame 18
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Icon(ModelIcons04.Cube, null, Modifier.size(44.dp), tint = pal.accent)
+            Column(Modifier.weight(1f)) {
+                Text("No 3D results yet", color = pal.text, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                Gap(4.dp)
+                Text("Import a WebODM or Meshroom result.", color = pal.text, fontSize = 13.sp, lineHeight = 16.sp)
+                Gap(4.dp)
+                Text("OBJ / ZIP · PLY · LAS (uncompressed)", color = pal.secondary, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+                Gap(4.dp)
+                Text("WebODM: Textured model (OBJ zip) or Point cloud as PLY/LAS. Meshroom: zip the texturedMesh folder.",
+                    color = pal.secondary, fontSize = 12.sp, lineHeight = 15.sp)
+            }
         }
+    }
+    for (m in models) {
+        // frame 19
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                Icon(if (m.cloud) ModelIcons04.Cloud else ModelIcons04.Cube, if (m.cloud) "Point cloud" else "Mesh", Modifier.size(24.dp), tint = pal.accent)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(m.name, color = pal.text, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${m.kind} · ${sizeText(m.sizeBytes)} / ${dayText(m.importedMs)}", color = pal.secondary, fontSize = 12.sp, lineHeight = 15.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            RowAction("Open", Modifier.widthIn(min = 86.dp), fill = pal.raised, text = pal.text) { onOpenRow(m) }
+            val isArmed = armed == m.id
+            RowAction(if (isArmed) "Tap again to delete" else "Delete", Modifier.widthIn(min = 86.dp, max = if (isArmed) 128.dp else 96.dp),
+                fill = if (isArmed) pal.danger else pal.raised, text = pal.text) { onDeleteRow(m) }
+        }
+        Gap(4.dp)
     }
 }
