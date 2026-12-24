@@ -197,7 +197,10 @@ abstract class DemoAppTestBase {
             val results = mutableListOf<TextLayoutResult>()
             compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
             val r = results.firstOrNull() ?: continue
-            check(!r.didOverflowHeight) { "$where: text '$label' doesn't fit its box's height (box ${n.size.height} px, text ${"%.0f".format(r.multiParagraph.height)} px, ${r.lineCount} line(s) laid out)" }
+            // compare the height of the lines actually shown with the box (an ellipsized one-line label is fine here)
+            check(r.multiParagraph.height <= r.size.height + 1f) {
+                "$where: text '$label' is taller than its box, so its bottom is cut off (box ${r.size.height} px, text ${"%.0f".format(r.multiParagraph.height)} px)"
+            }
         }
     }
 

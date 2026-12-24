@@ -136,10 +136,12 @@ class AcceptanceUiTest : DemoAppTestBase() {
     // ---------------------------------------------------------------- D01
 
     @Test fun d01_demoCommandsGoToTheDemoDroneOnly() {
+        launch()
+        // DjiDrone.start runs as the app opens (it sets the "can't run DJI's SDK" status on x86_64), so read it after that
+        Thread.sleep(1000)
         val djiBefore = DjiDrone.telemetry.value
         val djiStatus = DjiDrone.status.value
-        check(djiBefore == Telemetry()) { "D01: DjiDrone reports a link on the emulator before the test: $djiBefore" }
-        launch()
+        check(djiBefore == Telemetry()) { "D01: DjiDrone reports a link on the emulator: $djiBefore" }
         val demo = Ds.demoDrone()
         check(Ds.app().source.value !== DjiDrone) { "D01: the screen's drone is DjiDrone with demo on" }
         compose.waitUntil(10_000) { has("Return home") }
