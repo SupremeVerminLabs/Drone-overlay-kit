@@ -143,3 +143,31 @@ Each fork build is also published to the public releases repo as a pre-release t
 
 The fork is kept mergeable with main: main is merged into it as main moves, so it can go into main once the first main
 version is ready.
+
+## Guided scan and 3D results (built, not tried on a real drone)
+
+Release 1 of the scan plan in Vermin's research spec (project files: dronesurvey-spec/research-and-build-spec.md). The pilot
+flies every metre with the sticks; the app only plans, points the way and keeps count. No virtual sticks here (that is
+Release 2, built separately).
+
+- **Menu › Tools › Scan an area**: draw the area by tapping its corners on the full map (or use a polygon from a KML file),
+  then set the height above the treetops (15–60 m, 25 m default) and the tallest tree.
+- **Plan** (core/Scan.kt, unit-tested against the spec's worked example): overlap is planned at the treetops. One straight-down
+  grid at 80/75 % (85/80 % with Dense trees) plus, for 3D, two crossing 45° grids at 75/75 %, shifted back by the height above
+  the trees so their picture centres land on the area. Lines run along the longest edge, back and forth nose-first, with one
+  extra photo past each end. Spots are never closer than 3 m. Each spot's height is trees + height above them + (lidar
+  ground there − ground at take-off); with no lidar, level ground is assumed and the panel says so. Once the drone records its
+  home point, the heights are re-measured from the real take-off ground. The panel shows spots per pass, spacing, detail
+  (in per pixel), minutes (6 s per spot) and batteries (Mini 2 ~18 min, Air 2 ~22 min usable), with where each battery starts.
+- **Lead me**: a card above the numbers shows the next spot, an arrow relative to the nose, distance, climb or descend, turn
+  (45° passes only) and a one-tap **Tilt** button (a camera command). It turns green with "On spot · take the photo" when
+  position and height are within about 8 ft, heading 15°, tilt 8° and the drone is still. The map shows the area, every spot
+  (grey to do, teal done, yellow next) and a line to the next one; the next spot is also an AR pin. A photo within about 13 ft of
+  a spot counts for it (nearest one not done); Previous and Skip move the target. Video mode ticks spots off as the drone
+  passes through them while recording. The scan is saved after every change, so a restart or battery swap carries on.
+- **Save files**: a zip with README.txt (steps for WebODM and Meshroom with this scan's numbers), capture-log.csv (each photo:
+  time, where the drone was, tilt, pass, planned spot and how far off), scan-area.geojson (WebODM boundary) and scan-plan.kml.
+  The photos themselves come from the drone's SD card (full-size originals keep their GPS and camera data).
+- **Menu › Tools › 3D results**: import what WebODM or Meshroom made (OBJ zip with textures, PLY or LAS) and look round it:
+  one finger orbits, two pan, pinch zooms, double-tap resets. Only on the ground (it closes if the drone takes off). GLB and
+  LAZ don't open yet: WebODM's Textured model zip or a PLY/LAS point cloud do.

@@ -53,5 +53,10 @@ object ForkIcons {
     fun site(id: String): ImageVector = siteIcons.getOrPut(id) { icon("site-$id", SITE_PATHS[id] ?: SITE_PATHS.getValue("other")) }
     const val MEASURE = "M2 16 16 2l6 6L8 22ZM6 12l3 3m1-7 2 2m2-6 3 3"
 
+    val Scan by lazy { icon("scan", "M3 3h18v18H3zM8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01") }
     val Los by lazy { icon("los", "M2 20l7-10 6 9 3-4 4 5M2 11l20-8") }
+    /** A cube: imported 3D results (WebODM / Meshroom). */
+    val Model3d by lazy { icon("model3d", "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10") }
+    /** Circular arrow: reset the 3D view. */
+    val Reset by lazy { icon("reset", "M4 12a8 8 0 1 0 2.5-5.8M4 3v4h4") }
 }
