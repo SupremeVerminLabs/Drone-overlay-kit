@@ -3,6 +3,7 @@ package com.dronesurvey.app.drone
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +17,7 @@ import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FlyZoneView
 import com.dronesurvey.core.Handoff
 import com.dronesurvey.core.LinkState
+import com.dronesurvey.core.RemoteWatch
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
 import dji.common.camera.SettingsDefinitions
@@ -159,6 +161,39 @@ object DjiDrone : DroneSource {
         publishHandoff()
         askForRemote()
         main.removeCallbacks(tick); main.postDelayed(tick, 1000)
+    }.let { }
+
+    // While on screen without a link, keep asking for the remote, so it is picked up as soon as DJI Fly lets go of it
+    // (closing DJI Fly doesn't tell this app the remote is free; before this, only replugging the cable did). See core RemoteWatch.
+    @Volatile private var onScreen = false
+    private val watch = RemoteWatch { SystemClock.elapsedRealtime() }
+    private val _remoteBusy = MutableStateFlow(false)
+    override val remoteBusy: StateFlow<Boolean> = _remoteBusy
+    private fun linked(): Boolean = runCatching { DJISDKManager.getInstance().product != null }.getOrDefault(false)
+    private fun remotePlugged(): Boolean = runCatching {
+        (appContext?.getSystemService(Context.USB_SERVICE) as? UsbManager)?.accessoryList?.isNotEmpty() == true
+    }.getOrDefault(false)
+    private val linkWatch = object : Runnable {
+        override fun run() {
+            if (!onScreen) return
+            val linked = linked()
+            val handedOff = switch.state == LinkState.HANDED_OFF
+            if (registered && watch.shouldAsk(true, linked, handedOff)) { Log.i(TAG, "no link yet: asking for the remote again"); askForRemote() }
+            _remoteBusy.value = registered && watch.busy(true, linked, handedOff, remotePlugged())
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    /** The app came on screen or left it. Off screen it never asks for the remote. Sends nothing to the drone. */
+    fun setOnScreen(on: Boolean) = main.post {
+        onScreen = on
+        main.removeCallbacks(linkWatch)
+        watch.reset()
+        if (on) {
+            // back() already asks after a switch; this covers coming back with no switch (DJI Fly opened the remote first)
+            if (registered && switch.state == LinkState.HELD && !linked()) askForRemote()
+            main.postDelayed(linkWatch, 1000)
+        } else _remoteBusy.value = false
     }.let { }
 
     /** The same nudge DJI's sample apps give the SDK when the remote is plugged in. */

@@ -48,11 +48,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.source.value.back()
+        DjiDrone.setOnScreen(true)
         app.phoneGps.start()
     }
 
     override fun onStop() {
         super.onStop()
+        // off screen the app never asks for the remote, so it can't take it from DJI Fly
+        DjiDrone.setOnScreen(false)
         // the phone's GPS is only needed while the app is on screen; onStart turns it back on
         if (!isChangingConfigurations) app.phoneGps.stop()
         // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly

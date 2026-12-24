@@ -60,9 +60,13 @@ Try it on the bench first (propellers off, drone on, simulator off), then in a h
     and whether DJI Fly asks which app should use the remote (if it does, pick DJI Fly, and don't tick "always").
 12. **Back to DroneSurvey:** the banner says "Reconnecting to the remote…" and the flight buttons read "Reconnecting…".
     Within a few seconds the drone's name, video and numbers come back. Note how long it takes.
-13. **If it stays on Reconnecting** (after 10 s the banner suggests it): swipe DJI Fly away in Recents (the drone keeps
-    flying on the sticks) and wait; if that doesn't do it, unplug and replug the remote's cable. Note which one worked:
-    that tells me whether DJI Fly keeps hold of the remote in the background.
+13. **If it stays on Reconnecting:** after about 10 s, if the remote is plugged in, the banner says DJI Fly still has the
+    remote and shows a **Close DJI Fly** button. Tap it, tap **Force stop** on DJI Fly's app info page, then come back.
+    DroneSurvey keeps asking for the remote every few seconds, so it should connect by itself within about 3 s, with no
+    replugging. Note whether it did. If not, swipe DJI Fly away in Recents, then unplug and replug the cable, and note
+    which one worked.
+13b. **DJI Fly opened first:** open DJI Fly with the remote plugged in, then open DroneSurvey. Within about 10 s the
+    Close DJI Fly button should show; Force stop DJI Fly and come back. It should connect without replugging.
 14. **Back and forth a few times** in a hover, moving the drone a little with the sticks in each app. The drone should
     never twitch, change mode or start returning home because of a switch.
 
