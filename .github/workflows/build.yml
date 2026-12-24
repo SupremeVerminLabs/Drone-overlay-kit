@@ -42,8 +42,11 @@ jobs:
       # Builds must be signed with the same key to install over each other on the phone. The key comes from the optional
       # SIGNING_KEYSTORE_B64 secret; without it, one debug key is made once and kept in the Actions cache (not in the repo).
       # The cache is dropped after 7 days without a build, and then a new key is made once (uninstall once on the phone).
+      # Only this repo's own branches get the real signing key. A pull request from someone else's fork builds with a
+      # throwaway key, so the key the published builds are signed with never reaches code from outside (public repo).
       - name: Restore cached debug signing key
         id: kscache
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/cache/restore@v4
         with:
           path: ci-keystore/debug.keystore
