@@ -71,7 +71,7 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     override val histogram: StateFlow<IntArray?> = _histogram
     private var histJob: Job? = null
 
-    private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).let {
+    private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).copy(mode = sim.cameraMode).let {
         it.copy(storage = StorageInfo("SD card", remainingMb = 41_200, photosLeft = 5_480, videoSecLeft = 6_900), live = liveFor(it))
     }
 
@@ -89,8 +89,8 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         val n = CameraBook.apply(s, key, value)
         _camera.value = n.copy(live = liveFor(n))
         // choosing a photo or video mode switches the camera to it, as on the real drone
-        if (key == CamKey.PHOTO_MODE) publish { sim.cameraMode = CameraMode.PHOTO }
-        if (key == CamKey.VIDEO_MODE) publish { sim.cameraMode = CameraMode.VIDEO }
+        if (key == CamKey.PHOTO_MODE) { publish { sim.cameraMode = CameraMode.PHOTO }; _camera.value = CameraBook.withMode(_camera.value, CameraMode.PHOTO) }
+        if (key == CamKey.VIDEO_MODE) { publish { sim.cameraMode = CameraMode.VIDEO }; _camera.value = CameraBook.withMode(_camera.value, CameraMode.VIDEO) }
         syncHistogram()
         done(null)
     }
@@ -128,7 +128,7 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     }
     override fun stopShootPhoto(done: Done) { publish { timed = false }; done(null) }
     override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
-    override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; done(null) }
+    override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; _camera.value = CameraBook.withMode(_camera.value, mode); done(null) }
     // Pretend fly zones round the demo centre, so the zone map, warnings and unlock screens can be practised.
     // Nothing here talks to DJI; the unlock only marks the pretend zone.
     private val _zones = MutableStateFlow(FlyZoneView(supported = true, zones = FlyZones.demoZones(center), loadedAt = center, loadedMs = System.currentTimeMillis(),

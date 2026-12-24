@@ -12,6 +12,8 @@ package com.dronesurvey.core
 enum class CamGroup(val label: String) { PHOTO("Photo"), VIDEO("Video"), EXPOSURE("Exposure"), MORE("More") }
 
 enum class CamKey(val label: String, val group: CamGroup) {
+    /** Digital zoom, shown on both the Photo and Video tabs. Values "1", "2", "4" (and others the drone reports, like "3"). */
+    ZOOM("Digital zoom", CamGroup.PHOTO),
     PHOTO_MODE("Photo mode", CamGroup.PHOTO),
     PHOTO_FORMAT("Format", CamGroup.PHOTO),
     ASPECT("Aspect ratio", CamGroup.PHOTO),
@@ -93,6 +95,8 @@ data class CameraState(
     val storage: StorageInfo? = null,
     /** False until a camera is linked (the panel then says so instead of showing settings as if live). */
     val linked: Boolean = false,
+    /** Photo or video right now: digital zoom's limit depends on it. */
+    val mode: CameraMode = CameraMode.VIDEO,
 ) {
     operator fun get(k: CamKey): String? = values[k]
 }
@@ -126,6 +130,7 @@ object CamLabels {
         CamKey.AEB_COUNT -> id.removePrefix("AEB_COUNT_")
         CamKey.INTERVAL_SEC -> "$id s"
         CamKey.WB_KELVIN -> "$id K"
+        CamKey.ZOOM -> (id.toDoubleOrNull()?.let { z -> if (z % 1.0 == 0.0) z.toInt().toString() else z.toString() } ?: id) + "x"
         else -> fixed[id] ?: id.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
@@ -196,9 +201,29 @@ object CameraProfiles {
     fun missing(model: DroneModel, key: CamKey): String? = if (isMini2(model) && key == CamKey.BURST_COUNT) NOT_MINI2 else null
 
     /** The spec-sheet options for [key], given the other current values (some lists depend on the video mode or format). */
-    fun options(model: DroneModel, key: CamKey, values: Map<CamKey, String>): List<CamOption> {
+    /**
+     * The largest digital zoom DJI lists for the Mini 2 and Mavic Air 2 in the current mode, and the reason when 2x or 4x is
+     * past it: 12 MP photos 2x, 4K 2x, 2.7K 3x, 1080p 4x; the Air 2's 48 MP photos have none.
+     */
+    fun zoomLimit(values: Map<CamKey, String>, mode: CameraMode): Pair<Int, String> = if (mode == CameraMode.PHOTO) {
+        if (values[CamKey.PHOTO_MODE] == "PHOTO_HIGH_RESOLUTION") 1 to "No digital zoom in 48 MP photos."
+        else 2 to "Photos zoom up to 2x."
+    } else {
+        val res = values[CamKey.RES_FPS]?.substringBefore('|')?.removePrefix("RESOLUTION_")?.lowercase()
+        when (res) {
+            "3840x2160", "4096x2160" -> 2 to "4K video zooms up to 2x. Pick 2.7K for 3x or 1080p for 4x."
+            "2720x1530", "2704x1520", "2688x1512" -> 3 to "2.7K video zooms up to 3x. Pick 1080p for 4x."
+            else -> 4 to "Up to 4x."
+        }
+    }
+
+    fun options(model: DroneModel, key: CamKey, values: Map<CamKey, String>, mode: CameraMode = CameraMode.VIDEO): List<CamOption> {
         val mini = isMini2(model)
         return when (key) {
+            CamKey.ZOOM -> {
+                val (max, why) = zoomLimit(values, mode)
+                listOf("1", "2", "4").map { z -> CamOption(z, "${z}x").no(if (z.toInt() > max) why else null) }
+            }
             CamKey.PHOTO_MODE -> listOf(
                 CamOption("PHOTO_SINGLE", "Single"),
                 CamOption("PHOTO_HIGH_RESOLUTION", "48 MP").no(if (mini) NOT_MINI2 else null),
@@ -262,7 +287,7 @@ object CameraProfiles {
         CamKey.RES_FPS to "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS",
         CamKey.COLOR to "NONE", CamKey.CODEC to "H264", CamKey.VIDEO_FORMAT to "MP4", CamKey.EXPOSURE_MODE to "PROGRAM", CamKey.ISO to "ISO_100",
         CamKey.SHUTTER to "SHUTTER_SPEED_1_500", CamKey.EV to "N_0_0", CamKey.WB to "AUTO", CamKey.WB_KELVIN to "5500", CamKey.METERING to "CENTER",
-        CamKey.AE_LOCK to CamKey.OFF, CamKey.STORAGE to "SDCARD", CamKey.HISTOGRAM to CamKey.OFF, CamKey.ANTI_FLICKER to "AUTO", CamKey.VIDEO_STANDARD to "NTSC",
+        CamKey.ZOOM to "1", CamKey.AE_LOCK to CamKey.OFF, CamKey.STORAGE to "SDCARD", CamKey.HISTOGRAM to CamKey.OFF, CamKey.ANTI_FLICKER to "AUTO", CamKey.VIDEO_STANDARD to "NTSC",
     )
 }
 
@@ -290,7 +315,7 @@ object CameraBook {
 
     /** The options for [key]: the spec sheet's, narrowed by what the drone listed itself (its own extras are added). */
     fun options(s: CameraState, key: CamKey): List<CamOption> {
-        val spec = CameraProfiles.options(s.model, key, s.values)
+        val spec = CameraProfiles.options(s.model, key, s.values, s.mode)
         val listed = s.ranges[key]?.takeIf { it.isNotEmpty() } ?: return spec
         // the drone's own list of resolutions is for normal video; slow motion and HDR keep the spec sheet's
         if (key == CamKey.RES_FPS && (s[CamKey.VIDEO_MODE] ?: "VIDEO_NORMAL") != "VIDEO_NORMAL") return spec
@@ -306,7 +331,7 @@ object CameraBook {
     }
 
     fun view(s: CameraState, group: CamGroup, recording: Boolean = false): List<CamSetting> =
-        CamKey.entries.filter { it.group == group }.map { setting(s, it, recording) }
+        CamKey.entries.filter { it.group == group || (it == CamKey.ZOOM && group == CamGroup.VIDEO) }.map { setting(s, it, recording) }
 
     /** Null if [value] can be set on [key] now, otherwise why not. */
     fun check(s: CameraState, key: CamKey, value: String, recording: Boolean = false): String? {
@@ -324,13 +349,28 @@ object CameraBook {
     fun apply(s: CameraState, key: CamKey, value: String): CameraState {
         var v = s.values + (key to value)
         fun fit(k: CamKey) {
-            val opts = CameraProfiles.options(s.model, k, v).filter { it.unavailable == null }
+            val opts = CameraProfiles.options(s.model, k, v, s.mode).filter { it.unavailable == null }
             if (opts.isNotEmpty() && opts.none { it.id == v[k] }) v = v + (k to opts.first().id)
         }
         if (key == CamKey.VIDEO_MODE) fit(CamKey.RES_FPS)
         if (key == CamKey.PHOTO_FORMAT || key == CamKey.PHOTO_MODE) fit(CamKey.INTERVAL_SEC)
+        if (key == CamKey.VIDEO_MODE || key == CamKey.RES_FPS || key == CamKey.PHOTO_MODE) fitZoom(s.copy(values = v)).let { z -> v = v + (CamKey.ZOOM to z) }
         return s.copy(values = v)
     }
+
+    /** The zoom value that fits the current mode: the same, or the largest allowed below it. */
+    fun fitZoom(s: CameraState): String {
+        val cur = s[CamKey.ZOOM]?.toDoubleOrNull() ?: 1.0
+        val max = CameraProfiles.zoomLimit(s.values, s.mode).first
+        return if (cur <= max) s[CamKey.ZOOM] ?: "1" else listOf(4, 2, 1).first { it <= max }.toString()
+    }
+
+    /** The camera's state in photo or video mode, with a zoom past the new mode's limit brought down. */
+    fun withMode(s: CameraState, mode: CameraMode): CameraState =
+        if (s.mode == mode) s else s.copy(mode = mode).let { n -> n.copy(values = n.values + (CamKey.ZOOM to fitZoom(n))) }
+
+    /** The zoom factor (1.0 when unknown), for the camera view on the map and the AR pins. */
+    fun zoomFactor(s: CameraState): Double = s[CamKey.ZOOM]?.toDoubleOrNull()?.coerceIn(1.0, 8.0) ?: 1.0
 
     /** "ISO 100 · 1/1000 · EV 0" for the strip under the shutter. */
     fun readout(s: CameraState): String {
@@ -342,11 +382,19 @@ object CameraBook {
     }
 
     /** "4K 30" in video mode, "Single · JPEG" in photo mode: the short line next to the shutter button. */
-    fun summary(s: CameraState, mode: CameraMode): String = if (mode == CameraMode.VIDEO) {
+    fun summary(s: CameraState, mode: CameraMode): String = base(s, mode) + (zoomFactor(s).takeIf { it > 1.0 }?.let { " " + CamLabels.label(CamKey.ZOOM, s[CamKey.ZOOM]!!) } ?: "")
+
+    private fun base(s: CameraState, mode: CameraMode): String = if (mode == CameraMode.VIDEO) {
         listOfNotNull(s[CamKey.RES_FPS]?.let { CamLabels.resFps(it) }, s[CamKey.VIDEO_MODE]?.takeIf { it != "VIDEO_NORMAL" }?.let { CamLabels.label(CamKey.VIDEO_MODE, it) })
             .joinToString(" · ")
     } else {
         listOfNotNull(s[CamKey.PHOTO_MODE]?.let { CamLabels.label(CamKey.PHOTO_MODE, it) }, s[CamKey.PHOTO_FORMAT]?.let { if (it == "RAW_AND_JPEG") "RAW" else null })
             .joinToString(" · ")
     }
+}
+
+/** The field of view through a digital zoom of [factor]: the picture is cropped from the middle, so each half-angle's tangent shrinks by it. */
+fun Fov.zoomed(factor: Double): Fov {
+    if (factor <= 1.0) return this
+    return Fov(Geo.deg(2 * kotlin.math.atan(tanHalfH / factor)), Geo.deg(2 * kotlin.math.atan(tanHalfV / factor)))
 }

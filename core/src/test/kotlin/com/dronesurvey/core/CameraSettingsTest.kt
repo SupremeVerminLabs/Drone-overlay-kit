@@ -112,4 +112,35 @@ class CameraSettingsTest {
         assertEquals("4K 30", CameraBook.summary(air, CameraMode.VIDEO))
         assertEquals("Single", CameraBook.summary(air, CameraMode.PHOTO))
     }
+
+    @Test fun zoom_limits_follow_mode_and_resolution() {
+        val video4k = air.copy(mode = CameraMode.VIDEO)
+        assertNull(CameraBook.check(video4k, CamKey.ZOOM, "2"))
+        assertNotNull(CameraBook.check(video4k, CamKey.ZOOM, "4"))
+        val fhd = CameraBook.apply(video4k, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS")
+        assertNull(CameraBook.check(fhd, CamKey.ZOOM, "4"))
+        // going back to 4K brings a 4x zoom down to 2x
+        val z4 = CameraBook.apply(fhd, CamKey.ZOOM, "4")
+        assertEquals("2", CameraBook.apply(z4, CamKey.RES_FPS, "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS")[CamKey.ZOOM])
+        // photos: 2x, and none in 48 MP
+        val photo = CameraBook.withMode(z4, CameraMode.PHOTO)
+        assertEquals("2", photo[CamKey.ZOOM])
+        assertNotNull(CameraBook.check(photo, CamKey.ZOOM, "4"))
+        assertEquals("1", CameraBook.apply(photo, CamKey.PHOTO_MODE, "PHOTO_HIGH_RESOLUTION")[CamKey.ZOOM])
+        // the Mini 2 has the same limits
+        assertNull(CameraBook.check(CameraBook.apply(mini, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"), CamKey.ZOOM, "4"))
+        // zoom is on both the Photo and Video tabs
+        assertTrue(CameraBook.view(air, CamGroup.PHOTO).any { it.key == CamKey.ZOOM })
+        assertTrue(CameraBook.view(air, CamGroup.VIDEO).any { it.key == CamKey.ZOOM })
+        assertEquals("1080p 30 4x", CameraBook.summary(z4, CameraMode.VIDEO))
+        assertEquals("3x", CamLabels.label(CamKey.ZOOM, "3.0"))
+    }
+
+    @Test fun zoom_narrows_the_field_of_view() {
+        val fov = CameraFov.of(DroneModel.MAVIC_AIR_2, CameraMode.VIDEO)
+        val z2 = fov.zoomed(2.0)
+        assertEquals(fov.tanHalfH / 2, z2.tanHalfH, 1e-9)
+        assertEquals(fov.tanHalfV / 2, z2.tanHalfV, 1e-9)
+        assertEquals(fov, fov.zoomed(1.0))
+    }
 }

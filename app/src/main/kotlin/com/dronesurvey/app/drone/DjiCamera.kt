@@ -71,6 +71,9 @@ internal class DjiCamera(
         runCatching {
             cam.setHistogramCallback { bins -> if (isLive()) onHistogram(bins?.let { b -> IntArray(b.size) { i -> b[i].toInt() and 0xFFFF } }) }
         }.onFailure { Log.w(TAG, "histogram callback", it) }
+        // digital zoom: the camera says whether it has one at all
+        if (runCatching { cam.isDigitalZoomSupported }.getOrDefault(true) == false)
+            update { it.copy(droneSays = it.droneSays + (CamKey.ZOOM to "This drone says its camera has no digital zoom.")) }
         readAll()
         readRanges()
     }
@@ -82,7 +85,11 @@ internal class DjiCamera(
     fun onFlatMode(name: String?) {
         if (name == null || name == "UNKNOWN") return
         val key = if (name.startsWith("PHOTO")) CamKey.PHOTO_MODE else if (name.startsWith("VIDEO") || name == "SLOW_MOTION") CamKey.VIDEO_MODE else return
-        update { s -> if (s[key] == name && key in s.confirmed) s else s.copy(values = s.values + (key to name), confirmed = s.confirmed + key) }
+        val mode = if (key == CamKey.PHOTO_MODE) com.dronesurvey.core.CameraMode.PHOTO else com.dronesurvey.core.CameraMode.VIDEO
+        update { s ->
+            if (s[key] == name && key in s.confirmed && s.mode == mode) s
+            else s.copy(values = s.values + (key to name), confirmed = s.confirmed + key, mode = mode)
+        }
     }
 
     private fun readRanges() {
@@ -143,6 +150,10 @@ internal class DjiCamera(
                     wb?.colorTemperature?.takeIf { it in 2000..10000 }?.let { got(CamKey.WB_KELVIN, it.toString()) }
                 })
                 CamKey.WB_KELVIN -> {} // comes with WB
+                CamKey.ZOOM -> cam.getDigitalZoomFactor(answer<Float>(key) { z ->
+                    // shown as "2", "4", or "3" for a 2.7K video at 3x; nothing below 1x
+                    got(key, z?.takeIf { it >= 1f }?.let { f -> if (f % 1f == 0f) f.toInt().toString() else "%.1f".format(f) })
+                })
                 CamKey.METERING -> cam.getMeteringMode(answer<SettingsDefinitions.MeteringMode>(key) { got(key, it?.name) })
                 CamKey.AE_LOCK -> cam.getAELock(answer<Boolean>(key) { got(key, if (it == true) CamKey.ON else CamKey.OFF) })
                 CamKey.STORAGE -> cam.getStorageLocation(answer<SettingsDefinitions.StorageLocation>(key) { got(key, it?.name) })
@@ -155,10 +166,11 @@ internal class DjiCamera(
 
     /** Settings whose value can change when [key] changes: re-read them after a change. */
     private fun dependents(key: CamKey): List<CamKey> = when (key) {
-        CamKey.VIDEO_MODE -> listOf(CamKey.VIDEO_MODE, CamKey.RES_FPS, CamKey.COLOR, CamKey.CODEC)
-        CamKey.PHOTO_MODE -> listOf(CamKey.PHOTO_MODE, CamKey.PHOTO_FORMAT, CamKey.ASPECT, CamKey.INTERVAL_SEC)
+        CamKey.VIDEO_MODE -> listOf(CamKey.VIDEO_MODE, CamKey.RES_FPS, CamKey.COLOR, CamKey.CODEC, CamKey.ZOOM)
+        CamKey.PHOTO_MODE -> listOf(CamKey.PHOTO_MODE, CamKey.PHOTO_FORMAT, CamKey.ASPECT, CamKey.INTERVAL_SEC, CamKey.ZOOM)
         CamKey.EXPOSURE_MODE -> listOf(CamKey.EXPOSURE_MODE, CamKey.ISO, CamKey.SHUTTER, CamKey.EV)
         CamKey.WB_KELVIN -> listOf(CamKey.WB)
+        CamKey.RES_FPS -> listOf(CamKey.RES_FPS, CamKey.ZOOM)
         CamKey.PHOTO_FORMAT -> listOf(CamKey.PHOTO_FORMAT, CamKey.INTERVAL_SEC)
         else -> listOf(key)
     }
@@ -204,6 +216,7 @@ internal class DjiCamera(
                     cam.setWhiteBalance(if (preset == SettingsDefinitions.WhiteBalancePreset.CUSTOM) WhiteBalance(preset, k) else WhiteBalance(preset), cb)
                 }
                 CamKey.WB_KELVIN -> cam.setWhiteBalance(WhiteBalance(SettingsDefinitions.WhiteBalancePreset.CUSTOM, value.toInt()), cb)
+                CamKey.ZOOM -> cam.setDigitalZoomFactor(value.toFloat(), cb)
                 CamKey.METERING -> cam.setMeteringMode(SettingsDefinitions.MeteringMode.valueOf(value), cb)
                 CamKey.AE_LOCK -> cam.setAELock(value == CamKey.ON, cb)
                 CamKey.STORAGE -> cam.setStorageLocation(SettingsDefinitions.StorageLocation.valueOf(value), cb)

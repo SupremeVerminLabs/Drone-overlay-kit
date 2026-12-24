@@ -148,5 +148,8 @@ K7. **More:** Save to SD card / Internal (Air 2 only), Histogram on (a small gra
     Video standard (may be refused; note which). Grid lines are drawn by the app.
 K8. **Refusals:** any change the drone refuses shows the drone's message in a short pop-up and the row keeps the old value.
     Note each one.
+K10. **Digital zoom:** in 4K video pick 2x (4x is greyed), in 2.7K up to 3x on the drone's own wheel, in 1080p 4x, in photos 2x
+    (none in the Air 2's 48 MP mode). The picture should zoom, the camera view on the map should shrink to match, and AR pins
+    should spread out to stay on their spots. Switch 1080p 4x to 4K: the zoom should drop to 2x.
 K9. **While recording:** start a recording; mode, resolution and format rows say "Stop recording to change this"; EV still
     changes.

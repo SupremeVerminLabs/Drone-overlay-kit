@@ -67,6 +67,7 @@ import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
 import com.dronesurvey.core.CameraBook
+import com.dronesurvey.core.zoomed
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
@@ -156,7 +157,8 @@ private fun FlyScreenBody(app: AppState) {
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
 
     val model = if (t.model == DroneModel.OTHER) DroneModel.MINI_2 else t.model
-    val fov = CameraFov.of(model, t.cameraMode)
+    // digital zoom crops the picture, so the camera view on the map and the AR pins use the zoomed field of view
+    val fov = CameraFov.of(model, t.cameraMode).zoomed(CameraBook.zoomFactor(cam))
     // ground heights (USGS lidar, cached on the phone) at home and under the drone, so the footprint knows the height above the
     // ground below even over a valley or before take-off from a deck; looked up again every ~10 m of movement
     var homeGround by remember { mutableStateOf<Double?>(null) }
@@ -342,7 +344,7 @@ private fun FlyScreenBody(app: AppState) {
                         contentAlignment = Alignment.Center) {
                         val summary = CameraBook.summary(cam, t.cameraMode)
                         Text(when { t.recording -> Units.clock(t.recordingSec); t.shootingTimed -> "TIMED"; summary.isNotEmpty() -> summary; photo -> "PHOTO"; else -> "VIDEO" },
-                            color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            color = p.text, fontSize = if (summary.length > 8) 9.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Column(Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f)).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
