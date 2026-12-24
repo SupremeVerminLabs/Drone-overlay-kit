@@ -43,6 +43,9 @@ class AppState(private val context: Context) {
     private val _track = MutableStateFlow<List<LatLon>>(emptyList())
     val track: StateFlow<List<LatLon>> = _track
 
+    /** The feature fork's additions (flight logs, call-outs, lidar line of sight, pilot marker). */
+    val fork = com.dronesurvey.app.fork.ForkFeatures(context, scope, telemetry, elevation)
+
     init {
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
