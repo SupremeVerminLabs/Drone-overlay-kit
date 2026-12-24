@@ -3,7 +3,9 @@ package com.dronesurvey.app
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -95,7 +97,10 @@ class MapLayersAppTest {
             checkMap("panel change ${i + 1} ($id)", map)
         }
         // lidar: two on, one opacity change, one off again
-        compose.onNodeWithText("Lidar").performClick(); compose.waitForIdle()
+        // the tab row scrolls with the panel body, so bring it back into view first (the base rows scrolled it away)
+        compose.onNodeWithText("Lidar").performScrollTo().performClick(); compose.waitForIdle()
+        runCatching { compose.waitUntil(5_000) { has("USGS 3DEP · US only · needs signal") } }
+            .onFailure { runCatching { compose.onAllNodes(isRoot()).printToLog(Mk.TAG) } }
         val switches = compose.onAllNodes(isToggleable())
         val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         val nSw = switches.fetchSemanticsNodes().size; val nSl = sliders.fetchSemanticsNodes().size
