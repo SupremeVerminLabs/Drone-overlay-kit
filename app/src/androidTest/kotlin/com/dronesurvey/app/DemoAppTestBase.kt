@@ -1,0 +1,241 @@
+package com.dronesurvey.app
+
+import android.Manifest
+import android.content.pm.ActivityInfo
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Surface
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
+import com.dronesurvey.app.drone.DemoDrone
+import com.dronesurvey.app.drone.DjiDrone
+import com.dronesurvey.core.DemoSim
+import com.dronesurvey.core.Telemetry
+import kotlin.math.abs
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/**
+ * Shared set-up for the whole-app emulator tests (Astra pack 02): the app in demo mode on the CI emulator (1170 x 540 px
+ * at 240 dpi = 780 x 360 dp), the demo drone put into states by reflection on its simulation (test code only), and checks
+ * on where the safety targets sit. Evidence for the screen's layout and the demo's isolation, not for anything that talks
+ * to a drone.
+ */
+abstract class DemoAppTestBase {
+    protected val compose = createEmptyComposeRule()
+    protected val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(compose)
+
+    protected var scenario: ActivityScenario<MainActivity>? = null
+    /** Problems found in one test, reported together so one CI run shows all of them. */
+    protected val problems = mutableListOf<String>()
+
+    @Before fun fresh() { Ds.resetApp() }
+
+    @After fun tidy() {
+        runCatching { scenario?.close() }
+        Ds.resetApp()   // so DemoModeTest (or the next test) builds its own AppState from its own seeded settings
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    protected fun check(ok: Boolean, msg: () -> String) { if (!ok) { val m = msg(); problems += m; Ds.log("PROBLEM: $m") } }
+    // one line, because the CI log shows only the first lines of a failure message
+    protected fun assertNoProblems(test: String) = assertTrue("$test found ${problems.size} problem(s): " + problems.joinToString("  ||  "), problems.isEmpty())
+
+    protected fun launch(sun: Boolean = false): ActivityScenario<MainActivity> {
+        Ds.seed(demo = true, sun = sun)
+        val s = ActivityScenario.launch(MainActivity::class.java)
+        scenario = s
+        compose.waitUntil(30_000) { Ds.appOrNull()?.source?.value is DemoDrone && has("DEMO") }
+        compose.waitForIdle()
+        return s
+    }
+
+    protected fun has(text: String, substring: Boolean = false) =
+        compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    protected fun dumpTree() = runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog(Ds.TAG) }
+
+    /** The demo drone waits for the landing confirm, far from home, so the banner shows the landing warning "+1 more". */
+    protected fun landingRequestWithTwoWarnings() {
+        Ds.demoWaitingForLandingConfirm(farM = 1000.0)
+        compose.waitUntil(15_000) { has("Confirm landing") && has("+1 more", substring = true) }
+        compose.waitForIdle()
+    }
+
+    protected fun holdBar(bar: String) {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { down(center) }
+            repeat(30) { compose.mainClock.advanceTimeBy(100) }
+            // the bar usually closes as the command fires; then lift the finger through the root, which holds the same
+            // gesture, so the next press doesn't fail with "a gesture is already in progress"
+            val lifted = runCatching { compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { up() } }.isSuccess
+            if (!lifted) runCatching { compose.onRoot().performTouchInput { up() } }.onFailure { Ds.log("could not lift the finger: ${it.message}") }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    protected fun window(s: ActivityScenario<MainActivity>): Rect {
+        var r = Rect.Zero
+        s.onActivity { a -> val d = a.window.decorView; r = Rect(0f, 0f, d.width.toFloat(), d.height.toFloat()) }
+        return r
+    }
+
+    protected fun windowOnScreen(s: ActivityScenario<MainActivity>): IntArray {
+        val loc = IntArray(2)
+        s.onActivity { a -> a.window.decorView.getLocationOnScreen(loc) }
+        return loc
+    }
+
+    /** A safety target: its full (unclipped) rectangle and the part actually visible, both in window pixels. */
+    protected class Target(val name: String, val full: Rect, val visible: Rect)
+
+    protected fun target(name: String, i: SemanticsNodeInteraction): Target? {
+        val n = runCatching { i.fetchSemanticsNode() }.getOrElse { check(false) { "$name: not on screen (${it.message?.lineSequence()?.firstOrNull()})" }; return null }
+        check(runCatching { i.assertIsDisplayed() }.isSuccess) { "$name: exists but is not displayed" }
+        return Target(name, Rect(n.positionInWindow, n.size.toSize()), n.boundsInWindow)
+    }
+
+    protected fun text(t: String, substring: Boolean = false) = compose.onNodeWithText(t, substring = substring, useUnmergedTree = true)
+    protected fun button(t: String) = compose.onNodeWithText(t)          // merged tree: the whole clickable button
+    protected fun desc(d: String) = compose.onNode(hasContentDescription(d))
+
+    /** The battery pill's value: the leftmost "NN%" text (the link pill, also "NN%", sits to its right). */
+    protected fun battery(): SemanticsNodeInteraction {
+        val m = SemanticsMatcher("text like 95%") { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("""^\d+%$""").matches(it.text) } == true }
+        val nodes = compose.onAllNodes(m, useUnmergedTree = true)
+        val list = nodes.fetchSemanticsNodes()
+        check(list.isNotEmpty()) { "battery: no percentage on screen" }
+        val i = list.indices.minByOrNull { list[it].positionInWindow.x } ?: 0
+        return nodes[i]
+    }
+
+    protected fun banner() = compose.onNode(hasText("waiting just above the ground", substring = true))
+
+    protected fun checkInsideAndUnclipped(ts: List<Target>, win: Rect, where: String) {
+        for (t in ts) {
+            check(t.full.left >= win.left - 1 && t.full.top >= win.top - 1 && t.full.right <= win.right + 1 && t.full.bottom <= win.bottom + 1) {
+                "$where: ${t.name} ${t.full} is not fully inside the window $win"
+            }
+            check(abs(t.visible.width - t.full.width) <= 1.5f && abs(t.visible.height - t.full.height) <= 1.5f) {
+                "$where: ${t.name} is clipped: visible ${t.visible}, full ${t.full}"
+            }
+        }
+    }
+
+    protected fun checkNoOverlap(ts: List<Target>, where: String) {
+        for (a in ts.indices) for (b in a + 1 until ts.size) {
+            val x = ts[a]; val y = ts[b]
+            check(!x.full.overlaps(y.full)) { "$where: ${x.name} ${x.full} overlaps ${y.name} ${y.full}" }
+        }
+    }
+
+    /** The label is shown in full: non-zero size, not ellipsized, not overflowing its box. */
+    protected fun checkReadable(name: String, i: SemanticsNodeInteraction, where: String) {
+        val n = runCatching { i.fetchSemanticsNode() }.getOrElse { check(false) { "$where: label $name not found" }; return }
+        check(n.size.width > 0 && n.size.height > 0) { "$where: label $name has zero size ${n.size}" }
+        val results = mutableListOf<TextLayoutResult>()
+        compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
+        val r = results.firstOrNull() ?: run { check(false) { "$where: label $name has no text layout" }; return }
+        // ellipsized ("Confirm land…"), lines past maxLines (clipped), or a one-line label wider than its box. Not
+        // hasVisualOverflow: a label in a sideways-scrolling row is laid out with unbounded width and would always "overflow".
+        val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
+        val needs = r.multiParagraph.intrinsics.maxIntrinsicWidth
+        val tooWide = r.lineCount == 1 && needs > r.size.width + 1f
+        check(!ellipsized && !r.didOverflowHeight && !tooWide) {
+            "$where: label '$name' is cut off (ellipsized=$ellipsized, extra lines hidden=${r.didOverflowHeight}, shown ${r.size.width} px wide, needs ${"%.0f".format(needs)} px)"
+        }
+    }
+
+    /**
+     * Every text on screen that a parent cuts off at the top or bottom (letters sliced through). Sideways clipping is left
+     * out on purpose: the status pills scroll sideways by design.
+     */
+    protected fun checkNoTextCutVertically(where: String) {
+        val texts = compose.onAllNodes(SemanticsMatcher("any text") { it.config.getOrNull(SemanticsProperties.Text) != null }, useUnmergedTree = true).fetchSemanticsNodes()
+        for (n in texts) {
+            if (insideScroller(n)) continue                        // a panel body that scrolls: cut off by design
+            val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
+            if (vis.width <= 0f || vis.height <= 0f) continue   // scrolled out of sight sideways
+            val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "?"
+            if (vis.height < full.height - 1.5f) {
+                check(false) { "$where: text '$label' is cut off at the top/bottom by its container (shows ${vis.height.toInt()} of ${full.height.toInt()} px)" }
+                continue
+            }
+            // the text is taller than its own box (lines or letters below the box are not shown)
+            val results = mutableListOf<TextLayoutResult>()
+            compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
+            val r = results.firstOrNull() ?: continue
+            // compare the height of the lines actually shown with the box (an ellipsized one-line label is fine here)
+            check(r.multiParagraph.height <= r.size.height + 1f) {
+                "$where: text '$label' is taller than its box, so its bottom is cut off (box ${r.size.height} px, text ${"%.0f".format(r.multiParagraph.height)} px)"
+            }
+        }
+    }
+
+    protected fun insideScroller(n: androidx.compose.ui.semantics.SemanticsNode): Boolean {
+        var p = n.parent
+        while (p != null) {
+            if (p.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    /** The flight targets that must stay visible: battery, landing action, Land, Return home. */
+    protected fun railTargets(): List<Target> = listOfNotNull(
+        target("battery", battery()),
+        target("Confirm landing button", button("Confirm landing")),
+        target("Land button", button("Land")),
+        target("Return home button", button("Return home")),
+    )
+
+    protected fun holdTargets(verb: String): List<Target> = listOfNotNull(
+        target("hold bar ($verb)", text("Hold to $verb", substring = true)),
+        target("Cancel", text("Cancel")),
+    )
+
+    protected fun rotation(s: ActivityScenario<MainActivity>): Int { var r = -1; s.onActivity { r = it.display?.rotation ?: -1 }; return r }
+
+    protected fun rotate(s: ActivityScenario<MainActivity>, orientation: Int) {
+        val want = if (orientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) Surface.ROTATION_270 else Surface.ROTATION_90
+        s.onActivity { it.requestedOrientation = orientation }
+        val t0 = System.currentTimeMillis()
+        while (rotation(s) != want && System.currentTimeMillis() - t0 < 15_000) Thread.sleep(200)
+        check(rotation(s) == want) { "rotation: asked for ${if (want == Surface.ROTATION_270) "reverse landscape" else "landscape"}, display is at rotation ${rotation(s)}" }
+        Thread.sleep(1500)
+        compose.waitForIdle()
+    }
+
+}
