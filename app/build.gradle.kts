@@ -40,9 +40,8 @@ android {
     }
 
     signingConfigs {
-        // This repo is public, so no signing key is kept in it. CI restores one from the SIGNING_KEYSTORE_B64 secret when it
-        // exists, so every build installs over the last one; without it each build gets a throwaway key (uninstall before
-        // installing a newer build). See docs/DJI_APP_KEY.md.
+        // No signing key is kept in the repo. CI restores one from the SIGNING_KEYSTORE_B64 secret when it exists, or else
+        // reuses one debug key kept in the Actions cache, so each build installs over the last one.
         val ks = file("debug.keystore")
         if (ks.exists()) getByName("debug") {
             storeFile = ks
