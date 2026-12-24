@@ -98,7 +98,24 @@ data class ScanPlan(
     /** Compass direction of the straight-down lines (the area's longest edge). */
     val lineBearingDeg: Double,
     val warnings: List<String> = emptyList(),
+    /**
+     * The ground height above sea level the spot heights are measured from (where take-off is expected), when lidar knew it.
+     * Null when the heights assume level ground.
+     */
+    val refGroundM: Double? = null,
 ) {
+    /**
+     * The same plan measured from a different take-off ground ([groundM] above sea level): spots with lidar heights move by the
+     * difference, so each keeps its height above the ground under it. Unchanged when either height is unknown.
+     */
+    fun rebased(groundM: Double?): ScanPlan {
+        val ref = refGroundM ?: return this
+        if (groundM == null) return this
+        val shift = ref - groundM
+        if (kotlin.math.abs(shift) < 0.01) return this
+        return copy(spots = spots.map { if (it.groundKnown) it.copy(heightM = it.heightM + shift) else it }, refGroundM = groundM)
+    }
+
     val nadirSpacing: Spacing get() = ScanPlanner.spacing(settings, settings.nadirFront, settings.nadirSide)
     val angledSpacing: Spacing get() = ScanPlanner.spacing(settings, settings.angledFront, settings.angledSide)
     val areaM2: Double get() = ScanPlanner.areaM2(area)
@@ -412,6 +429,7 @@ object ScanFormat {
         append("settings,").append(listOf(n(st.aboveTreesM), n(st.treeHeightM), st.pattern.name, n(st.nadirFront), n(st.nadirSide), n(st.angledFront), n(st.angledSide),
             st.capture.name, st.model.name, st.imageWidthPx.toString(), n(s.plan.lineBearingDeg, 3)).joinToString(",")).append('\n')
         append("area,").append(s.plan.area.joinToString(";") { ll(it.lat) + " " + ll(it.lon) }).append('\n')
+        s.plan.refGroundM?.let { append("ref,").append(n(it, 3)).append('\n') }
         for (w in s.plan.warnings) append("warn,").append(w.replace('\n', ' ')).append('\n')
         for (p in s.plan.spots) append("spot,").append(listOf(p.index.toString(), p.pass.name, p.line.toString(), ll(p.position.lat), ll(p.position.lon), n(p.heightM),
             n(p.aboveGroundM), n(p.yawDeg), n(p.pitchDeg), if (p.groundKnown) "1" else "0").joinToString(",")).append('\n')
@@ -427,6 +445,7 @@ object ScanFormat {
         var id: String? = null; var created = 0L; var target = 0
         var settings = ScanSettings(); var bearing = 0.0
         var area = emptyList<LatLon>()
+        var ref: Double? = null
         val warns = ArrayList<String>(); val spots = ArrayList<ScanSpot>(); val done = LinkedHashMap<Int, Long>(); val shots = ArrayList<ScanShot>()
         for (line in lines.drop(1)) {
             val c = line.split(',')
@@ -440,6 +459,7 @@ object ScanFormat {
                     }
                     "area" -> area = line.removePrefix("area,").split(';').mapNotNull { pr -> pr.trim().split(' ').takeIf { it.size == 2 }?.let { LatLon(it[0].toDouble(), it[1].toDouble()) } }
                     "warn" -> warns += line.removePrefix("warn,")
+                    "ref" -> ref = c[1].toDouble()
                     "spot" -> spots += ScanSpot(c[1].toInt(), ScanPass.valueOf(c[2]), c[3].toInt(), LatLon(c[4].toDouble(), c[5].toDouble()), c[6].toDouble(), c[7].toDouble(),
                         c[8].toDouble(), c[9].toDouble(), c[10] == "1")
                     "done" -> done[c[1].toInt()] = c[2].toLong()
@@ -450,7 +470,7 @@ object ScanFormat {
         val sid = id ?: return null
         // spots are numbered by position in the list; a file with gaps is renumbered rather than trusted
         val ordered = spots.sortedBy { it.index }.mapIndexed { i, s -> s.copy(index = i) }
-        return ScanSession(sid, created, ScanPlan(area, settings, ordered, bearing, warns), done.filterKeys { it in ordered.indices }, shots, target.coerceIn(0, max(0, ordered.size - 1)))
+        return ScanSession(sid, created, ScanPlan(area, settings, ordered, bearing, warns, ref), done.filterKeys { it in ordered.indices }, shots, target.coerceIn(0, max(0, ordered.size - 1)))
     }
 
     private fun iso(ms: Long) = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
