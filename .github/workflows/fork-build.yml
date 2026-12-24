@@ -1,0 +1,81 @@
+name: Build feature fork APK
+
+# Builds the experimental/feature-fork branch and puts the APK on its own pre-release, "feature-fork", as
+# DroneSurvey-feature-fork.apk. It never touches the main "latest" release. Same package name, DJI key and cached signing key as
+# main, so a fork build installs over the main build. Its build number is taken from the main workflow's count, so the next
+# main build (a higher number) installs back over it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/feature-fork]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-feature-fork
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Core unit tests (pure Kotlin)
+        run: ./gradlew :core:test --no-daemon --stacktrace
+
+      # the same signing key as main's builds (read only: this workflow never saves a new key to the cache)
+      - name: Restore cached debug signing key
+        id: kscache
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-keystore/debug.keystore
+          key: dronesurvey-debug-keystore-v1
+      - name: Restore signing key
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored from the secret"
+          elif [ -f ci-keystore/debug.keystore ]; then cp ci-keystore/debug.keystore app/debug.keystore; echo "Using main's cached debug signing key"
+          else echo "::warning::No cached signing key: this APK won't install over the main build (uninstall first)."; fi
+
+      - name: Build number next to main's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number' 2>/dev/null || echo "")
+          [ -n "$N" ] || N=1000
+          echo "DS_RUN_NUMBER=$N" >> "$GITHUB_ENV"; echo "Build number $((N + 1))"
+
+      - name: Build debug APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
+          DS_VERSION_SUFFIX: "-fork"
+        run: |
+          if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: demo mode only."; fi
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Publish the feature-fork pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=$((DS_RUN_NUMBER + 1))
+          APK=$(ls dist/*-debug.apk | head -1)
+          cp "$APK" dist/DroneSurvey-feature-fork.apk
+          gh release view feature-fork >/dev/null 2>&1 || gh release create feature-fork --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "DroneSurvey feature fork (test build)" --notes "Test builds from the experimental/feature-fork branch"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/feature-fork" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload feature-fork dist/DroneSurvey-feature-fork.apk --clobber
+          gh release edit feature-fork --prerelease --latest=false --title "DroneSurvey feature fork, build $CODE (test build)" \
+            --notes "Test build $CODE of the feature fork ($GITHUB_SHA). Not the main app: new tools that haven't flown yet. Install DroneSurvey-feature-fork.apk under Assets; it installs over the main build, and the next main build installs back over it. What's in it: docs/FEATURE_FORK.md on the experimental/feature-fork branch."

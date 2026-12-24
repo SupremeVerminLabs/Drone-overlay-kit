@@ -7,8 +7,9 @@ plugins {
 }
 
 // ---- Versioning: CI builds count up, local builds stay at 1 ------------------------------------
-val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-val appVersionName = if (ciRun != null) "0.2.$ciRun" else "0.2.0-local"
+// DS_RUN_NUMBER / DS_VERSION_SUFFIX let the feature-fork workflow number its builds next to main's, so they install over each other
+val ciRun = System.getenv("DS_RUN_NUMBER")?.toIntOrNull() ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val appVersionName = if (ciRun != null) "0.2.$ciRun" + (System.getenv("DS_VERSION_SUFFIX") ?: "") else "0.2.0-local"
 val appVersionCode = if (ciRun != null) ciRun + 1 else 1
 
 // ---- DJI app key ------------------------------------------------------------------------------
