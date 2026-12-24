@@ -53,8 +53,6 @@ fun MapPanel(
     settings: MapSettings,
     telemetry: Telemetry,
     footprint: Footprint?,
-    // which way the camera faces, drawn when no ground footprint exists (on the ground, or looking at the horizon)
-    viewCone: List<LatLon> = emptyList(),
     track: List<LatLon>,
     kml: List<KmlFile>,
     onUserMovedMap: () -> Unit,
@@ -66,6 +64,8 @@ fun MapPanel(
     target: LatLon? = null,
     /** A KML or My spots pin was tapped on the full-screen map. */
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
+    // which way the camera faces, drawn under the footprint (also on the ground, or looking at the horizon)
+    viewCone: List<LatLon> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
