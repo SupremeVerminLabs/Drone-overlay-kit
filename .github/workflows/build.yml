@@ -109,6 +109,28 @@ jobs:
           gh release edit latest --prerelease=false --latest --title "DroneSurvey build $CODE" \
             --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone (under Assets below); it is build $CODE."
 
+      # Public releases repo for the in-app updater and Obtainium: one release per build (tag build-N) with DroneSurvey.apk
+      # and SHA256SUMS, no source code. Needs the RELEASES_TOKEN secret (fine-grained, Contents read/write on that repo only);
+      # without it this step only says so.
+      - name: Publish to the public releases repo
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: SupremeVerminLabs/DroneSurvey-releases
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "No RELEASES_TOKEN secret: skipping the public releases repo"; exit 0; fi
+          CODE=$((GITHUB_RUN_NUMBER + 1))
+          mkdir -p pub; cp "$(ls dist/*-debug.apk | head -1)" pub/DroneSurvey.apk
+          (cd pub && sha256sum DroneSurvey.apk > SHA256SUMS)
+          if gh release view "build-$CODE" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS --clobber -R "$RELEASES_REPO"
+          else
+            gh release create "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS -R "$RELEASES_REPO" --latest \
+              --title "DroneSurvey build $CODE" --notes "DroneSurvey build $CODE. Install DroneSurvey.apk, or use Check for updates in the app's About panel."
+          fi
+          echo "Published build $CODE to $RELEASES_REPO"
+
       # The APK lives on the 'latest' release, so it is not also kept as an artifact (private repos share a small artifact quota).
       # Artifacts are only kept when something failed, for one day: the screenshots are also printed into the log.
       - uses: actions/upload-artifact@v4

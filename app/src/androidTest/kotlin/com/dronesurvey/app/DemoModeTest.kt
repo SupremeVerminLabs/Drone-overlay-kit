@@ -94,7 +94,8 @@ class DemoModeTest {
         // the slow emulator may have taken the demo drone most of the way home by now: stop the return (or take off
         // again if it already landed) so there's a Land button to press
         fun has(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        if (has("Stop return home")) holdConfirm("Stop return home", "Hold to stop return home", until = "Return home", failShot = "6_failed_stop_rth")
+        // (it can also touch down while the stop is being held, so either Return home or Take off counts as the answer)
+        if (has("Stop return home")) holdConfirm("Stop return home", "Hold to stop return home", until = "Return home", orElse = "Take off", failShot = "6_failed_stop_rth")
         if (has("Take off")) holdConfirm("Take off", "Hold to take off", until = "Land", timeoutMs = 20_000, failShot = "6_failed_takeoff")
 
         // land: it stops just above the ground and asks for the landing confirm, then touches down
@@ -121,7 +122,7 @@ class DemoModeTest {
     }
 
     /** Opens a flight button's confirm panel (if [button] is given), holds its bar for 3 s of test time, and waits for [until] to show. */
-    private fun holdConfirm(button: String?, bar: String, until: String, timeoutMs: Long = 8000, failShot: String) {
+    private fun holdConfirm(button: String?, bar: String, until: String, timeoutMs: Long = 8000, failShot: String, orElse: String? = null) {
         if (button != null) { compose.onNodeWithText(button).performClick(); compose.waitForIdle() }
         // drive the test clock by hand so the one-second hold animation runs while the finger is down
         compose.mainClock.autoAdvance = false
@@ -131,7 +132,7 @@ class DemoModeTest {
         compose.onRoot().performTouchInput { up() }
         compose.mainClock.autoAdvance = true
         try {
-            compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(until, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(timeoutMs) { listOfNotNull(until, orElse).any { compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
         } catch (e: Throwable) {
             shot(failShot)
             runCatching { compose.onAllNodes(androidx.compose.ui.test.isRoot(), useUnmergedTree = true).printToLog("DS-TREE") }

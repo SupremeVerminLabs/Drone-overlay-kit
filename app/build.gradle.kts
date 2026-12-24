@@ -36,6 +36,10 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         manifestPlaceholders["djiApiKey"] = djiApiKey.ifEmpty { "MISSING_DJI_KEY" }
         buildConfigField("boolean", "DJI_KEY_SET", djiApiKey.isNotEmpty().toString())
+        // public repo that holds only the published APKs, read by the in-app updater (owner/name, no token needed)
+        // feature fork: which update channel this build belongs to (main, or fork for the feature-fork workflow's builds)
+        buildConfigField("String", "UPDATE_CHANNEL", "\"" + (System.getenv("DS_UPDATE_CHANNEL")?.takeIf { it == "fork" } ?: "main") + "\"")
+        buildConfigField("String", "UPDATE_REPO", "\"SupremeVerminLabs/DroneSurvey-releases\"")
         buildConfigField("String", "REPO_RELEASES", "\"https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

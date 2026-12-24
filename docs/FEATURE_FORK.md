@@ -106,3 +106,18 @@ ideas; 03B must frames; 03C later frames and component sheets). Built from the m
 - H: framing grid under the AR pins, with a gap in the horizon line for the centre cross.
 
 Not yet: the later frames (I to S), the bright-sun map colours for coverage, and "partial log" marking after a failed write.
+
+## In-app updates in the fork
+
+Main's in-app updater (main PR 15) is merged into the fork. Each build belongs to an update channel
+(`BuildConfig.UPDATE_CHANNEL`): main builds are `main`, the feature-fork workflow's builds are `fork` (version names end
+in `-fork`). Check for updates only offers builds of the install's own channel, and a downloaded APK whose version name
+belongs to the other channel is thrown away. A fork install can look for the main app's build only through "Switch to the
+main app" in About (two taps, not while flying); a main install never sees fork builds, because it reads only the Latest
+release and fork builds would be pre-releases tagged `fork-build-N` with `DroneSurvey-fork.apk`.
+
+Each fork build is also published to the public releases repo as a pre-release tagged `fork-build-N` with
+`DroneSurvey-fork.apk` and SHA256SUMS (Vermin's yes, Dec 24), never marked Latest, so main installs ignore it.
+
+The fork is kept mergeable with main: main is merged into it as main moves, so it can go into main once the first main
+version is ready.
