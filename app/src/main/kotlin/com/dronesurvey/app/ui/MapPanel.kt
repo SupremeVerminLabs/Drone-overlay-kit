@@ -91,6 +91,9 @@ fun MapPanel(
     phoneAccuracyM: Float? = null,
     /** A long press on the full-screen map: drop a pin there. */
     onLongPress: (LatLon) -> Unit = {},
+    /** Feature fork (pack 03 O): mesh nodes from the pilot's radio, with their age at [meshNowMs]. */
+    meshNodes: List<com.dronesurvey.core.mesh.MeshNode> = emptyList(),
+    meshNowMs: Long = 0,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -184,6 +187,10 @@ fun MapPanel(
             settings.showTrack && track.size >= 2 -> line(track)
             else -> empty()
         })
+    }
+    LaunchedEffect(style, meshNodes, meshNowMs) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "mesh", if (meshNodes.isEmpty()) empty() else com.dronesurvey.app.fork.meshGeoJson(meshNodes, meshNowMs))
     }
     LaunchedEffect(style, sun) {
         val st = style ?: return@LaunchedEffect
@@ -342,7 +349,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("zones", "kml", "coverage", "scan", "track", "cone", "footprint", "target", "home", "pilot", "phone", "measure", "sun", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "coverage", "scan", "track", "cone", "footprint", "target", "home", "pilot", "phone", "measure", "sun", "mesh", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -418,6 +425,14 @@ private fun styleJson(): String {
     layers.put(layer("measure-handle", "circle", "measure", JSONObject().put("circle-color", "#081522").put("circle-radius", 12).put("circle-stroke-color", com.dronesurvey.app.fork.ForkColors.PILOT_HEX).put("circle-stroke-width", 3), geom("Point")))
     layers.put(layer("measure-num", "symbol", "measure", JSONObject().put("text-color", "#FFFFFF"), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    // feature fork (pack 03 O04): mesh nodes as purple dots with name and age; old fixes muted, never dropped
+    val meshColor = JSONArray().put("get").put("color")
+    val meshStale = JSONArray().put("==").put(JSONArray().put("get").put("stale")).put(true)
+    layers.put(layer("mesh-dot", "circle", "mesh", JSONObject().put("circle-color", meshColor).put("circle-radius", 8).put("circle-stroke-color", "#081522").put("circle-stroke-width", 2.5)
+        .put("circle-opacity", JSONArray().put("case").put(meshStale).put(0.55).put(1.0))))
+    layers.put(layer("mesh-label", "symbol", "mesh", JSONObject().put("text-color", meshColor).put("text-halo-color", "#081522").put("text-halo-width", 2),
+        layout = JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "left").put("text-offset", JSONArray().put(1.1).put(0)).put("text-optional", true)))
     // feature fork (pack 03 N01): a dashed yellow line from the site toward the sun, a sun disc and the bearing
     val sunHex = com.dronesurvey.app.fork.SunReplayColors.SUN_HEX
     layers.put(layer("sun-casing", "line", "sun", JSONObject().put("line-color", "#081522").put("line-width", 6), eq("kind", "line")))

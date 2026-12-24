@@ -109,7 +109,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
     /** Pack 03 I: open the terrain-to-home sketch. */
     onReturn: () -> Unit = {},
     /** Pack 03 Q: open the repeater estimates. */
-    onRepeater: () -> Unit = {}) {
+    onRepeater: () -> Unit = {},
+    /** Pack 03 O/P: open the mesh nodes panel. */
+    onMesh: () -> Unit = {}) {
     val pal = LocalPalette.current
     val a = pal.accent
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "FEATURE FORK") {
@@ -149,6 +151,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         Pair2({ ToolCell(ForkIcons.Los, "Repeater estimates", it.testTag("tool-repeater"), onClick = onRepeater) },
             // later frame L: overlap with the last photo, prompting the next one (never takes a photo itself)
             { ToolCell(ForkIcons.Coverage, "Overlap prompt", it.testTag("tool-overlap"), p.overlap) { onChange(p.copy(overlap = !p.overlap)) } })
+        Gap(6.dp)
+        // later frames O and P: nodes from the pilot's Meshtastic radio (listen only; one position on Send)
+        Pair2({ ToolCell(ForkIcons.Pilot, "Mesh nodes", it.testTag("tool-mesh"), onClick = onMesh) }, null)
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
