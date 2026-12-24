@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, STICKS }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -129,6 +129,7 @@ private fun FlyScreenBody(app: AppState) {
     val speechProblem by app.fork.speechProblem.collectAsState()
     var chosenLog by remember { mutableStateOf<com.dronesurvey.app.fork.LogSummary?>(null) }
     val upd by app.updater.state.collectAsState()
+    val sticksView by app.sticks.view.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
@@ -212,7 +213,7 @@ private fun FlyScreenBody(app: AppState) {
         when {
             confirm != null -> confirm = null
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
-            sheet == Sheet.VOICE || sheet == Sheet.LOGS -> sheet = Sheet.TOOLS
+            sheet == Sheet.VOICE || sheet == Sheet.LOGS || sheet == Sheet.STICKS -> sheet = Sheet.TOOLS
             sheet == Sheet.EXPORT || sheet == Sheet.DELETE -> sheet = Sheet.LOGS
             sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
             t.flying -> {
@@ -428,7 +429,8 @@ private fun FlyScreenBody(app: AppState) {
                         }
                     }, onSwitchChannel = { scope.launch { app.updater.check(app.updater.channel.other) } })
                     Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, onChange = { n -> app.fork.prefs.update { n } },
-                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE })
+                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE },
+                        onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS }, sticksOn = sticksView.on)
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
                     Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
@@ -444,10 +446,29 @@ private fun FlyScreenBody(app: AppState) {
                         com.dronesurvey.app.fork.DeletePanel(panel, l, onDelete = { app.fork.delete(l.id); chosenLog = null; sheet = Sheet.LOGS }, onCancel = { sheet = Sheet.LOGS })
                     } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
+                    Sheet.STICKS -> {
+                        // the demo drone's telemetry updates 10 times a second, so these switches redraw with it
+                        val demoControls = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d ->
+                            com.dronesurvey.app.fork.DemoStickControls(d.demoLinkWeak, d.demoLinkLost,
+                                onWeak = { on -> d.demoWeakLink(on) }, onLost = { on -> d.demoLoseLink(on) }, onNudge = { d.demoNudgeSticks() })
+                        }
+                        com.dronesurvey.app.fork.SticksPanel(panel, sticksView, settings.demo, demoControls,
+                            onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
+                            onTurnOff = { app.sticks.turnOff() }, onArm = { app.sticks.arm() }, onDisarm = { app.sticks.disarm() },
+                            onStart = { m -> app.sticks.start(listOf(m)) },
+                            onStop = { app.sticks.stop() }, onClearLock = { app.sticks.clearLock() },
+                            onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
+                            onClose = { sheet = Sheet.NONE })
+                    }
                     Sheet.NONE -> {}
                 }
             }
         }
+
+        // feature fork: automated sticks' countdown, stick preview and STOP stay on top of everything while a move is on
+        // (the Automated sticks panel shows the same countdown, sticks and STOP itself, so the overlay waits while it is open)
+        if (sheet != Sheet.STICKS || confirm != null) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
+            onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
         // a quick white flash when a photo is taken
         if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
