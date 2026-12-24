@@ -1,6 +1,7 @@
 package com.dronesurvey.app.data
 
 import android.content.Context
+import com.dronesurvey.core.GroundHeight
 import com.dronesurvey.core.MapLayers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,8 @@ data class MapSettings(
     val follow: Boolean = true,
     /** DJI fly zones on the map. */
     val showZones: Boolean = true,
+    /** How far the take-off spot is above the ground below it (a deck or rooftop), in metres; 0 for normal ground. */
+    val takeoffAboveGroundM: Double = 0.0,
 )
 
 data class AppSettings(
@@ -49,7 +52,9 @@ class SettingsStore(context: Context) {
             map = MapSettings(
                 baseId = m.optString("base", "base:topo").takeIf { MapLayers.byId(it) != null } ?: "base:topo",
                 lidarOn = lidar, showFootprint = m.optBoolean("footprint", true), showTrack = m.optBoolean("track", true),
-                showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true), showZones = m.optBoolean("zones", true),
+                showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true),
+                takeoffAboveGroundM = m.optDouble("takeoffAgl", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, GroundHeight.MAX_TAKEOFF_AGL_M) ?: 0.0,
+                showZones = m.optBoolean("zones", true),
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
@@ -59,6 +64,6 @@ class SettingsStore(context: Context) {
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
-            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("zones", s.map.showZones))
+            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun)
 }
