@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -73,14 +74,14 @@ class DemoModeTest {
         // bright-sun colours (pack 01 frame 26), then back to the day colours
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithText("Bright-sun colours").performClick()
+        compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(500)
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4c_bright_sun")
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithText("Bright-sun colours").performClick()
+        compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
 
@@ -126,7 +127,8 @@ class DemoModeTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { down(center) }
         repeat(30) { compose.mainClock.advanceTimeBy(100) }
-        runCatching { compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { up() } }
+        // the panel closes as soon as the drone answers, so lift the finger on the root (the bar may be gone by now)
+        compose.onRoot().performTouchInput { up() }
         compose.mainClock.autoAdvance = true
         try {
             compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(until, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
