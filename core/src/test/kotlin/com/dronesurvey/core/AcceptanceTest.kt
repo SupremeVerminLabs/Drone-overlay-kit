@@ -103,6 +103,18 @@ class AcceptanceTest {
         assertEquals(1, doc.placemarks.size)
     }
 
+    @Test fun m03_manyKmlFilesThatAddUpPastTheLimitAreRefused() {
+        // each KML alone is under the limit, together they are over it: a KMZ must be bounded in total, not per file
+        val part = ByteArray((Kml.MAX_BYTES / 3 + 1024).toInt()) { ' '.code.toByte() }
+        val kmz = zip("a.kml" to part, "b.kml" to part, "c.kml" to part, "doc.kml" to part)
+        try { Kml.parseAny(kmz); fail("should refuse") } catch (e: KmlException) { assertTrue(e.message!!.contains("too large")) }
+    }
+
+    @Test fun m03_kmzWithTooManyEntriesIsRefused() {
+        val kmz = zip(*Array(Kml.MAX_KMZ_ENTRIES + 1) { i -> "icons/$i.png" to byteArrayOf(1) })
+        try { Kml.parseAny(kmz); fail("should refuse") } catch (e: KmlException) { assertTrue(e.message!!.contains("too many")) }
+    }
+
     // ---- A: AR projection ----
 
     private val here = LatLon(38.9071, -120.8388)
