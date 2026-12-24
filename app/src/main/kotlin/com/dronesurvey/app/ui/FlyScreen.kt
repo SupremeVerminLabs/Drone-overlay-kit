@@ -120,6 +120,7 @@ private fun FlyScreenBody(app: AppState) {
     val pins by app.kml.pins.collectAsState()
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
+    val remoteBusy by source.remoteBusy.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     val upd by app.updater.state.collectAsState()
     val cam by source.camera.collectAsState()
@@ -195,7 +196,9 @@ private fun FlyScreenBody(app: AppState) {
     }
 
     val warnings = listOfNotNull(
-        handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
+        // the remote is plugged in but DJI Fly still has it: one warning with a Close DJI Fly button replaces the slow-switch one
+        if (remoteBusy && !t.connected) Warning(REMOTE_BUSY, Severity.CAUTION, "DJI Fly still has the remote. Tap Close DJI Fly, then Force stop; this app connects by itself. The drone keeps flying on the sticks.")
+        else handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
         if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
@@ -208,6 +211,15 @@ private fun FlyScreenBody(app: AppState) {
         if (i == null) toast("DJI Fly isn't installed on this phone.")
         else runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { toast("Couldn't open DJI Fly: ${it.message}") }
     }
+
+    // DJI Fly's app info page, where Force stop is. Android only lets the pilot stop another app, so this is one tap away
+    fun closeDjiFly() {
+        runCatching {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$DJI_FLY_PACKAGE"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { toast("Couldn't open DJI Fly's app info: ${it.message}") }
+    }
+    val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w -> if (w.key == REMOTE_BUSY) "Close DJI Fly" to ::closeDjiFly else null }
 
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
@@ -278,7 +290,7 @@ private fun FlyScreenBody(app: AppState) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
                 } }
-                if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
+                if (banner != null) Banner(banner, sorted.size, showAllWarnings, warningAction(banner)) { showAllWarnings = !showAllWarnings }
             }
 
             // ---- flight buttons (left rail) ----
@@ -429,7 +441,7 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
                 }
-                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
+                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH), warningAction) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -610,10 +622,12 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
 
 /** DJI Fly's Android package name. */
 const val DJI_FLY_PACKAGE = "dji.go.v5"
+/** Key of the warning shown while DJI Fly still holds the remote. */
+const val REMOTE_BUSY = "remotebusy"
 
 /** The top warning (pack 01 frame 11): icon, level, the text, and "+N more" / "Less". */
 @Composable
-private fun Banner(w: Warning, count: Int, expanded: Boolean, onToggle: () -> Unit) {
+private fun Banner(w: Warning, count: Int, expanded: Boolean, action: Pair<String, () -> Unit>?, onToggle: () -> Unit) {
     val p = LocalPalette.current
     val bg = severityColor(p, w.severity)
     val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
@@ -622,13 +636,23 @@ private fun Banner(w: Warning, count: Int, expanded: Boolean, onToggle: () -> Un
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
         Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (action != null) WarningAction(action, fg)
         if (count > 1) Text(if (expanded) "Less" else "+${count - 1} more", color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** A warning's one button, such as Close DJI Fly: an outlined label, at least 48 dp tall to tap with a glove. */
+@Composable
+private fun WarningAction(action: Pair<String, () -> Unit>, fg: Color) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(onClick = action.second), contentAlignment = Alignment.Center) {
+        Text(action.first, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.border(1.5.dp, fg, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }
 
 /** Every current warning, over the middle, when the banner's "+N more" is tapped. */
 @Composable
-private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> Unit) {
+private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?, onClose: () -> Unit) {
     val p = LocalPalette.current
     CenterPanel("Warnings (${all.size})", onClose, modifier) {
         for (w in all) {
@@ -637,6 +661,7 @@ private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> U
                 Column {
                     Caption(w.severity.name)
                     Text(w.text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    actionFor(w)?.let { Box(Modifier.padding(top = 6.dp)) { WarningAction(it, p.text) } }
                 }
             }
         }

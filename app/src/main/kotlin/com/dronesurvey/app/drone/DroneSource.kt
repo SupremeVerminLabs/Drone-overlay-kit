@@ -47,6 +47,8 @@ interface DroneSource {
     fun leave() {}
     /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
     fun back() {}
+    /** The remote is plugged in but another app (almost always DJI Fly) still holds it, so the screen offers to close it. */
+    val remoteBusy: StateFlow<Boolean> get() = NOT_BUSY
 
     // ---- DJI fly zones (GEO). Shown and acknowledged, never hidden or switched off. ----
     /** Zones nearby, DJI's fly-zone messages and the pilot's DJI account. */
@@ -75,3 +77,4 @@ private val NO_ZONES: StateFlow<FlyZoneView> = MutableStateFlow(FlyZoneView())
 private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)
 private val NO_CAMERA: StateFlow<CameraState> = MutableStateFlow(CameraState())
 private val NO_HISTOGRAM: StateFlow<IntArray?> = MutableStateFlow(null)
+private val NOT_BUSY: StateFlow<Boolean> = MutableStateFlow(false)
