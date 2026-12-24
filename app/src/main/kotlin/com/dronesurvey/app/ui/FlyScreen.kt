@@ -319,7 +319,8 @@ private fun FlyScreenBody(app: AppState) {
 
             // feature fork (Astra pack 03 E, C): line-of-sight badge and photo-coverage badge at the top of the view, between the rails
             if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
-                Row(Modifier.padding(start = RAIL_START + 166.dp, top = railTop - 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp).clipToBounds(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
                     if (forkPrefs.coverage && mapMain && coverage.isNotEmpty()) com.dronesurvey.app.fork.CoverageBadge(coverage.size)
                 }
@@ -548,39 +549,41 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier, groundEst: String? 
     Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically) {
         val on = t.connected
-        Cell("Height", t.heightM?.let { Units.ft(it) } ?: "—")
+        // six columns (with the fork's Ground est.) use the pack 03 strip value size, 15 sp
+        val vs = if (groundEst != null) 15 else 17
+        Cell("Height", t.heightM?.let { Units.ft(it) } ?: "—", vs)
         StripDivider()
         // feature fork (pack 03 D): estimated clearance over bare ground under the drone; never a made-up zero
         if (groundEst != null) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp).testTag("agl-chip")) {
                 Caption("Ground est.")
-                Text(groundEst, color = p.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(groundEst, color = p.accent, fontSize = vs.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             StripDivider()
         }
-        HomeCell(t)
+        HomeCell(t, vs)
         StripDivider()
-        Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—")
+        Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—", vs)
         StripDivider()
         // round tiny values to zero so it never shows "-0.0"
-        Cell("Climb", if (on) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
+        Cell("Climb", if (on) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—", vs)
         StripDivider()
-        Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—")
+        Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—", vs)
     }
 }
 
-@Composable private fun androidx.compose.foundation.layout.RowScope.Cell(label: String, value: String) {
+@Composable private fun androidx.compose.foundation.layout.RowScope.Cell(label: String, value: String, valueSp: Int = 17) {
     val p = LocalPalette.current
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
         Caption(label)
-        Text(value, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value, color = p.text, fontSize = valueSp.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
 @Composable private fun StripDivider() = Box(Modifier.width(1.dp).height(34.dp).background(LocalPalette.current.border.copy(alpha = 0.7f)))
 
 /** Distance home, with an arrow pointing the way home relative to the drone's nose (up = straight ahead). */
-@Composable private fun androidx.compose.foundation.layout.RowScope.HomeCell(t: Telemetry) {
+@Composable private fun androidx.compose.foundation.layout.RowScope.HomeCell(t: Telemetry, valueSp: Int = 17) {
     val p = LocalPalette.current
     val d = t.distanceFromHomeM
     val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
@@ -590,7 +593,7 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier, groundEst: String? 
             if (d != null && d > 3.0 && pos != null && h != null && yaw != null) {
                 Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 4.dp).size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat()), tint = p.accent)
             }
-            Text(d?.let { Units.distance(it) } ?: "—", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(d?.let { Units.distance(it) } ?: "—", color = p.text, fontSize = valueSp.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
