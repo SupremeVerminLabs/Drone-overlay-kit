@@ -207,7 +207,7 @@ class ScanTest {
         val plan = ScanPlanner.plan(rect(60.0, 40.0), ScanSettings(aboveTreesM = 22.5, treeHeightM = 12.0, model = DroneModel.MAVIC_AIR_2).withDense(true)) { p ->
             if (Geo.toEastNorth(origin, p).first > 0) 3.25 else null
         }
-        var s = ScanSession("2026-12-24-101500", 1_766_570_000_000, plan, target = 4)
+        var s = ScanSession("2026-12-24-101500", 1_766_570_000_000, plan.copy(refGroundM = 512.25), target = 4)
         s = s.markDone(1, 1_766_570_010_000).withShot(ScanShot(1_766_570_020_000, plan.spots[2].position, 34.5, 91.0, -90.0, 2))
             .withShot(ScanShot(1_766_570_030_000, origin, null, null, null, null))
         val back = ScanFormat.read(ScanFormat.write(s))!!
@@ -218,6 +218,7 @@ class ScanTest {
         assertEquals(s.done, back.done)
         assertEquals(s.shots.size, back.shots.size)
         assertEquals(s.plan.warnings, back.plan.warnings)
+        assertEquals(512.25, back.plan.refGroundM!!, 1e-9)
         for ((a, b) in s.plan.spots.zip(back.plan.spots)) {
             assertEquals(a.pass, b.pass); assertEquals(a.line, b.line); assertEquals(a.groundKnown, b.groundKnown)
             assertTrue(Geo.distanceM(a.position, b.position) < 0.02); assertEquals(a.heightM, b.heightM, 0.01); assertEquals(a.yawDeg, b.yawDeg, 0.01)
@@ -246,6 +247,18 @@ class ScanTest {
         assertTrue(kml.contains("taken (1)") && kml.contains("missed (${plan.countByPass[ScanPass.NADIR]!! - 1})"))
         val readme = ScanFormat.readme(s)
         assertTrue(readme.contains("1 of ${plan.spots.size} spots taken") && readme.contains("gltf") && readme.contains("EPSG:4326"))
+    }
+
+    @Test fun rebasingMovesOnlyLidarSpots() {
+        val plan = ScanPlanner.plan(rect(60.0, 40.0), ScanSettings(aboveTreesM = 20.0, pattern = ScanPattern.MAP, model = DroneModel.MINI_2)) { p ->
+            if (Geo.toEastNorth(origin, p).first > 0) 2.0 else null
+        }.copy(refGroundM = 100.0)
+        // take-off turned out 3 m lower than planned: lidar spots climb 3 m, level-ground spots stay
+        val r = plan.rebased(97.0)
+        assertEquals(97.0, r.refGroundM!!, 0.0)
+        for ((a, b) in plan.spots.zip(r.spots)) assertEquals(if (a.groundKnown) a.heightM + 3 else a.heightM, b.heightM, 1e-9)
+        assertTrue(plan.rebased(null) === plan)
+        assertTrue(plan.copy(refGroundM = null).rebased(90.0).spots == plan.spots)
     }
 
     @Test fun spotsAreAtLeastThreeMetresApart() {
