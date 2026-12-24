@@ -55,6 +55,8 @@ class KmlException(message: String) : Exception(message)
 object Kml {
     /** Largest KML text read from a file or from inside a KMZ, so a bad file can't use up the phone's memory. */
     const val MAX_BYTES = 30L * 1024 * 1024
+    /** Most entries (files and folders) read from a KMZ. Real KMZs hold a KML and some icons. */
+    const val MAX_KMZ_ENTRIES = 10_000
 
     /** A KMZ is a zip; its main KML is doc.kml, or else the first .kml at the top level, or else any .kml. */
     fun parseAny(bytes: ByteArray): KmlDocument =
@@ -62,12 +64,16 @@ object Kml {
 
     fun kmlFromKmz(bytes: ByteArray): ByteArray {
         val found = LinkedHashMap<String, ByteArray>()
+        // The limit counts every KML inside the zip together, so many large KML files can't add up past it (pack 02, M03).
+        var total = 0L
+        var entries = 0
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
+                if (++entries > MAX_KMZ_ENTRIES) throw KmlException("This KMZ has too many files inside to open.")
                 if (e.isDirectory || !e.name.lowercase().endsWith(".kml")) continue
                 val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(64 * 1024); var total = 0L
+                val buf = ByteArray(64 * 1024)
                 while (true) {
                     val r = z.read(buf); if (r < 0) break
                     total += r; if (total > MAX_BYTES) throw KmlException("The KML inside this KMZ is too large to open (over 30 MB).")
