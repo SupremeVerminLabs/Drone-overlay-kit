@@ -94,5 +94,28 @@ class ForkSunReplayTest {
         compose.onNodeWithContentDescription("Exit replay").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         compose.onNodeWithTag("replay-screen").assertDoesNotExist()
+
+        // I: Terrain to home opens and, with no drone, says when it will show (nothing is sent)
+        openTools()
+        compose.onNodeWithTag("tool-return").performScrollTo().performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        compose.onNodeWithTag("return-panel").assertExists()
+        compose.onNodeWithText("Illustrative straight line only", substring = true).assertExists()
+        shot("i1_return_empty")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+
+        // Q: Repeater estimates: hover time stays Unknown, the payload is only what the pilot enters
+        openTools()
+        compose.onNodeWithTag("tool-repeater").performScrollTo().performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        compose.onNodeWithTag("repeater-panel").assertExists()
+        compose.onNodeWithText("Not set").assertExists()
+        compose.onNodeWithContentDescription("More payload").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("5 g").assertExists()
+        shot("q1_repeater")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
     }
 }
