@@ -72,11 +72,12 @@ fun DsButton(
     }
     Row(
         (if (width != null) modifier.width(width) else modifier).height(48.dp).clip(RoundedCornerShape(8.dp)).background(bg)
-            .border(1.5.dp, border, RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .border(1.5.dp, border, RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = fg)
-        Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // two short lines fit in 48 dp, so a long label like "Stop return home" wraps instead of being cut off
+        Text(text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -144,12 +145,12 @@ fun PanelRow(icon: ImageVector?, text: String, sub: String? = null, modifier: Mo
     val p = LocalPalette.current
     Row(
         modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
         Column(Modifier.weight(1f)) {
-            Text(text, color = if (enabled) p.text else p.disabledText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(text, color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
             if (sub != null) Text(sub, color = p.secondary, fontSize = 11.sp)
         }
         if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)

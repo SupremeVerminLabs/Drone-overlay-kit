@@ -39,6 +39,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
     val edgeLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF526D81.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
     Canvas(modifier) {
         val w = size.width; val h = size.height
+        // the small corner preview: dots only, no labels or chips (they would cover the whole preview)
+        val compact = w < 320f * density
         if (drawSyntheticView && pose != null) {
             // demo mode has no camera: draw sky and ground split at the true horizon so the pins have something to sit on
             val yn = tan(Geo.rad(-pose.pitchDeg)) / fov.tanHalfV
@@ -46,7 +48,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             drawRect(Brush.verticalGradient(listOf(Color(0xFF3E5670), Color(0xFF4D6580))), size = size.copy(height = hy.coerceAtLeast(0f)))
             drawRect(Brush.verticalGradient(listOf(Color(0xFF34452C), Color(0xFF2A3824)), startY = hy, endY = h), topLeft = Offset(0f, hy.coerceAtLeast(0f)))
             drawLine(Color.White.copy(alpha = 0.5f), Offset(0f, hy), Offset(w, hy), 2f)
-            small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.62f, small) }   // below the centre cross, clear of the buttons at the top
+            if (!compact) small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.62f, small) }   // below the centre cross, clear of the buttons at the top
         }
         // centre cross
         // centre cross with a gap in the middle (pack 01)
@@ -55,11 +57,13 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         drawLine(Color.White, Offset(w / 2, h / 2 - c - g), Offset(w / 2, h / 2 - g), cs); drawLine(Color.White, Offset(w / 2, h / 2 + g), Offset(w / 2, h / 2 + c + g), cs)
 
         val nc = drawContext.canvas.nativeCanvas
+        var leftCount = 0; var rightCount = 0
         for (p in placed) {
             val color = runCatching { Color(android.graphics.Color.parseColor(p.pin.colorHex ?: "#FF3D00")) }.getOrDefault(Color(0xFFFF3D00))
             if (p.screen.inView) {
                 val x = (p.screen.x * w).toFloat(); val y = (p.screen.y * h).toFloat()
                 val d = density
+                if (compact) { drawCircle(color, 3f * d, Offset(x, y)); drawCircle(Color.White, 3f * d, Offset(x, y), style = Stroke(1f * d)); continue }
                 val stem = 18f * d
                 drawLine(Color.White, Offset(x, y), Offset(x, y - stem), 2f * d)
                 drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))
@@ -72,15 +76,19 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 nc.drawRoundRect(r, 5f * d, 5f * d, edgeLine)
                 nc.drawText(title, r.left + 10f * d, r.top + 18f * d, label)
                 if (sub != null) nc.drawText(sub, r.left + 10f * d, r.top + 33f * d, small)
-            } else if (p.screen.y in -0.2..1.2) {
-                // just off the side: a chip at the edge with an arrow, the name and the distance (pack 01)
+            } else if (!compact) {
+                // just off the side: a chip with an arrow, the name and the distance (pack 01). Chips sit in a row above the
+                // numbers strip, left of centre for pins to the left and right of centre for pins to the right, so they never
+                // cover the flight or camera buttons on the rails.
                 val d = density
                 val left = p.screen.x < 0
-                val y = (p.screen.y.coerceIn(0.2, 0.75) * h).toFloat()
+                val i = if (left) leftCount++ else rightCount++
+                if (i >= 2) continue
                 val t = p.pin.name.take(18) + "  " + Units.distance(p.screen.distanceM)
                 val cw = label.measureText(t) + 40f * d
                 val ch = 28f * d
-                val cx = if (left) 8f * d else w - 8f * d - cw
+                val y = h - 80f * d - i * (ch + 6f * d)
+                val cx = if (left) w / 2 - 6f * d - cw else w / 2 + 6f * d
                 val r = RectF(cx, y - ch / 2, cx + cw, y + ch / 2)
                 nc.drawRoundRect(r, 6f * d, 6f * d, box)
                 nc.drawRoundRect(r, 6f * d, 6f * d, edgeLine)
