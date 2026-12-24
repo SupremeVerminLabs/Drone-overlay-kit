@@ -3,12 +3,14 @@ package com.dronesurvey.app
 import android.Manifest
 import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,10 +62,27 @@ class DemoModeTest {
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("3_menu")
-        compose.onNodeWithText("Map layers (lidar, topo, satellite)").performClick()
+        compose.onNodeWithText("Map layers").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4_layers")
-        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Map options").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        shot("4b_map_options")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+
+        // bright-sun colours (pack 01 frame 26), then back to the day colours
+        compose.onNodeWithText("Menu").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        shot("4c_bright_sun")
+        compose.onNodeWithText("Menu").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
 
         // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
@@ -90,25 +109,26 @@ class DemoModeTest {
         shot("8_on_the_ground")
 
         // the other screens, for the record
-        for ((item, name) in listOf("KML / KMZ files" to "9_kml", "Safety notes" to "10_safety", "About and DJI app key" to "11_about")) {
+        for ((item, name) in listOf("KML / KMZ files" to "9_kml", "Safety notes" to "10_safety", "About" to "11_about")) {
             compose.onNodeWithText("Menu").performClick()
             compose.waitForIdle(); Thread.sleep(600)
             compose.onNodeWithText(item).performClick()
             compose.waitForIdle(); Thread.sleep(800)
             shot(name)
-            compose.onNodeWithText(if (name == "9_kml") "Done" else "Close").performClick()
+            compose.onNodeWithContentDescription("Close").performClick()
             compose.waitForIdle()
         }
     }
 
-    /** Opens a flight button's confirm (if [button] is given), holds its bar for 3 s of test time, and waits for [until] to show. */
+    /** Opens a flight button's confirm panel (if [button] is given), holds its bar for 3 s of test time, and waits for [until] to show. */
     private fun holdConfirm(button: String?, bar: String, until: String, timeoutMs: Long = 8000, failShot: String) {
         if (button != null) { compose.onNodeWithText(button).performClick(); compose.waitForIdle() }
         // drive the test clock by hand so the one-second hold animation runs while the finger is down
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText(bar, useUnmergedTree = true).performTouchInput { down(center) }
+        compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { down(center) }
         repeat(30) { compose.mainClock.advanceTimeBy(100) }
-        runCatching { compose.onNodeWithText(bar, useUnmergedTree = true).performTouchInput { up() } }
+        // the panel closes as soon as the drone answers, so lift the finger on the root (the bar may be gone by now)
+        compose.onRoot().performTouchInput { up() }
         compose.mainClock.autoAdvance = true
         try {
             compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(until, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }

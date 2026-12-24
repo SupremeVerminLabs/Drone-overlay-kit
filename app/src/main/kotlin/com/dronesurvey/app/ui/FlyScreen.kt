@@ -4,51 +4,66 @@ import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.DjiSupport
+import com.dronesurvey.app.drone.DjiDrone
+import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
 import com.dronesurvey.core.CameraMode
@@ -57,19 +72,42 @@ import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FootprintCalc
 import com.dronesurvey.core.Geo
+import com.dronesurvey.core.HoldGate
+import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Severity
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Warning
-import com.dronesurvey.app.drone.HandoffInfo
-import com.dronesurvey.app.drone.DjiDrone
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT }
 
-/** The one flying screen: video or map full screen with the other small in the corner, flight buttons left, camera right. */
+// Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
+private val STATUS_H = 48.dp
+private val BANNER_H = 36.dp
+private val RAIL_START = 22.dp
+private val RIGHT_RAIL_END = 10.dp
+private val PREVIEW_W = 158.dp
+private val PREVIEW_H = 90.dp
+private val EDGE = 8.dp
+private val STRIP_H = 54.dp
+
+/**
+ * The one flying screen (pack 01): status bar on top, warning banner under it, flight buttons on the left rail, gimbal and
+ * camera on the right rail, numbers along the bottom, a small preview of the other view bottom left, and every menu or
+ * confirm as a panel in the middle, so the rails and numbers stay in sight.
+ */
 @Composable
 fun FlyScreen(app: AppState) {
+    val settings by app.settings.settings.collectAsState()
+    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day) { FlyScreenBody(app) }
+}
+
+@Composable
+private fun FlyScreenBody(app: AppState) {
     val ctx = LocalContext.current
+    val p = LocalPalette.current
     val settings by app.settings.settings.collectAsState()
     val source by app.source.collectAsState()
     val t by app.telemetry.collectAsState()
@@ -79,10 +117,12 @@ fun FlyScreen(app: AppState) {
     val pins by app.kml.pins.collectAsState()
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
+    val real by DjiDrone.telemetry.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
+    var cmd by remember { mutableStateOf<CommandState>(CommandState.Ready) }
     var videoAspect by remember { mutableStateOf(16f / 9f) }
     var showAllWarnings by remember { mutableStateOf(false) }
     // the Mini 2 may not report its gimbal angle, so the up/down buttons step from the last angle asked for
@@ -98,18 +138,35 @@ fun FlyScreen(app: AppState) {
     val fov = CameraFov.of(model, t.cameraMode)
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
-    // while the remote is handed to DJI Fly or being taken back, that comes first in the banner
-    val real by DjiDrone.telemetry.collectAsState()
-    // the last warnings from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
+
+    // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
     var lastKnownWarnings by remember { mutableStateOf<List<Warning>>(emptyList()) }
+    var lastPos by remember { mutableStateOf<LatLon?>(null) }
+    var lastYaw by remember { mutableStateOf<Double?>(null) }
     val liveWarnings = FlightSafety.warnings(t)
-    SideEffect { if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO } }
-    val staleWarnings = if (handoff != null && !t.connected) lastKnownWarnings.map { it.copy(text = it.text + " (before switching)") } else emptyList()
+    SideEffect {
+        if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
+        if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
+    }
+    val switching = handoff != null && !t.connected
+    val staleWarnings = if (switching) lastKnownWarnings.map { it.copy(text = it.text + " (before switching)") } else emptyList()
+
+    // back from DJI Fly: say so once the link is back (pack 01 frame 10), and only claim video if this build can show it
+    var wasSwitching by remember { mutableStateOf(false) }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(handoff != null, t.connected) {
+        if (handoff != null) wasSwitching = true
+        else if (wasSwitching && t.connected) { wasSwitching = false; restored = true; delay(6000); restored = false }
+    }
+
     val warnings = listOfNotNull(
         handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
+        if (restored) Warning("restored", Severity.INFO, if (source.hasLiveVideo && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
     ) + staleWarnings + liveWarnings
+    // most serious first; the order within a level stays as FlightSafety gives it
+    val sorted = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
 
     fun openDjiFly() {
         val i = ctx.packageManager.getLaunchIntentForPackage(DJI_FLY_PACKAGE)
@@ -120,135 +177,181 @@ fun FlyScreen(app: AppState) {
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
 
-    // a stray back press mustn't close the app mid-flight
-    BackHandler(enabled = t.flying) {
-        val now = System.currentTimeMillis()
-        if (now - lastBackMs < 2500) (ctx as? Activity)?.finish()
-        else { lastBackMs = now; toast(if (settings.demo) "Press back again to leave." else "The drone is still flying. Press back again to leave the app.") }
+    // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
+    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null) {
+        when {
+            confirm != null -> confirm = null
+            sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
+            t.flying -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackMs < 2500) (ctx as? Activity)?.finish()
+                else { lastBackMs = now; toast(if (settings.demo) "Press back again to leave." else "The drone is still flying. Press back again to leave the app.") }
+            }
+        }
     }
 
     fun ask(action: FlightAction) {
         val c = FlightSafety.check(action, t)
-        if (c.allowed) confirm = c else toast(c.reason)
+        if (c.allowed) { sheet = Sheet.NONE; cmd = CommandState.Ready; confirm = c } else toast(c.reason)
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(p.base)) {
+        // ---- the two views: one full screen, the other as the preview bottom left ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val pipW = (maxWidth * 0.26f).coerceAtMost(300.dp)
-            val pip = Modifier.padding(start = 10.dp, bottom = 10.dp).size(pipW, pipW * 9f / 16f).clip(RoundedCornerShape(10.dp))
-                .border(2.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            val preview = Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = RAIL_START - 1.dp, bottom = EDGE).size(PREVIEW_W, PREVIEW_H)
+                .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
-            Box((if (mapMain) Modifier.fillMaxSize() else pip.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
+            Box((if (mapMain) Modifier.fillMaxSize() else preview.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles,
-                    onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain)
-                if (!mapMain) Box(Modifier.fillMaxSize().testTag("pip-map").clickable { mapMain = true })
+                    onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
+                    lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw)
+                if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
-            Box((if (mapMain) pip.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(Color.Black), contentAlignment = Alignment.Center) {
+            Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, pins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo)
-                if (mapMain) Box(Modifier.fillMaxSize().testTag("pip-video").clickable { mapMain = false })
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain)
+                if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
 
-        // ---- top bar ----
-        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).zIndex(5f)) {
-            TopBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) { sheet = Sheet.MENU }
-            val top = warnings.firstOrNull()
-            if (top != null) {
-                val col = when (top.severity) { Severity.DANGER -> Danger; Severity.CAUTION -> Color(0xFFF57C00); Severity.INFO -> Color(0xFF455A64) }
-                Column(Modifier.fillMaxWidth().background(col.copy(alpha = 0.92f)).clickable { showAllWarnings = !showAllWarnings }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    (if (showAllWarnings) warnings else listOf(top)).forEach { Text(it.text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                    if (!showAllWarnings && warnings.size > 1) Text("+${warnings.size - 1} more (tap)", color = Color.White, fontSize = 11.sp)
-                }
-            }
-            // the controls sit below the bar and any warning banner, so a banner can never cover them
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                // ---- flight buttons (left) ----
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                  // after switching back from DJI Fly the buttons wait for the drone; Take off would be wrong if it's in the air
-                  if (handoff != null && !t.connected) SmallButton("Reconnecting…", enabled = false) {}
-                  // linked but the flight controller hasn't reported yet: the drone's state is unknown, so nothing is offered
-                  else if (t.connected && !t.stateFresh) SmallButton("Waiting for drone state…", enabled = false) {}
-                  else {
-                    // Confirm landing shares a row with Land, so three buttons never reach down into the corner picture
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (t.landingConfirmationNeeded) SmallButton("Confirm landing", color = Danger) { ask(FlightAction.CONFIRM_LANDING) }
-                        if (!t.flying) SmallButton("Take off", enabled = t.connected) { ask(FlightAction.TAKEOFF) }
-                        else if (t.landing) SmallButton("Stop landing") { ask(FlightAction.CANCEL_LANDING) }
-                        else SmallButton("Land") { ask(FlightAction.LAND) }
-                    }
-                    if (t.goingHome) SmallButton("Stop return home", color = Color(0xCC5D4037)) { ask(FlightAction.CANCEL_RETURN_HOME) }
-                    else SmallButton("Return home", color = Color(0xCC1B5E20), enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
-                  }
-                }
+        // demo mode: a yellow edge round the whole screen, so a pretend flight never looks like a real one (pack 01 frame 8)
+        if (settings.demo) Box(Modifier.fillMaxSize().zIndex(4f).border(3.dp, p.demo))
 
-                // ---- camera and gimbal (top right): gimbal buttons beside the camera, clear of the numbers at the bottom ----
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 2 x 2, so the controls stay short enough to clear the numbers at the bottom on any phone
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SmallButton("▲", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow + 10) }
-                            SmallButton("Level", Modifier.width(72.dp), enabled = t.connected) { pitchTo(0.0) }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SmallButton("▼", Modifier.width(72.dp), enabled = t.connected) { pitchTo(pitchNow - 10) }
-                            SmallButton("Down", Modifier.width(72.dp), enabled = t.connected) { pitchTo(-90.0) }
-                        }
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val photo = t.cameraMode == CameraMode.PHOTO
-                        SmallButton(if (photo) "Photo mode" else "Video mode", enabled = t.connected && !t.recording) {
-                            source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
-                        }
-                        if (photo) ShutterButton(Color.White, enabled = t.connected) { source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
-                        else ShutterButton(if (t.recording) Danger else Color(0xFFEF9A9A), enabled = t.connected, label = if (t.recording) Units.clock(t.recordingSec) else "REC") {
-                            source.setRecording(!t.recording, toast)
-                        }
-                        // on a dark pill so it stays readable over a light map
-                        Text("Gimbal ${t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "?"}", color = Color.White, fontSize = 12.sp,
-                            modifier = Modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+        // ---- everything drawn over the views keeps clear of the camera cutout ----
+        BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f).windowInsetsPadding(WindowInsets.displayCutout)) {
+            val screenH = maxHeight
+            val banner = sorted.firstOrNull()
+            val railTop = STATUS_H + (if (banner != null) BANNER_H else 0.dp) + EDGE
+            val centreBottom = STRIP_H + EDGE + 6.dp
+
+            Column(Modifier.fillMaxWidth()) {
+                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) { sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU }
+                if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
+            }
+
+            // ---- flight buttons (left rail) ----
+            Column(Modifier.padding(start = RAIL_START, top = railTop), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when {
+                    // after switching back from DJI Fly the buttons wait for the drone; Take off would be wrong if it's in the air
+                    switching -> DsButton("Reconnecting…", DsIcons.Link, enabled = false) {}
+                    // linked but the flight controller hasn't reported yet: the drone's state is unknown, so nothing is offered
+                    t.connected && !t.stateFresh -> DsButton("Waiting for drone state…", DsIcons.Time, enabled = false) {}
+                    else -> {
+                        if (t.landingConfirmationNeeded) DsButton("Confirm landing", DsIcons.Check, style = BtnStyle.DANGER) { ask(FlightAction.CONFIRM_LANDING) }
+                        if (!t.flying) DsButton("Take off", DsIcons.Takeoff, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
+                        else if (t.landing) DsButton("Stop landing", DsIcons.Stop) { ask(FlightAction.CANCEL_LANDING) }
+                        else DsButton("Land", DsIcons.Land) { ask(FlightAction.LAND) }
+                        if (t.goingHome) DsButton("Stop return home", DsIcons.Stop, style = BtnStyle.GOING_HOME) { ask(FlightAction.CANCEL_RETURN_HOME) }
+                        else DsButton("Return home", DsIcons.Home, enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
                     }
                 }
             }
-        }
 
-        // ---- telemetry strip ----
-        BottomStrip(t, Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp).zIndex(5f))
+            // ---- gimbal and camera (right rail) ----
+            Row(Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END, top = railTop), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val on = t.connected
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SquareButton(DsIcons.Up, null, enabled = on, description = "Tilt camera up") { pitchTo(pitchNow + 10) }
+                    SquareButton(DsIcons.Level, "Level", enabled = on) { pitchTo(0.0) }
+                    SquareButton(DsIcons.Down, null, enabled = on, description = "Tilt camera down") { pitchTo(pitchNow - 10) }
+                    SquareButton(DsIcons.Nadir, "-90°", enabled = on, description = "Point camera straight down") { pitchTo(-90.0) }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val photo = t.cameraMode == CameraMode.PHOTO
+                    SquareButton(if (photo) DsIcons.Camera else DsIcons.Video, if (photo) "Photo" else "Video", width = 60.dp, enabled = on && !t.recording,
+                        description = if (photo) "Photo mode, tap for video" else "Video mode, tap for photo") {
+                        source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
+                    }
+                    Shutter(photo, t.recording, on) {
+                        if (photo) source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
+                        else source.setRecording(!t.recording, toast)
+                    }
+                    Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f)),
+                        contentAlignment = Alignment.Center) {
+                        Text(when { t.recording -> Units.clock(t.recordingSec); photo -> "PHOTO"; else -> "REC" }, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f)).padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Tilt", color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "—", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
-        // after dragging the big map, one tap puts the drone back in the middle
-        if (mapMain && !settings.map.follow && t.position != null) {
-            SmallButton("Re-center on drone", Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 72.dp).zIndex(5f)) {
-                app.settings.update { it.copy(map = it.map.copy(follow = true)) }
+            // ---- numbers along the bottom ----
+            TelemetryStrip(t, Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+
+            // after dragging the big map, one tap puts the drone back in the middle
+            if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE) {
+                DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = STRIP_H + EDGE + 8.dp), width = 172.dp) {
+                    app.settings.update { it.copy(map = it.map.copy(follow = true)) }
+                }
+            }
+
+            // demo label in the picture (pack 01 frame 8)
+            if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
+                    Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // ---- the middle: the open panel, between the rails and above the numbers ----
+            val centre = Modifier.padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 1.dp, bottom = centreBottom)
+            Box(centre.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
+                if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
+                else if (confirm != null) {
+                    val c = confirm!!
+                    val live = FlightSafety.check(c.action, t)
+                    val gate = remember(c) { HoldGate() }
+                    // anything that changes whether this command makes sense cancels a hold in progress (pack 02, H03)
+                    val key = listOf(source, t.connected, t.stateFresh, t.flying, t.landing, t.goingHome, t.landingConfirmationNeeded, live.allowed, settings.demo)
+                    HoldPanel(c, live, gate, key, cmd, settings.demo, panel, onFire = {
+                        cmd = CommandState.Sending
+                        source.perform(c.action) { e ->
+                            scope.launch {
+                                gate.result(e)
+                                val label = c.action.label
+                                if (confirm === c) { if (e == null) { confirm = null; cmd = CommandState.Ready } else cmd = CommandState.Failed(e) }
+                                toast(e?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
+                            }
+                        }
+                    }, onCancel = { confirm = null; cmd = CommandState.Ready })
+                } else when (sheet) {
+                    Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
+                        onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
+                        onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
+                        onToggleDemo = {
+                            // never swap the screen to (or away from) the pretend drone while a real one is in the air
+                            if (DjiDrone.telemetry.value.flying) toast("Demo mode can't be switched while the real drone is flying.")
+                            else { app.setDemo(!settings.demo); sheet = Sheet.NONE }
+                        },
+                        onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
+                        onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
+                        onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
+                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
+                    Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
+                    Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); picker.launch(arrayOf("*/*")) },
+                        onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE })
+                    Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
+                    Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
+                    Sheet.NONE -> {}
+                }
             }
         }
 
         // a quick white flash when a photo is taken
         if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
+    }
+}
 
-        when (sheet) {
-            Sheet.MENU -> MenuDialog(settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave,
-                onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
-                onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
-                onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
-                onToggleDemo = {
-                    // never swap the screen to (or away from) the pretend drone while a real one is in the air
-                    if (DjiDrone.telemetry.value.flying) toast("Demo mode can't be switched while the real drone is flying.")
-                    else { app.setDemo(!settings.demo); sheet = Sheet.NONE }
-                },
-                onSimulator = { sheet = Sheet.NONE; app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
-                onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
-            Sheet.LAYERS -> LayersDialog(settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
-            Sheet.KML -> KmlDialog(kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); picker.launch(arrayOf("*/*")) },
-                onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE })
-            Sheet.SAFETY -> SafetyDialog(!settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
-            Sheet.ABOUT -> AboutDialog(status) { sheet = Sheet.NONE }
-            Sheet.NONE -> {}
-        }
-        confirm?.let { c ->
-            HoldToConfirmDialog(c, onConfirm = {
-                confirm = null
-                source.perform(c.action) { e -> toast(e?.let { "${c.action.label} failed: $it" } ?: "${c.action.label}: sent" + if (settings.demo) " to the demo drone" else "") }
-            }, onCancel = { confirm = null })
+/** Tap target over the preview, with the expand icon in its corner (pack 01). */
+@Composable
+private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxSize().testTag(tag).semantics { contentDescription = description }.clickable(onClick = onClick), contentAlignment = Alignment.TopEnd) {
+        Box(Modifier.padding(5.dp).size(30.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+            Icon(DsIcons.Expand, null, Modifier.size(18.dp), tint = p.text)
         }
     }
 }
@@ -257,99 +360,164 @@ fun FlyScreen(app: AppState) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
+    switching: Boolean, small: Boolean,
 ) {
+    val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-            when {
-                demo -> ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true)
-                live && DjiSupport.available -> {
-                    com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
-                    if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
-                }
-                else -> Placeholder(status.ifEmpty { "Plug the remote into the phone and turn on the drone." } +
-                    "\n\nNo drone? Menu › Demo mode shows a pretend flight with the map, camera footprint and AR pins.")
+        when {
+            demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true)
             }
+            // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
+            switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
+                Text("Waiting for video", color = p.text, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
+            }
+            live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+                com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
+            }
+            small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
+                Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            else -> Placeholder(status.ifEmpty { "Plug the remote into the phone and turn on the drone." } +
+                "\n\nNo drone? Menu › Demo mode shows a pretend flight with the map, camera footprint and AR pins.")
         }
     }
 }
 
+/** Top bar (pack 01): drone name and state, status pills, DJI Fly switch and Menu. Unknown values show a dash, never a guess. */
 @Composable
-private fun TopBar(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, onDjiFly: () -> Unit, onMenu: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        val name = when {
-            demo -> "DEMO"
-            t.connected -> (t.modelName ?: t.model.label) + if (t.simulatorActive) " (SIMULATOR)" else ""
-            handoff != null -> "Switching"
-            else -> "Not connected"
+private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, onDjiFly: () -> Unit, onMenu: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().height(STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = RAIL_START), verticalAlignment = Alignment.CenterVertically) {
+        val (name, sub, nameColor) = when {
+            demo -> Triple("DEMO", t.flightMode ?: "Simulation", p.demo)
+            t.connected -> Triple(t.modelName ?: t.model.label,
+                if (t.simulatorActive) "DJI simulator" else if (!t.stateFresh) "Waiting for state" else t.flightMode ?: if (t.flying) "In flight" else "On the ground", p.text)
+            handoff != null -> Triple("Switching", "Remote", p.caution)
+            else -> Triple("Not connected", status.ifEmpty { "No drone" }, p.caution)
         }
-        Text(name, color = when { t.connected -> Color.White; handoff != null -> Amber; else -> Color(0xFFFF8A80) }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        // most important first: on a narrow phone the rest can be swiped sideways instead of pushing Menu off the screen
+        Column(Modifier.widthIn(max = 128.dp).padding(end = 10.dp)) {
+            Text(name, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = if (demo) p.demo else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // on a narrow phone the pills scroll sideways instead of pushing DJI Fly and Menu off the screen
         Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (t.connected) {
-                Text("Battery ${t.batteryPct?.let { "$it%" } ?: "?"}", color = when { (t.batteryPct ?: 100) <= FlightSafety.CRITICAL_BATTERY -> Danger; (t.batteryPct ?: 100) <= FlightSafety.LOW_BATTERY -> Amber; else -> Color.White },
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                val link = listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull()
-                Text("Signal ${link?.let { "$it%" } ?: "?"}", color = if ((link ?: 100) >= FlightSafety.WEAK_LINK_PCT) Color.White else Amber, fontSize = 13.sp, maxLines = 1)
-                Text("GPS ${t.gpsLevel ?: 0}/5 · ${t.satellites ?: 0} sats", color = if ((t.gpsLevel ?: 0) >= 3) Color.White else Amber, fontSize = 13.sp, maxLines = 1)
-                if (t.flying) Text(Units.clock(t.flightTimeSec), color = Color.White, fontSize = 13.sp, maxLines = 1)
-                Text(t.flightMode ?: "", color = Color.LightGray, fontSize = 13.sp, maxLines = 1)
-            } else {
-                Text(status, color = Color.LightGray, fontSize = 12.sp, maxLines = 1)
-            }
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val on = t.connected
+            val bat = if (on) t.batteryPct else null
+            StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", when {
+                bat == null -> p.secondary; bat <= FlightSafety.CRITICAL_BATTERY -> p.rec; bat <= FlightSafety.LOW_BATTERY -> p.caution; else -> p.goingHome
+            })
+            val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
+            StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.goingHome })
+            val gps = if (on) t.gpsLevel else null
+            StatusPill(DsIcons.Gps, if (gps == null) "GPS —" else "GPS $gps/5 · ${t.satellites ?: 0}", when { gps == null -> p.secondary; gps < 3 -> p.caution; else -> p.accent })
+            if (on && t.flying) StatusPill(DsIcons.Time, Units.clock(t.flightTimeSec), p.secondary)
         }
         // one tap to DJI Fly; this app lets go of the remote as it leaves the screen and takes it back on return
-        SmallButton("DJI Fly ⇄", onClick = onDjiFly)
-        SmallButton("Menu", onClick = onMenu)
+        Row(Modifier.width(108.dp).fillMaxHeight().clickable(onClick = onDjiFly), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Icon(DsIcons.Switch, null, Modifier.padding(end = 8.dp).size(20.dp), tint = p.text)
+            Text("DJI Fly", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.width(1.dp).height(28.dp).background(p.border))
+        Row(Modifier.width(96.dp).fillMaxHeight().clickable(onClick = onMenu), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Icon(DsIcons.Menu, null, Modifier.padding(end = 8.dp).size(20.dp), tint = p.text)
+            Text("Menu", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
 /** DJI Fly's Android package name. */
 const val DJI_FLY_PACKAGE = "dji.go.v5"
 
-
+/** The top warning (pack 01 frame 11): icon, level, the text, and "+N more" / "Less". */
 @Composable
-private fun BottomStrip(t: Telemetry, modifier: Modifier) {
-    Row(modifier.background(Panel, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Stat("Height", t.heightM?.let { Units.ft(it) } ?: "—")
-        HomeStat(t)
-        Stat("Speed", if (t.connected) Units.mph(t.horizontalSpeedMs) else "—")
-        // round tiny values to zero so it never shows "-0.0"
-        Stat("Climb", if (t.connected) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
-        Stat("Heading", t.aircraftYawDeg?.let { "%.0f°".format(com.dronesurvey.core.Geo.norm360(it)) } ?: "—")
+private fun Banner(w: Warning, count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val p = LocalPalette.current
+    val bg = severityColor(p, w.severity)
+    val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
+    Row(Modifier.fillMaxWidth().height(BANNER_H).background(bg).clickable(enabled = count > 1, onClick = onToggle).padding(start = RAIL_START, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
+        Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
+        Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (count > 1) Text(if (expanded) "Less" else "+${count - 1} more", color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/** Distance home, with an arrow pointing the way home relative to the drone's nose (up = straight ahead). */
-@Composable private fun HomeStat(t: Telemetry) {
-    val d = t.distanceFromHomeM
-    val p = t.position; val h = t.home; val yaw = t.aircraftYawDeg
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("To home", color = Color.LightGray, fontSize = 10.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (d != null && d > 3.0 && p != null && h != null && yaw != null) {
-                Text("↑", color = Color(0xFF81C784), fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.rotate(Geo.norm180(Geo.bearingDeg(p, h) - yaw).toFloat()).padding(end = 2.dp))
+/** Every current warning, over the middle, when the banner's "+N more" is tapped. */
+@Composable
+private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Warnings (${all.size})", onClose, modifier) {
+        for (w in all) {
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 4.dp, end = 10.dp).size(10.dp).clip(CircleShape).background(severityColor(p, w.severity)).border(1.dp, p.text, CircleShape))
+                Column {
+                    Caption(w.severity.name)
+                    Text(w.text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            Text(d?.let { Units.distance(it) } ?: "—", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
-@Composable private fun Stat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color.LightGray, fontSize = 10.sp)
-        Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+/** The numbers strip (pack 01: 570 x 54 on the reference screen). */
+@Composable
+private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)),
+        verticalAlignment = Alignment.CenterVertically) {
+        val on = t.connected
+        Cell("Height", t.heightM?.let { Units.ft(it) } ?: "—")
+        StripDivider()
+        HomeCell(t)
+        StripDivider()
+        Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—")
+        StripDivider()
+        // round tiny values to zero so it never shows "-0.0"
+        Cell("Climb", if (on) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
+        StripDivider()
+        Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—")
     }
 }
 
+@Composable private fun androidx.compose.foundation.layout.RowScope.Cell(label: String, value: String) {
+    val p = LocalPalette.current
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Caption(label)
+        Text(value, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable private fun StripDivider() = Box(Modifier.width(1.dp).height(34.dp).background(LocalPalette.current.border.copy(alpha = 0.7f)))
+
+/** Distance home, with an arrow pointing the way home relative to the drone's nose (up = straight ahead). */
+@Composable private fun androidx.compose.foundation.layout.RowScope.HomeCell(t: Telemetry) {
+    val p = LocalPalette.current
+    val d = t.distanceFromHomeM
+    val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
+    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Caption("To home")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (d != null && d > 3.0 && pos != null && h != null && yaw != null) {
+                Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 4.dp).size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat()), tint = p.accent)
+            }
+            Text(d?.let { Units.distance(it) } ?: "—", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+/** The 60 dp shutter (pack 01): white ring; red dot for video, red square while recording, white dot for photo. */
 @Composable
-private fun ShutterButton(color: Color, enabled: Boolean, label: String? = null, onClick: () -> Unit) {
-    Box(Modifier.size(56.dp).clip(RoundedCornerShape(28.dp)).border(3.dp, Color.White, RoundedCornerShape(28.dp))
-        .background(if (enabled) color.copy(alpha = 0.85f) else Color.DarkGray).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
-        if (label != null) Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.width(54.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+private fun Shutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val label = when { photo -> "Take photo"; recording -> "Stop recording"; else -> "Start recording" }
+    Box(Modifier.size(60.dp).clip(CircleShape).background(p.base.copy(alpha = 0.6f)).border(3.dp, if (enabled) p.text else p.disabledText, CircleShape)
+        .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        val c = if (!enabled) p.disabledText else if (photo) p.text else p.rec
+        if (recording) Box(Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(c))
+        else Box(Modifier.size(46.dp).clip(CircleShape).background(c))
     }
 }
