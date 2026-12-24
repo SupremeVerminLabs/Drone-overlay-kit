@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.dronesurvey.core.DjiVirtualStick
 import com.dronesurvey.core.FailSafe
+import com.dronesurvey.core.PilotEdges
 import com.dronesurvey.core.PilotInput
 import com.dronesurvey.core.StickCommand
 import com.dronesurvey.core.StickPositions
@@ -43,8 +44,23 @@ internal object DjiSticks : StickLink {
     private val _returnHeight = MutableStateFlow<Int?>(null)
     override val returnHeightM: StateFlow<Int?> = _returnHeight
 
+    @Volatile override var pilotAtMs: Long? = null; private set
+    @Volatile override var stateAtMs: Long? = null; private set
+    private var edges = PilotEdges()
+    private var lastSwitch: String? = null
+    private var lastPause = false
+    private var lastHome = false
+    @Volatile private var listener: (() -> Unit)? = null
+
     /** The connection session the callbacks belong to (DjiDrone's), so an older link's callbacks are ignored. */
     @Volatile private var session = -1
+
+    /** DjiDrone's flight-controller callback arrived for session [s]: the heartbeat (pack 05 P0: receipt, not change). */
+    fun heartbeat(s: Int) { if (s == session) stateAtMs = SystemClock.elapsedRealtime() }
+
+    override fun takeEdges(): PilotEdges = synchronized(this) { edges.also { edges = PilotEdges() } }
+
+    override fun onLinkChange(listener: (() -> Unit)?) { this.listener = listener }
 
     /** Called by DjiDrone.bind on each (re)bind. Reads only: the remote's sticks and buttons, and the signal-loss setting. */
     fun attach(ac: Aircraft, s: Int) {
@@ -55,15 +71,33 @@ internal object DjiSticks : StickLink {
                 if (session != s) return@HardwareStateCallback
                 val l = hs.leftStick; val r = hs.rightStick
                 val sticks = if (l != null && r != null) StickPositions.fromDji(l.horizontalPosition, l.verticalPosition, r.horizontalPosition, r.verticalPosition) else null
-                _pilot.value = PilotInput(sticks, hs.pauseButton?.isClicked == true, hs.goHomeButton?.isClicked == true, hs.flightModeSwitch?.name)
+                val pause = hs.pauseButton?.isClicked == true
+                val home = hs.goHomeButton?.isClicked == true
+                val sw = hs.flightModeSwitch?.name
+                // latch every edge at receipt; the controller takes them once per tick
+                synchronized(this) {
+                    edges = PilotEdges(
+                        pause = edges.pause || (pause && !lastPause),
+                        goHome = edges.goHome || (home && !lastHome),
+                        switchChanged = edges.switchChanged || (sw != null && lastSwitch != null && sw != lastSwitch),
+                        stickMoved = edges.stickMoved || (sticks != null && sticks.maxAbs > com.dronesurvey.core.AutoStickGuard.PILOT_DEADBAND),
+                    )
+                    lastPause = pause; lastHome = home; if (sw != null) lastSwitch = sw
+                }
+                if (sticks != null) pilotAtMs = SystemClock.elapsedRealtime()
+                _pilot.value = PilotInput(sticks, pause, home, sw)
             })
         }.onFailure { Log.w(TAG, "remote hardware state", it) }
+        if (fresh) { pilotAtMs = null; stateAtMs = null; listener?.invoke() }
         if (fresh) { _failSafe.value = FailSafe.UNKNOWN; failSafeReadAtMs = null; _returnHeight.value = null; refreshFailSafe() }
     }
 
     /** The link ended: nothing from it counts any more. */
     fun detach() {
         session = -1
+        pilotAtMs = null; stateAtMs = null
+        synchronized(this) { edges = PilotEdges(); lastSwitch = null; lastPause = false; lastHome = false }
+        listener?.invoke()
         _pilot.value = PilotInput()
         _failSafe.value = FailSafe.UNKNOWN
         failSafeReadAtMs = null
@@ -133,6 +167,17 @@ internal object DjiSticks : StickLink {
             Log.e(TAG, "virtual sticks $on", t)
             done(t.message ?: t.javaClass.simpleName)
         }
+    }
+
+    override fun readVirtualSticks(done: (on: Boolean?, error: String?) -> Unit) {
+        val fc = DjiDrone.flightControllerNow() ?: run { done(null, "No flight controller connected."); return }
+        val s = session
+        runCatching {
+            fc.getVirtualStickModeEnabled(object : CommonCallbacks.CompletionCallbackWith<Boolean> {
+                override fun onSuccess(v: Boolean?) { main.post { if (s != session) done(null, "The link changed.") else done(v, if (v == null) "No answer." else null) } }
+                override fun onFailure(e: DJIError?) { main.post { done(null, e?.description ?: "Read failed.") } }
+            })
+        }.onFailure { done(null, it.message ?: it.javaClass.simpleName) }
     }
 
     override fun send(command: StickCommand, done: Done) {

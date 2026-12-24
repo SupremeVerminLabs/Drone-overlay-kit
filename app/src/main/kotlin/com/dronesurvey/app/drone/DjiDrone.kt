@@ -322,6 +322,7 @@ object DjiDrone : DroneSource {
     private fun onFlightState(session0: Int, s: FlightControllerState, fc: FlightController?) {
         if (session0 != session.get()) return
         lastStateAt = SystemClock.elapsedRealtime()
+        DjiSticks.heartbeat(session0)
         val loc = s.aircraftLocation
         val pos = loc?.let { LatLon(it.latitude, it.longitude) }?.takeIf { it.valid }
         val home = s.homeLocation?.let { LatLon(it.latitude, it.longitude) }?.takeIf { it.valid }
