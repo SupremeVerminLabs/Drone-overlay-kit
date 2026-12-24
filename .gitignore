@@ -10,3 +10,5 @@ keystore.properties
 captures/
 .kotlin/
 *.keystore
+ci-keystore/
+app/debug.keystore

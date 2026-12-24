@@ -122,6 +122,8 @@ private fun FlyScreenBody(app: AppState) {
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
+    // a new number for every confirm panel opened, so each gets its own HoldGate even when two checks are equal
+    var confirmSeq by remember { mutableStateOf(0) }
     var cmd by remember { mutableStateOf<CommandState>(CommandState.Ready) }
     var videoAspect by remember { mutableStateOf(16f / 9f) }
     var showAllWarnings by remember { mutableStateOf(false) }
@@ -183,7 +185,7 @@ private fun FlyScreenBody(app: AppState) {
             confirm != null -> confirm = null
             sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
             t.flying -> {
-                val now = System.currentTimeMillis()
+                val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBackMs < 2500) (ctx as? Activity)?.finish()
                 else { lastBackMs = now; toast(if (settings.demo) "Press back again to leave." else "The drone is still flying. Press back again to leave the app.") }
             }
@@ -191,8 +193,12 @@ private fun FlyScreenBody(app: AppState) {
     }
 
     fun ask(action: FlightAction) {
+        // the first-run safety notes have to be read before any flight command
+        if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first."); return }
+        // a command still waiting for the drone's answer keeps its panel
+        if (confirm != null && cmd is CommandState.Sending) { toast("Waiting for the drone to answer the last command."); return }
         val c = FlightSafety.check(action, t)
-        if (c.allowed) { sheet = Sheet.NONE; cmd = CommandState.Ready; confirm = c } else toast(c.reason)
+        if (c.allowed) { sheet = Sheet.NONE; cmd = CommandState.Ready; confirmSeq++; confirm = c } else toast(c.reason)
     }
 
     Box(Modifier.fillMaxSize().background(p.base)) {
@@ -225,7 +231,10 @@ private fun FlyScreenBody(app: AppState) {
             val centreBottom = STRIP_H + EDGE + 6.dp
 
             Column(Modifier.fillMaxWidth()) {
-                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) { sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU }
+                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
+                    // a confirm panel stays on top; Menu waits until it is closed
+                    if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
+                }
                 if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
             }
 
@@ -306,7 +315,7 @@ private fun FlyScreenBody(app: AppState) {
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
-                    val gate = remember(c) { HoldGate() }
+                    val gate = remember(confirmSeq) { HoldGate() }
                     // anything that changes whether this command makes sense cancels a hold in progress (pack 02, H03)
                     val key = listOf(source, t.connected, t.stateFresh, t.flying, t.landing, t.goingHome, t.landingConfirmationNeeded, live.allowed, settings.demo)
                     HoldPanel(c, live, gate, key, cmd, settings.demo, panel, onFire = {
@@ -334,7 +343,7 @@ private fun FlyScreenBody(app: AppState) {
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
-                    Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); picker.launch(arrayOf("*/*")) },
+                    Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
                     Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
