@@ -146,7 +146,20 @@ Later frames built (Dec 24):
   bare-earth line of sight from the drone to up to three chosen KML or My spots points (antenna 2 m up). Nothing is sent to
   the drone or the radio.
 
-Not yet: the other later frames (L, M, O, P), the bright-sun map colours for coverage, and "partial log" marking after
+- L: Tools › Overlap prompt (off at first): in flight, after a photo, a bar shows how much of the last photo's ground patch
+  the camera still covers, with a mark at 70%: "Wait for 70%" above it, "Take next photo" at or under it. Only with a patch
+  that doesn't reach the sky. It never takes a photo; auto shutter is left out until it's been checked on both drones.
+- M: offline maps are main's "Going offline" (offline areas); they come into the fork with main.
+
+- O, P: Tools › Mesh nodes: pick a paired Meshtastic radio and press Connect (never automatic). The app then only listens:
+  its one write on connect asks the radio for its node list, which changes nothing on the node. Nodes with a position show in
+  the list, on the map (purple, with name and age) and as AR pins while fresh; fixes older than 15 minutes stay on the map,
+  muted, with their age, and a Bluetooth drop doesn't reset ages. "Share drone position…" shows the destination (everyone on
+  the radio's primary channel) and the exact fix, then sends one position packet on "Send once": only with a live link and a
+  drone fix under 5 s old, no retries, no queue, and it says "handed to your radio", never "received". No settings,
+  channels or admin messages are ever written. Demo mode shows three sample nodes and doesn't connect.
+
+Not yet: the bright-sun map colours for coverage, and "partial log" marking after
 a failed write.
 
 ## In-app updates in the fork

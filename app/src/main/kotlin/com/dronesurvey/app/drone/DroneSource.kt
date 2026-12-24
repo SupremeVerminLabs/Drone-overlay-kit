@@ -1,7 +1,9 @@
 package com.dronesurvey.app.drone
 
 import android.app.Activity
+import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.CameraMode
+import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlyZoneView
 import com.dronesurvey.core.LatLon
@@ -27,12 +29,26 @@ interface DroneSource {
     /** Gimbal tilt in degrees: 0 level, -90 straight down. */
     fun setGimbalPitch(deg: Double, done: Done)
 
+    /** Stops a Timed shot (interval) series. */
+    fun stopShootPhoto(done: Done) = done(null)
+
+    /** The camera's photo and video settings: current values, what this drone has, and why anything is greyed. */
+    val camera: StateFlow<CameraState> get() = NO_CAMERA
+    /** The drone's brightness histogram (bins, dark to bright) while Histogram is on; null otherwise. */
+    val histogram: StateFlow<IntArray?> get() = NO_HISTOGRAM
+    /** Changes one camera setting. The screen calls this only when the pilot picks a value in the camera settings panel. */
+    fun setCameraSetting(key: CamKey, value: String, done: Done) = done("No camera connected.")
+    /** Asks the drone for its current camera settings again. */
+    fun refreshCamera() {}
+
     /** While the remote is handed to another app (DJI Fly) or being taken back: what to tell the pilot. Null otherwise. */
     val handoff: StateFlow<HandoffInfo?> get() = NO_HANDOFF
     /** The app went to the background: let go of the remote so DJI Fly can use it. Sends nothing to the drone. */
     fun leave() {}
     /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
     fun back() {}
+    /** The remote is plugged in but another app (almost always DJI Fly) still holds it, so the screen offers to close it. */
+    val remoteBusy: StateFlow<Boolean> get() = NOT_BUSY
 
     /** Feature fork: virtual sticks and the signal-loss setting, or null when this drone can't do them. */
     val sticks: StickLink? get() = null
@@ -61,3 +77,6 @@ data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Bo
 
 private val NO_ZONES: StateFlow<FlyZoneView> = MutableStateFlow(FlyZoneView())
 private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)
+private val NO_CAMERA: StateFlow<CameraState> = MutableStateFlow(CameraState())
+private val NO_HISTOGRAM: StateFlow<IntArray?> = MutableStateFlow(null)
+private val NOT_BUSY: StateFlow<Boolean> = MutableStateFlow(false)
