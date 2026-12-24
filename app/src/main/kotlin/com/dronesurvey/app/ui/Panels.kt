@@ -168,12 +168,30 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
 
 /** KML / KMZ files (pack 01 frame 20). */
 @Composable
-fun KmlPanel(modifier: Modifier, files: List<KmlFile>, message: String?, onImport: () -> Unit, onVisible: (String, Boolean) -> Unit, onRemove: (String) -> Unit, onClose: () -> Unit) {
+fun KmlPanel(
+    modifier: Modifier, files: List<KmlFile>, message: String?, onImport: () -> Unit, onVisible: (String, Boolean) -> Unit, onRemove: (String) -> Unit,
+    onClose: () -> Unit, spotCount: Int = 0, canMarkDrone: Boolean = false, canMarkCentre: Boolean = false,
+    onMarkDrone: () -> Unit = {}, onMarkCentre: () -> Unit = {}, onExportSpots: () -> Unit = {},
+) {
     val p = LocalPalette.current
     CenterPanel("KML / KMZ files", onClose, modifier, footer = {
         DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
+        // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
+        Caption("My spots")
+        Gap(4.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelRow(DsIcons.Drone, "Mark drone", if (canMarkDrone) null else "No drone position", modifier = Modifier.weight(1f), enabled = canMarkDrone, onClick = onMarkDrone)
+            PanelRow(DsIcons.Center, "Mark camera centre", if (canMarkCentre) null else "Camera not on the ground", modifier = Modifier.weight(1f), enabled = canMarkCentre, onClick = onMarkCentre)
+        }
+        if (spotCount > 0) {
+            Gap(6.dp)
+            PanelRow(DsIcons.File, "Save My spots as a KML file", "$spotCount spot${if (spotCount == 1) "" else "s"}", onClick = onExportSpots)
+        }
+        Gap(10.dp)
+        Caption("Files")
+        Gap(4.dp)
         if (files.isEmpty()) Text("No files yet. Points become AR pins on the video and pins on the map; lines and shapes show on the map. " +
             "Google Earth, Google My Maps and CalTopo exports all work.", color = p.secondary, fontSize = 13.sp)
         for (f in files) {
