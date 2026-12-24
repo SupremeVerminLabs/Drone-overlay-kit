@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.data.KmlFile
 import com.dronesurvey.app.data.MapSettings
+import com.dronesurvey.core.GroundHeight
+import com.dronesurvey.core.Units
+import androidx.compose.foundation.layout.Spacer
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.MapLayers
@@ -156,7 +159,21 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
                 }
             }
             else -> {
-                PanelRow(null, "Camera footprint", "What the camera sees, on the ground", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
+                PanelRow(null, "Camera footprint", "What the camera sees, on the ground, and which way it faces", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
+                Gap(6.dp)
+                // a deck or rooftop launch: GPS height is too rough to tell a few metres, so the pilot sets it
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Take-off spot above ground: " + Units.ft(s.takeoffAboveGroundM), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("For a deck or rooftop. Set before take-off; the footprint uses it with the ground height under the drone.", color = p.secondary, fontSize = 11.sp)
+                    }
+                    SquareButton(DsIcons.Down, null, description = "Lower the take-off height", enabled = s.takeoffAboveGroundM > 0.0) {
+                        onChange(s.copy(takeoffAboveGroundM = GroundHeight.step(s.takeoffAboveGroundM, -1))) }
+                    Spacer(Modifier.width(6.dp))
+                    SquareButton(DsIcons.Up, null, description = "Raise the take-off height", enabled = s.takeoffAboveGroundM < GroundHeight.MAX_TAKEOFF_AGL_M) {
+                        onChange(s.copy(takeoffAboveGroundM = GroundHeight.step(s.takeoffAboveGroundM, +1))) }
+                }
                 Gap(6.dp)
                 PanelRow(null, "Flight track", checked = s.showTrack) { onChange(s.copy(showTrack = !s.showTrack)) }
                 Gap(6.dp)
