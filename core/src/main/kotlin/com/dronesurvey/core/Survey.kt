@@ -188,13 +188,22 @@ object SurveyRecords {
 
     /**
      * Matches a file the drone reported at [nowMs] to the latest capture it belongs to: a photo to the latest photo record
-     * of the last [FILE_MATCH_MS], a video to the latest video stop of the last [FILE_MATCH_MS]. [records] is newest first.
+     * of the last [FILE_MATCH_MS] (a burst or RAW + JPEG puts several files on one record), a video to the latest video stop
+     * of the last [FILE_MATCH_MS]. While a Timed shot series runs, a photo with a new [index] is a new shot of the series,
+     * not another file of the last one. [records] is newest first.
      */
-    fun matchFile(records: List<SurveyRecord>, kind: FileKind, nowMs: Long, shootingTimed: Boolean): FileMatch {
+    fun matchFile(records: List<SurveyRecord>, kind: FileKind, index: Int?, nowMs: Long, shootingTimed: Boolean): FileMatch {
         fun recent(r: SurveyRecord) = nowMs - r.epochMs in 0..FILE_MATCH_MS
         return when (kind) {
-            FileKind.PHOTO -> records.firstOrNull { it.kind == CaptureKind.PHOTO && recent(it) }?.let { FileMatch.Attach(listOf(it.id)) }
-                ?: if (shootingTimed) FileMatch.NewIntervalPhoto else FileMatch.Ignore
+            FileKind.PHOTO -> {
+                val last = records.firstOrNull { it.kind == CaptureKind.PHOTO && recent(it) }
+                val sameShot = last != null && (!shootingTimed || last.droneFiles.isEmpty() || (index != null && last.droneFileIndex == index))
+                when {
+                    sameShot -> FileMatch.Attach(listOf(last!!.id))
+                    shootingTimed -> FileMatch.NewIntervalPhoto
+                    else -> FileMatch.Ignore
+                }
+            }
             FileKind.VIDEO -> {
                 val i = records.indexOfFirst { it.kind == CaptureKind.VIDEO_STOP && recent(it) }
                 if (i < 0) FileMatch.Ignore

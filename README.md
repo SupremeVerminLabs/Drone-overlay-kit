@@ -10,6 +10,7 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   gimbal tilt, with a line to where the middle of the picture lands.
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
+- **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON. Never uploaded.
 - **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
 - **Switch with DJI Fly mid-flight:** the DJI Fly ⇄ button hands the remote to DJI Fly; come back from Recents and
   DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.

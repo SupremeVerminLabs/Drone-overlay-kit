@@ -269,12 +269,25 @@ class SurveyTest {
         val new = rec(id = "new", at = t0 + 10_000)
         val list = listOf(new, old)
         val k = SurveyRecords.FileKind.PHOTO
-        assertEquals(SurveyRecords.FileMatch.Attach(listOf("new")), SurveyRecords.matchFile(list, k, t0 + 11_000, false))
-        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, k, t0 + 16_000, false))
-        assertEquals(SurveyRecords.FileMatch.NewIntervalPhoto, SurveyRecords.matchFile(list, k, t0 + 16_000, true))
-        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.OTHER, t0 + 11_000, false))
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("new")), SurveyRecords.matchFile(list, k, 1, t0 + 11_000, false))
+        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, k, 1, t0 + 16_000, false))
+        assertEquals(SurveyRecords.FileMatch.NewIntervalPhoto, SurveyRecords.matchFile(list, k, 1, t0 + 16_000, true))
+        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.OTHER, 1, t0 + 11_000, false))
         // a video file never lands on a photo
-        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, t0 + 11_000, false))
+        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, 2, t0 + 11_000, false))
+    }
+
+    @Test fun aTimedSeriesMakesANewRecordForEachNewShot() {
+        val k = SurveyRecords.FileKind.PHOTO
+        val pressed = rec(id = "press", at = t0)
+        // the first file of the series goes on the shutter press, even while the series runs
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("press")), SurveyRecords.matchFile(listOf(pressed), k, 10, t0 + 800, true))
+        val withFirst = SurveyRecords.withFile(pressed, "DJI_0010.JPG", 10)
+        // its RAW twin (same index) joins it; the next shot, 2 s later with a new index, is a new record
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("press")), SurveyRecords.matchFile(listOf(withFirst), k, 10, t0 + 900, true))
+        assertEquals(SurveyRecords.FileMatch.NewIntervalPhoto, SurveyRecords.matchFile(listOf(withFirst), k, 11, t0 + 2_800, true))
+        // without a series, a burst's next file stays on the same press
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("press")), SurveyRecords.matchFile(listOf(withFirst), k, 11, t0 + 1_200, false))
     }
 
     @Test fun videoFileGoesToItsStopAndStart() {
@@ -282,11 +295,11 @@ class SurveyTest {
         val photo = rec(id = "p", at = t0 + 5_000)
         val stop = rec(kind = CaptureKind.VIDEO_STOP, id = "stop", at = t0 + 60_000)
         val list = listOf(stop, photo, start)
-        assertEquals(SurveyRecords.FileMatch.Attach(listOf("stop", "start")), SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, t0 + 61_500, false))
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("stop", "start")), SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, 2, t0 + 61_500, false))
         // a start that already has its file isn't given another
         val list2 = listOf(stop, SurveyRecords.withFile(start, "DJI_0002.MP4", 2))
-        assertEquals(SurveyRecords.FileMatch.Attach(listOf("stop")), SurveyRecords.matchFile(list2, SurveyRecords.FileKind.VIDEO, t0 + 61_500, false))
-        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, t0 + 70_000, false))
+        assertEquals(SurveyRecords.FileMatch.Attach(listOf("stop")), SurveyRecords.matchFile(list2, SurveyRecords.FileKind.VIDEO, 2, t0 + 61_500, false))
+        assertEquals(SurveyRecords.FileMatch.Ignore, SurveyRecords.matchFile(list, SurveyRecords.FileKind.VIDEO, 2, t0 + 70_000, false))
     }
 
     @Test fun fileKindsAndAddingAFileOnce() {

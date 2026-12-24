@@ -38,6 +38,8 @@ class AppState(private val context: Context) {
     val kml = KmlLibrary(context, elevation)
     val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)
+    /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
+    val survey = com.dronesurvey.app.data.SurveyLog(context)
     private var demo: DemoDrone? = null
 
     private val _source = MutableStateFlow<DroneSource>(DjiDrone)
@@ -47,6 +49,8 @@ class AppState(private val context: Context) {
     val telemetry = _source.flatMapLatest { it.telemetry }.stateIn(scope, SharingStarted.Eagerly, DjiDrone.telemetry.value)
     @OptIn(ExperimentalCoroutinesApi::class)
     val status = _source.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, "")
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val mediaFiles = _source.flatMapLatest { it.mediaFiles }
 
     /** DJI fly zones round the drone (or the phone), DJI's fly-zone messages and the pilot's DJI account. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +76,8 @@ class AppState(private val context: Context) {
             }
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
+        // the drone's file name for each capture, matched to its survey record
+        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting()) } }
         scope.launch { flyZones.collect { v -> val now = v.notices.map { it.key }.toSet(); if (!now.containsAll(_acked.value)) _acked.value = _acked.value.intersect(now) } }
         // read the fly zones round the drone, or round the phone before a drone is linked; again when it moves far or the list is old
         scope.launch {
@@ -95,6 +101,16 @@ class AppState(private val context: Context) {
     }
 
     fun clearTrack() { _track.value = emptyList() }
+
+    /** Logs a photo, or a video start or stop, that just went through, with the telemetry of this moment. */
+    fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord =
+        survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting())
+
+    /** The photo or video mode the drone's camera is set to (PHOTO_SINGLE, VIDEO_NORMAL...), when known. */
+    private fun cameraSetting(): String? {
+        val c = _source.value.camera.value
+        return c[if (telemetry.value.cameraMode == com.dronesurvey.core.CameraMode.PHOTO) com.dronesurvey.core.CamKey.PHOTO_MODE else com.dronesurvey.core.CamKey.VIDEO_MODE]
+    }
 
     @SuppressLint("MissingPermission")
     fun phoneLocation(): LatLon? = (phoneGps.fix.value?.position ?: runCatching {
