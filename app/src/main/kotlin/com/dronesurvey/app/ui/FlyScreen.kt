@@ -118,6 +118,7 @@ private fun FlyScreenBody(app: AppState) {
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
+    val upd by app.updater.state.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -352,7 +353,17 @@ private fun FlyScreenBody(app: AppState) {
                         onMarkCentre = { footprint?.center?.let { c -> app.kml.addSpot(c, "camera centre on the ground" + if (settings.demo) " (demo)" else "") } },
                         onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
-                    Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
+                    Sheet.ABOUT -> AboutPanel(panel, status, onClose = { sheet = Sheet.NONE }, update = upd, flying = t.flying || real.flying, onUpdate = {
+                        val u = app.updater
+                        when (val st = upd) {
+                            is com.dronesurvey.app.update.Updater.State.Available -> scope.launch { u.download(st) }
+                            is com.dronesurvey.app.update.Updater.State.Ready ->
+                                if (!u.canInstall()) { toast("Allow DroneSurvey to install updates, then tap Install again."); u.openInstallPermission() }
+                                else runCatching { u.install(st) }.onFailure { toast("Couldn't open the installer: ${it.message}") }
+                            is com.dronesurvey.app.update.Updater.State.Checking, is com.dronesurvey.app.update.Updater.State.Downloading -> {}
+                            else -> scope.launch { u.check() }
+                        }
+                    })
                     Sheet.NONE -> {}
                 }
             }
