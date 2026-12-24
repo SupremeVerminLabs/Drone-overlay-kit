@@ -68,7 +68,8 @@ class AcceptanceUiTest {
     // ---------------------------------------------------------------- helpers
 
     private fun check(ok: Boolean, msg: () -> String) { if (!ok) { val m = msg(); problems += m; Ds.log("PROBLEM: $m") } }
-    private fun assertNoProblems(test: String) = assertTrue("$test found ${problems.size} problem(s):\n" + problems.joinToString("\n"), problems.isEmpty())
+    // one line, because the CI log shows only the first lines of a failure message
+    private fun assertNoProblems(test: String) = assertTrue("$test found ${problems.size} problem(s): " + problems.joinToString("  ||  "), problems.isEmpty())
 
     private fun launch(sun: Boolean = false): ActivityScenario<MainActivity> {
         Ds.seed(demo = true, sun = sun)
@@ -96,7 +97,10 @@ class AcceptanceUiTest {
         try {
             compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { down(center) }
             repeat(30) { compose.mainClock.advanceTimeBy(100) }
-            runCatching { compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { up() } }
+            // the bar usually closes as the command fires; then lift the finger through the root, which holds the same
+            // gesture, so the next press doesn't fail with "a gesture is already in progress"
+            val lifted = runCatching { compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { up() } }.isSuccess
+            if (!lifted) runCatching { compose.onRoot().performTouchInput { up() } }.onFailure { Ds.log("could not lift the finger: ${it.message}") }
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -164,9 +168,13 @@ class AcceptanceUiTest {
         val results = mutableListOf<TextLayoutResult>()
         compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
         val r = results.firstOrNull() ?: run { check(false) { "$where: label $name has no text layout" }; return }
-        val cut = (0 until r.lineCount).any { r.isLineEllipsized(it) }
-        check(!cut && !r.hasVisualOverflow) {
-            "$where: label '$name' is cut off (ellipsized=$cut, overflow=${r.hasVisualOverflow}, box ${n.size}, text needs ${r.multiParagraph.width}x${r.multiParagraph.height} px)"
+        // ellipsized ("Confirm land…"), lines past maxLines (clipped), or a one-line label wider than its box. Not
+        // hasVisualOverflow: a label in a sideways-scrolling row is laid out with unbounded width and would always "overflow".
+        val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
+        val needs = r.multiParagraph.intrinsics.maxIntrinsicWidth
+        val tooWide = r.lineCount == 1 && needs > r.size.width + 1f
+        check(!ellipsized && !r.didOverflowHeight && !tooWide) {
+            "$where: label '$name' is cut off (ellipsized=$ellipsized, extra lines hidden=${r.didOverflowHeight}, shown ${r.size.width} px wide, needs ${"%.0f".format(needs)} px)"
         }
     }
 
@@ -250,6 +258,8 @@ class AcceptanceUiTest {
                 runCatching { scenario?.close() }; scenario = null
                 Ds.resetApp()
                 if (ov != null) { Ds.shell("cmd overlay disable $ov"); Thread.sleep(3000) }
+                // back to the CI's phone-shaped test screen (as the workflow sets it) if U02 changed it
+                if (nativeSize) { Ds.shell("wm size 540x1170"); Ds.shell("wm density 240"); nativeSize = false; Thread.sleep(2000) }
             }
         }
         assertNoProblems("U02")
@@ -261,12 +271,29 @@ class AcceptanceUiTest {
         val out = Ds.shell("cmd overlay enable-exclusive --category $ov")
         if (out.isNotBlank()) Ds.log("U02 enable-exclusive $ov: ${out.trim()}")
         if (!Ds.shell("cmd overlay list").lines().any { it.contains("[x]") && it.contains(ov) }) Ds.shell("cmd overlay enable $ov")
-        val t0 = System.currentTimeMillis()
-        while (defaultDisplay().cutout == null && System.currentTimeMillis() - t0 < 20_000) Thread.sleep(250)
-        val c = defaultDisplay().cutout
-        Ds.log("U02 $ov: display cutout after enabling = ${c?.boundingRects}")
-        check(c != null) { "U02 $ov: the overlay was enabled but the display reports no cutout, so this case tests nothing" }
+        val state = Ds.shell("cmd overlay list").lines().filter { it.contains(ov) }.joinToString(" ; ") { it.trim() }
+        Ds.log("U02 $ov overlay state: $state")
+        var c = waitForCutout(15_000)
+        if (c == null) {
+            // diagnostics, then try once at the emulator's own screen size in case the forced test size hides the cutout
+            Ds.log("U02 $ov: no cutout at the forced size; dumpsys display: " +
+                Ds.shell("dumpsys display").lines().filter { it.contains("utout", ignoreCase = true) }.take(4).joinToString(" ; ") { it.trim().take(300) })
+            Ds.shell("wm size reset"); Ds.shell("wm density reset"); nativeSize = true
+            c = waitForCutout(15_000)
+            Ds.log("U02 $ov: at the native size: ${Ds.shell("wm size").trim()} ${Ds.shell("wm density").trim()}; cutout ${c?.boundingRects}")
+        }
+        Ds.log("U02 $ov: display cutout = ${c?.boundingRects} (native size: $nativeSize)")
+        check(c != null) { "U02 $ov: the overlay was enabled ($state) but the display reports no cutout (also at the native size), so this case tests nothing" }
         Thread.sleep(2000)
+    }
+
+    /** True while U02 has put the emulator back to its own size; restored after each case. */
+    private var nativeSize = false
+
+    private fun waitForCutout(ms: Long): android.view.DisplayCutout? {
+        val t0 = System.currentTimeMillis()
+        while (defaultDisplay().cutout == null && System.currentTimeMillis() - t0 < ms) Thread.sleep(250)
+        return defaultDisplay().cutout
     }
 
     private fun runRotationCase(ov: String?) {
