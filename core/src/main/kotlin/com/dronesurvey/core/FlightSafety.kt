@@ -38,7 +38,8 @@ object FlightSafety {
         if (!t.connected) return emptyList()
         val w = ArrayList<Warning>()
         if (t.landingConfirmationNeeded) w += Warning("landconfirm", Severity.DANGER, "The drone is waiting just above the ground. Check below it, then confirm landing.")
-        t.flySafeNotice?.let { w += Warning("flysafe", Severity.DANGER, "DJI fly-zone notice: $it") }
+        // DJI's fly-zone notice stays listed for as long as the drone reports it, even after the pilot acknowledged the panel
+        t.flySafe?.let { a -> w += Warning("flysafe", if (a.level == FlySafeLevel.TIP) Severity.CAUTION else Severity.DANGER, "${a.level.title}: ${a.summary()}") }
         t.batteryPct?.let { b ->
             when {
                 t.batteryCritical || b <= CRITICAL_BATTERY -> w += Warning("battery", Severity.DANGER, "Battery $b%. Land or return home now.")

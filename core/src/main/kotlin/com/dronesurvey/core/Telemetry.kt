@@ -45,8 +45,8 @@ data class Telemetry(
     val recordingSec: Int = 0,
     val simulatorActive: Boolean = false,
     val flightTimeSec: Int = 0,
-    /** Latest fly-zone notice from DJI's geofencing, if any. */
-    val flySafeNotice: String? = null,
+    /** The latest DJI FlySafe notice (fly zones), or null when there is none. */
+    val flySafe: FlySafeAlert? = null,
     val timestampMs: Long = 0,
 ) {
     val horizontalSpeedMs: Double get() = hypot(velN, velE)
