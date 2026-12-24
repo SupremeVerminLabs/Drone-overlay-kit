@@ -46,6 +46,11 @@ data class ForkPrefs(
     val pilotMarker: Boolean = true,
     val aboveGround: Boolean = true,
     val lineOfSight: Boolean = true,
+    /** Astra pack 03 R: offer the daily checklist before the first take-off of the day. */
+    val checklist: Boolean = true,
+    /** The local day (yyyy-MM-dd) the checklist was last done or skipped, and which. */
+    val checklistDay: String? = null,
+    val checklistResult: String? = null,
 )
 
 class ForkPrefsStore(context: Context) {
@@ -59,7 +64,8 @@ class ForkPrefsStore(context: Context) {
         runCatching {
             sp.edit().putString("json", JSONObject().put("log", n.logging).put("cov", n.coverage).put("grid", n.grid).put("voice", n.callouts)
                 .put("vBat", c.battery).put("vH", c.height).put("v400", c.legalHeight).put("vLink", c.weakLink).put("vDist", c.distance)
-                .put("pilot", n.pilotMarker).put("agl", n.aboveGround).put("los", n.lineOfSight).toString()).apply()
+                .put("pilot", n.pilotMarker).put("agl", n.aboveGround).put("los", n.lineOfSight)
+                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").toString()).apply()
         }
     }
 
@@ -69,6 +75,7 @@ class ForkPrefsStore(context: Context) {
             logging = o.optBoolean("log", true), coverage = o.optBoolean("cov", true), grid = o.optBoolean("grid", false), callouts = o.optBoolean("voice", false),
             calloutPrefs = CalloutPrefs(o.optBoolean("vBat", true), o.optBoolean("vH", true), o.optBoolean("v400", true), o.optBoolean("vLink", true), o.optBoolean("vDist", true)),
             pilotMarker = o.optBoolean("pilot", true), aboveGround = o.optBoolean("agl", true), lineOfSight = o.optBoolean("los", true),
+            checklist = o.optBoolean("check", true), checklistDay = o.optString("checkDay").ifEmpty { null }, checklistResult = o.optString("checkResult").ifEmpty { null },
         )
     }.getOrDefault(ForkPrefs())
 }
@@ -301,6 +308,17 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
 
     /** Says one line so the pilot can check the volume. */
     fun testVoice() { speak("Voice call-outs are on") ; if (!ttsReady) scope.launch { delay(1500); speak("Voice call-outs are on") } }
+
+    // ---------------- daily checklist ----------------
+
+    /** Today in the phone's own time zone, for the once-a-day checklist. */
+    fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    /** True when the checklist should be offered now: on, not yet done or skipped today. The screen adds the drone-state checks. */
+    fun checklistDue(p: ForkPrefs = prefs.prefs.value): Boolean = p.checklist && p.checklistDay != today()
+
+    /** Done or skipped: both only close the panel for today; a skip is never recorded as passed. */
+    fun finishChecklist(done: Boolean) = prefs.update { it.copy(checklistDay = today(), checklistResult = if (done) "done" else "skipped") }
 
     companion object { const val DEMO_MODEL = "Demo" }
 }
