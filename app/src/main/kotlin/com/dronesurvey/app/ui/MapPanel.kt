@@ -57,6 +57,9 @@ fun MapPanel(
     kml: List<KmlFile>,
     onUserMovedMap: () -> Unit,
     interactive: Boolean = true,
+    /** Where the drone was last seen, shown faded with a label while the remote is handed to DJI Fly (pack 01, frame 12). */
+    lastKnown: LatLon? = null,
+    lastKnownYaw: Double? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -125,6 +128,11 @@ fun MapPanel(
         setData(st, "drone", if (p != null) point(p, JSONObject().put("yaw", telemetry.aircraftYawDeg ?: 0.0)) else empty())
         setData(st, "home", telemetry.home?.let { point(it, JSONObject().put("label", "H")) } ?: empty())
     }
+    LaunchedEffect(style, lastKnown, telemetry.position) {
+        val st = style ?: return@LaunchedEffect
+        val k = lastKnown
+        setData(st, "stale", if (k != null && telemetry.position == null) point(k, JSONObject().put("yaw", lastKnownYaw ?: 0.0)) else empty())
+    }
     // follow the drone (or jump to it once when it first appears)
     LaunchedEffect(map, telemetry.position, settings.follow) {
         val m = map ?: return@LaunchedEffect
@@ -176,14 +184,14 @@ private fun kmlGeoJson(files: List<KmlFile>): String {
 /** The style: every picture layer (hidden), then KML, track, footprint, home and drone on top. */
 private fun styleJson(): String {
     val sources = JSONObject(); val layers = JSONArray()
-    layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", "#1E2621")))
+    layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", "#102333")))
     for (l in MapLayers.all) {
         sources.put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(l.tiles)).put("tileSize", l.tileSize)
             .put("minzoom", l.minZoom).put("maxzoom", l.maxZoom).put("attribution", l.attribution))
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "track", "footprint", "home", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("kml", "track", "footprint", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -196,14 +204,18 @@ private fun styleJson(): String {
     layers.put(layer("kml-label", "symbol", "kml", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
-    layers.put(layer("track", "line", "track", JSONObject().put("line-color", "#00E5FF").put("line-width", 2.5).put("line-opacity", 0.8)))
-    layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", "#FFB300").put("fill-opacity", 0.22), eq("kind", "area")))
-    layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", "#FFB300").put("line-width", 2), eq("kind", "area")))
-    layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", "#FFB300").put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
-    layers.put(layer("fp-centre", "circle", "footprint", JSONObject().put("circle-color", "#FFB300").put("circle-radius", 4), eq("kind", "centre")))
-    layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", "#2E7D32").put("circle-radius", 9).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
+    layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
+    layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
+    layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))
+    layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", MapColors.AIM).put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
+    layers.put(layer("fp-centre", "circle", "footprint", JSONObject().put("circle-color", MapColors.AIM).put("circle-radius", 4).put("circle-stroke-color", MapColors.FOOTPRINT_OUTLINE).put("circle-stroke-width", 1), eq("kind", "centre")))
+    layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", MapColors.HOME).put("circle-radius", 10).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
     layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
         layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    layers.put(layer("stale", "symbol", "stale", JSONObject().put("icon-opacity", 0.6).put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
+        layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw")).put("icon-rotation-alignment", "map")
+            .put("icon-allow-overlap", true).put("text-field", "Last known position").put("text-font", JSONArray().put(FONT)).put("text-size", 13)
+            .put("text-anchor", "bottom").put("text-offset", JSONArray().put(0).put(-1.6)).put("text-allow-overlap", true)))
     layers.put(layer("drone", "symbol", "drone", JSONObject(), layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw"))
         .put("icon-rotation-alignment", "map").put("icon-allow-overlap", true).put("icon-ignore-placement", true).put("icon-size", 1.0)))
     return JSONObject().put("version", 8).put("glyphs", GLYPHS).put("sources", sources).put("layers", layers).toString()
@@ -215,7 +227,8 @@ private fun droneIcon(): Bitmap {
     val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
     val c = Canvas(b)
     val path = Path().apply { moveTo(s / 2f, 4f); lineTo(s - 12f, s - 10f); lineTo(s / 2f, s - 24f); lineTo(12f, s - 10f); close() }
-    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); style = Paint.Style.STROKE; strokeWidth = 6f; strokeJoin = Paint.Join.ROUND })
+    // map.drone white with a map.droneCore edge (tokens.json)
+    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF007586.toInt(); style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL })
     return b
 }
