@@ -121,6 +121,8 @@ private fun FlyScreenBody(app: AppState) {
     val upd by app.updater.state.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
+    // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
+    var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
     // a new number for every confirm panel opened, so each gets its own HoldGate even when two checks are equal
@@ -212,12 +214,13 @@ private fun FlyScreenBody(app: AppState) {
             Box((if (mapMain) Modifier.fillMaxSize() else preview.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
-                    lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw)
+                    lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
+                    target = target?.second, onPinTapped = { name, pos -> target = name to pos })
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, pins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain)
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -299,9 +302,25 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
+            val tg = target
+            if (tg != null && confirm == null && sheet == Sheet.NONE) {
+                val pos = t.position
+                Row(Modifier.align(Alignment.TopCenter).padding(top = railTop).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
+                    .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.semantics { contentDescription = "Target ${tg.first}, tap to clear" }
+                    .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val yaw = t.aircraftYawDeg
+                    if (pos != null && yaw != null) Icon(DsIcons.Drone, null, Modifier.size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, tg.second) - yaw).toFloat()), tint = p.accent)
+                    Text(tg.first.take(24), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(if (pos != null) Units.distance(Geo.distanceM(pos, tg.second)) + " · " + "%03.0f°".format(Geo.norm360(Geo.bearingDeg(pos, tg.second))) else "no drone position",
+                        color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Icon(DsIcons.Close, null, Modifier.size(16.dp), tint = p.secondary)
+                }
+            }
+
             // demo label in the picture (pack 01 frame 8)
             if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -389,13 +408,13 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean,
+    switching: Boolean, small: Boolean, target: LatLon? = null,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true)
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true, target = target)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -403,7 +422,7 @@ private fun VideoArea(
             }
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
-                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
