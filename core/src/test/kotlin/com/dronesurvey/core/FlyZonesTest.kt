@@ -49,7 +49,7 @@ class FlyZonesTest {
         acks.acknowledge(a)
         assertNull(acks.pending(a.copy(countdownS = 9)))
         val w = FlightSafety.warnings(Telemetry(connected = true, flySafe = a.copy(countdownS = 9)))
-        assertTrue(w.any { it.id == "flysafe" && it.severity == Severity.DANGER && it.text.contains("Restricted zone ahead.") })
+        assertTrue(w.any { it.key == "flysafe" && it.severity == Severity.DANGER && it.text.contains("Restricted zone ahead.") })
         // a different notice opens again
         assertEquals("Height limit", acks.pending(a.copy(text = "Height limit"))?.text)
     }
@@ -57,10 +57,25 @@ class FlyZonesTest {
     @Test fun tipsNeedNoAcknowledgementAndAreOnlyCautions() {
         val tip = FlySafeAlert(FlySafeLevel.TIP, "Warning zone nearby.")
         assertNull(FlySafeAcks().pending(tip))
-        assertTrue(FlightSafety.warnings(Telemetry(connected = true, flySafe = tip)).any { it.id == "flysafe" && it.severity == Severity.CAUTION })
+        assertTrue(FlightSafety.warnings(Telemetry(connected = true, flySafe = tip)).any { it.key == "flysafe" && it.severity == Severity.CAUTION })
     }
 
     @Test fun summaryAddsHeightLimitAndCountdown() {
         assertEquals("Height limited. Height limit 197 ft. DJI acts in 5 s.", FlySafeAlert(FlySafeLevel.WARNING, "Height limited.", 60, 5).summary())
+    }
+
+    @Test fun ringsAreClosedAndCirclesKeepTheirRadius() {
+        val r = FlyZones.ring(ZoneArea.Circle(c, 400.0), 36)
+        assertEquals(37, r.size)
+        assertEquals(r.first(), r.last())
+        assertTrue(r.all { kotlin.math.abs(Geo.distanceM(c, it) - 400.0) < 1.0 })
+        val tri = listOf(Geo.fromEastNorth(c, 0.0, 0.0), Geo.fromEastNorth(c, 100.0, 0.0), Geo.fromEastNorth(c, 0.0, 100.0))
+        assertEquals(4, FlyZones.ring(ZoneArea.Polygon(tri)).size)
+    }
+
+    @Test fun noticeTextUsesDjisDescriptionOrTheEventName() {
+        assertEquals("Approaching airport.", flySafeText("  Approaching airport. ", "TAKE_OFF_NEAR_NO_FLY_ZONE"))
+        assertEquals("Take off near no fly zone.", flySafeText(null, "TAKE_OFF_NEAR_NO_FLY_ZONE"))
+        assertEquals("DJI sent a fly-zone notice without details.", flySafeText("", "UNKNOWN"))
     }
 }

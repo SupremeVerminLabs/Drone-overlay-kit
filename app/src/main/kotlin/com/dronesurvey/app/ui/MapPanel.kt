@@ -20,6 +20,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.dronesurvey.app.data.KmlFile
 import com.dronesurvey.app.data.MapSettings
+import com.dronesurvey.core.FlyZone
+import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.Footprint
 import com.dronesurvey.core.KmlGeometry
 import com.dronesurvey.core.LatLon
@@ -66,6 +68,8 @@ fun MapPanel(
     target: LatLon? = null,
     /** A KML or My spots pin was tapped on the full-screen map. */
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
+    /** DJI fly zones nearby, drawn under the KML shapes and coloured by kind whenever there are any. */
+    zones: List<FlyZone> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -127,6 +131,10 @@ fun MapPanel(
         }
     }
 
+    LaunchedEffect(style, zones) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "zones", zonesGeoJson(zones))
+    }
     LaunchedEffect(style, kml, settings.showKml) {
         val st = style ?: return@LaunchedEffect
         setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
@@ -200,6 +208,18 @@ private fun footprintGeoJson(f: Footprint, drone: LatLon?): String {
     return fc(list)
 }
 
+private fun zonesGeoJson(zones: List<FlyZone>): String {
+    val out = ArrayList<JSONObject>()
+    // least serious first, so a restricted zone is drawn on top of a warning zone that overlaps it
+    for (z in zones.sortedByDescending { it.category.rank }) for (a in z.shapes) {
+        val ring = FlyZones.ring(a)
+        if (ring.size < 4) continue
+        out += feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray(ring.map { coord(it) }))),
+            JSONObject().put("name", z.name).put("color", zoneHex(z.category)).put("unlocked", z.unlocked))
+    }
+    return fc(out)
+}
+
 private fun kmlGeoJson(files: List<KmlFile>): String {
     val out = ArrayList<JSONObject>()
     for (f in files) if (f.visible) for (pm in f.doc.placemarks) {
@@ -224,13 +244,18 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "track", "cone", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
     fun geom(t: String) = JSONArray().put("==").put(JSONArray().put("geometry-type")).put(t)
     val color = JSONArray().put("get").put("color")
 
+    // DJI fly zones under everything else; an unlocked zone is drawn fainter
+    val unlocked = JSONArray().put("==").put(JSONArray().put("get").put("unlocked")).put(true)
+    layers.put(layer("zone-fill", "fill", "zones", JSONObject().put("fill-color", color)
+        .put("fill-opacity", JSONArray().put("case").put(unlocked).put(0.08).put(0.2))))
+    layers.put(layer("zone-line", "line", "zones", JSONObject().put("line-color", color).put("line-width", 2)))
     layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
     layers.put(layer("kml-line", "line", "kml", JSONObject().put("line-color", color).put("line-width", 2.5), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
     layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), geom("Point")))

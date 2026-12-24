@@ -88,6 +88,26 @@ data class FlySafeAlert(
     }
 }
 
+/** Turns DJI's notice into a sentence: its own description when it gives one, else its event name in plain words. */
+fun flySafeText(description: String?, eventName: String?): String {
+    description?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val e = eventName?.takeIf { it.isNotBlank() && it != "UNKNOWN" } ?: return "DJI sent a fly-zone notice without details."
+    val words = e.lowercase().replace('_', ' ').replace("rth", "return home").replace("gps", "GPS").replace("geo", "GEO")
+    return words.replaceFirstChar { it.uppercase() } + "."
+}
+
+/** What the screen knows about fly zones from the drone source: the zones nearby, the DJI account, and anything to say. */
+data class ZoneInfo(
+    val zones: List<FlyZone> = emptyList(),
+    val account: DjiAccount = DjiAccount.UNKNOWN,
+    /** False when DJI's SDK gives no fly-zone list for this drone (DJI still enforces the zones on the drone). */
+    val supported: Boolean = true,
+    val message: String? = null,
+    val loading: Boolean = false,
+    /** True for demo mode's pretend zones. */
+    val demo: Boolean = false,
+)
+
 /** Remembers which FlySafe notices the pilot acknowledged, so a panel opens once per notice. The warning itself stays listed. */
 class FlySafeAcks {
     private val acked = LinkedHashSet<String>()
@@ -116,6 +136,12 @@ object FlyZones {
         if (p == null || !p.valid) return "distance unknown"
         val d = distanceM(p, z)
         return if (d == 0.0) "you're inside it" else Units.distance(d) + " away"
+    }
+
+    /** The outline to draw for one shape: a circle becomes a [segments]-sided ring; a polygon is closed. */
+    fun ring(a: ZoneArea, segments: Int = 48): List<LatLon> = when (a) {
+        is ZoneArea.Circle -> (0..segments).map { i -> Geo.destination(a.center, 360.0 * (i % segments) / segments, a.radiusM) }
+        is ZoneArea.Polygon -> if (a.points.isEmpty()) emptyList() else if (a.points.first() == a.points.last()) a.points else a.points + a.points.first()
     }
 
     private fun polygonDistanceM(p: LatLon, pts: List<LatLon>): Double {

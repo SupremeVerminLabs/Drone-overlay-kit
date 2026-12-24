@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -119,6 +119,10 @@ private fun FlyScreenBody(app: AppState) {
     val handoff by source.handoff.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     val upd by app.updater.state.collectAsState()
+    val zoneInfo by source.zones.collectAsState()
+    // DJI FlySafe notices the pilot has acknowledged (the panel opens once per notice; the warning stays listed)
+    val flySafeAcks = remember { com.dronesurvey.core.FlySafeAcks() }
+    var ackCount by remember { mutableStateOf(0) }
 
     var mapMain by remember { mutableStateOf(false) }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
@@ -228,7 +232,7 @@ private fun FlyScreenBody(app: AppState) {
                 .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else preview.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
-                MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
+                MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone, zones = zoneInfo.zones,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second, onPinTapped = { name, pos -> target = name to pos })
@@ -364,7 +368,11 @@ private fun FlyScreenBody(app: AppState) {
                 bottom = if (confirm != null) EDGE else centreBottom)
             Box(centre.fillMaxSize().zIndex(if (confirm != null) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                 val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
-                if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
+                // a DJI fly-zone notice to read waits only for a flight confirm in progress, then opens over everything else
+                // (reading ackCount makes the screen look again right after "I understand")
+                val flySafeAlert = ackCount.let { flySafeAcks.pending(t.flySafe) }
+                if (confirm == null && flySafeAlert != null) FlySafePanel(flySafeAlert, panel.heightIn(max = screenH)) { flySafeAcks.acknowledge(flySafeAlert); ackCount++ }
+                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -394,7 +402,8 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                         onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
-                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
+                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onZones = { sheet = Sheet.ZONES })
+                    Sheet.ZONES -> ZonesPanel(panel.heightIn(max = screenH), source, t, settings.demo, onClose = { sheet = Sheet.NONE }, toast = toast)
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },

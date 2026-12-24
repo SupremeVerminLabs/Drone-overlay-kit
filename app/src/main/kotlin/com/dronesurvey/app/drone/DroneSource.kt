@@ -1,8 +1,10 @@
 package com.dronesurvey.app.drone
 
+import android.content.Context
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.ZoneInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -30,8 +32,18 @@ interface DroneSource {
     fun leave() {}
     /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
     fun back() {}
+
+    /** DJI fly zones near the drone (or the phone), the pilot's DJI account, and anything to say about them. */
+    val zones: StateFlow<ZoneInfo> get() = NO_ZONES
+    /** Asks for the zones nearby again (and which are unlocked on this drone). Changes nothing on the drone. */
+    fun refreshZones() {}
+    /** Opens DJI's own sign-in page; the pilot types their password there and this app never sees it. */
+    fun signInToDji(context: Context, done: Done) = done("DJI sign-in isn't available here.")
+    /** Unlocks one authorization zone with the pilot's DJI account. The screen only calls this after a hold-to-confirm. */
+    fun unlockZone(id: Int, done: Done) = done("Unlocking isn't available here.")
 }
 
 data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Boolean)
 
+private val NO_ZONES: StateFlow<ZoneInfo> = MutableStateFlow(ZoneInfo(supported = false, message = "No fly-zone list for this drone."))
 private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)

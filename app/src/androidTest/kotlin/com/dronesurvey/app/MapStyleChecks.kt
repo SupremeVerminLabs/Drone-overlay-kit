@@ -7,9 +7,9 @@ import kotlin.math.abs
 /** M01 checks on the live MapLibre style, shared by the hosted-MapPanel test and the whole-app test. */
 internal object MapStyleChecks {
     /** The overlay layers MapPanel.styleJson() adds above the picture layers, by their real ids. */
-    val CUSTOM = listOf("kml-fill", "kml-line", "kml-point", "kml-label", "track", "fp-fill", "fp-line", "fp-aim", "fp-centre",
+    val CUSTOM = listOf("zone-fill", "zone-line", "kml-fill", "kml-line", "kml-point", "kml-label", "track", "fp-fill", "fp-line", "fp-aim", "fp-centre",
         "home", "home-label", "stale", "drone")
-    val CUSTOM_SOURCES = listOf("kml", "track", "footprint", "home", "stale", "drone")
+    val CUSTOM_SOURCES = listOf("zones", "kml", "track", "footprint", "home", "stale", "drone")
 
     /** Every problem with the style against the settings [baseId] and [lidar] (id to opacity); empty when it matches. */
     fun problems(where: String, layers: List<Mk.LayerInfo>, sources: List<String>, baseId: String, lidar: Map<String, Float>): List<String> {

@@ -9,24 +9,38 @@ import android.util.Log
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.DjiSupport
 import com.dronesurvey.core.CameraMode
+import com.dronesurvey.core.DjiAccount
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
+import com.dronesurvey.core.FlySafeAlert
+import com.dronesurvey.core.FlySafeLevel
+import com.dronesurvey.core.FlyZone
 import com.dronesurvey.core.Handoff
 import com.dronesurvey.core.LinkState
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.ZoneArea
+import com.dronesurvey.core.ZoneCategory
+import com.dronesurvey.core.ZoneInfo
+import com.dronesurvey.core.flySafeText
 import dji.common.camera.SettingsDefinitions
 import dji.common.error.DJIError
 import dji.common.error.DJISDKError
 import dji.common.flightcontroller.FlightControllerState
 import dji.common.flightcontroller.FlightMode
 import dji.common.flightcontroller.GPSSignalLevel
+import dji.common.flightcontroller.flyzone.FlyZoneCategory
+import dji.common.flightcontroller.flyzone.FlyZoneInformation
+import dji.common.flightcontroller.flyzone.SubFlyZoneShape
+import dji.common.flysafe.notification.FlySafeNotification
+import dji.common.flysafe.notification.FlySafeNotificationType
 import dji.common.flightcontroller.simulator.InitializationData
 import dji.common.gimbal.Rotation
 import dji.common.gimbal.RotationMode
 import dji.common.model.LocationCoordinate2D
 import dji.common.product.Model
+import dji.common.useraccount.UserAccountState
 import dji.common.util.CommonCallbacks
 import dji.sdk.base.BaseComponent
 import dji.sdk.base.BaseProduct
@@ -35,6 +49,7 @@ import dji.sdk.flightcontroller.FlightController
 import dji.sdk.products.Aircraft
 import dji.sdk.sdkmanager.DJISDKInitEvent
 import dji.sdk.sdkmanager.DJISDKManager
+import dji.sdk.useraccount.UserAccountManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -102,6 +117,7 @@ object DjiDrone : DroneSource {
             if (SystemClock.elapsedRealtime() - lastStateAt > STALE_MS) {
                 _telemetry.update { if (s != session.get() || !it.stateFresh) it else it.copy(stateFresh = false) }
             }
+            expireFlySafe(s)
             main.postDelayed(this, 500)
         }
     }
@@ -179,6 +195,7 @@ object DjiDrone : DroneSource {
                     if (error == DJISDKError.REGISTRATION_SUCCESS) {
                         registered = true
                         _status.value = "Plug the remote into the phone and turn on the drone."
+                        watchAccount()
                         DJISDKManager.getInstance().startConnectionToProduct()
                     } else {
                         started = false
@@ -297,14 +314,16 @@ object DjiDrone : DroneSource {
                 else it.copy(recording = st.isRecording, recordingSec = st.currentVideoRecordingTimeInSeconds, cameraMode = if (video) CameraMode.VIDEO else CameraMode.PHOTO)
             }
         }
-        // Fly-zone notices. DJI notes FlyZoneManager isn't available on Mini 2; the geofence itself is enforced by the drone either way.
-        // A null or blank notice clears the warning; a new session starts with none.
+        // Fly-zone notices (DJI FlySafe). DJI notes FlyZoneManager may not work on Mini 2; the drone enforces the zones either way.
+        // A new session starts with none; a notice stays listed until it goes stale (see expireFlySafe).
         runCatching {
             DJISDKManager.getInstance().flyZoneManager?.setFlySafeNotificationCallback { n ->
-                val text = n?.seriousWarningInformation?.description ?: n?.warningInformation?.description ?: n?.noticeInformation?.description
-                _telemetry.update { if (s != session.get()) it else it.copy(flySafeNotice = text?.takeIf { t -> t.isNotBlank() }) }
+                val a = n?.let { flySafeAlert(it) } ?: return@setFlySafeNotificationCallback
+                flySafeAt = SystemClock.elapsedRealtime()
+                _telemetry.update { if (s != session.get()) it else it.copy(flySafe = a) }
             }
-        }
+        }.onFailure { Log.w(TAG, "fly-safe callback", it) }
+        // the zone list is asked for once the drone reports a position on this link (onFlightState)
     }
 
     private fun gpsLevel(l: GPSSignalLevel?): Int? = when (l) {
@@ -327,6 +346,7 @@ object DjiDrone : DroneSource {
         val pitch = if (g.reported) g.pitch else g.commandedPitch
         val relYaw = g.relYaw
         val mode = s.flightMode
+        if (pos != null && zonesAskedFor != session0) { zonesAskedFor = session0; main.post { refreshZones() } }
         _telemetry.update {
             if (session0 != session.get()) it
             else it.copy(
@@ -373,10 +393,10 @@ object DjiDrone : DroneSource {
      * drone hasn't answered within [NO_ANSWER_MS]. A real answer that comes after the timeout is ignored, so the screen
      * never sits on "Sending…" and never shows a late result as new.
      */
-    private fun answerOnce(done: Done): Done {
+    private fun answerOnce(done: Done, ms: Long = NO_ANSWER_MS, noAnswer: String = NO_ANSWER): Done {
         val answered = AtomicBoolean(false)
-        val timeout = Runnable { if (answered.compareAndSet(false, true)) done(NO_ANSWER) }
-        main.postDelayed(timeout, NO_ANSWER_MS)
+        val timeout = Runnable { if (answered.compareAndSet(false, true)) done(noAnswer) }
+        main.postDelayed(timeout, ms)
         return { e -> main.removeCallbacks(timeout); if (answered.compareAndSet(false, true)) done(e) }
     }
 
@@ -454,5 +474,180 @@ object DjiDrone : DroneSource {
                 done(e)
             })
         }.onFailure { done(it.message) }
+    }
+
+    // ---------------- DJI fly zones (GEO): the list, the pilot's DJI account, unlocking authorization zones ----------------
+
+    private const val NO_ZONE_LIST = "DJI's fly-zone list isn't available for this drone through the SDK; DJI still enforces zones."
+    private const val ENHANCED_NOTE = "Enhanced warning zones: DJI may ask you to confirm before take-off. This app can't confirm them through DJI's SDK; if take-off is refused, confirm it in DJI Fly (DJI Fly button at the top)."
+
+    private val _zones = MutableStateFlow(ZoneInfo(message = "Fly zones load once DJI's SDK is ready and the drone has a position."))
+    override val zones: StateFlow<ZoneInfo> = _zones
+    /** The session the zone list was last asked for automatically, so it's asked once per link when a position arrives. */
+    @Volatile private var zonesAskedFor = -1
+    /** Bumped on every refresh, so an older answer can't overwrite a newer list. */
+    private val zoneAsk = AtomicInteger(0)
+    @Volatile private var nearby: List<FlyZone> = emptyList()
+    /** Zone id to "unlocked until", from the connected aircraft. */
+    @Volatile private var unlocked: Map<Int, FlyZone> = emptyMap()
+    @Volatile private var flySafeAt = 0L
+
+    private fun accountOf(st: UserAccountState?): DjiAccount = when (st) {
+        UserAccountState.NOT_LOGGED_IN -> DjiAccount.NOT_SIGNED_IN
+        UserAccountState.NOT_AUTHORIZED -> DjiAccount.NEEDS_AUTHORIZATION
+        UserAccountState.AUTHORIZED -> DjiAccount.SIGNED_IN
+        UserAccountState.TOKEN_OUT_OF_DATE -> DjiAccount.EXPIRED
+        else -> DjiAccount.UNKNOWN
+    }
+
+    private fun accountNow(): DjiAccount = runCatching { accountOf(UserAccountManager.getInstance().userAccountState) }.getOrDefault(DjiAccount.UNKNOWN)
+
+    private fun watchAccount() {
+        runCatching {
+            UserAccountManager.getInstance().addUserAccountStateChangeListener { st, _ -> _zones.update { it.copy(account = accountOf(st)) } }
+            _zones.update { it.copy(account = accountNow()) }
+        }.onFailure { Log.w(TAG, "account listener", it) }
+    }
+
+    /**
+     * A DJI notice older than this is dropped from the screen: tips after a minute; warnings once the drone is on the ground
+     * and two minutes have passed since DJI last sent one (DJI sends them again while they apply).
+     */
+    private fun expireFlySafe(s: Int) {
+        val a = _telemetry.value.flySafe ?: return
+        val age = SystemClock.elapsedRealtime() - flySafeAt
+        val stale = if (a.level == FlySafeLevel.TIP) age > 60_000 else age > 120_000 && !_telemetry.value.flying
+        if (stale) _telemetry.update { if (s != session.get() || it.flySafe != a) it else it.copy(flySafe = null) }
+    }
+
+    private fun zoneNames(list: List<FlyZoneInformation>?): List<String> = list.orEmpty().mapNotNull { it.name?.trim()?.takeIf { n -> n.isNotEmpty() } }.distinct()
+
+    private fun flySafeAlert(n: FlySafeNotification): FlySafeAlert? = when (n.type) {
+        FlySafeNotificationType.RETURN_TO_HOME -> n.returnToHomeInformation?.let { FlySafeAlert(FlySafeLevel.RETURN_HOME, flySafeText(it.description, it.event?.name)) }
+        FlySafeNotificationType.FLYING_SAFETY_TIP -> n.noticeInformation?.let {
+            FlySafeAlert(FlySafeLevel.TIP, flySafeText(it.description, it.event?.name), it.heightLimit.takeIf { h -> h > 0 }, null, zoneNames(it.flyZoneInformation))
+        }
+        FlySafeNotificationType.WARNING -> n.warningInformation?.let {
+            FlySafeAlert(FlySafeLevel.WARNING, flySafeText(it.description, it.event?.name), it.heightLimit.takeIf { h -> h > 0 }, null, zoneNames(it.flyZoneInformation))
+        }
+        FlySafeNotificationType.SERIOUS_WARNING -> n.seriousWarningInformation?.let {
+            FlySafeAlert(FlySafeLevel.SERIOUS, flySafeText(it.description, it.event?.name), it.heightLimit.takeIf { h -> h > 0 },
+                it.countdown.takeIf { c -> c > 0 }, zoneNames(it.flyZoneInformation))
+        }
+        else -> null
+    }
+
+    private fun categoryOf(c: FlyZoneCategory?): ZoneCategory = when (c) {
+        FlyZoneCategory.RESTRICTED -> ZoneCategory.RESTRICTED
+        FlyZoneCategory.AUTHORIZATION -> ZoneCategory.AUTHORIZATION
+        FlyZoneCategory.ENHANCED_WARNING -> ZoneCategory.ENHANCED_WARNING
+        FlyZoneCategory.WARNING -> ZoneCategory.WARNING
+        else -> ZoneCategory.OTHER
+    }
+
+    private fun toZone(z: FlyZoneInformation, unlockedUntil: String? = null): FlyZone? {
+        val c = z.coordinate ?: return null
+        val centre = LatLon(c.latitude, c.longitude).takeIf { it.valid } ?: return null
+        val areas = z.subFlyZones.orEmpty().mapNotNull { sub ->
+            val h = sub.maxFlightHeight.takeIf { it >= 0 }
+            when (sub.shape) {
+                SubFlyZoneShape.CYLINDER -> sub.center?.let { LatLon(it.latitude, it.longitude) }?.takeIf { it.valid && sub.radius > 0 }?.let { ZoneArea.Circle(it, sub.radius, h) }
+                SubFlyZoneShape.POLYGON -> sub.vertices.orEmpty().map { LatLon(it.latitude, it.longitude) }.filter { it.valid }.takeIf { it.size >= 3 }?.let { ZoneArea.Polygon(it, h) }
+                else -> null
+            }
+        }
+        return FlyZone(z.flyZoneID, z.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Zone ${z.flyZoneID}", categoryOf(z.category), centre, z.radius.coerceAtLeast(0.0), areas, unlockedUntil)
+    }
+
+    private fun publishZones(ask: Int, message: String?, loading: Boolean) {
+        if (ask != zoneAsk.get()) return
+        val near = nearby
+        val extra = unlocked.values.filter { u -> near.none { it.id == u.id } }
+        val list = near.map { z -> unlocked[z.id]?.let { z.copy(unlockedUntil = it.unlockedUntil ?: "unlocked") } ?: z } + extra
+        _zones.update { it.copy(zones = list, supported = true, loading = loading, account = accountNow(), message = message) }
+    }
+
+    /** Asks DJI for the zones round the drone (or the phone) and which this aircraft has unlocked. Sends no flight command. */
+    override fun refreshZones() {
+        if (!registered) { _zones.update { it.copy(loading = false, message = "DJI's SDK isn't ready yet (it needs the app key checked first).") }; return }
+        val fzm = runCatching { DJISDKManager.getInstance().flyZoneManager }.getOrNull()
+        if (fzm == null) { _zones.update { it.copy(zones = emptyList(), supported = false, loading = false, account = accountNow(), message = NO_ZONE_LIST) }; return }
+        val ask = zoneAsk.incrementAndGet()
+        val t = _telemetry.value
+        val at = t.position ?: fallbackLocation
+        _zones.update { it.copy(loading = true, supported = true, account = accountNow(), message = "Asking DJI for fly zones nearby…") }
+        var pending = if (t.connected) 2 else 1
+        val notes = java.util.Collections.synchronizedList(ArrayList<String>())
+        fun finished(note: String?) = main.post {
+            if (note != null) notes += note
+            pending--
+            if (pending <= 0) publishZones(ask, (notes + ENHANCED_NOTE).joinToString("\n"), loading = false)
+        }
+        // nothing back within 20 s: say so, and keep whatever list was there
+        main.postDelayed({ if (ask == zoneAsk.get() && _zones.value.loading) _zones.update { it.copy(loading = false, message = "No answer from DJI's fly-zone list. Check internet and try Refresh.") } }, 20_000)
+        val onList = object : CommonCallbacks.CompletionCallbackWith<ArrayList<FlyZoneInformation>> {
+            override fun onSuccess(list: ArrayList<FlyZoneInformation>?) {
+                if (ask == zoneAsk.get()) nearby = list.orEmpty().mapNotNull { runCatching { toZone(it) }.getOrNull() }
+                finished(if (list.isNullOrEmpty()) "DJI lists no fly zones nearby." else null)
+            }
+            override fun onFailure(e: DJIError?) {
+                val m = modelOf(aircraft?.model)
+                finished("DJI's fly-zone list failed: ${e?.description ?: "unknown error"}." + if (m == DroneModel.MINI_2) " $NO_ZONE_LIST" else "")
+            }
+        }
+        runCatching { if (at != null && at.valid) fzm.getFlyZonesInSurroundingArea(at.lat, at.lon, onList) else fzm.getFlyZonesInSurroundingArea(onList) }
+            .onFailure { finished("DJI's fly-zone list failed: ${it.message}") }
+        if (t.connected) runCatching {
+            fzm.getUnlockedFlyZonesForAircraft(object : CommonCallbacks.CompletionCallbackWith<List<FlyZoneInformation>> {
+                override fun onSuccess(list: List<FlyZoneInformation>?) {
+                    if (ask == zoneAsk.get()) unlocked = list.orEmpty().mapNotNull { z ->
+                        runCatching { toZone(z, z.unlockEndTime?.trim()?.takeIf { it.isNotEmpty() } ?: "unlocked") }.getOrNull() }.associateBy { it.id }
+                    finished(null)
+                }
+                override fun onFailure(e: DJIError?) { finished("Couldn't read this drone's unlocked zones: ${e?.description ?: "unknown error"}.") }
+            })
+        }.onFailure { finished("Couldn't read this drone's unlocked zones: ${it.message}") }
+        else unlocked = emptyMap()
+    }
+
+    /** DJI's own sign-in page (a DJI dialog). The pilot types their own password there; this app never sees it. */
+    override fun signInToDji(context: Context, done: Done) {
+        if (!registered) { done("DJI's SDK isn't ready yet (it needs the app key checked first)."); return }
+        val reply = answerOnce(done, 10 * 60_000L, "DJI's sign-in didn't finish. Try again.")
+        runCatching {
+            // third argument true: DJI also runs its account verification, which unlocking authorization zones needs (for example in the US)
+            UserAccountManager.getInstance().logIntoDJIUserAccount(context, object : CommonCallbacks.CompletionCallbackWith<UserAccountState> {
+                override fun onSuccess(st: UserAccountState?) {
+                    _zones.update { it.copy(account = accountOf(st)) }
+                    main.post { reply(null); refreshZones() }
+                }
+                override fun onFailure(e: DJIError?) { main.post { reply(e?.description ?: "DJI sign-in failed.") } }
+            }, true)
+        }.onFailure { reply("Couldn't open DJI's sign-in: ${it.message}") }
+    }
+
+    /**
+     * Unlocks one authorization zone on the connected drone with the pilot's DJI account. The screen calls this only after a
+     * hold-to-confirm. Only authorization zones, only when signed in and verified, only with a drone linked. Never anything else.
+     */
+    override fun unlockZone(id: Int, done: Done) {
+        val z = _zones.value.zones.firstOrNull { it.id == id } ?: run { done("That zone isn't in the list any more. Refresh and try again."); return }
+        if (z.category != ZoneCategory.AUTHORIZATION) { done("Only authorization zones can be unlocked. Restricted zones can't; warning zones need no unlock."); return }
+        if (z.unlocked) { done("This zone is already unlocked on this drone."); return }
+        if (!accountNow().canUnlock) { done("Sign in to your DJI account first (and finish DJI's account verification)."); return }
+        val ac = aircraft
+        if (ac == null || !_telemetry.value.connected) { done("Connect the drone first: the unlock is saved on the aircraft."); return }
+        val fzm = runCatching { DJISDKManager.getInstance().flyZoneManager }.getOrNull() ?: run { done(NO_ZONE_LIST); return }
+        val reply = answerOnce({ e -> done(e); refreshZones() }, 30_000L, "No answer from DJI. Refresh the list to see whether the zone unlocked.")
+        try {
+            when (modelOf(ac.model)) {
+                // GEO 2.0 aircraft (Mavic Air 2, Mini 2) unlock one authorization zone at a time
+                DroneModel.MAVIC_AIR_2, DroneModel.MINI_2 -> fzm.unlockAuthorizationFlyZone(id, cb(reply))
+                else -> fzm.unlockFlyZones(arrayListOf(id), cb(reply))
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "unlock $id failed", t)
+            reply(t.message ?: t.javaClass.simpleName)
+        }
     }
 }
