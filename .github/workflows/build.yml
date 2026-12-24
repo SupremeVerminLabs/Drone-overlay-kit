@@ -68,25 +68,25 @@ jobs:
           gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" --title "DroneSurvey build $CODE" --notes "Rolling build from main"
           # keep the tag on the commit this APK was built from, so the release page shows the right date and commit
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-          VAPK="DroneSurvey-build-$CODE.apk"
-          cp "$APK" "dist/$VAPK"; cp "$APK" dist/DroneSurvey-latest.apk
-          gh release upload latest "dist/$VAPK" --clobber
+          # one APK upload per build: DroneSurvey-latest.apk is replaced in place, and the build number is in the release title
+          # and notes. Older DroneSurvey-build-N.apk assets already on the release are left as they are.
+          cp "$APK" dist/DroneSurvey-latest.apk
           gh release upload latest dist/DroneSurvey-latest.apk --clobber
           KEYNOTE=$([ "$HAVE_KEY" = "true" ] && echo "DJI app key included." || echo "NO DJI app key yet: demo mode only, can't connect to a drone.")
           # a normal (not pre-release) release marked Latest, so GitHub shows it on the repo's front page under Releases
           gh release edit latest --prerelease=false --latest --title "DroneSurvey build $CODE" \
-            --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone (under Assets below)."
-          gh release view latest --json assets --jq '.assets[].name' | grep -E '^DroneSurvey-build-[0-9]+\.apk$' | sort -t- -k3 -n | head -n -3 | while read -r old; do gh release delete-asset latest "$old" -y; done || true
+            --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone (under Assets below); it is build $CODE."
 
       # The APK lives on the 'latest' release, so it is not also kept as an artifact (private repos share a small artifact quota).
+      # Artifacts are only kept when something failed, for one day: the screenshots are also printed into the log.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         continue-on-error: true
         with:
           name: core-test-reports
           path: core/build/reports/tests/test
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
 
   # Opens the app in demo mode on an x86_64 emulator (the DJI part is skipped there) and saves screenshots.
   # Evidence that the screen, map, lidar layer, footprint and AR pins draw. NOT evidence for anything that talks to a drone.
@@ -145,18 +145,18 @@ jobs:
               print("===END===")
           PY
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         continue-on-error: true
         with:
           name: demo-screenshots
           path: shots
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         continue-on-error: true
         with:
           name: androidTest-reports
           path: app/build/reports/androidTests
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1
