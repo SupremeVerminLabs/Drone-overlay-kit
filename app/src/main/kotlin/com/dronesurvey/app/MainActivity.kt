@@ -50,11 +50,6 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations && !own && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
     }
 
-    companion object {
-        /** Set just before this app opens a screen of its own (file picker), so onStop keeps the remote. */
-        @Volatile var ownScreenOpen = false
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleUsb(intent)
@@ -73,5 +68,9 @@ class MainActivity : ComponentActivity() {
         if (want.isNotEmpty()) permissions.launch(want.toTypedArray()) else app.phoneLocation()
     }
 
-    companion object { private var holder: AppState? = null }
+    companion object {
+        private var holder: AppState? = null
+        /** Set just before this app opens a screen of its own (file picker), so onStop keeps the remote. */
+        @Volatile var ownScreenOpen = false
+    }
 }
