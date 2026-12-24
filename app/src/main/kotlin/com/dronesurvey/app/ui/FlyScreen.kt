@@ -66,6 +66,7 @@ import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
+import com.dronesurvey.core.CameraBook
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
@@ -83,7 +84,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -122,6 +123,8 @@ private fun FlyScreenBody(app: AppState) {
     val remoteBusy by source.remoteBusy.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     val upd by app.updater.state.collectAsState()
+    val cam by source.camera.collectAsState()
+    val histogram by source.histogram.collectAsState()
     val phoneFix by app.phoneGps.fix.collectAsState()
     val zv by app.flyZones.collectAsState()
     val ackedZones by app.acknowledgedZoneNotices.collectAsState()
@@ -265,7 +268,8 @@ private fun FlyScreenBody(app: AppState) {
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, pins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen)
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
+                    grid = settings.cameraGrid)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -322,13 +326,23 @@ private fun FlyScreenBody(app: AppState) {
                         description = if (photo) "Photo mode, tap for video" else "Video mode, tap for photo") {
                         source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                     }
-                    Shutter(photo, t.recording, on) {
-                        if (photo) source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
-                        else source.setRecording(!t.recording, toast)
+                    Shutter(photo, t.recording || (photo && t.shootingTimed), on) {
+                        when {
+                            // a Timed shot series runs until the shutter is pressed again
+                            photo && t.shootingTimed -> source.stopShootPhoto(toast)
+                            photo -> source.shootPhoto { e -> if (e != null) toast(e) else scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
+                            else -> source.setRecording(!t.recording, toast)
+                        }
                     }
-                    Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f)),
+                    // what the camera is set to ("4K 30", "Single"); a tap opens the camera settings, as in DJI Fly
+                    Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f))
+                        .border(1.dp, if (sheet == Sheet.CAMERA) p.accent else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable { if (confirm == null) sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA }
+                        .testTag("camera-settings").semantics { contentDescription = "Camera settings" },
                         contentAlignment = Alignment.Center) {
-                        Text(when { t.recording -> Units.clock(t.recordingSec); photo -> "PHOTO"; else -> "REC" }, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        val summary = CameraBook.summary(cam, t.cameraMode)
+                        Text(when { t.recording -> Units.clock(t.recordingSec); t.shootingTimed -> "TIMED"; summary.isNotEmpty() -> summary; photo -> "PHOTO"; else -> "VIDEO" },
+                            color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Column(Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f)).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -385,6 +399,16 @@ private fun FlyScreenBody(app: AppState) {
             if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
                 Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----
+            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+                Text(CameraBook.readout(cam), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
+                histogram?.let { h ->
+                    HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END + 130.dp, top = railTop).size(110.dp, 54.dp).testTag("histogram"))
                 }
             }
 
@@ -487,6 +511,11 @@ private fun FlyScreenBody(app: AppState) {
                             else -> scope.launch { u.check() }
                         }
                     })
+                    Sheet.CAMERA -> CameraPanel(panel, cam, t.recording, settings.demo, settings.cameraGrid,
+                        onSet = { k, v -> source.setCameraSetting(k, v) { e -> if (e != null) toast("${k.label}: $e") } },
+                        onGrid = { g -> app.settings.update { it.copy(cameraGrid = g) } },
+                        onPreview = { m -> (source as? com.dronesurvey.app.drone.DemoDrone)?.previewModel(m) },
+                        onRefresh = { source.refreshCamera() }, onInfo = { toast(it) }, onClose = { sheet = Sheet.NONE })
                     Sheet.NONE, Sheet.OFFLINE -> {}
                 }
             }
@@ -517,13 +546,14 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true,
+    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: String = "NONE",
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true, target = target)
+                if (!small) GridOverlay(grid, Modifier.fillMaxSize())
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -536,6 +566,7 @@ private fun VideoArea(
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
                 }
                 if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
+                if (!small && videoSeen) GridOverlay(grid, Modifier.fillMaxSize())
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

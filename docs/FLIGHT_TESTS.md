@@ -126,3 +126,27 @@ F3. **AR across north (A01):** hover facing a pin, then yaw slowly through north
 F4. **AR pin accuracy:** step 16.
 F5. **DJI Fly switch in a hover (C04):** step 14, three round trips at 10-15 m.
 F6. Repeat F1-F5 on the Mini 2.
+
+## Camera settings (bench, propellers OFF; Mavic Air 2 first, then Mini 2)
+
+Open them by tapping the camera summary under the shutter ("4K 30", "Single"). A dot before a value means the drone itself
+reported it on this connection. Nothing below has run on a real drone yet.
+
+K1. **Read on connect:** connect the drone. Within a few seconds every row should get a dot. Note any row that stays without
+    one, and any row greyed with "This drone says it doesn't support this" (that message comes from the drone).
+K2. **Match DJI Fly:** compare the values with DJI Fly's camera settings (switch with DJI Fly ⇄). They should match.
+K3. **Photo modes:** pick each photo mode in turn and take one photo with each. On the Air 2: Single, 48 MP, SmartPhoto, HDR,
+    HyperLight, AEB (3 and 5), Burst (3, 5, 7), Timed shot (5 s; press the shutter again to stop the series). On the Mini 2:
+    Single, AEB, Timed shot. Check the files on the card.
+K4. **Format and ratio:** JPEG, then JPEG + RAW; 4:3, then 16:9. Check the files.
+K5. **Video:** each resolution and frame rate in Normal; on the Air 2 also Slow motion (1080p 120 and 240) and HDR video.
+    Record 5 s each and check the files. Then H.264 / H.265, MP4 / MOV, Normal / D-Cinelike (Air 2 only for the second of each).
+K6. **Exposure:** Auto with EV -1, 0, +1 (watch the readout over the video). Manual: ISO 100 / 800 / 3200 and shutter 1/1000,
+    1/60, 1 s (and 8 s on the Air 2, 4 s on the Mini 2). White balance: Auto, Sunny, Custom 3000 K and 8000 K. AE lock on and
+    off. Metering: Centre, Average, Spot (may be refused; note which).
+K7. **More:** Save to SD card / Internal (Air 2 only), Histogram on (a small graph appears over the video), Anti-flicker,
+    Video standard (may be refused; note which). Grid lines are drawn by the app.
+K8. **Refusals:** any change the drone refuses shows the drone's message in a short pop-up and the row keeps the old value.
+    Note each one.
+K9. **While recording:** start a recording; mode, resolution and format rows say "Stop recording to change this"; EV still
+    changes.

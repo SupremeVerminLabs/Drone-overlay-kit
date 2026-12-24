@@ -1,6 +1,13 @@
 package com.dronesurvey.app.drone
 
+import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.CameraBook
 import com.dronesurvey.core.CameraMode
+import com.dronesurvey.core.CameraState
+import com.dronesurvey.core.CamLabels
+import com.dronesurvey.core.DroneModel
+import com.dronesurvey.core.LiveExposure
+import com.dronesurvey.core.StorageInfo
 import com.dronesurvey.core.DemoSim
 import android.app.Activity
 import com.dronesurvey.core.DjiAccount
@@ -52,12 +59,74 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         }
     }
 
-    fun stop() { job?.cancel(); job = null }
+    fun stop() { job?.cancel(); job = null; histJob?.cancel(); histJob = null }
 
-    private inline fun publish(change: () -> Unit) = synchronized(lock) { change(); _telemetry.value = sim.telemetry() }
+    @Volatile private var timed = false
+    private inline fun publish(change: () -> Unit) = synchronized(lock) { change(); _telemetry.value = sim.telemetry().copy(shootingTimed = timed) }
+
+    // ---- the pretend camera: the Mavic Air 2's settings (the primary test drone), or the Mini 2's to preview what it lacks ----
+    private val _camera = MutableStateFlow(demoCamera(DroneModel.MAVIC_AIR_2))
+    override val camera: StateFlow<CameraState> = _camera
+    private val _histogram = MutableStateFlow<IntArray?>(null)
+    override val histogram: StateFlow<IntArray?> = _histogram
+    private var histJob: Job? = null
+
+    private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).let {
+        it.copy(storage = StorageInfo("SD card", remainingMb = 41_200, photosLeft = 5_480, videoSecLeft = 6_900), live = liveFor(it))
+    }
+
+    /** Which drone's settings the demo camera shows. */
+    fun previewModel(model: DroneModel) { _camera.value = demoCamera(model); syncHistogram() }
+
+    /** Pretend exposure numbers, as the camera's exposure callback would give them. */
+    private fun liveFor(s: CameraState): LiveExposure =
+        if (s[CamKey.EXPOSURE_MODE] == "MANUAL") LiveExposure(s[CamKey.ISO]?.removePrefix("ISO_")?.toIntOrNull(), s[CamKey.SHUTTER], "N_0_0")
+        else LiveExposure(100, "SHUTTER_SPEED_1_640", s[CamKey.EV])
+
+    override fun setCameraSetting(key: CamKey, value: String, done: Done) {
+        val s = _camera.value
+        CameraBook.check(s, key, value, _telemetry.value.recording)?.let { done(it); return }
+        val n = CameraBook.apply(s, key, value)
+        _camera.value = n.copy(live = liveFor(n))
+        // choosing a photo or video mode switches the camera to it, as on the real drone
+        if (key == CamKey.PHOTO_MODE) publish { sim.cameraMode = CameraMode.PHOTO }
+        if (key == CamKey.VIDEO_MODE) publish { sim.cameraMode = CameraMode.VIDEO }
+        syncHistogram()
+        done(null)
+    }
+
+    /** A made-up histogram that moves with EV (or ISO and shutter in Manual), refreshed twice a second while Histogram is on. */
+    private fun syncHistogram() {
+        val on = _camera.value[CamKey.HISTOGRAM] == CamKey.ON
+        if (!on) { histJob?.cancel(); histJob = null; _histogram.value = null; return }
+        if (histJob?.isActive == true) return
+        histJob = scope.launch {
+            var t = 0.0
+            while (isActive) {
+                val s = _camera.value
+                val stops = if (s[CamKey.EXPOSURE_MODE] == "MANUAL") {
+                    val iso = s[CamKey.ISO]?.removePrefix("ISO_")?.toDoubleOrNull() ?: 100.0
+                    val sec = s[CamKey.SHUTTER]?.let { CamLabels.shutterSeconds(it) } ?: (1.0 / 640)
+                    Math.log(iso / 100.0 * sec * 640) / Math.log(2.0)
+                } else CamLabels.ev(s[CamKey.EV] ?: "N_0_0").toDoubleOrNull() ?: 0.0
+                val centre = (110 + stops * 28 + 6 * Math.sin(t)).coerceIn(5.0, 250.0)
+                _histogram.value = IntArray(64) { i ->
+                    val x = i * 4.0
+                    (900 * Math.exp(-(x - centre) * (x - centre) / 1800.0) + 260 * Math.exp(-(x - 40) * (x - 40) / 400.0)).toInt()
+                }
+                t += 0.5
+                delay(500)
+            }
+        }
+    }
 
     override fun perform(action: FlightAction, done: Done) { var e: String? = null; publish { e = sim.perform(action) }; done(e) }
-    override fun shootPhoto(done: Done) = done(null)
+    override fun shootPhoto(done: Done) {
+        // a Timed shot series keeps going until the shutter is pressed again
+        if (_camera.value[CamKey.PHOTO_MODE] == "PHOTO_INTERVAL") publish { timed = true }
+        done(null)
+    }
+    override fun stopShootPhoto(done: Done) { publish { timed = false }; done(null) }
     override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
     override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; done(null) }
     // Pretend fly zones round the demo centre, so the zone map, warnings and unlock screens can be practised.

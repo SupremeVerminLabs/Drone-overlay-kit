@@ -10,7 +10,9 @@ import android.os.Looper
 import android.util.Log
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.DjiSupport
+import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.CameraMode
+import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
@@ -47,7 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The real drone, through DJI Mobile SDK v4. This is the only file that talks to DJI.
+ * The real drone, through DJI Mobile SDK v4. This file and [DjiCamera] (camera settings) are the only ones that talk to DJI.
  *
  * Safety: it sends a flight command only when [perform] is called, which the screen does only after an on-screen confirm.
  * It never turns off DJI's fly-zone limits, never uses virtual sticks and never flies the drone by itself. Fly zones (DJI's
@@ -85,6 +87,30 @@ object DjiDrone : DroneSource {
     )
     private val gimbal = AtomicReference(GimbalView(0))
     @Volatile private var takeoffAtMs: Long = 0
+
+    // ---- camera settings (DjiCamera, one per link) ----
+    private val _camera = MutableStateFlow(CameraState())
+    override val camera: StateFlow<CameraState> = _camera
+    private val _histogram = MutableStateFlow<IntArray?>(null)
+    override val histogram: StateFlow<IntArray?> = _histogram
+    @Volatile private var cam: DjiCamera? = null
+    @Volatile private var camOf: Camera? = null
+    @Volatile private var camSession = -1
+
+    /** Forgets the camera of an ended link: the panel then says no camera is linked. */
+    private fun dropCamera() { cam = null; camOf = null; camSession = -1; _camera.value = CameraState(); _histogram.value = null }
+
+    /** Starts reading the camera's settings on session [s], once per camera object and session. */
+    private fun bindCamera(s: Int, c: Camera?, model: DroneModel) {
+        if (c == null || (c === camOf && camSession == s)) return
+        camOf = c; camSession = s
+        val dc = DjiCamera(c, model,
+            update = { f -> _camera.update { if (s != session.get()) it else f(it).copy(model = model, linked = true) } },
+            isLive = { s == session.get() },
+            onHistogram = { h -> if (s == session.get()) _histogram.value = h })
+        cam = dc
+        runCatching { dc.attach() }.onFailure { Log.w(TAG, "camera attach", it) }
+    }
 
     /** Starts a new connection session: older callbacks are ignored from now on and per-link gimbal values are cleared. */
     private fun newSession(): Int {
@@ -142,6 +168,7 @@ object DjiDrone : DroneSource {
             aircraft = null
             newSession()
             _telemetry.value = Telemetry()
+            dropCamera()
             DjiFlyZones.onLinkGone()
             t.flying
         }
@@ -264,6 +291,7 @@ object DjiDrone : DroneSource {
         newSession()
         DjiFlyZones.onLinkGone()
         _telemetry.value = Telemetry()
+        dropCamera()
         stopWatchdog()
         // while handed to DJI Fly or reconnecting, the switch message says what's going on
         if (switch.state == LinkState.HELD) _status.value = if (registered) "Drone disconnected. Plug in the remote and turn on the drone." else _status.value
@@ -286,6 +314,7 @@ object DjiDrone : DroneSource {
             aircraft = null
             newSession()
             _telemetry.value = Telemetry()
+            dropCamera()
             DjiFlyZones.onLinkGone()
             stopWatchdog()
         }
@@ -332,13 +361,16 @@ object DjiDrone : DroneSource {
             runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(uplinkPct = q) } } }
             runCatching { link.setDownlinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(downlinkPct = q) } } }
         }
+        bindCamera(s, ac.camera, model)
         ac.camera?.setSystemStateCallback { st ->
             val video = st.flatMode?.let { it == SettingsDefinitions.FlatCameraMode.VIDEO_NORMAL || it.name.startsWith("VIDEO") || it == SettingsDefinitions.FlatCameraMode.SLOW_MOTION }
                 ?: (st.mode == SettingsDefinitions.CameraMode.RECORD_VIDEO)
             _telemetry.update {
                 if (s != session.get()) it
-                else it.copy(recording = st.isRecording, recordingSec = st.currentVideoRecordingTimeInSeconds, cameraMode = if (video) CameraMode.VIDEO else CameraMode.PHOTO)
+                else it.copy(recording = st.isRecording, recordingSec = st.currentVideoRecordingTimeInSeconds, cameraMode = if (video) CameraMode.VIDEO else CameraMode.PHOTO,
+                    shootingTimed = st.isShootingIntervalPhoto)
             }
+            if (s == session.get()) cam?.onFlatMode(st.flatMode?.name)
         }
     }
 
@@ -457,7 +489,10 @@ object DjiDrone : DroneSource {
     private fun ensureMode(cam: Camera, mode: CameraMode, then: Done) {
         if (_telemetry.value.cameraMode == mode) { then(null); return }
         if (cam.isFlatCameraModeSupported) {
-            cam.setFlatMode(if (mode == CameraMode.PHOTO) SettingsDefinitions.FlatCameraMode.PHOTO_SINGLE else SettingsDefinitions.FlatCameraMode.VIDEO_NORMAL, cb(then))
+            // the photo or video mode picked in the camera settings panel, else Single / Normal
+            val chosen = _camera.value[if (mode == CameraMode.PHOTO) CamKey.PHOTO_MODE else CamKey.VIDEO_MODE]
+                ?.let { n -> runCatching { SettingsDefinitions.FlatCameraMode.valueOf(n) }.getOrNull() }
+            cam.setFlatMode(chosen ?: if (mode == CameraMode.PHOTO) SettingsDefinitions.FlatCameraMode.PHOTO_SINGLE else SettingsDefinitions.FlatCameraMode.VIDEO_NORMAL, cb(then))
         } else {
             cam.setMode(if (mode == CameraMode.PHOTO) SettingsDefinitions.CameraMode.SHOOT_PHOTO else SettingsDefinitions.CameraMode.RECORD_VIDEO, cb(then))
         }
@@ -477,6 +512,20 @@ object DjiDrone : DroneSource {
             }
         }.onFailure { done(it.message) }
     }
+
+    override fun stopShootPhoto(done: Done) {
+        val cam = camera() ?: run { done("No camera connected."); return }
+        runCatching { cam.stopShootPhoto(cb(done)) }.onFailure { done(it.message) }
+    }
+
+    override fun setCameraSetting(key: CamKey, value: String, done: Done) {
+        val dc = cam ?: run { done("No camera connected."); return }
+        val now = _camera.value
+        com.dronesurvey.core.CameraBook.check(now, key, value, _telemetry.value.recording)?.let { done(it); return }
+        dc.set(key, value, now, done)
+    }
+
+    override fun refreshCamera() { cam?.readAll() }
 
     override fun setRecording(on: Boolean, done: Done) {
         val cam = camera() ?: run { done("No camera connected."); return }
