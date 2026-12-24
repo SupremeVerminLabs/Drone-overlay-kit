@@ -1,258 +1,406 @@
 package com.dronesurvey.core
 
-import com.dronesurvey.core.AutoStickGuard.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Automated sticks (feature fork): the pilot's rules from Dec 24, as tests. Nothing here talks to a drone. */
+/**
+ * Automated sticks (feature fork): the pilot's rules from Dec 24 and Astra pack 05's supervisor (state contract, review
+ * findings, test matrix A/B/C), as tests with fake time. Nothing here talks to a drone.
+ */
 class AutoSticksTest {
     private val home = LatLon(38.9071, -120.8388)
     private val flyingT = Telemetry(
         connected = true, stateFresh = true, position = home, heightM = 30.0, home = home, homeSet = true, aircraftYawDeg = 0.0,
         flying = true, motorsOn = true, gpsLevel = 5, batteryPct = 80, uplinkPct = 90, downlinkPct = 90,
     )
-    private val ok = StickInput(flyingT, failSafe = FailSafe.HOVER)
-    private val fwd = TestMoves.all.first { it.id == "fwd" }
+    private val ok = StickInput(flyingT, pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER)
+    private val fwd = Motion.AxisCheck(TestMoves.all.first { it.id == "fwd" })
 
     private fun armed(): AutoStickGuard = AutoStickGuard().apply { turnOn(); assertNull(arm(0, ok)) }
 
-    /** Runs ticks every 100 ms from [from] to [to] (inclusive) and returns every output. */
     private fun AutoStickGuard.run(from: Long, to: Long, input: (Long) -> StickInput = { ok }): List<Pair<Long, StickOutput>> =
         (from..to step 100).map { it to tick(input(it), it) }
 
+    /** Through the warning and the enable confirmation into the neutral interval, then TRACK at 5.4 s. */
+    private fun AutoStickGuard.toTrack(m: Motion = fwd, i: StickInput = ok) {
+        assertNull(start(m, 0, i))
+        run(0, 4_900) { i }
+        tick(i, 5_000); assertEquals(Authority.ENABLING, auth)
+        enableVerified(5_100); assertEquals(Authority.NEUTRAL, auth)
+        tick(i, 5_200); sendAcked(); tick(i, 5_300); sendAcked()
+        tick(i, 5_400); assertEquals(Authority.TRACK, auth)
+    }
+
+    // ---------------- off, arming, latches ----------------
+
     @Test fun offByDefaultAndNothingSent() {
         val g = AutoStickGuard()
-        assertEquals(State.Off, g.state)
+        assertEquals(Authority.OFF, g.auth)
         assertNotNull(g.arm(0, ok))
         assertTrue(g.run(0, 2_000).all { !it.second.virtualSticks && it.second.send == null })
     }
 
-    @Test fun armingNeedsTheRightConditions() {
+    @Test fun armingNeedsEveryIndependentCheck() {
         val g = AutoStickGuard().apply { turnOn() }
-        assertNotNull("must be flying", g.armBlock(ok.copy(t = flyingT.copy(flying = false))))
-        assertNotNull("steady link", g.armBlock(ok.copy(t = flyingT.copy(uplinkPct = 50))))
-        assertNotNull("unknown link", g.armBlock(ok.copy(t = flyingT.copy(uplinkPct = null, downlinkPct = null))))
-        assertNotNull("fail-safe read", g.armBlock(ok.copy(failSafe = FailSafe.UNKNOWN)))
-        assertNotNull("battery", g.armBlock(ok.copy(t = flyingT.copy(batteryPct = 30))))
-        assertNotNull("battery to arm", g.armBlock(ok.copy(t = flyingT.copy(batteryPct = 45))))
-        assertNotNull("stale heartbeat", g.armBlock(ok.copy(stateAgeMs = 1_500)))
-        assertNotNull("fail-safe not read back lately", g.armBlock(ok.copy(failSafeAgeMs = 60_000)))
-        assertNotNull("fail-safe never read back", g.armBlock(ok.copy(failSafeAgeMs = null)))
-        assertNotNull("height", g.armBlock(ok.copy(t = flyingT.copy(heightM = 3.0))))
-        assertNotNull("GPS", g.armBlock(ok.copy(t = flyingT.copy(gpsLevel = 3))))
-        assertNotNull("pilot hands off", g.armBlock(ok.copy(pilot = PilotInput(StickPositions(rightY = 0.5)))))
-        assertNotNull("returning home", g.armBlock(ok.copy(t = flyingT.copy(goingHome = true))))
-        assertNotNull("not supported", g.armBlock(ok.copy(supported = false)))
-        assertNull(g.armBlock(ok))
-    }
-
-    @Test fun startNeedsArming() {
-        val g = AutoStickGuard().apply { turnOn() }
-        assertNotNull(g.start(listOf(fwd), 0, ok))
-        assertNull(g.arm(0, ok))
-        assertNull(g.start(listOf(fwd), 0, ok))
-    }
-
-    @Test fun fiveSecondWarningSendsNothingAndPreviewsTheMove() {
-        val g = armed()
-        g.start(listOf(fwd), 1_000, ok)
-        val during = g.run(1_000, 5_900)
-        assertTrue("nothing during the warning", during.all { !it.second.virtualSticks && it.second.send == null })
-        assertEquals(fwd.command, g.preview())
-        assertEquals(1, g.countdownLeftSec(5_900))
-        assertEquals(5, g.countdownLeftSec(1_000))
-        // at 5 s, virtual sticks are asked for, but still nothing moves until the drone confirms them
-        val at = g.tick(ok, 6_000)
-        assertTrue(at.virtualSticks); assertNull(at.send)
-        assertTrue(g.state is State.Starting)
-        g.virtualSticksConfirmed(true, 6_100)
-        // the first command after virtual sticks come on is zero
-        assertEquals(StickCommand.ZERO, g.tick(ok, 6_200).send)
-        val moving = g.tick(ok, 6_400)
-        assertEquals(fwd.command, moving.send)
-    }
-
-    @Test fun moveRunsItsTimeThenBrakesThenVirtualSticksOff() {
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        assertEquals(StickCommand.ZERO, g.tick(ok, 5_100).send)
-        val sends = g.run(5_200, 7_100).map { it.second.send }
-        assertTrue(sends.all { it == fwd.command })
-        // 2 s move after the 0.2 s zero: braking with zero sticks, then off and back to armed
-        val brake = g.tick(ok, 7_200)
-        assertEquals(StickCommand.ZERO, brake.send)
-        g.run(7_300, 7_800)
-        val after = g.tick(ok, 7_900)
-        assertFalse(after.virtualSticks)
-        assertTrue(g.state is State.Armed)
-    }
-
-    @Test fun everyMoveInAPlanGetsItsOwnWarning() {
-        val g = armed()
-        val back = TestMoves.all.first { it.id == "back" }
-        g.start(listOf(fwd, back), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        g.run(5_100, 7_800); g.virtualSticksConfirmed(false, 7_800)
-        assertTrue(g.state is State.Countdown)
-        assertEquals(back.command, g.preview())
-        assertTrue(g.run(7_900, 12_700).all { it.second.send == null })
-    }
-
-    @Test fun weakLinkHoversAtOnceAndLocksAfterFiveSeconds() {
-        val g = armed()
-        g.start(listOf(fwd.copy(durationMs = 20_000)), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        val weak = ok.copy(t = flyingT.copy(uplinkPct = 20))
-        val first = g.tick(weak, 6_000)
-        assertEquals("zero sticks the moment the link is weak", StickCommand.ZERO, first.send)
-        assertTrue(g.state is State.Holding)
-        assertTrue(g.run(6_100, 10_900) { weak }.all { it.second.send == StickCommand.ZERO })
-        val locked = g.tick(weak, 11_000)
-        assertFalse(locked.virtualSticks); assertNull(locked.send)
-        assertTrue(g.state is State.Locked)
-    }
-
-    @Test fun linkBackWithinFiveSecondsCancelsTheMove() {
-        val g = armed()
-        g.start(listOf(fwd.copy(durationMs = 20_000)), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        g.tick(ok.copy(t = flyingT.copy(downlinkPct = 10)), 6_000)
-        val back = g.tick(ok, 8_000)
-        assertFalse(back.virtualSticks)
-        assertTrue("never resumes by itself", g.state is State.Armed)
-    }
-
-    @Test fun lockNeedsClearAndArmAgain() {
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.tick(ok.copy(pilot = PilotInput(StickPositions(leftX = 0.4))), 1_000)
-        assertTrue(g.state is State.Locked)
-        assertNotNull(g.arm(2_000, ok))
-        assertNotNull(g.start(listOf(fwd), 2_000, ok))
-        g.clearLock()
-        assertTrue(g.state is State.Disarmed)
-        assertNotNull("still has to arm", g.start(listOf(fwd), 2_000, ok))
-        assertNull(g.arm(2_000, ok))
-        assertNull(g.start(listOf(fwd), 2_000, ok))
-    }
-
-    @Test fun faultsLockMidMove() {
         val cases = mapOf(
-            "lost reporting" to ok.copy(t = flyingT.copy(stateFresh = false)),
-            "disconnected" to ok.copy(t = flyingT.copy(connected = false)),
-            "pause" to ok.copy(pilot = PilotInput(pausePressed = true)),
-            "go home button" to ok.copy(pilot = PilotInput(goHomePressed = true)),
-            "DJI return home" to ok.copy(t = flyingT.copy(goingHome = true)),
+            "must be flying" to ok.copy(t = flyingT.copy(flying = false)),
+            "steady link" to ok.copy(t = flyingT.copy(uplinkPct = 60)),
+            "A02 one direction missing" to ok.copy(t = flyingT.copy(downlinkPct = null, uplinkPct = 95)),
+            "fail-safe read" to ok.copy(failSafe = FailSafe.UNKNOWN),
+            "fail-safe read lately" to ok.copy(failSafeAgeMs = 60_000),
+            "battery" to ok.copy(t = flyingT.copy(batteryPct = 45)),
+            "height" to ok.copy(t = flyingT.copy(heightM = 3.0)),
+            "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 3)),
+            "A03 no remote sticks" to ok.copy(pilot = PilotInput(sticks = null), pilotAgeMs = null),
+            "A03 late remote sticks" to ok.copy(pilotAgeMs = 2_000),
+            "hands off" to ok.copy(pilot = PilotInput(StickPositions(rightY = 0.5))),
+            "flight controller stale" to ok.copy(stateAgeMs = 1_500),
+            "virtual sticks not read back off" to ok.copy(offVerifiedAgeMs = null),
+            "returning home" to ok.copy(t = flyingT.copy(goingHome = true)),
+            "not supported" to ok.copy(supported = false),
+            "real flight" to ok.copy(real = true),
+        )
+        for ((name, bad) in cases) assertNotNull(name, g.armBlock(bad))
+        assertNull(g.armBlock(ok))
+        assertNull("DJI simulator on a real drone", g.armBlock(ok.copy(real = true, t = flyingT.copy(simulatorActive = true))))
+    }
+
+    @Test fun legsNeverDriveARealDrone() {
+        val g = AutoStickGuard().apply { turnOn() }
+        val sim = ok.copy(real = true, t = flyingT.copy(simulatorActive = true))
+        assertNull(g.arm(0, sim))
+        val spec = LegSpec(0, "1", Geo.destination(home, 0.0, 20.0), 30.0, home, 30.0, planRevision = 7)
+        assertNotNull(g.startBlock(Motion.Leg(spec), sim.copy(planRevision = 7)))
+        assertNull("axis checks run in DJI's simulator", g.startBlock(fwd, sim))
+    }
+
+    @Test fun offNeverClearsALatchA06() {
+        val g = armed()
+        g.toTrack()
+        g.tick(ok.copy(t = flyingT.copy(connected = false)), 6_000)
+        assertEquals(Authority.LAND_FIRST, g.auth)
+        g.turnOff(6_100); g.turnOn()
+        assertEquals(Authority.LAND_FIRST, g.auth)
+        assertNotNull(g.arm(6_200, ok))
+    }
+
+    @Test fun restartWithAnOpenRunLandsFirstA01C08() {
+        val g = AutoStickGuard(); g.restore(null, motionWasOpen = true, why = null)
+        assertEquals(Authority.LAND_FIRST, g.auth)
+        g.turnOn(); assertNotNull(g.arm(0, ok))
+        val g2 = AutoStickGuard(); g2.restore(Authority.UNKNOWN, motionWasOpen = false, why = "x")
+        assertEquals("an unknown authority saved before a restart becomes land-first", Authority.LAND_FIRST, g2.auth)
+        val g3 = AutoStickGuard(); g3.restore(Authority.LOCKED, motionWasOpen = false, why = "x")
+        assertEquals(Authority.LOCKED, g3.auth)
+    }
+
+    // ---------------- one run, start to finish ----------------
+
+    @Test fun axisCheckRunsThroughEveryVerifiedStep() {
+        val g = armed()
+        assertNull(g.start(fwd, 1_000, ok))
+        // the 5-second warning: virtual sticks off, nothing sent, the preview shows the move
+        assertTrue(g.run(1_000, 5_900).all { !it.second.virtualSticks && it.second.send == null })
+        assertEquals(fwd.move.command, g.preview())
+        assertEquals(1, g.countdownLeftSec(5_900))
+        // virtual sticks asked for, still nothing sent until confirmed
+        val en = g.tick(ok, 6_000)
+        assertTrue(en.virtualSticks); assertNull(en.send); assertEquals(Authority.ENABLING, g.auth)
+        g.enableVerified(6_100)
+        // neutral interval: zeros only, until 200 ms and two answered zeros
+        assertEquals(StickCommand.ZERO, g.tick(ok, 6_150).send); g.sendAcked()
+        g.tick(ok, 6_250); assertEquals(Authority.NEUTRAL, g.auth); g.sendAcked()
+        g.tick(ok, 6_350); assertEquals(Authority.TRACK, g.auth)
+        assertEquals(fwd.move.command, g.tick(ok, 6_450).send)
+        // 2 s move, then braking with zeros
+        g.tick(ok, 8_400); assertEquals(Authority.BRAKE, g.auth)
+        assertEquals(StickCommand.ZERO, g.tick(ok, 8_500).send)
+        // settled (slower than 0.3 m/s for 1.5 s): release, virtual sticks off, nothing sent
+        g.run(8_600, 10_000)
+        assertEquals(Authority.RELEASE, g.auth)
+        val rel = g.tick(ok, 10_100); assertFalse(rel.virtualSticks); assertNull(rel.send)
+        // release counts only when read back off
+        g.offVerified(10_200); assertEquals(Authority.ARRIVED, g.auth)
+        g.tick(ok, 10_300)
+        assertEquals("each axis check is its own authorisation", Authority.DISARMED, g.auth)
+    }
+
+    @Test fun stopDuringTheWarningSendsNothingB02() {
+        val g = armed()
+        g.start(fwd, 0, ok)
+        val e = g.epoch
+        g.tick(ok, 4_900)
+        g.stop(4_950)
+        assertEquals(Authority.DISARMED, g.auth)
+        assertEquals("Canceled. No motion submitted.", g.note)
+        assertNotEquals(e, g.epoch)
+        assertTrue(g.run(5_000, 7_000).all { !it.second.virtualSticks && it.second.send == null })
+    }
+
+    @Test fun lateEnableSuccessAfterStopNeverTracksB03() {
+        val g = armed()
+        g.start(fwd, 0, ok); g.run(0, 5_000)
+        assertEquals(Authority.ENABLING, g.auth)
+        g.stop(5_050); assertEquals(Authority.CANCELING, g.auth)
+        g.enableVerified(5_100)
+        assertEquals(Authority.UNKNOWN, g.auth)
+        assertTrue(g.run(5_200, 6_000).all { it.second.send == null && !it.second.virtualSticks })
+        g.offVerified(6_100); assertEquals(Authority.LOCKED, g.auth)
+    }
+
+    @Test fun stopMidMoveReleasesThenLocks() {
+        val g = armed(); g.toTrack()
+        val e = g.epoch
+        g.stop(6_000)
+        assertEquals(Authority.CANCELING, g.auth)
+        assertNotEquals("outputs from the run are obsolete", e, g.epoch)
+        val o = g.tick(ok, 6_100); assertFalse(o.virtualSticks); assertNull(o.send)
+        assertTrue(g.note!!.contains("not confirmed"))
+        g.offVerified(6_200); assertEquals(Authority.LOCKED, g.auth)
+        // clearing needs a fresh off readback and a separate press
+        assertNotNull(g.clearLock(6_300, ok.copy(offVerifiedAgeMs = null)))
+        assertNull(g.clearLock(6_400, ok))
+        assertEquals(Authority.DISARMED, g.auth)
+    }
+
+    // ---------------- faults (test matrix B) ----------------
+
+    @Test fun weakDipCancelsAtOnceAndNeverResumesB07() {
+        val g = armed(); g.toTrack()
+        g.tick(ok.copy(t = flyingT.copy(uplinkPct = 30)), 6_000)
+        assertEquals(Authority.CANCELING, g.auth)
+        g.tick(ok, 6_500); g.offVerified(6_600)
+        assertEquals(Authority.LOCKED, g.auth)
+        assertTrue(g.run(6_700, 9_000).all { it.second.send == null })
+        assertEquals(Authority.LOCKED, g.auth)
+    }
+
+    @Test fun weakFiveSecondsAfterAMoveLandsFirstB08() {
+        val g = armed(); g.toTrack()
+        val weak = ok.copy(t = flyingT.copy(downlinkPct = 20))
+        g.tick(weak, 6_000); g.offVerified(6_200)
+        assertEquals(Authority.LOCKED, g.auth)
+        g.run(6_300, 10_900) { weak }
+        assertEquals(Authority.LOCKED, g.auth)
+        g.tick(weak, 11_000)
+        assertEquals(Authority.LAND_FIRST, g.auth)
+    }
+
+    @Test fun disconnectOrStaleStreamLandsFirstB09() {
+        val g = armed(); g.toTrack()
+        val o = g.tick(ok.copy(t = flyingT.copy(connected = false)), 6_000)
+        assertEquals(Authority.LAND_FIRST, g.auth); assertNull(o.send); assertFalse(o.virtualSticks)
+        val g2 = armed(); g2.toTrack()
+        g2.tick(ok.copy(stateAgeMs = 1_100), 6_000)
+        assertEquals(Authority.LAND_FIRST, g2.auth)
+    }
+
+    @Test fun latchedPilotEdgesB10() {
+        for (edge in listOf(PilotEdges(pause = true), PilotEdges(goHome = true), PilotEdges(switchChanged = true), PilotEdges(stickMoved = true))) {
+            val g = armed(); g.toTrack()
+            val o = g.tick(ok.copy(edges = edge), 6_000)
+            assertEquals(edge.toString(), Authority.CANCELING, g.auth); assertNull(o.send)
+        }
+        // during the warning, the pilot taking the sticks just disarms
+        val g = armed(); g.start(fwd, 0, ok)
+        g.tick(ok.copy(edges = PilotEdges(stickMoved = true)), 1_000)
+        assertEquals(Authority.DISARMED, g.auth)
+    }
+
+    @Test fun releaseWithNoConfirmationIsUnknownB11() {
+        val g = armed(); g.toTrack()
+        g.stop(6_000)
+        g.run(6_100, 10_000)
+        assertEquals(Authority.CANCELING, g.auth)
+        g.tick(ok, 10_100)
+        assertEquals(Authority.UNKNOWN, g.auth)
+        assertTrue(g.stopShown)
+        assertNotNull(g.clearLock(10_200, ok))
+        g.offVerified(10_300); assertEquals(Authority.LOCKED, g.auth)
+    }
+
+    @Test fun djiActionsAndFaultsYieldB12() {
+        val cases = mapOf(
+            "return home" to ok.copy(t = flyingT.copy(goingHome = true)),
             "landing" to ok.copy(t = flyingT.copy(landing = true)),
             "battery" to ok.copy(t = flyingT.copy(batteryLow = true)),
             "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 2)),
+            "fly zone" to ok.copy(flyZoneNotice = "Restricted"),
             "app left" to ok.copy(appInFront = false),
-            "fly zone" to ok.copy(t = flyingT, flyZoneNotice = "Restricted"),
         )
         for ((name, bad) in cases) {
-            val g = armed()
-            g.start(listOf(fwd), 0, ok)
-            g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-            g.tick(ok, 5_100)
-            val out = g.tick(bad, 5_200)
-            assertTrue(name, g.state is State.Locked)
-            assertFalse(name, out.virtualSticks)
-            assertNull(name, out.send)
+            val g = armed(); g.toTrack()
+            val o = g.tick(bad, 6_000)
+            assertEquals(name, Authority.CANCELING, g.auth)
+            assertNull(name, o.send); assertFalse(name, o.virtualSticks)
         }
     }
 
-    @Test fun lostLinkOrSecondLockMeansLandFirst() {
-        // a stale heartbeat mid-move: locked, and clearing is refused until the drone has been on the ground
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.tick(ok.copy(stateAgeMs = 1_200), 1_000)
-        val l = g.state as State.Locked
-        assertTrue(l.landFirst)
-        assertNotNull(g.clearLock())
-        g.tick(ok.copy(t = flyingT.copy(flying = false, motorsOn = false)), 2_000)
-        assertNull(g.clearLock())
-        assertTrue(g.state is State.Disarmed)
-
-        // two ordinary lockouts in one flight: the second needs a landing
-        val g2 = armed()
-        g2.start(listOf(fwd), 0, ok)
-        g2.tick(ok.copy(pilot = PilotInput(pausePressed = true)), 1_000)
-        assertFalse((g2.state as State.Locked).landFirst)
-        assertNull(g2.clearLock()); assertNull(g2.arm(2_000, ok)); assertNull(g2.start(listOf(fwd), 2_000, ok))
-        g2.tick(ok.copy(pilot = PilotInput(pausePressed = true)), 3_000)
-        assertTrue((g2.state as State.Locked).landFirst)
+    @Test fun secondLockoutLandsFirstAndOnlyGroundEvidenceClearsIt() {
+        val g = armed(); g.toTrack()
+        g.fault("first", 6_000); g.offVerified(6_100)
+        assertEquals(Authority.LOCKED, g.auth)
+        assertNull(g.clearLock(6_200, ok)); assertNull(g.arm(6_300, ok))
+        assertNull(g.start(fwd, 6_600, ok)); g.run(6_600, 11_600)
+        g.enableVerified(11_700); g.tick(ok, 11_800); g.sendAcked(); g.tick(ok, 11_900); g.sendAcked(); g.tick(ok, 12_000)
+        assertEquals(Authority.TRACK, g.auth)
+        g.fault("second", 12_100)
+        assertEquals(Authority.LAND_FIRST, g.auth)
+        val ground = ok.copy(t = flyingT.copy(flying = false, motorsOn = false))
+        assertNotNull(g.clearLock(12_200, ground))
+        g.tick(ground.copy(offVerifiedAgeMs = null), 12_300)
+        assertEquals("virtual sticks must be read back off too", Authority.LAND_FIRST, g.auth)
+        g.tick(ground, 12_400)
+        assertEquals(Authority.LOCKED, g.auth)
+        assertNull(g.clearLock(12_500, ground))
+        assertEquals(Authority.DISARMED, g.auth)
+        assertEquals(0, g.locksSinceLanding)
     }
 
-    @Test fun smallStickTouchCounts() {
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.tick(ok.copy(pilot = PilotInput(StickPositions(rightX = 0.04))), 500)
-        assertTrue("under 5 % is noise", g.state is State.Countdown)
-        g.tick(ok.copy(pilot = PilotInput(StickPositions(rightX = 0.06))), 600)
-        assertTrue(g.state is State.Locked)
+    @Test fun neverSinksBelowFloorOrClimbsPastCeilingB06() {
+        val down = Motion.AxisCheck(TestMoves.all.first { it.id == "down" })
+        val g = armed(); g.toTrack(down)
+        assertEquals(0.0, g.tick(ok.copy(t = flyingT.copy(heightM = 4.9)), 5_500).send!!.upMs, 0.0)
+        assertEquals("the screen shows the filtered value", 0.0, g.filtered!!.upMs, 0.0)
+        assertEquals(-0.5, g.tick(ok, 5_600).send!!.upMs, 1e-9)
+        val up = Motion.AxisCheck(TestMoves.all.first { it.id == "up" })
+        val g2 = armed(); g2.toTrack(up)
+        assertEquals(0.0, g2.tick(ok.copy(t = flyingT.copy(heightM = 125.0)), 5_500).send!!.upMs, 0.0)
     }
 
-    @Test fun faultWhileOnlyArmedJustDisarms() {
+    @Test fun neutralIntervalTimesOutWithoutAnswers() {
         val g = armed()
-        g.tick(ok.copy(t = flyingT.copy(goingHome = true)), 1_000)
-        assertTrue(g.state is State.Disarmed)
+        g.start(fwd, 0, ok); g.run(0, 5_000); g.enableVerified(5_100)
+        g.run(5_200, 7_200)
+        assertEquals(Authority.CANCELING, g.auth)
     }
 
-    @Test fun pilotFliesFreelyWhileArmed() {
+    @Test fun enableNotConfirmedIsUnknown() {
         val g = armed()
-        g.tick(ok.copy(pilot = PilotInput(StickPositions(rightY = 1.0))), 1_000)
-        assertTrue(g.state is State.Armed)
+        g.start(fwd, 0, ok); g.run(0, 8_100)
+        assertEquals(Authority.UNKNOWN, g.auth)
+        assertTrue(g.stopShown)
     }
 
-    @Test fun startTimeoutAndCommandErrorsLock() {
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.run(0, 5_000)
-        g.tick(ok, 8_100)
-        assertTrue(g.state is State.Locked)
+    // ---------------- one leg to a scan spot (test matrix C) ----------------
 
-        val g2 = armed()
-        g2.start(listOf(fwd), 0, ok)
-        g2.run(0, 5_000); g2.virtualSticksConfirmed(true, 5_000)
-        g2.fault("DJI said no", 5_500)
-        assertTrue(g2.state is State.Locked)
+    private fun square(c: LatLon, half: Double) = listOf(
+        Geo.fromEastNorth(c, -half, -half), Geo.fromEastNorth(c, half, -half), Geo.fromEastNorth(c, half, half), Geo.fromEastNorth(c, -half, half),
+    )
+
+    private fun spotAt(p: LatLon, h: Double, known: Boolean = true) = ScanSpot(3, ScanPass.NADIR, 0, p, h, h, 0.0, -90.0, known)
+
+    @Test fun reviewRejectsAPathThatLeavesAConcaveBoundaryC02() {
+        // an L: both ends inside, the straight line between them cuts across the missing corner
+        val o = home
+        val l = listOf(
+            Geo.fromEastNorth(o, 0.0, 0.0), Geo.fromEastNorth(o, 60.0, 0.0), Geo.fromEastNorth(o, 60.0, 20.0),
+            Geo.fromEastNorth(o, 20.0, 20.0), Geo.fromEastNorth(o, 20.0, 60.0), Geo.fromEastNorth(o, 0.0, 60.0),
+        )
+        val env = FlightEnvelope(l, 1.0)
+        val a = Geo.fromEastNorth(o, 10.0, 50.0); val b = Geo.fromEastNorth(o, 50.0, 10.0)
+        assertTrue(env.contains(a) && env.contains(b))
+        val spec = LegSpec(3, "4", b, 30.0, a, 30.0, 1)
+        val problems = LegSupervisor.review(spec, spotAt(b, 30.0), env, flyingT.copy(position = a), requireTerrain = false)
+        assertTrue(problems.toString(), problems.any { it.contains("boundary") })
     }
 
-    @Test fun stopDisarmsAndHovers() {
-        val g = armed()
-        g.start(listOf(fwd), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        g.stop()
-        val out = g.tick(ok, 5_200)
-        assertFalse(out.virtualSticks); assertNull(out.send)
-        assertTrue(g.state is State.Disarmed)
+    @Test fun unknownGroundBlocksWhenRequiredC03() {
+        val env = FlightEnvelope(square(home, 50.0), 0.0)
+        val tgt = Geo.destination(home, 90.0, 20.0)
+        val spec = LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)
+        assertTrue(LegSupervisor.review(spec, spotAt(tgt, 30.0, known = false), env, flyingT, requireTerrain = true).any { it.contains("unknown") })
+        assertTrue(LegSupervisor.review(spec, spotAt(tgt, 30.0, known = false), env, flyingT, requireTerrain = false).isEmpty())
     }
 
-    @Test fun armingExpires() {
-        val g = armed()
-        g.tick(ok, AutoStickGuard.ARM_TIMEOUT_MS + 1)
-        assertTrue(g.state is State.Disarmed)
+    @Test fun headingWrapTurnsTheShortWayC03() {
+        val tgt = Geo.destination(home, 10.0, 20.0) // bearing 10°, nose at 350°: turn right 20°, not left 340°
+        val spec = LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)
+        val s = LegSupervisor.step(spec, flyingT.copy(aircraftYawDeg = 350.0), 0, 0, LegSupervisor.Progress())
+        assertTrue(s.command.yawDegS > 0)
+        assertEquals(0.0, s.command.forwardMs, 0.0)
     }
 
-    @Test fun neverSinksBelowFloorOrClimbsPastCeiling() {
-        val down = TestMoves.all.first { it.id == "down" }
-        val g = armed()
-        g.start(listOf(down), 0, ok)
-        g.run(0, 5_000); g.virtualSticksConfirmed(true, 5_000)
-        val low = ok.copy(t = flyingT.copy(heightM = 4.9))
-        assertEquals(0.0, g.tick(low, 5_300).send!!.upMs, 0.0)
-        assertEquals(-0.5, g.tick(ok, 5_400).send!!.upMs, 1e-9)
-        val up = TestMoves.all.first { it.id == "up" }
-        val g2 = armed()
-        g2.start(listOf(up), 0, ok)
-        g2.run(0, 5_000); g2.virtualSticksConfirmed(true, 5_000)
-        assertEquals(0.0, g2.tick(ok.copy(t = flyingT.copy(heightM = 125.0)), 5_300).send!!.upMs, 0.0)
+    @Test fun driftAndNoProgressCancelC04() {
+        val tgt = Geo.destination(home, 0.0, 40.0)
+        val spec = LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)
+        val off = Geo.destination(Geo.destination(home, 0.0, 20.0), 90.0, 6.0)
+        assertNotNull(LegSupervisor.step(spec, flyingT.copy(position = off), 0, 0, LegSupervisor.Progress()).fault)
+        val p = LegSupervisor.Progress()
+        assertNull(LegSupervisor.step(spec, flyingT, 0, 0, p).fault)
+        assertNull(LegSupervisor.step(spec, flyingT, 5_000, 0, p).fault)
+        assertNotNull("not getting closer for 6 s", LegSupervisor.step(spec, flyingT, 6_500, 0, p).fault)
     }
+
+    @Test fun arrivingAtSpeedDoesNotSettleC05() {
+        val g = armed()
+        val tgt = Geo.destination(home, 0.0, 20.0)
+        val i = ok.copy(planRevision = 1, spot = spotAt(tgt, 30.0), envelope = FlightEnvelope(square(home, 60.0), 0.0))
+        g.toTrack(Motion.Leg(LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)), i)
+        val fast = i.copy(t = flyingT.copy(position = tgt, velN = 1.0))
+        g.tick(fast, 6_000); assertEquals(Authority.BRAKE, g.auth)
+        g.run(6_100, 9_000) { fast }
+        assertEquals(Authority.BRAKE, g.auth)
+    }
+
+    @Test fun planChangeCancelsTheLegC01() {
+        val g = armed()
+        val tgt = Geo.destination(home, 0.0, 20.0)
+        val i = ok.copy(planRevision = 1, spot = spotAt(tgt, 30.0), envelope = FlightEnvelope(square(home, 60.0), 0.0))
+        g.toTrack(Motion.Leg(LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)), i)
+        g.tick(i.copy(planRevision = 2), 6_000)
+        assertEquals(Authority.CANCELING, g.auth)
+    }
+
+    @Test fun demoLegFliesToTheSpotStopsAndWaitsForThePhoto() {
+        val sim = DemoSim(home)
+        sim.holdHere()
+        repeat(5) { sim.step(0.1) }
+        val t0 = sim.telemetry()
+        val start = t0.position!!
+        val tgt = Geo.destination(start, 135.0, 25.0)
+        val h = t0.heightM!! + 4.0
+        val env = FlightEnvelope.of(square(Geo.destination(start, 135.0, 12.0), 40.0), listOf(tgt))
+        val spot = spotAt(tgt, h)
+        val spec = LegSpec(3, "4", tgt, h, start, t0.heightM!!, 9)
+        fun inp(done: Set<Int> = emptySet()) =
+            ok.copy(t = sim.telemetry().copy(batteryPct = 90), planRevision = 9, spot = spot, envelope = env, spotsDone = done)
+        val g = AutoStickGuard().apply { turnOn() }
+        assertNull(g.arm(0, inp()))
+        assertNull(g.start(Motion.Leg(spec), 0, inp()))
+        var now = 0L
+        var vsOn = false
+        while (now < 120_000 && g.auth != Authority.ARRIVED && !g.auth.latched) {
+            val o = g.tick(inp(), now)
+            if (o.virtualSticks && !vsOn) { assertNull(sim.setVirtualSticks(true)); vsOn = true; g.enableVerified(now) }
+            else if (!o.virtualSticks && vsOn) { sim.setVirtualSticks(false); vsOn = false; g.offVerified(now) }
+            o.send?.let { if (vsOn) { assertNull(sim.sendSticks(it)); g.sendAcked() } }
+            sim.step(0.1); now += 100
+        }
+        assertEquals(g.reason ?: "", Authority.ARRIVED, g.auth)
+        val end = sim.telemetry()
+        assertTrue("within the arrival radius", Geo.distanceM(end.position!!, tgt) <= LegSupervisor.ARRIVE_M + 0.3)
+        assertEquals(h, end.heightM!!, LegSupervisor.ARRIVE_HEIGHT_M)
+        // released and waiting: nothing more is sent; the photo saved at this spot completes the leg (no automatic next leg)
+        assertNull(g.tick(inp(), now).send)
+        g.tick(inp(setOf(3)), now + 100)
+        assertEquals(Authority.CAPTURED, g.auth)
+        assertNull(g.tick(inp(setOf(3)), now + 200).send)
+    }
+
+    @Test fun envelopeTakesInSpotsOutsideTheArea() {
+        val outside = Geo.destination(home, 0.0, 35.0)
+        val env = FlightEnvelope.of(square(home, 20.0), listOf(outside))
+        assertTrue(env.contains(outside))
+        assertFalse(env.contains(Geo.destination(home, 0.0, 60.0)))
+    }
+
+    // ---------------- maths and the demo drone, kept from the first version ----------------
 
     @Test fun commandsAreClamped() {
         val c = StickCommand(forwardMs = 10.0, rightMs = 10.0, upMs = 9.0, yawDegS = -200.0).clamped()
