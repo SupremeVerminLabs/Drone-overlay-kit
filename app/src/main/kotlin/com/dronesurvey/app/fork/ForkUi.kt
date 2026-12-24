@@ -89,9 +89,13 @@ private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: B
 @Composable
 fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
     /** Automated sticks (opens its own panel); null hides the cell. */
-    onSticks: (() -> Unit)? = null, sticksOn: Boolean = false) {
+    onSticks: (() -> Unit)? = null, sticksOn: Boolean = false,
+    onScan: () -> Unit = {}, onModels: () -> Unit = {}, scanning: Boolean = false) {
     val pal = LocalPalette.current
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
+        Pair2({ ToolCell(ForkIcons.Scan, if (scanning) "Scan an area · running" else "Scan an area", it.testTag("tool-scan"), onClick = onScan) },
+            { ToolCell(ForkIcons.Model3d, "3D results", it.testTag("tool-models"), onClick = onModels) })
+        Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Grid, "Framing grid", it, p.grid) { onChange(p.copy(grid = !p.grid)) } }, { ToolCell(ForkIcons.Voice, "Voice call-outs", it, onClick = onVoice) })

@@ -48,6 +48,8 @@ class AppState(private val context: Context) {
     val fork = com.dronesurvey.app.fork.ForkFeatures(context, scope, telemetry, elevation)
     /** Feature fork: automated sticks (off at every start). */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry)
+    /** Feature fork: guided scan of an area for a 3D model, and the 3D results viewer. Never moves the drone. */
+    val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, fork.pilot)
 
     init {
         DjiDrone.start(context)
