@@ -41,6 +41,9 @@ import org.json.JSONObject
 /** A finished scan kept for exporting later. */
 data class ScanSummary(val id: String, val createdMs: Long, val done: Int, val total: Int, val photos: Int)
 
+/** Pack 04 frame 17: what a hand-over zip held, shown only after the file was really written (never on a picker cancel). */
+data class ScanReceipt(val id: String, val files: List<String>, val photos: Int)
+
 /**
  * Guided scan (feature fork): the area being drawn, the plan for it with lidar heights, the scan in progress, and the
  * hand-over files. Nothing here sends anything to the drone: the pilot flies, the app only points the way and keeps count.
@@ -77,6 +80,8 @@ class ScanFeatures(
     val guiding: StateFlow<Boolean> = _guiding
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+    private val _receipt = MutableStateFlow<ScanReceipt?>(null)
+    val receipt: StateFlow<ScanReceipt?> = _receipt
     private val _past = MutableStateFlow<List<ScanSummary>>(emptyList())
     val past: StateFlow<List<ScanSummary>> = _past
 
@@ -273,7 +278,7 @@ class ScanFeatures(
         _message.value = "Scan ended: ${s.doneCount} of ${s.total} spots. It's kept under Past scans for exporting."
     }
 
-    fun clearMessage() { _message.value = null }
+    fun clearMessage() { _message.value = null; _receipt.value = null }
 
     private suspend fun reloadPast() {
         _past.value = withContext(Dispatchers.IO) {
@@ -310,7 +315,9 @@ class ScanFeatures(
                 ZipOutputStream(out).use { z -> for ((name, text) in files) { z.putNextEntry(ZipEntry(folder + name)); z.write(text.toByteArray()); z.closeEntry() } }
             }
             _message.value = "Saved the hand-over files for scan ${s.id} (${s.shots.size} photos in the log)."
+            _receipt.value = ScanReceipt(s.id, files.map { it.first }, s.shots.size)
         } catch (e: Exception) {
+            _receipt.value = null
             _message.value = e.message ?: "Couldn't save the files."
         }
     }

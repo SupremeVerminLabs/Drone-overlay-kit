@@ -302,11 +302,17 @@ private fun styleJson(): String {
     layers.put(layer("scan-fill", "fill", "scan", JSONObject().put("fill-color", sc.AREA).put("fill-opacity", 0.10), kind("area")))
     layers.put(layer("scan-edge", "line", "scan", JSONObject().put("line-color", sc.AREA).put("line-width", 2.5).put("line-dasharray", JSONArray().put(3).put(1.5)),
         JSONArray().put("any").put(kind("area")).put(kind("draft-edge"))))
-    layers.put(layer("scan-todo", "circle", "scan", JSONObject().put("circle-color", sc.TODO).put("circle-radius", 3).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 1), kind("todo")))
-    layers.put(layer("scan-done", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 3.5).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 1), kind("done")))
+    // pack 04: to-do spots hollow (dark with a light ring), done spots filled teal, the next spot a yellow bullseye drawn last,
+    // so the state reads by shape as well as colour; corners being drawn are numbered
+    layers.put(layer("scan-todo", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 4.5).put("circle-stroke-color", sc.TODO).put("circle-stroke-width", 1.5), kind("todo")))
+    layers.put(layer("scan-done", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 5).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 1.5), kind("done")))
+    layers.put(layer("scan-done-dot", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 1.5), kind("done")))
     layers.put(layer("scan-aim", "line", "scan", JSONObject().put("line-color", sc.TARGET).put("line-width", 2.5).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("aim")))
-    layers.put(layer("scan-target", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 8).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("target")))
-    layers.put(layer("scan-corner", "circle", "scan", JSONObject().put("circle-color", "#FFFFFF").put("circle-radius", 7).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("corner")))
+    layers.put(layer("scan-corner", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 11).put("circle-stroke-color", sc.AREA).put("circle-stroke-width", 2.5), kind("corner")))
+    layers.put(layer("scan-corner-n", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF"), kind("corner"),
+        JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    layers.put(layer("scan-target", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 9).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("target")))
+    layers.put(layer("scan-target-eye", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 3.5), kind("target")))
     layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
     layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
     layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))

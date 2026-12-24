@@ -53,7 +53,15 @@ object ForkIcons {
     fun site(id: String): ImageVector = siteIcons.getOrPut(id) { icon("site-$id", SITE_PATHS[id] ?: SITE_PATHS.getValue("other")) }
     const val MEASURE = "M2 16 16 2l6 6L8 22ZM6 12l3 3m1-7 2 2m2-6 3 3"
 
-    val Scan by lazy { icon("scan", "M3 3h18v18H3zM8 8h.01M12 8h.01M16 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01") }
+    /** Pack 04: scan frame (corner brackets round a gridded square). */
+    val Scan by lazy { icon("scan", "M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M7 7h10v10H7zM7 12h10m-5-5v10") }
+    /** Pack 04 icons for the scan panel. */
+    val Boundary by lazy { icon("boundary", "M4 6l14-2 3 14-15 3zM3 4h3v3H3zm14-2h3v3h-3zM4 19h3v3H4zm15-3h3v3h-3z") }
+    val Spot by lazy { icon("spot", "M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0") }
+    val Tilt by lazy { icon("tilt", "M4 4h16v5M12 4v6M4 16l6-6 8 7-6 6zM17 12l4 3") }
+    val Pass by lazy { icon("pass", "M3 19 19 3m-9 0h9v9M8 21h13V8") }
+    val Archive by lazy { icon("archive", "M3 4h18v5H3zM5 9v12h14V9M10 13h4") }
+    val Canopy by lazy { icon("canopy", "M12 2 5 11h3l-5 7h18l-5-7h3zM12 18v4") }
     val Los by lazy { icon("los", "M2 20l7-10 6 9 3-4 4 5M2 11l20-8") }
     /** A cube: imported 3D results (WebODM / Meshroom). */
     val Model3d by lazy { icon("model3d", "M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10") }
