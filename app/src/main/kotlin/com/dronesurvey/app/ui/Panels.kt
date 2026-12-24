@@ -239,9 +239,15 @@ val SAFETY_NOTES = listOf(
 
 /** About (pack 01 frame 22). */
 @Composable
-fun AboutPanel(modifier: Modifier, status: String, onClose: () -> Unit) {
+fun AboutPanel(
+    modifier: Modifier, status: String, onClose: () -> Unit,
+    update: com.dronesurvey.app.update.Updater.State = com.dronesurvey.app.update.Updater.State.Idle, flying: Boolean = false,
+    onUpdate: () -> Unit = {},
+) {
     val p = LocalPalette.current
     CenterPanel("About DroneSurvey", onClose, modifier) {
+        UpdateRow(update, flying, onUpdate)
+        Gap()
         Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Text("For DJI Mini 2 and Mavic Air 2, using DJI Mobile SDK 4.18.", color = p.secondary, fontSize = 13.sp)
         Gap()
@@ -273,4 +279,20 @@ fun severityColor(p: Palette, s: Severity): Color = when (s) {
     Severity.DANGER -> p.danger
     Severity.CAUTION -> p.caution
     Severity.INFO -> p.info
+}
+
+/** The update row in About: one button whose words follow the updater's state. Installing waits until the drone is down. */
+@Composable
+private fun UpdateRow(u: com.dronesurvey.app.update.Updater.State, flying: Boolean, onUpdate: () -> Unit) {
+    val p = LocalPalette.current
+    val (label, sub, enabled) = when (u) {
+        is com.dronesurvey.app.update.Updater.State.Idle -> Triple("Check for updates", null, true)
+        is com.dronesurvey.app.update.Updater.State.Checking -> Triple("Checking…", null, false)
+        is com.dronesurvey.app.update.Updater.State.UpToDate -> Triple("Up to date", "Latest published build is ${u.latest}. Tap to check again.", true)
+        is com.dronesurvey.app.update.Updater.State.Available -> Triple("Download build ${u.build}", "About 75 MB. Checked against its SHA-256 before install.", !flying)
+        is com.dronesurvey.app.update.Updater.State.Downloading -> Triple("Downloading build ${u.build}… ${u.percent}%", null, false)
+        is com.dronesurvey.app.update.Updater.State.Ready -> Triple("Install build ${u.build}", if (flying) "Land first: installing restarts the app." else "Android will ask you to confirm.", !flying)
+        is com.dronesurvey.app.update.Updater.State.Failed -> Triple("Check for updates", u.message, true)
+    }
+    PanelRow(DsIcons.Down, label, sub, enabled = enabled, onClick = onUpdate)
 }

@@ -60,6 +60,10 @@ fun MapPanel(
     /** Where the drone was last seen, shown faded with a label while the remote is handed to DJI Fly (pack 01, frame 12). */
     lastKnown: LatLon? = null,
     lastKnownYaw: Double? = null,
+    /** The pin picked as a target: a line is drawn to it from the drone. */
+    target: LatLon? = null,
+    /** A KML or My spots pin was tapped on the full-screen map. */
+    onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -69,6 +73,8 @@ fun MapPanel(
     var style by remember { mutableStateOf<Style?>(null) }
     var centred by remember { mutableStateOf(false) }
     val movedCb by rememberUpdatedState(onUserMovedMap)
+    val tapCb by rememberUpdatedState(onPinTapped)
+    val canTap by rememberUpdatedState(interactive)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -91,6 +97,16 @@ fun MapPanel(
             m.uiSettings.isAttributionEnabled = true
             m.uiSettings.isLogoEnabled = false
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedCb() }
+            // tap a pin to make it the target; a tap anywhere else does nothing
+            m.addOnMapClickListener { ll ->
+                if (!canTap) return@addOnMapClickListener false
+                val pt = m.projection.toScreenLocation(ll)
+                val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
+                val g = f?.geometry() as? org.maplibre.geojson.Point
+                if (f == null || g == null) return@addOnMapClickListener false
+                tapCb(f.getStringProperty("name") ?: "Pin", LatLon(g.latitude(), g.longitude()))
+                true
+            }
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_CENTER_LAT, FALLBACK_CENTER_LON), 3.0))
             m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
                 st.addImage("drone", droneIcon())
@@ -127,6 +143,16 @@ fun MapPanel(
         val p = telemetry.position
         setData(st, "drone", if (p != null) point(p, JSONObject().put("yaw", telemetry.aircraftYawDeg ?: 0.0)) else empty())
         setData(st, "home", telemetry.home?.let { point(it, JSONObject().put("label", "H")) } ?: empty())
+    }
+    LaunchedEffect(style, target, telemetry.position) {
+        val st = style ?: return@LaunchedEffect
+        val tg = target; val p = telemetry.position
+        setData(st, "target", when {
+            tg == null -> empty()
+            p == null -> point(tg, JSONObject())
+            else -> fc(listOf(feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(p)).put(coord(tg))), JSONObject()),
+                feature(JSONObject().put("type", "Point").put("coordinates", coord(tg)), JSONObject())))
+        })
     }
     LaunchedEffect(style, lastKnown, telemetry.position) {
         val st = style ?: return@LaunchedEffect
@@ -191,7 +217,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "track", "footprint", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("kml", "track", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -209,6 +235,10 @@ private fun styleJson(): String {
     layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))
     layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", MapColors.AIM).put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
     layers.put(layer("fp-centre", "circle", "footprint", JSONObject().put("circle-color", MapColors.AIM).put("circle-radius", 4).put("circle-stroke-color", MapColors.FOOTPRINT_OUTLINE).put("circle-stroke-width", 1), eq("kind", "centre")))
+    layers.put(layer("target-line", "line", "target", JSONObject().put("line-color", "#70F2DF").put("line-width", 2.5).put("line-dasharray", JSONArray().put(2).put(1.5)),
+        JSONArray().put("==").put(JSONArray().put("geometry-type")).put("LineString")))
+    layers.put(layer("target-ring", "circle", "target", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 13)
+        .put("circle-stroke-color", "#70F2DF").put("circle-stroke-width", 3), JSONArray().put("==").put(JSONArray().put("geometry-type")).put("Point")))
     layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", MapColors.HOME).put("circle-radius", 10).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
     layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
         layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
