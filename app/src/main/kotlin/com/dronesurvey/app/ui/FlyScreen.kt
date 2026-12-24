@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,7 +85,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -128,7 +129,13 @@ private fun FlyScreenBody(app: AppState) {
     val phoneFix by app.phoneGps.fix.collectAsState()
     val zv by app.flyZones.collectAsState()
     val surveyRecords by app.survey.records.collectAsState()
-    var surveyBusy by remember { mutableStateOf(false) }
+    val surveyClips by app.survey.clips.clips.collectAsState()
+    val liveClip by app.survey.clips.current.collectAsState()
+    val storageProblem by app.survey.storageProblem.collectAsState()
+    // the storage panel (pack 06 frame 25) shows until dismissed; the banner line stays while the problem lasts
+    var storageDismissed by remember { mutableStateOf<Long?>(null) }
+    var storageRetrying by remember { mutableStateOf(false) }
+    var stripH by remember { mutableStateOf(0.dp) }
     val ackedZones by app.acknowledgedZoneNotices.collectAsState()
     // the zone whose unlock statement is open, and how that unlock went
     var unlockZone by remember { mutableStateOf<FlyZone?>(null) }
@@ -156,8 +163,8 @@ private fun FlyScreenBody(app: AppState) {
     val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
     // a capture that went through is logged (survey log), with a short line of where the camera pointed
     val logCapture: (com.dronesurvey.core.CaptureKind) -> Unit = { kind ->
-        val r = app.recordCapture(kind)
-        Toast.makeText(ctx, com.dronesurvey.core.SurveyRecords.shortLine(r), Toast.LENGTH_SHORT).show()
+        // null when survey saving is off
+        app.recordCapture(kind)?.let { r -> Toast.makeText(ctx, com.dronesurvey.core.SurveyRecords.shortLine(r), Toast.LENGTH_SHORT).show() }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
@@ -214,6 +221,7 @@ private fun FlyScreenBody(app: AppState) {
         if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
+        surveyStorageWarning(storageProblem),
     ) + staleWarnings + liveWarnings
     // most serious first; the order within a level stays as FlightSafety gives it
     val sorted = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
@@ -231,7 +239,9 @@ private fun FlyScreenBody(app: AppState) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { toast("Couldn't open DJI Fly's app info: ${it.message}") }
     }
-    val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w -> if (w.key == REMOTE_BUSY) "Close DJI Fly" to ::closeDjiFly else null }
+    val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w ->
+        when (w.key) { REMOTE_BUSY -> "Close DJI Fly" to ::closeDjiFly; SURVEY_STORAGE_WARNING -> "Details" to { storageDismissed = null; showAllWarnings = false }; else -> null }
+    }
 
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
@@ -295,6 +305,10 @@ private fun FlyScreenBody(app: AppState) {
             val banner = sorted.firstOrNull()
             val railTop = STATUS_H + (if (banner != null) BANNER_H else 0.dp) + EDGE
             val centreBottom = STRIP_H + EDGE + 6.dp
+            val sp = storageProblem
+            val storagePanel = sp != null && storageDismissed != sp.sinceMs && confirm == null && sheet == Sheet.NONE && !showAllWarnings
+            // the survey strip gives way to every centre panel (zone notice, unlock, warnings, confirm, storage)
+            val stripAllowed = confirm == null && unlockZone == null && !showAllWarnings && !storagePanel && FlyZones.nextToAcknowledge(zv, ackedZones) == null
 
             Column(Modifier.fillMaxWidth()) {
                 // the 48 dp top bar and 54 dp numbers strip are fixed heights, so very large phone font sizes are capped there
@@ -393,13 +407,24 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // ---- survey strip (pack 06 frames 16, 17, 19): read-only, between the rails, hidden while any panel is open ----
+            val stripShown = settings.surveyStrip && stripAllowed && sheet == Sheet.NONE
+            val stripOffset = if (stripShown) stripH + 6.dp else 0.dp
+            if (stripShown) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                Box(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop), contentAlignment = Alignment.TopCenter) {
+                    SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 460.dp).fillMaxWidth()
+                        .onSizeChanged { with(density) { stripH = it.height.toDp() } })
+                }
+            }
+
             // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
             val tg = target
             if (tg != null && confirm == null && sheet == Sheet.NONE) {
                 // distance from the drone, or from the phone when no drone is linked
                 val fromPhone = t.position == null && phoneFix != null
                 val pos = t.position ?: phoneFix?.position
-                Row(Modifier.align(Alignment.TopCenter).padding(top = railTop).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
+                Row(Modifier.align(Alignment.TopCenter).padding(top = railTop + stripOffset).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
                     .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.semantics { contentDescription = "Target ${tg.first}, tap to clear" }
                     .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val yaw = if (fromPhone) null else t.aircraftYawDeg
@@ -413,7 +438,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // demo label in the picture (pack 01 frame 8)
             if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + stripOffset + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -424,7 +449,7 @@ private fun FlyScreenBody(app: AppState) {
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
                 histogram?.let { h ->
-                    HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END + 130.dp, top = railTop).size(110.dp, 54.dp).testTag("histogram"))
+                    HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END + 130.dp, top = railTop + stripOffset).size(110.dp, 54.dp).testTag("histogram"))
                 }
             }
 
@@ -478,7 +503,17 @@ private fun FlyScreenBody(app: AppState) {
                             }
                         }
                     }, onCancel = { confirm = null; cmd = CommandState.Ready })
-                } else when (sheet) {
+                } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
+                    onDismiss = { storageDismissed = sp.sinceMs },
+                    onRetry = {
+                        storageRetrying = true
+                        scope.launch {
+                            // checks only the phone's storage; never the camera
+                            if (!app.survey.retryStorage()) toast("Phone storage still can't be written. Free some space, then retry.")
+                            storageRetrying = false
+                        }
+                    })
+                else when (sheet) {
                     Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
                         onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                         onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
@@ -492,19 +527,13 @@ private fun FlyScreenBody(app: AppState) {
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,
-                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.size)
-                    Sheet.SURVEY -> SurveyPanel(panel, surveyRecords, surveyBusy, onClose = { sheet = Sheet.NONE }, onExport = { f ->
-                        surveyBusy = true
-                        scope.launch {
-                            runCatching { app.survey.export(f) }
-                                .onSuccess { file ->
-                                    com.dronesurvey.app.MainActivity.ownScreenOpen = true
-                                    runCatching { ctx.startActivity(app.survey.shareIntent(file, f)) }.onFailure { com.dronesurvey.app.MainActivity.ownScreenOpen = false; toast("Couldn't open sharing: ${it.message}") }
-                                }
-                                .onFailure { toast("Couldn't write the ${f.label} file: ${it.message}") }
-                            surveyBusy = false
-                        }
-                    })
+                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.count { it.kind == com.dronesurvey.core.CaptureKind.PHOTO } + surveyClips.size,
+                        onSurveyLogging = { sheet = Sheet.SURVEY_LOGGING },
+                        surveyLoggingNote = (if (settings.surveySave) "Saving on" else "Saving off") + " · strip " + if (settings.surveyStrip) "on" else "off")
+                    Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
+                        onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
+                        onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { sheet = Sheet.NONE })
                     Sheet.ZONES -> FlyZonesPanel(panel, zv, t.position ?: t.home ?: zv.loadedAt, t.connected,
                         onUnlock = { z -> unlockError = null; unlockBusy = false; unlockZone = z },
                         onSignIn = {

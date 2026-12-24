@@ -33,6 +33,10 @@ data class AppSettings(
     val brightSun: Boolean = false,
     /** Framing lines over the video: NONE, THIRDS, THIRDS_DIAG or CENTER (drawn by the app, not the drone). */
     val cameraGrid: String = "NONE",
+    /** Survey log: save a record for each photo and samples for each video clip (on the phone only). Off deletes nothing. */
+    val surveySave: Boolean = true,
+    /** Survey strip on the flying screen (position, heights, camera angles). Showing it doesn't change logging. */
+    val surveyStrip: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -62,6 +66,7 @@ class SettingsStore(context: Context) {
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
             cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
+            surveySave = o.optBoolean("surveySave", true), surveyStrip = o.optBoolean("surveyStrip", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -69,6 +74,7 @@ class SettingsStore(context: Context) {
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
+        .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip)
 }
 
 /** The framing grids the camera settings panel offers, with their labels. */

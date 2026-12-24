@@ -8,6 +8,8 @@ import androidx.core.content.FileProvider
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.drone.DroneMediaFile
 import com.dronesurvey.core.CaptureKind
+import com.dronesurvey.core.SurveyClip
+import com.dronesurvey.core.SurveyExport
 import com.dronesurvey.core.SurveyGround
 import com.dronesurvey.core.SurveyRecord
 import com.dronesurvey.core.SurveyRecords
@@ -25,16 +27,30 @@ import kotlinx.coroutines.withContext
 
 /**
  * The survey log: a record of where the drone was and which way the camera pointed for every photo and video taken from
- * this app. Kept in the app's own storage (files/survey/records.jsonl, one JSON record per line) and never uploaded; the
- * pilot shares an export (CSV, KML, GeoJSON) themselves through Android's share sheet. Building and writing the records is
- * in core ([SurveyRecords]); this class only stores them.
+ * this app, and one sample a second for each video clip ([clips]). Kept in the app's own storage (files/survey/records.jsonl,
+ * one JSON record per line; files/survey/clips/) and never uploaded; the pilot shares an export (CSV, JSON, KML, GeoJSON)
+ * themselves through Android's share sheet or saves a copy with Android's file picker. Exports leave location out unless
+ * the pilot includes it for that one copy. Building and writing the records is in core ([SurveyRecords], [SurveyExport]);
+ * this class only stores them. A write that fails pauses logging (never the camera) until [retryStorage] works.
  */
 class SurveyLog(private val context: Context) {
-    enum class Format(val ext: String, val mime: String, val label: String) {
-        CSV("csv", "text/csv", "CSV"),
-        KML("kml", "application/vnd.google-earth.kml+xml", "KML"),
-        GEOJSON("geojson", "application/geo+json", "GeoJSON"),
+    /** Export formats. KML and GeoJSON are maps: they only make sense with location in the copy. */
+    enum class Format(val ext: String, val mime: String, val label: String, val needsLocation: Boolean) {
+        CSV("csv", "text/csv", "CSV", false),
+        JSON("json", "application/json", "JSON", false),
+        KML("kml", "application/vnd.google-earth.kml+xml", "KML", true),
+        GEOJSON("geojson", "application/geo+json", "GeoJSON", true),
     }
+
+    /** What an export holds: everything, one photo or video record, or one clip. */
+    sealed interface Scope {
+        data object All : Scope
+        data class Record(val id: String) : Scope
+        data class Clip(val id: String) : Scope
+    }
+
+    /** Why survey data isn't being saved right now. Logging (and only logging) is paused until [retryStorage] works. */
+    data class StorageProblem(val sinceMs: Long, val lastSavedMs: Long?, val clipId: String?, val lastSavedOffsetMs: Long?, val message: String)
 
     private val dir = File(context.filesDir, "survey").apply { mkdirs() }
     private val file = File(dir, "records.jsonl")
@@ -60,7 +76,50 @@ class SurveyLog(private val context: Context) {
     /** The ground values the map uses for its footprint, kept up to date by the flying screen. */
     @Volatile var ground: SurveyGround = SurveyGround()
 
+    /** Test hook for the emulator tests only: every survey write fails as if the phone's storage were full. */
+    @Volatile var failWritesForTest = false
+
+    @Volatile private var lastSavedMs: Long? = null
+    private val _problem = MutableStateFlow<StorageProblem?>(null)
+    /** Set when a survey write failed; cleared only by [retryStorage]. Never touches the camera. */
+    val storageProblem: StateFlow<StorageProblem?> = _problem
+
+    /** Video clips: one sample a second while the camera is seen recording. */
+    val clips = SurveyClipLog(dir,
+        onFailed = { id, off, msg -> reportProblem(id, off, msg) },
+        onSaved = { lastSavedMs = System.currentTimeMillis() },
+        failWrites = { failWritesForTest })
+
     init { io.launch { load() } }
+
+    /** Main thread. */
+    private fun reportProblem(clipId: String?, lastSavedOffsetMs: Long?, message: String) {
+        if (_problem.value == null) _problem.value = StorageProblem(System.currentTimeMillis(), lastSavedMs, clipId, lastSavedOffsetMs, message)
+    }
+
+    /**
+     * "Retry logging": checks only the phone's storage (free space and a test write). When it works, the problem clears,
+     * clips carry on (their storage gap stays in them) and records that missed a write are saved. Never touches the camera.
+     */
+    suspend fun retryStorage(): Boolean {
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                if (failWritesForTest) throw java.io.IOException("No space left on the phone (test)")
+                if (dir.usableSpace < MIN_FREE_BYTES) throw java.io.IOException("Less than 2 MB free")
+                val probe = File(dir, "storage-check.tmp")
+                java.io.FileOutputStream(probe).use { it.write(ByteArray(4096)); it.flush(); it.fd.sync() }
+                probe.delete()
+            }.isSuccess
+        }
+        if (!ok) return false
+        withContext(Dispatchers.Main) {
+            _problem.value = null
+            clips.resume()
+            synchronized(lock) { needsRewrite = true }
+            persist()
+        }
+        return true
+    }
 
     private fun load() {
         val lines = runCatching { if (file.exists()) file.readLines() else emptyList() }.getOrElse { Log.w(TAG, "read", it); emptyList() }
@@ -89,7 +148,7 @@ class SurveyLog(private val context: Context) {
     }
 
     /** A file the drone reported: its name goes on the capture it belongs to (see [SurveyRecords.matchFile]). */
-    fun onMediaFile(f: DroneMediaFile, t: Telemetry, demo: Boolean, cameraSetting: String?) {
+    fun onMediaFile(f: DroneMediaFile, t: Telemetry, demo: Boolean, cameraSetting: String?, saving: Boolean = true) {
         if (f.name.isBlank()) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -99,6 +158,8 @@ class SurveyLog(private val context: Context) {
                     needsRewrite = true
                 }
                 SurveyRecords.FileMatch.NewIntervalPhoto -> {
+                    // survey saving off: no new records
+                    if (!saving) return
                     all += SurveyRecords.withFile(
                         SurveyRecords.build(UUID.randomUUID().toString(), now, CaptureKind.PHOTO, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
                             extraFlags = listOf(SurveyRecords.FLAG_INTERVAL)), f.name, f.index)
@@ -116,6 +177,7 @@ class SurveyLog(private val context: Context) {
             Triple(all.toList(), needsRewrite, written).also { needsRewrite = false; written = all.size }
         }
         try {
+            if (failWritesForTest) throw java.io.IOException("No space left on the phone (test)")
             if (rewrite) {
                 val tmp = File(dir, "records.jsonl.tmp")
                 tmp.bufferedWriter().use { w -> list.forEach { w.write(SurveyRecords.toJson(it)); w.write("\n") } }
@@ -123,28 +185,68 @@ class SurveyLog(private val context: Context) {
             } else if (from < list.size) {
                 file.appendText(list.subList(from, list.size).joinToString("") { SurveyRecords.toJson(it) + "\n" })
             }
+            lastSavedMs = System.currentTimeMillis()
         } catch (e: Exception) {
             Log.w(TAG, "write", e)
             // try again, whole, next time
             synchronized(lock) { needsRewrite = true }
+            withContext(Dispatchers.Main) {
+                reportProblem(null, null, e.message ?: e.javaClass.simpleName)
+                clips.pauseForStorage()
+            }
         }
     }
 
-    /** Writes every record (oldest first) to a file for sharing, and returns it. */
-    suspend fun export(format: Format): File = withContext(Dispatchers.IO) {
-        val list = synchronized(lock) { all.toList() }
-        if (list.isEmpty()) throw IllegalStateException("No captures logged yet.")
-        exportDir.mkdirs()
-        // earlier exports older than a day are no longer being shared
-        exportDir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000L) it.delete() }
+    /** Whether [format] can hold anything for [scope] with or without location; null when it can, else why not. */
+    fun unavailable(scope: Scope, format: Format, includeLocation: Boolean): String? = when {
+        format.needsLocation && !includeLocation -> "${format.label} is a map file, so it needs precise location in the copy."
+        format.needsLocation && scope is Scope.Clip -> "${format.label} holds photo and video records; use CSV or JSON for a clip's samples."
+        else -> null
+    }
+
+    /** The export's text (oldest first). Location is left out unless [includeLocation]; see core SurveyExport. */
+    suspend fun exportText(scope: Scope, format: Format, includeLocation: Boolean): String = withContext(Dispatchers.Default) {
+        unavailable(scope, format, includeLocation)?.let { throw IllegalStateException(it) }
+        val allRecords = synchronized(lock) { all.toList() }
+        val allClips = withContext(Dispatchers.Main) { clips.clips.value }.asReversed()
+        val (records, clipList) = when (scope) {
+            Scope.All -> allRecords to allClips
+            is Scope.Record -> allRecords.filter { it.id == scope.id } to emptyList<SurveyClip>()
+            is Scope.Clip -> emptyList<SurveyRecord>() to allClips.filter { it.id == scope.id }
+        }
+        if (records.isEmpty() && clipList.isEmpty()) throw IllegalStateException("Nothing logged yet.")
+        when (format) {
+            Format.CSV -> SurveyExport.csv(records, clipList, includeLocation)
+            Format.JSON -> SurveyExport.json(records, clipList, includeLocation, System.currentTimeMillis(), BuildConfig.VERSION_NAME)
+            Format.KML -> SurveyRecords.toKml(records)
+            Format.GEOJSON -> SurveyRecords.toGeoJson(records)
+        }
+    }
+
+    /** A file name for an export: DroneSurvey-log-20261224-184215Z.csv, with "-location" when it holds coordinates. */
+    fun fileName(format: Format, includeLocation: Boolean): String {
         val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now())
-        val out = File(exportDir, "DroneSurvey-log-${stamp}Z.${format.ext}")
-        out.writeText(when (format) {
-            Format.CSV -> SurveyRecords.toCsv(list)
-            Format.KML -> SurveyRecords.toKml(list)
-            Format.GEOJSON -> SurveyRecords.toGeoJson(list)
-        })
-        out
+        return "DroneSurvey-log-${stamp}Z${if (includeLocation) "-location" else ""}.${format.ext}"
+    }
+
+    /** Writes an export to a file in the app's cache for the share sheet, and returns it. */
+    suspend fun export(scope: Scope, format: Format, includeLocation: Boolean): File {
+        val text = exportText(scope, format, includeLocation)
+        return withContext(Dispatchers.IO) {
+            exportDir.mkdirs()
+            // earlier exports older than a day are no longer being shared
+            exportDir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000L) it.delete() }
+            File(exportDir, fileName(format, includeLocation)).also { it.writeText(text) }
+        }
+    }
+
+    /** "Save a copy": writes an export to the document the pilot picked in Android's file picker. */
+    suspend fun saveTo(uri: android.net.Uri, scope: Scope, format: Format, includeLocation: Boolean) {
+        val text = exportText(scope, format, includeLocation)
+        withContext(Dispatchers.IO) {
+            val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Couldn't open the file")
+            out.use { it.write(text.toByteArray()) }
+        }
     }
 
     /** Android's share sheet for an exported file. */
@@ -157,5 +259,8 @@ class SurveyLog(private val context: Context) {
         return Intent.createChooser(send, "Share survey log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    companion object { private const val TAG = "DroneSurvey/Survey" }
+    companion object {
+        private const val TAG = "DroneSurvey/Survey"
+        private const val MIN_FREE_BYTES = 2L * 1024 * 1024
+    }
 }
