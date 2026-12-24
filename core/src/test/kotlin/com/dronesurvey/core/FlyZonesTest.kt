@@ -94,6 +94,18 @@ class FlyZonesTest {
         assertFalse(FlyZones.needsReload(v.copy(loading = true, loadedAt = null), home, 2_000))
     }
 
+    @Test fun noticesRefreshAndExpire() {
+        val a = ZoneNotice(NoticeKind.SERIOUS, "IN_NO_FLY_ZONE", "")
+        val b = ZoneNotice(NoticeKind.TIP, "TAKE_OFF_IN_WARNING_AREA", "")
+        var l = FlyZones.merge(emptyList(), a, 0)
+        l = FlyZones.merge(l, b, 1_000)
+        l = FlyZones.merge(l, a, 2_000)
+        assertEquals(2, l.size)
+        assertEquals(a.key, l.first().key)
+        assertEquals(1, FlyZones.merge(l, null, 20_000).size)   // the serious one stopped repeating
+        assertEquals(0, FlyZones.merge(l, null, 70_000).size)
+    }
+
     @Test fun stateAndReasonWords() {
         assertNull(FlyZones.stateText("CLEAR"))
         assertEquals("In an authorization zone", FlyZones.stateText("IN_AUTHORIZED_ZONE"))

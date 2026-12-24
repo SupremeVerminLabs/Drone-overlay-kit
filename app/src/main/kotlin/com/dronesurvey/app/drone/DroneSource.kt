@@ -1,7 +1,10 @@
 package com.dronesurvey.app.drone
 
+import android.app.Activity
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.FlightAction
+import com.dronesurvey.core.FlyZoneView
+import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,8 +33,29 @@ interface DroneSource {
     fun leave() {}
     /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
     fun back() {}
+
+    // ---- DJI fly zones (GEO). Shown and acknowledged, never hidden or switched off. ----
+    /** Zones nearby, DJI's fly-zone messages and the pilot's DJI account. */
+    val flyZones: StateFlow<FlyZoneView> get() = NO_ZONES
+    /** Reads the zones round [at] (the drone, or the phone before the drone is linked). Sends nothing to the drone. */
+    fun refreshZones(at: LatLon) {}
+    /**
+     * Unlocks one zone DJI lets a pilot unlock, for the pilot's DJI account and this drone. The screen calls this only after
+     * the pilot read and tapped DJI's unlock statement themselves.
+     */
+    fun unlockZone(zoneId: Int, done: Done) = done("Fly-zone unlocks aren't available here.")
+    /** Opens DJI's own sign-in page. The password goes to DJI, never to this app. */
+    fun signIn(activity: Activity, done: Done) = done("DJI sign-in isn't available here.")
+    fun signOut(done: Done) = done(null)
+    /** Fetches the custom unlocks (from DJI's unlock website) for this drone and loads them onto it. */
+    fun loadCustomUnlocks(done: Done) = done("Custom unlocks aren't available here.")
+    /** Switches one custom unlock on (or all off with on = false). Only one can be on at a time; DJI's rule. */
+    fun setCustomUnlock(id: Int, on: Boolean, done: Done) = done("Custom unlocks aren't available here.")
+    /** Demo only: makes up a DJI fly-zone message so the warning panel can be tried. */
+    fun sampleZoneWarning() {}
 }
 
 data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Boolean)
 
+private val NO_ZONES: StateFlow<FlyZoneView> = MutableStateFlow(FlyZoneView())
 private val NO_HANDOFF: StateFlow<HandoffInfo?> = MutableStateFlow(null)
