@@ -46,7 +46,8 @@ import java.util.concurrent.atomic.AtomicReference
  * The real drone, through DJI Mobile SDK v4. This is the only file that talks to DJI.
  *
  * Safety: it sends a flight command only when [perform] is called, which the screen does only after an on-screen confirm.
- * It never turns off DJI's fly-zone limits, never uses virtual sticks and never flies the drone by itself.
+ * It never turns off DJI's fly-zone limits and never flies the drone by itself. (Feature fork: virtual sticks live in
+ * DjiSticks and only run after the pilot turned automated sticks on, armed them and started a move.)
  */
 object DjiDrone : DroneSource {
     private const val TAG = "DroneSurvey/DJI"
@@ -79,12 +80,17 @@ object DjiDrone : DroneSource {
         val commandedPitch: Double? = null,
     )
     private val gimbal = AtomicReference(GimbalView(0))
+
+    /** Feature fork: virtual sticks and the signal-loss setting (DjiSticks). */
+    override val sticks: StickLink get() = DjiSticks
+    internal fun flightControllerNow(): FlightController? = aircraft?.flightController
     @Volatile private var takeoffAtMs: Long = 0
 
     /** Starts a new connection session: older callbacks are ignored from now on and per-link gimbal values are cleared. */
     private fun newSession(): Int {
         val n = session.incrementAndGet()
         gimbal.set(GimbalView(n))
+        DjiSticks.detach()
         return n
     }
 
@@ -278,6 +284,7 @@ object DjiDrone : DroneSource {
 
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
+        DjiSticks.attach(ac, s)
         ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent) } }
         ac.gimbal?.setStateCallback { g ->
             val att = g.attitudeInDegrees ?: return@setStateCallback

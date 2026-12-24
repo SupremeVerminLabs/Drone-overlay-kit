@@ -6,8 +6,11 @@ build installs over the main build (and the main build installs back over it).
 
 ## Ground rules (same as main)
 
-- The app never flies by itself: no waypoints, orbits, follow-me, virtual sticks or auto take-off. Every flight command
-  keeps its 1-second hold. DJI fly-zone limits are never switched off.
+- The app never flies by itself: no waypoints, orbits, follow-me or auto take-off. Every flight command keeps its 1-second
+  hold. DJI fly-zone limits are never switched off.
+- One exception, asked for by the pilot on Dec 24: **automated sticks** (DJI virtual sticks), off at every start, behind an
+  opt-in hold, only while the drone is already flying, one short move at a time after a 5-second warning, with a weak-link
+  hover and lockout. Rules and bench steps: [AUTO_STICKS.md](AUTO_STICKS.md).
 - Nothing is written to a radio (Meshtastic, MeshCore, RAK) unless the pilot explicitly asks, and never its settings.
 - US units, English, colour-blind safe colours, controls big enough for thumbs on the RC-N1.
 
@@ -65,10 +68,17 @@ on the bench with a real Mini 2 and Air 2. **Art** means it waits for Astra's fr
 | 22 | **Exposure controls** (ISO, shutter, EV) for dark portals | SDK write to the camera; check what the Mini 2 allows | Idea |
 | 23 | **Download photos from the drone's SD card** for the photo log | SDK (MediaManager); check support on both drones | Idea |
 
+### Automated sticks
+
+| # | Idea | Needs | State |
+|---|---|---|---|
+| 24 | **Automated sticks**: the app moves the drone with DJI virtual sticks after a 5-second warning with a stick preview; weak link for 5 s hovers and locks until a manual restart; shows and sets the drone's signal-loss setting | SDK write (virtual sticks, fail-safe setting); demo and DJI simulator first | Built (pre-alpha, never flown) |
+| 25 | **Guided scan flights** that feed moves into automated sticks | Builds on 24 | Separate task |
+
 ### Left out on purpose
 
-Waypoint missions, orbits, follow-me, terrain-follow, any automatic flying, unlocking fly zones, and anything that
-changes a radio's settings.
+Waypoint missions (DJI's SDK doesn't support them on Mini 2 or Air 2), orbits, follow-me, terrain-follow, automatic
+take-off or landing, unlocking fly zones, and anything that changes a radio's settings.
 
 ## Getting the test build
 
