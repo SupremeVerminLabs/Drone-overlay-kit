@@ -35,5 +35,23 @@ object ForkIcons {
     val Pilot by lazy { icon("pilot", "M12 3a4 4 0 1 0 .01 0M4 21q0-7 8-7t8 7Z") }
     val Agl by lazy { icon("agl", "M2 21l6-5 6 3 8-5M10 6l4-4 4 4M14 2v12m-4-4 4 4 4-4") }
     val Sun by lazy { icon("sun", "M12 7a5 5 0 1 0 .01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1") }
+    val Measure by lazy { icon("measure", MEASURE) }
+    val Undo by lazy { icon("undo", "M3 10h12a5 5 0 1 1 0 10H9M9 4l-6 6 6 6") }
+    val Checklist by lazy { icon("check", "M4 4h16v16H4zM8 12l3 3 5-6") }
+
+    /** Site mark icons (pack 03 J), by SiteType id; also drawn as map bitmaps. */
+    val SITE_PATHS = mapOf(
+        "portal" to "M2 21V11a10 9 0 0 1 20 0v10H2ZM7 21V11a5 4 0 0 1 10 0v10",
+        "shaft" to "M3 5h18M6 5v16M18 5v16M6 10h12M6 15h12M6 20h12",
+        "stope" to "M3 7l8-5 10 6-3 13-11-2zM8 10l5-3 3 4-3 4-4-1Z",
+        "dump" to "M2 19l6-11 4 5 4-8 6 14Z",
+        "mill" to "M3 21V9l7 4V9l6 4V3h4l1 18ZM7 17h1m5 0h1",
+        "hazard" to "M12 2 22 12 12 22 2 12ZM12 7v6m0 3v.2",
+        "other" to "M12 2a10 10 0 1 0 .01 0M7 12h.2m4.8 0h.2m4.8 0h.2",
+    )
+    private val siteIcons = HashMap<String, ImageVector>()
+    fun site(id: String): ImageVector = siteIcons.getOrPut(id) { icon("site-$id", SITE_PATHS[id] ?: SITE_PATHS.getValue("other")) }
+    const val MEASURE = "M2 16 16 2l6 6L8 22ZM6 12l3 3m1-7 2 2m2-6 3 3"
+
     val Los by lazy { icon("los", "M2 20l7-10 6 9 3-4 4 5M2 11l20-8") }
 }

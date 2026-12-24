@@ -108,10 +108,11 @@ class KmlLibrary(context: Context, private val elevation: Elevation) {
     fun spots(): List<Spot> = _files.value.firstOrNull { it.id == spotsId }?.let { Spots.fromDocument(it.doc) } ?: emptyList()
 
     /** Adds a spot to "My spots" (made on first use), shown on the map and as an AR pin like any KML pin. */
-    fun addSpot(position: LatLon, what: String) = scope.launch {
+    fun addSpot(position: LatLon, what: String, type: com.dronesurvey.core.SiteType? = null) = scope.launch {
         try {
             val list = spots()
-            val spot = Spot(Spots.nextName(list), position, what)
+            // feature fork: a site mark is named after its type ("Shaft 2") and keeps the type in the KML
+            val spot = Spot(if (type != null) com.dronesurvey.core.SiteMarks.nextName(list, type) else Spots.nextName(list), position, what, type?.id)
             val bytes = Spots.toKml(list + spot).toByteArray()
             val doc = Kml.parseAny(bytes)
             withContext(Dispatchers.IO) { File(dir, "$spotsId.bin").writeBytes(bytes) }
@@ -122,6 +123,22 @@ class KmlLibrary(context: Context, private val elevation: Elevation) {
             _message.value = "Saved ${spot.name}: $what."
         } catch (e: Exception) {
             _message.value = "Couldn't save the spot: ${e.message}"
+        }
+    }
+
+    /** Feature fork: takes back the newest spot (the site-mark panel's Undo). */
+    fun removeLastSpot() = scope.launch {
+        try {
+            val list = spots()
+            if (list.isEmpty()) return@launch
+            val bytes = Spots.toKml(list.dropLast(1)).toByteArray()
+            val doc = Kml.parseAny(bytes)
+            withContext(Dispatchers.IO) { File(dir, "$spotsId.bin").writeBytes(bytes) }
+            _files.value = _files.value.map { if (it.id == spotsId) it.copy(doc = doc) else it }
+            saveIndex(); rebuildPins()
+            _message.value = "Removed ${list.last().name}."
+        } catch (e: Exception) {
+            _message.value = "Couldn't undo: ${e.message}"
         }
     }
 

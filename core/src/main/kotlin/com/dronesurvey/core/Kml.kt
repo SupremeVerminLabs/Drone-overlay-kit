@@ -35,6 +35,8 @@ data class KmlPlacemark(
     val geometries: List<KmlGeometry>,
     /** Colour from the placemark's style, as #RRGGBB, when the file has one. */
     val colorHex: String? = null,
+    /** ExtendedData name/value pairs (feature fork: site marks keep their type as siteType). */
+    val data: Map<String, String> = emptyMap(),
 ) {
     /** The point an AR pin uses: the placemark's Point, else the middle of its first shape. */
     val anchor: KmlCoord? get() {
@@ -143,7 +145,11 @@ object Kml {
         val name = childText(p, "name")?.trim()?.takeIf { it.isNotEmpty() } ?: "Unnamed"
         val desc = childText(p, "description")?.let { stripHtml(it) }?.takeIf { it.isNotBlank() }
         val color = childText(p, "styleUrl")?.trim()?.removePrefix("#")?.let { styles[it] } ?: inlineColor(p)
-        return KmlPlacemark(name, desc, folders.joinToString(" / ").ifEmpty { null }, mode ?: AltitudeMode.CLAMP_TO_GROUND, geoms, color)
+        val data = children(p, "ExtendedData").flatMap { children(it, "Data") }.mapNotNull { d ->
+            val k = d.getAttribute("name").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            k to (childText(d, "value")?.trim() ?: "")
+        }.toMap()
+        return KmlPlacemark(name, desc, folders.joinToString(" / ").ifEmpty { null }, mode ?: AltitudeMode.CLAMP_TO_GROUND, geoms, color, data)
     }
 
     /** Style id to #RRGGBB, from IconStyle (pins) or LineStyle colours; StyleMaps follow their "normal" pair. */
