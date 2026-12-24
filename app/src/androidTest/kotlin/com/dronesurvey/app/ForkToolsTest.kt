@@ -3,6 +3,7 @@ package com.dronesurvey.app
 import android.Manifest
 import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -142,5 +143,21 @@ class ForkToolsTest {
         shot("f11_measure")
         compose.onNodeWithTag("measure-done").performClick()
         compose.waitForIdle()
+
+        // pack 03 O/P: demo mode shows three sample mesh nodes (one old, muted) and never connects; sharing needs a live radio
+        compose.onNodeWithText("Menu").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithText("Tools (test build)").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("tool-mesh").performScrollTo().performClick()
+        compose.waitForIdle(); Thread.sleep(1000)
+        compose.onNodeWithTag("mesh-panel").assertExists()
+        compose.onNodeWithContentDescription("Node RDG").assertExists()
+        compose.onNodeWithContentDescription("Node CRK").assertExists()
+        compose.onNodeWithTag("mesh-share").assertIsNotEnabled()
+        shot("o1_mesh_demo")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle(); Thread.sleep(1500)
+        shot("o2_mesh_map")
     }
 }
