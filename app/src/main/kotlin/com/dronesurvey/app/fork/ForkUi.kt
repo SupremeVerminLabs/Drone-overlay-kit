@@ -230,7 +230,7 @@ fun SightBadge(info: TerrainInfo, onClick: () -> Unit) {
         Row(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, l.color, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(if (info.fromPilot) l.icon else DsIcons.Home, null, Modifier.size(18.dp), tint = l.color)
-            Text(if (info.fromPilot) "≈ LOS · ${l.word}" else "Home → drone · ${l.word} · phone GPS missing",
+            Text(if (info.fromPilot) "≈ LOS · ${l.word}" else "Home → drone · ${l.word}",
                 color = if (info.fromPilot) l.color else pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
