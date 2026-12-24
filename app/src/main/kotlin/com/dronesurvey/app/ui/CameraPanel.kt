@@ -55,40 +55,41 @@ fun CameraPanel(
     val p = LocalPalette.current
     var tab by rememberSaveable { mutableStateOf(0) }
     CenterPanel("Camera settings", onClose, modifier.testTag("camera-panel")) {
-        // what the camera is doing now, and where it saves
-        Text(CameraBook.readout(cam), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        cam.storage?.let { st ->
-            val bits = listOfNotNull(st.location, st.problem, st.remainingMb?.let { "%.1f GB free".format(it / 1024.0) },
-                st.photosLeft?.let { "$it photos" }, st.videoSecLeft?.let { Units.clock(it) + " of video" })
-            Text(bits.joinToString(" · "), color = if (st.problem != null) p.caution else p.secondary, fontSize = 11.sp)
-        }
-        when {
-            demo -> {
-                Text("Demo camera: changes go to the pretend drone only. Show the settings of:", color = p.demo, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Gap(4.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Mavic Air 2", cam.model != DroneModel.MINI_2) { onPreview(DroneModel.MAVIC_AIR_2) }
-                    Chip("Mini 2", cam.model == DroneModel.MINI_2) { onPreview(DroneModel.MINI_2) }
-                }
-            }
-            !cam.linked -> Text("No camera linked. These are the settings DJI lists for the Mini 2 and Mavic Air 2; they fill in from the drone once it connects.",
-                color = p.caution, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            cam.model == DroneModel.OTHER -> Text("This app is made for the Mini 2 and Mavic Air 2. The list below is the Air 2's; this drone may refuse some.",
-                color = p.caution, fontSize = 11.sp)
-        }
-        Gap(8.dp)
+        // the tabs come first, so the settings start high in this short panel
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CamGroup.entries.forEachIndexed { i, g ->
                 val on = tab == i
-                Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                     .clickable { tab = i }.testTag("camtab-${g.name}"), contentAlignment = Alignment.Center) {
                     Text(g.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        Gap(8.dp)
+        Gap(6.dp)
+        // what the camera is doing now, and where it saves, on one line
+        val st = cam.storage
+        val line = listOfNotNull(CameraBook.readout(cam), st?.problem ?: st?.remainingMb?.let { "%.1f GB free".format(it / 1024.0) },
+            st?.photosLeft?.let { "$it photos" }, st?.videoSecLeft?.let { Units.clock(it) + " video" }).joinToString(" · ")
+        Text(line, color = if (st?.problem != null) p.caution else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        when {
+            !demo && !cam.linked -> Text("No camera linked: these are DJI's listed settings; they fill in from the drone when it connects.",
+                color = p.caution, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            !demo && cam.model == DroneModel.OTHER -> Text("Made for the Mini 2 and Air 2; this drone may refuse some settings.", color = p.caution, fontSize = 11.sp)
+        }
+        Gap(6.dp)
         val group = CamGroup.entries[tab]
         for (s in CameraBook.view(cam, group, recording)) { SettingRow(s, cam.linked || demo, onSet, onInfo); Gap(6.dp) }
+        if (group == CamGroup.MORE && demo) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("Demo camera: show the settings of", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Gap(4.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Mavic Air 2", cam.model != DroneModel.MINI_2, tag = "campreview-air2") { onPreview(DroneModel.MAVIC_AIR_2) }
+                    Chip("Mini 2", cam.model == DroneModel.MINI_2, tag = "campreview-mini2") { onPreview(DroneModel.MINI_2) }
+                }
+            }
+            Gap(6.dp)
+        }
         if (group == CamGroup.MORE) {
             // drawn by the app over the video, so it works on both drones
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 6.dp)) {

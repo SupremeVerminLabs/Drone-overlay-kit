@@ -1,6 +1,8 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,7 +24,12 @@ class CameraSettingsAppTest : DemoAppTestBase() {
     private fun cam(): CameraState = (Ds.appOrNull()?.source?.value as DemoDrone).camera.value
     private fun tag(t: String) = compose.onNodeWithTag(t, useUnmergedTree = false)
     // scroll into view first when the node is inside the panel's scrolling list or a row of choices (the rail button isn't)
-    private fun tap(t: String) { val n = tag(t); runCatching { n.performScrollTo() }; n.performClick(); compose.waitForIdle() }
+    // the panel is short on a phone held sideways: scroll the choice into view, then run its click action (a touch at the
+    // centre of a node still half under the panel's edge could land on the numbers strip instead)
+    private fun tap(t: String) {
+        val n = tag(t); runCatching { n.performScrollTo() }
+        n.performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle()
+    }
     private fun waitFor(what: String, ok: () -> Boolean) {
         runCatching { compose.waitUntil(5_000) { ok() } }
         check(ok()) { "camera settings: $what" }
@@ -69,8 +76,7 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         Ds.shot("camera_4_more")
 
         // the Mini 2 preview greys what the Mini 2 lacks instead of hiding it
-        compose.clickableText("Mini 2").let { n -> runCatching { n.performScrollTo() }; n.performClick() }
-        compose.waitForIdle()
+        tap("campreview-mini2")
         waitFor("Mini 2 preview") { cam().model == com.dronesurvey.core.DroneModel.MINI_2 }
         tap("camtab-PHOTO")
         tag("camopt-PHOTO_MODE-PHOTO_BURST").assertExists()
@@ -87,7 +93,4 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         Ds.shot("camera_6_overlay")
         assertNoProblems("camera_settings_panel")
     }
-
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.clickableText(t: String) =
-        onNode(androidx.compose.ui.test.hasText(t) and androidx.compose.ui.test.hasClickAction())
 }
