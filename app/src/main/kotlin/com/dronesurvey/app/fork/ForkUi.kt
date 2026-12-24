@@ -146,7 +146,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
             { ToolCell(DsIcons.Home, "Terrain to home", it.testTag("tool-return"), onClick = onReturn) })
         Gap(6.dp)
         // later frame Q: hover-repeater estimates (geometry only, nothing sent to the radio)
-        Pair2({ ToolCell(ForkIcons.Los, "Repeater estimates", it.testTag("tool-repeater"), onClick = onRepeater) }, null)
+        Pair2({ ToolCell(ForkIcons.Los, "Repeater estimates", it.testTag("tool-repeater"), onClick = onRepeater) },
+            // later frame L: overlap with the last photo, prompting the next one (never takes a photo itself)
+            { ToolCell(ForkIcons.Coverage, "Overlap prompt", it.testTag("tool-overlap"), p.overlap) { onChange(p.copy(overlap = !p.overlap)) } })
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
