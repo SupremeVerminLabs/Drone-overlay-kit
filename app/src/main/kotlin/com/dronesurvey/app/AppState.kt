@@ -67,6 +67,9 @@ class AppState(private val context: Context) {
     /** Feature fork: guided scan of an area for a 3D model, and the 3D results viewer. Never moves the drone. */
     val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, fork.pilot)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val returnHeight: kotlinx.coroutines.flow.Flow<Int?> = _source.flatMapLatest { it.sticks?.returnHeightM ?: kotlinx.coroutines.flow.flowOf(null) }
+
     init {
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
@@ -88,6 +91,8 @@ class AppState(private val context: Context) {
                 delay(5_000)
             }
         }
+        // feature fork (pack 03 I): the return height the drone reports, for the terrain-to-home sketch (read only)
+        scope.launch { returnHeight.collect { fork.returnSettingM = it } }
     }
 
     fun setDemo(on: Boolean) {
