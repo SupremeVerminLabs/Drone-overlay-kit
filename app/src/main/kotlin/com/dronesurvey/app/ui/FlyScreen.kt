@@ -83,7 +83,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -433,7 +433,7 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                         onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
-                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE },
+                        onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText)
                     Sheet.ZONES -> FlyZonesPanel(panel, zv, t.position ?: t.home ?: zv.loadedAt, t.connected,
                         onUnlock = { z -> unlockError = null; unlockBusy = false; unlockZone = z },
@@ -468,9 +468,14 @@ private fun FlyScreenBody(app: AppState) {
                             else -> scope.launch { u.check() }
                         }
                     })
-                    Sheet.NONE -> {}
+                    Sheet.NONE, Sheet.OFFLINE -> {}
                 }
             }
+        }
+
+        // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
+        if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {
+            OfflinePanel(app.offline, settings.map.baseId, t.position ?: t.home ?: lastPos ?: app.phoneLocation(), onClose = { sheet = Sheet.NONE })
         }
 
         // a quick white flash when a photo is taken
