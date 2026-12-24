@@ -196,6 +196,7 @@ fun KmlPanel(
     modifier: Modifier, files: List<KmlFile>, message: String?, onImport: () -> Unit, onVisible: (String, Boolean) -> Unit, onRemove: (String) -> Unit,
     onClose: () -> Unit, spotCount: Int = 0, canMarkDrone: Boolean = false, canMarkCentre: Boolean = false,
     onMarkDrone: () -> Unit = {}, onMarkCentre: () -> Unit = {}, onExportSpots: () -> Unit = {},
+    canMarkPhone: Boolean = false, onMarkPhone: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("KML / KMZ files", onClose, modifier, footer = {
@@ -209,6 +210,10 @@ fun KmlPanel(
             PanelRow(DsIcons.Drone, "Mark drone", if (canMarkDrone) null else "No drone position", modifier = Modifier.weight(1f), enabled = canMarkDrone, onClick = onMarkDrone)
             PanelRow(DsIcons.Center, "Mark camera centre", if (canMarkCentre) null else "Camera not on the ground", modifier = Modifier.weight(1f), enabled = canMarkCentre, onClick = onMarkCentre)
         }
+        Gap(6.dp)
+        // works with no drone: the phone's own GPS, or a long press on the full-screen map
+        PanelRow(DsIcons.Pin, "Mark where I'm standing", if (canMarkPhone) "Uses the phone's GPS; a long press on the big map drops a pin too" else "Waiting for the phone's GPS",
+            enabled = canMarkPhone, onClick = onMarkPhone)
         if (spotCount > 0) {
             Gap(6.dp)
             PanelRow(DsIcons.File, "Save My spots as a KML file", "$spotCount spot${if (spotCount == 1) "" else "s"}", onClick = onExportSpots)
