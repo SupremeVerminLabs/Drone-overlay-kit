@@ -706,7 +706,7 @@ private fun FlyScreenBody(app: AppState) {
                         com.dronesurvey.app.fork.SticksPanel(panel, sticksView, settings.demo, demoControls,
                             onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
                             onTurnOff = { app.sticks.turnOff() }, onArm = { app.sticks.arm() }, onDisarm = { app.sticks.disarm() },
-                            onStart = { m -> app.sticks.start(listOf(m)) },
+                            onStartAxis = { m -> app.sticks.startAxis(m) }, onStartLeg = { app.sticks.startLeg() },
                             onStop = { app.sticks.stop() }, onClearLock = { app.sticks.clearLock() },
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
                             onClose = { sheet = Sheet.NONE })

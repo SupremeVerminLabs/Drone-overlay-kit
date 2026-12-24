@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
         app.phoneGps.start()
     }
 
+    // feature fork: a system dialog or the notification shade taking focus also revokes an automated run (pack 05)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        app.sticks.focusChanged(hasFocus)
+    }
+
     override fun onStop() {
         super.onStop()
         // feature fork: automated sticks never run while the app isn't on screen (stops and locks on the next tick)

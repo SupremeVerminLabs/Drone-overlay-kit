@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -33,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -42,16 +41,29 @@ import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.HoldBar
 import com.dronesurvey.app.ui.LocalPalette
+import com.dronesurvey.core.Authority
 import com.dronesurvey.core.AutoStickGuard
-import com.dronesurvey.core.AutoStickGuard.State
 import com.dronesurvey.core.FailSafe
 import com.dronesurvey.core.HoldGate
+import com.dronesurvey.core.Motion
+import com.dronesurvey.core.StickCommand
 import com.dronesurvey.core.StickMove
 import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.TestMoves
+import com.dronesurvey.core.Units
+import java.util.Locale
 
-/** How to take the sticks back if they don't respond (research spec finding 3 and S10). */
-const val ESCAPE = "If the sticks don't respond, flip the remote's mode switch to Sport and straight back to Normal, then fly."
+/** Astra pack 05 tokens: the preview's yellow, STOP's red, and the grey-blue of anything still waiting for the drone. */
+private val PreviewYellow = Color(0xFFFFDA47)
+private val StopRed = Color(0xFFBF162D)
+private val Pending = Color(0xFFC5D7E5)
+
+/**
+ * What to try if the sticks don't respond after a release (pack 05: this is not verified for Mini 2 or Mavic Air 2, so it's
+ * shown as something to try, never as a guaranteed escape).
+ */
+const val ESCAPE = "If the sticks don't respond: press the remote's pause button, then fly by hand. If they still don't respond, " +
+    "pilots report that flipping the mode switch away from Normal and back hands the sticks back; that isn't verified for this drone."
 
 /** Demo-only buttons for trying the fallbacks with no drone. */
 data class DemoStickControls(
@@ -91,23 +103,24 @@ private fun StickBox(x: Double?, y: Double?, color: Color) {
 }
 
 @Composable
-private fun Chip(text: String, selected: Boolean, current: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun Chip(text: String, selected: Boolean, current: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) p.accent else p.raised)
-        .border(if (current) 2.dp else 1.dp, if (current) p.text else p.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp),
+        .border(if (current) 2.dp else 1.dp, if (current) p.text else p.border, RoundedCornerShape(8.dp))
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center) {
-        Text(text + if (current) " ✓" else "", color = if (selected) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text + if (current) " ✓" else "", color = if (!enabled) p.disabledText else if (selected) p.onLight else p.text,
+            fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
 @Composable
 private fun BigStop(onStop: () -> Unit, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    Row(modifier.height(52.dp).clip(RoundedCornerShape(8.dp)).background(p.danger).clickable(onClick = onStop).padding(horizontal = 14.dp)
+    Row(modifier.height(62.dp).clip(RoundedCornerShape(8.dp)).background(StopRed).clickable(onClick = onStop).padding(horizontal = 16.dp)
         .testTag("sticks-stop").semantics { contentDescription = "Stop automated sticks" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(DsIcons.Stop, null, Modifier.size(22.dp), tint = p.text)
-        Text("STOP · hover", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        Icon(DsIcons.Stop, null, Modifier.size(22.dp), tint = Color.White)
+        Text("STOP", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -127,135 +140,200 @@ private fun LocalHold(label: String, key: Any, enabled: Boolean = true, modifier
     HoldBar(label, gate, key, modifier, enabled = enabled) { gate.result(onFire()) }
 }
 
-private fun stateLine(s: State, v: AutoSticksView): Pair<String, String?> = when (s) {
-    State.Off -> "Off" to null
-    is State.Disarmed -> "On, not armed" to s.note
-    is State.Armed -> "Armed: you're flying, nothing moves until you start a move" to s.note
-    is State.Countdown -> "Moving in ${v.countdownSec ?: 0} s" to s.move.label
-    is State.Starting -> "Switching to virtual sticks" to s.move.label
-    is State.Moving -> "Moving" to s.move.label
-    is State.Braking -> "Stopping" to null
-    is State.Holding -> "Weak link: hovering (${v.weakForSec ?: 0} of ${AutoStickGuard.WEAK_LINK_MS / 1000} s)" to "Locks if it stays weak."
-    is State.Locked -> "Locked" to s.reason
+private fun ago(ms: Long?): String = when {
+    ms == null -> "never"
+    ms < 1_000 -> "${ms} ms ago"
+    ms < 120_000 -> "${ms / 1000} s ago"
+    else -> "${ms / 60_000} min ago"
+}
+
+/** One stick command in words: "fwd 1.0 m/s · up 0.5 m/s". */
+fun describe(c: StickCommand?): String {
+    if (c == null) return "nothing"
+    if (c.isZero) return "zero (hold still)"
+    val parts = mutableListOf<String>()
+    if (c.forwardMs != 0.0) parts += String.format(Locale.US, "%s %.1f m/s", if (c.forwardMs > 0) "fwd" else "back", kotlin.math.abs(c.forwardMs))
+    if (c.rightMs != 0.0) parts += String.format(Locale.US, "%s %.1f m/s", if (c.rightMs > 0) "right" else "left", kotlin.math.abs(c.rightMs))
+    if (c.upMs != 0.0) parts += String.format(Locale.US, "%s %.1f m/s", if (c.upMs > 0) "up" else "down", kotlin.math.abs(c.upMs))
+    if (c.yawDegS != 0.0) parts += String.format(Locale.US, "turn %s %.0f°/s", if (c.yawDegS > 0) "right" else "left", kotlin.math.abs(c.yawDegS))
+    return parts.joinToString(" · ")
+}
+
+/** The status line for each authority state: what the app may do now, never a claim about what the drone did. */
+fun statusLine(v: AutoSticksView): Pair<String, String?> {
+    val what = (v.motion as? Motion.Leg)?.let { "leg to spot ${it.spec.spotLabel}" } ?: (v.motion as? Motion.AxisCheck)?.move?.label
+    return when (v.auth) {
+        Authority.OFF -> "Off" to null
+        Authority.DISARMED -> "On, not armed" to v.note
+        Authority.ARMED -> "Armed: you're flying. Nothing moves until you start a move." to v.note
+        Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to what
+        Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
+        Authority.NEUTRAL -> "Virtual sticks confirmed. Sending zero first." to what
+        Authority.TRACK -> "Sending: $what" to v.legStep?.phase
+        Authority.BRAKE -> "Braking: sending zero" to "Waiting for the drone to slow below 1 ft/s."
+        Authority.RELEASE -> "Releasing virtual sticks" to "Waiting for the drone to confirm they're off."
+        Authority.ARRIVED -> "Released at the spot" to if (v.motion is Motion.Leg) "Take the photo. The next leg needs its own review." else v.note
+        Authority.CAPTURED -> "Spot saved" to v.note
+        Authority.CANCELING -> "Canceling: virtual sticks being released" to v.reason
+        Authority.UNKNOWN -> "Control unconfirmed" to (v.reason ?: "The drone hasn't confirmed virtual sticks are off.")
+        Authority.LOCKED -> "Locked" to v.reason
+        Authority.LAND_FIRST -> "Land first" to v.reason
+    }
 }
 
 /**
- * Automated sticks panel (feature fork). Off until the pilot holds to turn it on; then arm (hold), pick a move and start it
- * (hold). Every move waits 5 seconds with the preview before anything is sent. STOP is a plain tap.
+ * Automated sticks panel (feature fork, Astra pack 05). Off until the pilot holds to turn it on; then arm (hold), choose an axis
+ * check or the one reviewed leg, and start it (hold). Every run waits 5 seconds with the preview before anything is sent.
+ * STOP is a plain tap.
  */
 @Composable
 fun SticksPanel(
     modifier: Modifier, v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
-    onTurnOn: () -> Unit, onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStart: (StickMove) -> String?,
-    onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
+    onTurnOn: () -> Unit, onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartAxis: (StickMove) -> String?,
+    onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
         if (!v.on) {
-            Text("The app moves the drone with DJI's virtual sticks, one short move at a time. For trying in demo mode and DJI's simulator before any real flight.",
+            Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's next spot. " +
+                "This build runs them on the demo drone; axis checks also in DJI's simulator. On a real drone in the air a leg is only shown, never sent.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
             Text("• It never arms, takes off or moves without your press, and only while the drone is already flying.\n" +
-                "• Every move waits 5 seconds first, showing where it will push the sticks. Tap STOP any time; touching the sticks or pressing pause also stops it.\n" +
-                "• If the remote's link is weak, it stops sending (the drone hovers); weak for 5 seconds locks it until you clear it and arm again.\n" +
+                "• Every run waits 5 seconds first, showing where it will push the sticks. Tap STOP any time; touching the sticks, pause, return home or the mode switch also stop it.\n" +
+                "• It needs the remote's link steady both ways. Any weak moment stops and locks it; weak for 5 seconds after a run means land before it can be used again.\n" +
                 "• If the signal is lost completely, the app can't reach the drone; the drone's own signal-loss setting (below, once on) decides.\n" +
-                "• Close DJI Fly fully first, so only this app is in charge.\n" +
-                "• $ESCAPE Practise that flip before the first automated move.",
+                "• Close DJI Fly fully first, so only this app is in charge.",
                 color = p.secondary, fontSize = 12.sp)
             Gap(8.dp)
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
-        } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStart, onStop, onClearLock, onSetFailSafe)
+        } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe)
+    }
+}
+
+@Composable
+private fun CheckRow(ok: Boolean?, label: String, detail: String) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(when (ok) { true -> "✓"; false -> "✗"; null -> "…" }, color = when (ok) { true -> p.accent; false -> p.danger; null -> Pending },
+            fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 20.dp))
+        Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(detail, color = p.secondary, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Frame 03: each independent check, with how fresh its evidence is. */
+@Composable
+private fun ControlChecks(v: AutoSticksView) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.45f)).padding(8.dp).testTag("control-checks")) {
+        Text("Control checks", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        val up = v.uplinkPct; val down = v.downlinkPct
+        CheckRow(if (up == null || down == null) false else up >= AutoStickGuard.STABLE_LINK_PCT && down >= AutoStickGuard.STABLE_LINK_PCT,
+            "Remote link, both ways", "up ${up?.let { "$it%" } ?: "?"} · down ${down?.let { "$it%" } ?: "?"}")
+        CheckRow(v.stateAgeMs?.let { it <= AutoStickGuard.STALE_MS } ?: false, "Flight controller reporting", ago(v.stateAgeMs))
+        val sticks = v.pilot.sticks
+        Box(Modifier.testTag("remote-freshness")) {
+            CheckRow(sticks != null && (v.pilotAgeMs ?: Long.MAX_VALUE) <= AutoStickGuard.PILOT_FRESH_MS && sticks.maxAbs <= AutoStickGuard.PILOT_DEADBAND,
+                "Remote sticks reported, centred", if (sticks == null) "not reported" else ago(v.pilotAgeMs))
+        }
+        CheckRow(if (v.failSafe == FailSafe.UNKNOWN) false else (v.failSafeAgeMs ?: Long.MAX_VALUE) <= AutoStickGuard.FAILSAFE_FRESH_MS,
+            "Signal-loss setting read", if (v.failSafe == FailSafe.UNKNOWN) "not read" else "${v.failSafe.label}, ${ago(v.failSafeAgeMs)}")
+        CheckRow(v.offVerifiedAgeMs?.let { it <= AutoStickGuard.OFF_FRESH_MS } ?: (if (v.active) null else false),
+            "Virtual sticks read back off", ago(v.offVerifiedAgeMs))
     }
 }
 
 @Composable
 private fun SticksPanelOn(
     v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
-    onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStart: (StickMove) -> String?,
-    onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
+    onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartAxis: (StickMove) -> String?,
+    onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
 ) {
     val p = LocalPalette.current
-    val s = v.state
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
+    var legMode by remember { mutableStateOf(false) }
     var chosenFs by remember { mutableStateOf<FailSafe?>(null) }
+    var showTrace by remember { mutableStateOf(false) }
     Column {
         // where things stand
-        val (title, note) = stateLine(s, v)
-        val locked = s is State.Locked
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (locked) p.danger else p.raised.copy(alpha = 0.55f)).padding(10.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("sticks-state"))
-                if (note != null) Text(note, color = if (locked) p.text else p.secondary, fontSize = 12.sp)
-                if (v.message != null && v.message != note) Text(v.message, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-        if (v.escapeHint || locked) {
-            Gap(6.dp)
-            Text(ESCAPE, color = if (v.escapeHint) p.danger else p.secondary, fontSize = if (v.escapeHint) 14.sp else 12.sp, fontWeight = FontWeight.Bold)
+        val (title, note) = statusLine(v)
+        val bad = v.auth == Authority.LOCKED || v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (bad) p.danger else p.raised.copy(alpha = 0.55f)).padding(10.dp)
+            .testTag("authority-status")) {
+            Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("sticks-state"))
+            if (note != null) Text(note, color = if (bad) p.text else p.secondary, fontSize = 12.sp)
+            if (v.message != null && v.message != note) Text(v.message, color = if (bad) p.text else p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Gap(8.dp)
 
         // the main action for this state
         when {
-            v.active -> BigStop(onStop, Modifier.fillMaxWidth())
-            locked -> {
-                if ((s as State.Locked).landFirst) Text("Land, then take off by hand before this can be cleared.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                LocalHold("Hold to clear the lockout · 1 s", listOf("clear", s.landFirst), enabled = !s.landFirst) { onClearLock() }
+            v.stopShown -> {
+                BigStop(onStop, Modifier.fillMaxWidth())
+                if (v.auth == Authority.UNKNOWN || v.auth == Authority.CANCELING) {
+                    Gap(6.dp)
+                    Text(ESCAPE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            s is State.Disarmed -> {
+            v.auth == Authority.LAND_FIRST -> {
+                Column(Modifier.testTag("motion-inhibit")) {
+                    Text("Automation stays off until the drone has landed. Fly it back by hand, land, and keep the motors off.",
+                        color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Gap(4.dp)
+                    Text("The lockout clears only when the drone reports it is on the ground with motors off and virtual sticks read back off.",
+                        color = p.secondary, fontSize = 12.sp, modifier = Modifier.testTag("ground-reset"))
+                }
+            }
+            v.auth == Authority.LOCKED -> LocalHold("Hold to clear the lockout · 1 s", listOf("clear", v.reason)) { onClearLock() }
+            v.auth == Authority.DISARMED || v.auth == Authority.CAPTURED -> {
+                if (v.auth == Authority.CAPTURED) Text("Spot saved. Arm again to review the next leg.", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("capture-checkpoint"))
                 if (v.armBlock != null) Text(v.armBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 LocalHold("Hold to arm · 1 s", listOf("arm", v.armBlock == null), enabled = v.armBlock == null) { onArm() }
             }
-            s is State.Armed -> {
-                Text("Pick a test move. Each is a few feet at walking pace.", color = p.secondary, fontSize = 12.sp)
-                Gap(4.dp)
-                TestMoves.all.chunked(4).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEach { m -> Chip(m.label, m.id == chosenMove.id, false, Modifier.weight(1f)) { chosenMove = m } }
-                    }
-                    Gap(6.dp)
+            v.auth == Authority.ARMED -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Axis check", !legMode, false, Modifier.weight(1f)) { legMode = false }
+                    Chip("One leg", legMode, false, Modifier.weight(1f), enabled = v.leg != null) { legMode = true }
                 }
-                if (v.startBlock != null) Text(v.startBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                LocalHold("Hold to start: ${chosenMove.label} · 1 s", listOf("start", chosenMove.id, v.startBlock == null), enabled = v.startBlock == null) { onStart(chosenMove) }
+                Gap(6.dp)
+                if (!legMode || v.leg == null) {
+                    Text("Axis checks are short timed moves to confirm each direction. Demo mode and DJI's simulator only.", color = p.secondary, fontSize = 12.sp)
+                    Gap(4.dp)
+                    TestMoves.all.chunked(4).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { m -> Chip(m.label, m.id == chosenMove.id, false, Modifier.weight(1f)) { chosenMove = m } }
+                        }
+                        Gap(6.dp)
+                    }
+                    if (v.axisBlock != null) Text(v.axisBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    LocalHold("Hold to start: ${chosenMove.label} · 1 s", listOf("start", chosenMove.id, v.axisBlock == null), enabled = v.axisBlock == null) { onStartAxis(chosenMove) }
+                } else {
+                    LegReviewCard(v)
+                    Gap(6.dp)
+                    if (v.legBlock != null) Text(v.legBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    LocalHold("Hold to start leg to spot ${v.leg.number} · 1 s", listOf("leg", v.leg.number, v.legBlock == null), enabled = v.legBlock == null) { onStartLeg() }
+                }
                 Gap(6.dp)
                 SmallButton("Disarm", Modifier.fillMaxWidth(), onDisarm)
             }
         }
         Gap(10.dp)
 
-        // the sticks: what's coming, what's sent, what the pilot is doing
+        // the sticks: what's coming, what was last handed to the drone, what the pilot is doing
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            StickPair("Next move", v.preview?.asSticks() ?: StickPositions.CENTRE, p.caution)
-            StickPair("Sent now", v.live.asSticks(), p.accent)
-            StickPair("Your sticks", v.pilot.sticks, p.text, note = if (v.pilot.sticks == null) "not reported" else null)
+            StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
+            StickPair("LAST SENT", (v.lastSubmitted?.takeIf { v.active } ?: StickCommand.ZERO).asSticks(), p.accent)
+            StickPair("YOUR STICKS", v.pilot.sticks, p.text, note = if (v.pilot.sticks == null) "not reported" else null)
         }
-        Gap(10.dp)
-
-        // the drone's own choice when the signal is lost completely (hidden mid-move, so the countdown, STOP and sticks fit)
+        LastSent(v)
+        Gap(8.dp)
         if (!v.active) {
-        Text("If the signal is lost completely, the drone will:", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Gap(4.dp)
-        val pick = chosenFs ?: v.failSafe
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(FailSafe.HOVER, FailSafe.LAND, FailSafe.RETURN_HOME).forEach { f ->
-                Chip(f.label, f == pick, f == v.failSafe, Modifier.weight(1f)) { chosenFs = f }
-            }
-        }
-        Gap(4.dp)
-        Text(if (v.failSafe == FailSafe.UNKNOWN && chosenFs == null) FailSafe.UNKNOWN.explain else pick.explain, color = p.secondary, fontSize = 12.sp)
-        if (pick == FailSafe.RETURN_HOME) v.returnHeightM?.let { h ->
-            Text("Return height: ${com.dronesurvey.core.Units.ft(h.toDouble())} above takeoff. Trees upslope of takeoff can be taller than that.",
-                color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        val fs = chosenFs
-        if (fs != null && fs != v.failSafe) {
-            Gap(6.dp)
-            LocalHold("Hold to set the drone to: ${fs.label} · 1 s", listOf("fs", fs, v.active), enabled = !v.active) { onSetFailSafe(fs); chosenFs = null; null }
-        }
-        Gap(4.dp)
-        Text("This is DJI's own setting on the drone; DJI Fly shows it too. The app can't run a hover timer after the signal is gone.",
-            color = p.secondary, fontSize = 11.sp)
+            ControlChecks(v)
+            Gap(10.dp)
+            FailSafeBlock(v, chosenFs, { chosenFs = it }) { f -> onSetFailSafe(f); chosenFs = null }
         }
 
         if (demo && demoControls != null) {
@@ -264,58 +342,115 @@ private fun SticksPanelOn(
             Gap(4.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Weak link", demoControls.weak, false, Modifier.weight(1f).testTag("demo-weak")) { demoControls.onWeak(!demoControls.weak) }
-                Chip("Lose link", demoControls.lost, false, Modifier.weight(1f)) { demoControls.onLost(!demoControls.lost) }
+                Chip("Lose link", demoControls.lost, false, Modifier.weight(1f).testTag("demo-lost")) { demoControls.onLost(!demoControls.lost) }
                 Chip("Nudge sticks", false, false, Modifier.weight(1f)) { demoControls.onNudge() }
             }
         }
 
-        if (!v.active) {
+        Gap(10.dp)
+        SmallButton(if (showTrace) "Hide run log" else "Run log (${v.trace.size})", Modifier.fillMaxWidth()) { showTrace = !showTrace }
+        if (showTrace) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.6f)).padding(6.dp).testTag("trace-view")) {
+                v.trace.takeLast(14).forEach { Text(it, color = p.secondary, fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
+            }
+        }
+
+        if (!v.active && v.enabled) {
             Gap(10.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }
     }
 }
 
+/** Frame 07: the one leg, checked before it can be authorised. */
+@Composable
+private fun LegReviewCard(v: AutoSticksView) {
+    val p = LocalPalette.current
+    val leg = v.leg ?: return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(10.dp).testTag("review-leg")) {
+        Text("AUTO / ONE LEG · spot ${leg.number} of ${leg.total}", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("${leg.pass.label} · ${Units.ft(leg.distanceM)} away · ${if (leg.climbM >= 0) "climb" else "descend"} ${Units.ft(kotlin.math.abs(leg.climbM))}",
+            color = p.secondary, fontSize = 12.sp)
+        Text("Turns to face the spot, flies at walking pace, brakes before it, then releases virtual sticks. One leg per authorisation.",
+            color = p.secondary, fontSize = 12.sp)
+        if (leg.problems.isEmpty()) Text("Path stays inside the scan boundary with braking room.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        else leg.problems.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        v.shadow?.let { s ->
+            Gap(4.dp)
+            Text("Shadow (real drone, never sent): ${s.phase.ifBlank { "would hold" }} · ${describe(s.command)}", color = Pending, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun LastSent(v: AutoSticksView) {
+    val p = LocalPalette.current
+    val text = if (v.lastSubmitted == null) "Last sent: nothing yet"
+    else "Last sent: ${describe(v.lastSubmitted)} · ${ago(v.submittedAgoMs)} · answered ${ago(v.answeredAgoMs)}"
+    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center)
+}
+
+/** The drone's own choice when the signal is lost completely: what was asked, and what the drone reads back. */
+@Composable
+private fun FailSafeBlock(v: AutoSticksView, chosen: FailSafe?, onChoose: (FailSafe) -> Unit, onSet: (FailSafe) -> Unit) {
+    val p = LocalPalette.current
+    Text("If the signal is lost completely, the drone will:", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    Gap(4.dp)
+    val pick = chosen ?: v.failSafe
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(FailSafe.HOVER, FailSafe.LAND, FailSafe.RETURN_HOME).forEach { f -> Chip(f.label, f == pick, f == v.failSafe, Modifier.weight(1f)) { onChoose(f) } }
+    }
+    Gap(4.dp)
+    v.failSafeAsked?.let { Text("Asked for ${it.label}; the drone still reads back ${v.failSafe.label}.", color = Pending, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    Text(if (v.failSafe == FailSafe.UNKNOWN && chosen == null) FailSafe.UNKNOWN.explain else pick.explain, color = p.secondary, fontSize = 12.sp)
+    if (pick == FailSafe.RETURN_HOME) v.returnHeightM?.let { h ->
+        Text("Return height: ${Units.ft(h.toDouble())} above takeoff. Trees upslope of takeoff can be taller than that.",
+            color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    if (chosen != null && chosen != v.failSafe) {
+        Gap(6.dp)
+        LocalHold("Hold to set the drone to: ${chosen.label} · 1 s", listOf("fs", chosen)) { onSet(chosen); null }
+    }
+    Gap(4.dp)
+    Text("This is DJI's own setting on the drone; DJI Fly shows it too. The app can't run a timer after the signal is gone.",
+        color = p.secondary, fontSize = 11.sp)
+}
+
 /**
- * Always on top while automation is doing something: the countdown with the preview and live sticks, what it is doing,
- * and a big STOP. After a lockout, a short notice that opens the panel.
+ * Always on top while automation may be in charge: the countdown, NEXT MOVE and LAST SENT, what it's doing, and STOP.
+ * After a lockout, a short notice that opens the panel.
  */
 @Composable
 fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    val s = v.state
-    if (!v.active && s !is State.Locked && !v.escapeHint) return
-    Column(modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.96f))
-        .border(2.dp, if (s is State.Locked || s is State.Holding) p.danger else p.caution, RoundedCornerShape(12.dp))
+    if (!v.stopShown && !v.locked) return
+    val bad = v.locked
+    Column(modifier.widthIn(max = 480.dp).clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.96f))
+        .border(2.dp, if (bad) p.danger else PreviewYellow, RoundedCornerShape(12.dp))
         .padding(10.dp).testTag("sticks-overlay"), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (s is State.Locked) {
+        val (title, note) = statusLine(v)
+        if (!v.stopShown) {
             Row(Modifier.clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(DsIcons.Warn, null, Modifier.size(20.dp), tint = p.danger)
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text("Automated sticks locked", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(s.reason, color = p.secondary, fontSize = 12.sp)
-                    Text(ESCAPE, color = if (v.escapeHint) p.danger else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Automated sticks: $title", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    if (note != null) Text(note, color = p.secondary, fontSize = 12.sp)
                 }
                 Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
             }
         } else {
-        when (s) {
-            is State.Countdown -> Text("Moving in ${v.countdownSec ?: 0} s: ${s.move.label}", color = p.caution, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("sticks-countdown"))
-            is State.Starting -> Text("Starting: ${s.move.label}", color = p.caution, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            is State.Moving -> Text("Moving: ${s.move.label}", color = p.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            is State.Braking -> Text("Stopping", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            is State.Holding -> Text("Weak link: hovering (${v.weakForSec ?: 0} of ${AutoStickGuard.WEAK_LINK_MS / 1000} s)", color = p.danger, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            else -> {}
-        }
-        if (v.escapeHint) Text(ESCAPE, color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Gap(6.dp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            StickPair("Next move", v.preview?.asSticks() ?: StickPositions.CENTRE, p.caution)
-            StickPair("Sent now", v.live.asSticks(), p.accent)
-            Spacer(Modifier.width(4.dp))
-            BigStop(onStop)
-        }
+            Text(title, color = if (v.auth == Authority.UNKNOWN) p.danger else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+            if (v.auth == Authority.UNKNOWN) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Gap(6.dp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
+                StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
+                BigStop(onStop, Modifier.widthIn(min = 122.dp))
+            }
+            LastSent(v)
         }
     }
 }

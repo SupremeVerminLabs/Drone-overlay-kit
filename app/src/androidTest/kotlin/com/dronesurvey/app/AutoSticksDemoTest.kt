@@ -66,7 +66,15 @@ class AutoSticksDemoTest {
         compose.waitForIdle(); Thread.sleep(600)
     }
 
-    @Test fun warningMoveStopAndWeakLinkLockout() {
+    private fun armAndStart(tag: String) {
+        hold("Hold to arm")
+        waitFor("Armed", 5_000, "s_failed_arm_$tag")
+        Thread.sleep(1500)
+        hold("Hold to start")
+        waitFor("Nothing sent yet", 3_000, "s_failed_warn_$tag")
+    }
+
+    @Test fun warningRunStopWeakLockoutAndLandFirst() {
         Thread.sleep(8000)
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
@@ -77,48 +85,56 @@ class AutoSticksDemoTest {
         compose.onNodeWithTag("sticks-panel").assertExists()
         shot("s1_sticks_off")
 
-        // off until the pilot turns it on; then arm (the demo drone stops circling and hovers)
+        // off until the pilot turns it on; arming waits for every control check (virtual sticks read back off, both link directions)
         hold("Hold to turn on")
         waitFor("Hold to arm", 5_000, "s_failed_on")
+        compose.onNodeWithTag("control-checks", useUnmergedTree = true).assertExists()
         Thread.sleep(1500)
         hold("Hold to arm")
         waitFor("Armed", 5_000, "s_failed_arm")
         Thread.sleep(2000)
         shot("s2_armed")
 
-        // start: 5 seconds of warning with the preview, nothing sent yet
+        // an axis check: 5 seconds of warning with the preview, nothing sent; then enable (read back), zero, move, brake, release
         hold("Hold to start")
-        waitFor("Moving in", 3_000, "s_failed_countdown")
-        shot("s3_countdown")
-        // then the move runs, brakes, and it's back to armed
-        waitFor("Done. The drone is hovering", 15_000, "s_failed_done")
+        waitFor("Nothing sent yet", 3_000, "s_failed_countdown")
+        shot("s3_warning")
+        waitFor("Axis check done", 20_000, "s_failed_done")
+        compose.onNodeWithTag("last-submitted", useUnmergedTree = true).assertExists()
         shot("s4_done")
 
-        // STOP during the warning: hover, disarmed, nothing moved
-        hold("Hold to start")
-        waitFor("Moving in", 3_000, "s_failed_countdown2")
+        // STOP during the warning: canceled, nothing submitted, disarmed
+        armAndStart("stop")
         compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        waitFor("Stopped", 3_000, "s_failed_stop")
+        waitFor("No motion submitted", 3_000, "s_failed_stop")
         shot("s5_stopped")
 
-        // weak link mid-warning: hover at once, locked after 5 s, and it takes a clear plus a fresh arm to go again
-        hold("Hold to arm")
-        waitFor("Armed", 5_000, "s_failed_rearm")
-        Thread.sleep(1500)
-        hold("Hold to start")
-        waitFor("Moving in", 3_000, "s_failed_countdown3")
+        // any weak moment locks it at once; clearing takes a fresh read-back and a separate hold, then a fresh arm
+        armAndStart("weak")
         compose.onNodeWithTag("demo-weak", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitForIdle()
-        waitFor("Weak link", 3_000, "s_failed_holding")
-        shot("s6_holding")
-        waitFor("Weak remote link for 5 seconds", 9_000, "s_failed_locked")
-        shot("s7_locked")
+        waitFor("Weak remote link", 3_000, "s_failed_locked")
+        shot("s6_locked")
         compose.onNodeWithTag("demo-weak", useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitForIdle(); Thread.sleep(800)
+        compose.waitForIdle(); Thread.sleep(3500)
         hold("Hold to clear the lockout")
-        waitFor("Lockout cleared", 3_000, "s_failed_clear")
+        waitFor("Lockout cleared", 4_000, "s_failed_clear")
         waitFor("Hold to arm", 3_000, "s_failed_arm_after_clear")
-        shot("s8_cleared")
+        shot("s7_cleared")
+
+        // the link lost completely: land first. The demo drone's own signal-loss setting (return home) brings it down,
+        // and only the drone on the ground with virtual sticks read back off turns that into a lockout that can be cleared
+        armAndStart("lost")
+        compose.onNodeWithTag("demo-lost", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        waitFor("Land first", 4_000, "s_failed_land_first")
+        compose.onNodeWithTag("motion-inhibit", useUnmergedTree = true).assertExists()
+        shot("s8_land_first")
+        Thread.sleep(4_000)
+        compose.onNodeWithTag("demo-lost", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        waitFor("Hold to clear the lockout", 90_000, "s_failed_ground_reset")
+        shot("s9_ground_reset")
     }
 }

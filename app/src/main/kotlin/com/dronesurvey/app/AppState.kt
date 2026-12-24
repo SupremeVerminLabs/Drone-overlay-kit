@@ -62,10 +62,11 @@ class AppState(private val context: Context) {
 
     /** The feature fork's additions (flight logs, call-outs, lidar line of sight, pilot marker). */
     val fork = com.dronesurvey.app.fork.ForkFeatures(context, scope, telemetry, elevation)
-    /** Feature fork: automated sticks (off at every start). */
-    val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry)
     /** Feature fork: guided scan of an area for a 3D model, and the 3D results viewer. Never moves the drone. */
     val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, fork.pilot)
+    /** Feature fork: automated sticks (off at every start; a lockout is kept across restarts). */
+    val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
+        context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE)) { scan.session.value }
 
     init {
         DjiDrone.start(context)
