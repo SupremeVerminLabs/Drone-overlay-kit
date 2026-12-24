@@ -128,14 +128,19 @@ private fun FlyScreenBody(app: AppState) {
     val forkMessage by app.fork.message.collectAsState()
     val speechProblem by app.fork.speechProblem.collectAsState()
     var chosenLog by remember { mutableStateOf<com.dronesurvey.app.fork.LogSummary?>(null) }
+    val upd by app.updater.state.collectAsState()
 
     var mapMain by remember { mutableStateOf(false) }
+    // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
+    var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
     // a new number for every confirm panel opened, so each gets its own HoldGate even when two checks are equal
     var confirmSeq by remember { mutableStateOf(0) }
     var cmd by remember { mutableStateOf<CommandState>(CommandState.Ready) }
     var videoAspect by remember { mutableStateOf(16f / 9f) }
+    // true once the decoder has reported a picture size on this link; until then the screen says "Waiting for video"
+    var videoSeen by remember { mutableStateOf(false) }
     var showAllWarnings by remember { mutableStateOf(false) }
     // the Mini 2 may not report its gimbal angle, so the up/down buttons step from the last angle asked for
     var lastPitch by remember { mutableStateOf(0.0) }
@@ -178,6 +183,7 @@ private fun FlyScreenBody(app: AppState) {
     // back from DJI Fly: say so once the link is back (pack 01 frame 10), and only claim video if this build can show it
     var wasSwitching by remember { mutableStateOf(false) }
     var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(t.connected, handoff != null) { if (!t.connected || handoff != null) videoSeen = false }
     LaunchedEffect(handoff != null, t.connected) {
         if (handoff != null) wasSwitching = true
         else if (wasSwitching && t.connected) { wasSwitching = false; restored = true; delay(6000); restored = false }
@@ -185,7 +191,7 @@ private fun FlyScreenBody(app: AppState) {
 
     val warnings = listOfNotNull(
         handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
-        if (restored) Warning("restored", Severity.INFO, if (source.hasLiveVideo && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
+        if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
     ) + staleWarnings + liveWarnings
@@ -236,12 +242,13 @@ private fun FlyScreenBody(app: AppState) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
-                    coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null)
+                    coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null,
+                    target = target?.second, onPinTapped = { name, pos -> target = name to pos })
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h }, pose, fov, arPins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, grid = forkPrefs.grid && !mapMain)
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, arPins,
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen, grid = forkPrefs.grid && !mapMain)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -257,10 +264,11 @@ private fun FlyScreenBody(app: AppState) {
             val centreBottom = STRIP_H + EDGE + 6.dp
 
             Column(Modifier.fillMaxWidth()) {
-                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly, logging = recording) {
+                // the 48 dp top bar and 54 dp numbers strip are fixed heights, so very large phone font sizes are capped there
+                CappedFont { StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly, logging = recording) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
-                }
+                } }
                 if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
             }
 
@@ -314,12 +322,17 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- numbers along the bottom ----
-            TelemetryStrip(t, groundEst = if (forkPrefs.aboveGround) (terrain.aboveGroundM?.let { "≈" + Units.ft(it) } ?: if (t.connected && t.flying) "Unknown" else "—") else null,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                CappedFont {
+                    TelemetryStrip(t, groundEst = if (forkPrefs.aboveGround) (terrain.aboveGroundM?.let { "≈" + Units.ft(it) } ?: if (t.connected && t.flying) "Unknown" else "—") else null,
+                        modifier = Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+                }
+            }
 
             // feature fork (Astra pack 03 E, C): line-of-sight badge and photo-coverage badge at the top of the view, between the rails
+            // (below the target chip when a pin is picked)
             if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
-                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp).clipToBounds(),
+                Row(Modifier.fillMaxWidth().padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 9.dp + (if (target != null) 44.dp else 0.dp)).clipToBounds(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
                     if (forkPrefs.coverage && mapMain && coverage.isNotEmpty()) com.dronesurvey.app.fork.CoverageBadge(coverage.size)
@@ -333,9 +346,25 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
+            val tg = target
+            if (tg != null && confirm == null && sheet == Sheet.NONE) {
+                val pos = t.position
+                Row(Modifier.align(Alignment.TopCenter).padding(top = railTop).height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
+                    .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.semantics { contentDescription = "Target ${tg.first}, tap to clear" }
+                    .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val yaw = t.aircraftYawDeg
+                    if (pos != null && yaw != null) Icon(DsIcons.Drone, null, Modifier.size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, tg.second) - yaw).toFloat()), tint = p.accent)
+                    Text(tg.first.take(24), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(if (pos != null) Units.distance(Geo.distanceM(pos, tg.second)) + " · " + "%03.0f°".format(Geo.norm360(Geo.bearingDeg(pos, tg.second))) else "no drone position",
+                        color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Icon(DsIcons.Close, null, Modifier.size(16.dp), tint = p.secondary)
+                }
+            }
+
             // demo label in the picture (pack 01 frame 8)
             if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -387,7 +416,17 @@ private fun FlyScreenBody(app: AppState) {
                         onMarkCentre = { footprint?.center?.let { c -> app.kml.addSpot(c, "camera centre on the ground" + if (settings.demo) " (demo)" else "") } },
                         onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
-                    Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
+                    Sheet.ABOUT -> AboutPanel(panel, status, onClose = { sheet = Sheet.NONE }, update = upd, flying = t.flying || real.flying, onUpdate = {
+                        val u = app.updater
+                        when (val st = upd) {
+                            is com.dronesurvey.app.update.Updater.State.Available -> scope.launch { u.download(st) }
+                            is com.dronesurvey.app.update.Updater.State.Ready ->
+                                if (!u.canInstall()) { toast("Allow DroneSurvey to install updates, then tap Install again."); u.openInstallPermission() }
+                                else runCatching { u.install(st) }.onFailure { toast("Couldn't open the installer: ${it.message}") }
+                            is com.dronesurvey.app.update.Updater.State.Checking, is com.dronesurvey.app.update.Updater.State.Downloading -> {}
+                            else -> scope.launch { u.check() }
+                        }
+                    }, onSwitchChannel = { scope.launch { app.updater.check(app.updater.channel.other) } })
                     Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, onChange = { n -> app.fork.prefs.update { n } },
                         onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE })
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
@@ -430,7 +469,7 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean, grid: Boolean = false,
+    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: Boolean = false,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -439,7 +478,7 @@ private fun VideoArea(
                 ArOverlay(Modifier.fillMaxSize(), pose, fov, emptyList(), arRange, drawSyntheticView = true)
                 // pack 03 H: the grid sits under the pins and warnings
                 if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
-                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -447,8 +486,12 @@ private fun VideoArea(
             }
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
+                // linked, but no picture decoded yet: say so instead of a plain black screen
+                if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
+                    Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
+                }
                 if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
-                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -563,10 +606,11 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier, groundEst: String? 
         }
         HomeCell(t, vs)
         StripDivider()
-        Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—", vs)
+        val fresh = on && t.stateFresh
+        Cell("Speed", if (fresh) Units.mph(t.horizontalSpeedMs) else "—", vs)
         StripDivider()
         // round tiny values to zero so it never shows "-0.0"
-        Cell("Climb", if (on) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—", vs)
+        Cell("Climb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—", vs)
         StripDivider()
         Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—", vs)
     }
@@ -609,4 +653,11 @@ private fun Shutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClic
         if (recording) Box(Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(c))
         else Box(Modifier.size(46.dp).clip(CircleShape).background(c))
     }
+}
+
+/** Caps the phone's font scale at [max] for fixed-height bars, so large font settings can't cut their numbers off. */
+@Composable
+private fun CappedFont(max: Float = 1.15f, content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, max)), content = content)
 }
