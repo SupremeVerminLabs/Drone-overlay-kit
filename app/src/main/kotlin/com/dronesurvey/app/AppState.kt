@@ -33,6 +33,8 @@ class AppState(private val context: Context) {
     val settings = SettingsStore(context)
     val offlineHeights = com.dronesurvey.app.data.OfflineHeights(context)
     val elevation = Elevation(context, offlineHeights)
+    /** The phone's own GPS, shown on the map and used for pins when no drone is linked. */
+    val phoneGps = com.dronesurvey.app.data.PhoneGps(context)
     val kml = KmlLibrary(context, elevation)
     val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)
@@ -95,10 +97,10 @@ class AppState(private val context: Context) {
     fun clearTrack() { _track.value = emptyList() }
 
     @SuppressLint("MissingPermission")
-    fun phoneLocation(): LatLon? = runCatching {
+    fun phoneLocation(): LatLon? = (phoneGps.fix.value?.position ?: runCatching {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }?.let { LatLon(it.latitude, it.longitude) }
-    }.getOrNull()?.takeIf { it.valid }.also { DjiDrone.fallbackLocation = it ?: DjiDrone.fallbackLocation }
+    }.getOrNull()?.takeIf { it.valid }).also { DjiDrone.fallbackLocation = it ?: DjiDrone.fallbackLocation }
 
     companion object {
         /** Georgetown, California: where demo mode circles if the phone's location isn't known. */

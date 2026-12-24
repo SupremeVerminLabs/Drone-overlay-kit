@@ -20,7 +20,7 @@ import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.app.ui.FlyScreen
 
 class MainActivity : ComponentActivity() {
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.phoneLocation() }
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { app.phoneLocation(); app.phoneGps.start() }
 
     private val app: AppState get() = holder ?: AppState(applicationContext).also { holder = it }
 
@@ -41,10 +41,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.source.value.back()
+        app.phoneGps.start()
     }
 
     override fun onStop() {
         super.onStop()
+        // the phone's GPS is only needed while the app is on screen; onStart turns it back on
+        if (!isChangingConfigurations) app.phoneGps.stop()
         // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly
         val own = ownScreenOpen; ownScreenOpen = false
         // nor is the screen turning off (power button, timeout) while the drone is on the bench or in the air
