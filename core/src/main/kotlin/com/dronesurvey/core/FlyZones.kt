@@ -92,6 +92,8 @@ data class ZoneNotice(
     /** Seconds until the drone acts by itself (for example lands in a no-fly zone), when DJI gives a countdown. */
     val countdownSec: Int? = null,
     val zoneIds: List<Int> = emptyList(),
+    /** When it last came in (ms, any clock); not part of [key]. DJI repeats a message while it still applies. */
+    val receivedMs: Long = 0,
 ) {
     val key: String get() = "$kind/$event/${zoneIds.sorted().joinToString(",")}/${heightLimitM ?: ""}"
 }
@@ -135,6 +137,15 @@ object FlyZones {
     const val RELOAD_DISTANCE_M = 5_000.0
     /** And at least this often while connected, so new temporary restrictions show. */
     const val RELOAD_EVERY_MS = 10 * 60_000L
+
+    /** A message DJI has stopped repeating for this long no longer stands: serious ones repeat every second or two. */
+    fun noticeLifetimeMs(kind: NoticeKind): Long = when (kind) { NoticeKind.SERIOUS -> 15_000L; else -> 60_000L }
+
+    /** Adds or refreshes [n] (same [ZoneNotice.key]) and drops messages DJI has stopped sending. Newest first. */
+    fun merge(list: List<ZoneNotice>, n: ZoneNotice?, nowMs: Long): List<ZoneNotice> {
+        val kept = list.filter { nowMs - it.receivedMs <= noticeLifetimeMs(it.kind) && (n == null || it.key != n.key) }
+        return if (n == null) kept else listOf(n.copy(receivedMs = nowMs)) + kept.take(9)
+    }
 
     fun needsReload(v: FlyZoneView, at: LatLon?, nowMs: Long): Boolean {
         if (!v.supported || v.loading || at == null || !at.valid) return false
