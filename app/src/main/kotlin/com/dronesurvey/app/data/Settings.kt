@@ -31,6 +31,8 @@ data class AppSettings(
     val freeRemoteOnLeave: Boolean = true,
     /** Black panels and white text for flying in full sun (Astra pack 01 brightSun colours). */
     val brightSun: Boolean = false,
+    /** Framing lines over the video: NONE, THIRDS, THIRDS_DIAG or CENTER (drawn by the app, not the drone). */
+    val cameraGrid: String = "NONE",
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -59,11 +61,15 @@ class SettingsStore(context: Context) {
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
+            cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
         )
     }.getOrDefault(AppSettings())
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun)
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
 }
+
+/** The framing grids the camera settings panel offers, with their labels. */
+val GRIDS = linkedMapOf("NONE" to "Off", "THIRDS" to "Thirds", "THIRDS_DIAG" to "Thirds + diagonals", "CENTER" to "Centre")

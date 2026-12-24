@@ -1,0 +1,96 @@
+package com.dronesurvey.app
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.drone.DemoDrone
+import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.CameraBook
+import com.dronesurvey.core.CameraState
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The camera settings panel in demo mode on the CI emulator: opens from the camera summary under the shutter, every tab
+ * draws, a change reaches the demo camera, dependent settings follow (slow motion moves the frame rate, ISO waits for Manual),
+ * the Mini 2 preview greys what the Mini 2 lacks, and the histogram and readout draw over the video. Screenshots are saved as
+ * ds_camera_*.png. Evidence for the screen and the settings rules, NOT for what a real drone's camera accepts.
+ */
+@RunWith(AndroidJUnit4::class)
+class CameraSettingsAppTest : DemoAppTestBase() {
+    private fun cam(): CameraState = (Ds.appOrNull()?.source?.value as DemoDrone).camera.value
+    private fun tag(t: String) = compose.onNodeWithTag(t, useUnmergedTree = false)
+    // scroll into view first when the node is inside the panel's scrolling list or a row of choices (the rail button isn't)
+    // the panel is short on a phone held sideways: scroll the choice into view, then run its click action (a touch at the
+    // centre of a node still half under the panel's edge could land on the numbers strip instead)
+    private fun tap(t: String) {
+        val n = tag(t); runCatching { n.performScrollTo() }
+        n.performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle()
+    }
+    private fun waitFor(what: String, ok: () -> Boolean) {
+        runCatching { compose.waitUntil(5_000) { ok() } }
+        check(ok()) { "camera settings: $what" }
+    }
+
+    @Test fun camera_settings_panel() {
+        launch()
+        tap("camera-settings")
+        waitFor("panel opens from the summary under the shutter") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
+        Ds.shot("camera_1_photo")
+
+        // photo: Timed shot makes the interval choosable
+        tap("camopt-PHOTO_MODE-PHOTO_INTERVAL")
+        waitFor("photo mode reaches the demo camera") { cam()[CamKey.PHOTO_MODE] == "PHOTO_INTERVAL" }
+        tap("camopt-INTERVAL_SEC-10")
+        waitFor("interval set") { cam()[CamKey.INTERVAL_SEC] == "10" }
+
+        // video: slow motion moves the frame rate to one slow motion has
+        tap("camtab-VIDEO")
+        tap("camopt-VIDEO_MODE-SLOW_MOTION")
+        waitFor("slow motion moves the frame rate to 1080p 120") { cam()[CamKey.RES_FPS] == "RESOLUTION_1920x1080|FRAME_RATE_120_FPS" }
+        Ds.shot("camera_2_video")
+        tap("camopt-VIDEO_MODE-VIDEO_NORMAL")
+        tap("camopt-RES_FPS-RESOLUTION_3840x2160|FRAME_RATE_59_DOT_940_FPS")
+        waitFor("4K 60 set") { cam()[CamKey.RES_FPS] == "RESOLUTION_3840x2160|FRAME_RATE_59_DOT_940_FPS" }
+
+        // exposure: ISO waits for Manual; tapping it in Auto changes nothing
+        tap("camtab-EXPOSURE")
+        tap("camopt-ISO-ISO_800")
+        waitFor("ISO stays put while exposure is Auto") { cam()[CamKey.ISO] == "ISO_100" }
+        tap("camopt-EXPOSURE_MODE-MANUAL")
+        tap("camopt-ISO-ISO_800")
+        tap("camopt-SHUTTER-SHUTTER_SPEED_1_1000")
+        waitFor("manual ISO and shutter set") { cam()[CamKey.ISO] == "ISO_800" && cam()[CamKey.SHUTTER] == "SHUTTER_SPEED_1_1000" }
+        check(CameraBook.readout(cam()).startsWith("ISO 800 · 1/1000")) { "readout shows manual exposure, got ${CameraBook.readout(cam())}" }
+        tap("camopt-WB-CUSTOM")
+        tap("camopt-WB_KELVIN-6500")
+        waitFor("custom white balance 6500 K") { cam()[CamKey.WB] == "CUSTOM" && cam()[CamKey.WB_KELVIN] == "6500" }
+        Ds.shot("camera_3_exposure")
+
+        // more: histogram on
+        tap("camtab-MORE")
+        compose.runOnUiThread { (Ds.appOrNull()!!.source.value as DemoDrone).setCameraSetting(CamKey.HISTOGRAM, CamKey.ON) {} }
+        Ds.shot("camera_4_more")
+
+        // the Mini 2 preview greys what the Mini 2 lacks instead of hiding it
+        tap("campreview-mini2")
+        waitFor("Mini 2 preview") { cam().model == com.dronesurvey.core.DroneModel.MINI_2 }
+        tap("camtab-PHOTO")
+        tag("camopt-PHOTO_MODE-PHOTO_BURST").assertExists()
+        check(CameraBook.options(cam(), CamKey.PHOTO_MODE).first { it.id == "PHOTO_BURST" }.unavailable != null) { "Burst greyed on the Mini 2" }
+        tap("camopt-PHOTO_MODE-PHOTO_BURST")
+        waitFor("a greyed choice isn't applied") { cam()[CamKey.PHOTO_MODE] != "PHOTO_BURST" }
+        Ds.shot("camera_5_mini2")
+        compose.runOnUiThread { (Ds.appOrNull()!!.source.value as DemoDrone).setCameraSetting(CamKey.HISTOGRAM, CamKey.ON) {} }
+
+        // close: the readout and histogram draw over the video
+        tap("camera-settings")
+        waitFor("histogram over the video") { runCatching { tag("histogram").assertExists() }.isSuccess }
+        waitFor("exposure readout over the video") { runCatching { tag("camera-readout").assertExists() }.isSuccess }
+        Ds.shot("camera_6_overlay")
+        assertNoProblems("camera_settings_panel")
+    }
+}

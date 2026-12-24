@@ -28,6 +28,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Use the whole screen in landscape, under a punch-hole camera too, like DJI Fly. The fly screen pads its controls by
+        // the display-cutout insets, so nothing important sits under the hole; only the map or video runs behind it. Without
+        // this, Android shrinks the window by the cutout's width in landscape (and does so unpredictably on the emulator).
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -42,6 +49,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         app.sticks.appBack()
         app.source.value.back()
+        DjiDrone.setOnScreen(true)
         app.phoneGps.start()
     }
 
@@ -49,6 +57,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // feature fork: automated sticks never run while the app isn't on screen (stops and locks on the next tick)
         if (!isChangingConfigurations) app.sticks.appLeft()
+        // off screen the app never asks for the remote, so it can't take it from DJI Fly
+        DjiDrone.setOnScreen(false)
         // the phone's GPS is only needed while the app is on screen; onStart turns it back on
         if (!isChangingConfigurations) app.phoneGps.stop()
         // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly

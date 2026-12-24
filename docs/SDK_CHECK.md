@@ -197,3 +197,23 @@ and says nothing about Mini 2. Comment only.
   the DJI path, because the emulator is x86_64.
 
 All of these need the bench checks in docs/FLIGHT_TESTS.md, props off, before the first flight.
+
+## Camera settings (added 24 Dec 2026, DjiCamera.kt)
+
+Every call below exists in `dji-sdk-provided-4.18.jar` with the signature used (checked with `javap`). Defaults and what
+each drone accepts are not in the stub; the per-drone lists come from DJI's Mini 2 and Mavic Air 2 spec sheets, and a linked
+drone's own answers win (getX values, Camera.getCapabilities() ranges, and "not supported" errors).
+
+- Read and write: `get/setFlatMode`, `PhotoFileFormat`, `PhotoAspectRatio`, `PhotoBurstCount`, `PhotoAEBCount`,
+  `PhotoTimeIntervalSettings(captureCount, seconds)`, `VideoResolutionAndFrameRate(ResolutionAndFrameRate)`, `Color`,
+  `VideoFileCompressionStandard`, `VideoFileFormat`, `ExposureMode`, `ISO`, `ShutterSpeed`, `ExposureCompensation`,
+  `WhiteBalance(preset[, colorTemperature])`, `MeteringMode`, `AELock`, `StorageLocation`, `HistogramEnabled`,
+  `AntiFlickerFrequency`, `VideoStandard`.
+- Push data: `setExposureSettingsCallback`, `setStorageStateCallBack`, `setHistogramCallback(short[])`, and the existing
+  `SystemState` callback (flat mode, `isShootingIntervalPhoto`).
+- `stopShootPhoto` ends a Timed shot series.
+
+Unconfirmed until a drone answers: the custom white balance unit (the app sends Kelvin, 2000 to 10000); the interval capture
+count 255 meaning "until stopped" (DJI's convention on older drones); whether the Mini 2 and Air 2 answer `getCapabilities()`
+ranges, metering, anti-flicker and video standard. Left out on purpose: Panorama and Hyperlapse flat modes (the drone moves by
+itself), `formatSDCard` / `formatStorage` (deletes footage).

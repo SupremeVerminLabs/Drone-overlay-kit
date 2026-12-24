@@ -66,6 +66,7 @@ import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
+import com.dronesurvey.core.CameraBook
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
@@ -83,7 +84,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -127,6 +128,7 @@ private fun FlyScreenBody(app: AppState) {
     val pins by app.kml.pins.collectAsState()
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
+    val remoteBusy by source.remoteBusy.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     // feature fork
     val forkPrefs by app.fork.prefs.prefs.collectAsState()
@@ -164,6 +166,8 @@ private fun FlyScreenBody(app: AppState) {
     val modelsMessage by app.scan.models.message.collectAsState()
     val upd by app.updater.state.collectAsState()
     val sticksView by app.sticks.view.collectAsState()
+    val cam by source.camera.collectAsState()
+    val histogram by source.histogram.collectAsState()
     val phoneFix by app.phoneGps.fix.collectAsState()
     val zv by app.flyZones.collectAsState()
     val ackedZones by app.acknowledgedZoneNotices.collectAsState()
@@ -301,7 +305,9 @@ private fun FlyScreenBody(app: AppState) {
     }
 
     val warnings = listOfNotNull(
-        handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
+        // the remote is plugged in but DJI Fly still has it: one warning with a Close DJI Fly button replaces the slow-switch one
+        if (remoteBusy && !t.connected) Warning(REMOTE_BUSY, Severity.CAUTION, "DJI Fly still has the remote. Tap Close DJI Fly, then Force stop; this app connects by itself. The drone keeps flying on the sticks.")
+        else handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
         if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
@@ -322,6 +328,15 @@ private fun FlyScreenBody(app: AppState) {
     val checklistNow = forkPrefs.checklist && forkPrefs.checklistDay != app.fork.today() && !settings.demo && settings.safetyAcknowledged &&
         t.connected && t.stateFresh && !t.flying && handoff == null
     LaunchedEffect(checklistNow, sheet, confirm) { if (checklistNow && sheet == Sheet.NONE && confirm == null) { checkTicks = emptySet(); sheet = Sheet.CHECKLIST } }
+
+    // DJI Fly's app info page, where Force stop is. Android only lets the pilot stop another app, so this is one tap away
+    fun closeDjiFly() {
+        runCatching {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$DJI_FLY_PACKAGE"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { toast("Couldn't open DJI Fly's app info: ${it.message}") }
+    }
+    val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w -> if (w.key == REMOTE_BUSY) "Close DJI Fly" to ::closeDjiFly else null }
 
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; app.scan.assumedPitchDeg = d; source.setGimbalPitch(d, toast) }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
@@ -387,7 +402,8 @@ private fun FlyScreenBody(app: AppState) {
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, arPins,
-                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen, grid = forkPrefs.grid && !mapMain)
+                    settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
+                    grid = settings.cameraGrid, forkGrid = forkPrefs.grid && !mapMain)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -408,7 +424,7 @@ private fun FlyScreenBody(app: AppState) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
                 } }
-                if (banner != null) Banner(banner, sorted.size, showAllWarnings) { showAllWarnings = !showAllWarnings }
+                if (banner != null) Banner(banner, sorted.size, showAllWarnings, warningAction(banner)) { showAllWarnings = !showAllWarnings }
             }
 
             // ---- flight buttons (left rail) ----
@@ -444,13 +460,23 @@ private fun FlyScreenBody(app: AppState) {
                         description = if (photo) "Photo mode, tap for video" else "Video mode, tap for photo") {
                         source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                     }
-                    Shutter(photo, t.recording, on) {
-                        if (photo) source.shootPhoto { e -> if (e != null) toast(e) else { app.fork.photoTaken(app.telemetry.value, footprint); app.scan.photoTaken(app.telemetry.value, lastPitch); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
-                        else source.setRecording(!t.recording, toast)
+                    Shutter(photo, t.recording || (photo && t.shootingTimed), on) {
+                        when {
+                            // a Timed shot series runs until the shutter is pressed again
+                            photo && t.shootingTimed -> source.stopShootPhoto(toast)
+                            photo -> source.shootPhoto { e -> if (e != null) toast(e) else { app.fork.photoTaken(app.telemetry.value, footprint); app.scan.photoTaken(app.telemetry.value, lastPitch); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } } }
+                            else -> source.setRecording(!t.recording, toast)
+                        }
                     }
-                    Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f)),
+                    // what the camera is set to ("4K 30", "Single"); a tap opens the camera settings, as in DJI Fly
+                    Box(Modifier.width(60.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f))
+                        .border(1.dp, if (sheet == Sheet.CAMERA) p.accent else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable { if (confirm == null) sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA }
+                        .testTag("camera-settings").semantics { contentDescription = "Camera settings" },
                         contentAlignment = Alignment.Center) {
-                        Text(when { t.recording -> Units.clock(t.recordingSec); photo -> "PHOTO"; else -> "REC" }, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        val summary = CameraBook.summary(cam, t.cameraMode)
+                        Text(when { t.recording -> Units.clock(t.recordingSec); t.shootingTimed -> "TIMED"; summary.isNotEmpty() -> summary; photo -> "PHOTO"; else -> "VIDEO" },
+                            color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Column(Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f)).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -573,6 +599,16 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----
+            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+                Text(CameraBook.readout(cam), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
+                histogram?.let { h ->
+                    HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END + 130.dp, top = railTop).size(110.dp, 54.dp).testTag("histogram"))
+                }
+            }
+
             // ---- the middle: the open panel, between the rails and above the numbers ----
             // A confirm panel may grow down over the numbers strip when its text needs the room (large font sizes, U03); at
             // normal sizes it ends above the strip like the other panels, because it only takes the height its content needs.
@@ -602,7 +638,7 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
                 }
-                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
+                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH), warningAction) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -771,6 +807,11 @@ private fun FlyScreenBody(app: AppState) {
                         onDelete = { app.scan.models.delete(it.id) }, onClose = { app.scan.models.clearMessage(); sheet = Sheet.TOOLS },
                         flying = t.flying || real.flying,
                         onBackToFlight = { app.scan.models.clearMessage(); sheet = Sheet.NONE })
+                    Sheet.CAMERA -> CameraPanel(panel, cam, t.recording, settings.demo, settings.cameraGrid,
+                        onSet = { k, v -> source.setCameraSetting(k, v) { e -> if (e != null) toast("${k.label}: $e") } },
+                        onGrid = { g -> app.settings.update { it.copy(cameraGrid = g) } },
+                        onPreview = { m -> (source as? com.dronesurvey.app.drone.DemoDrone)?.previewModel(m) },
+                        onRefresh = { source.refreshCamera() }, onInfo = { toast(it) }, onClose = { sheet = Sheet.NONE })
                     Sheet.NONE, Sheet.OFFLINE -> {}
                 }
             }
@@ -828,15 +869,18 @@ private fun PreviewTap(tag: String, description: String, onClick: () -> Unit) {
 private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
-    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: Boolean = false,
+    switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: String = "NONE",
+    /** Feature fork (pack 03 H): the framing grid. */
+    forkGrid: Boolean = false,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 ArOverlay(Modifier.fillMaxSize(), pose, fov, emptyList(), arRange, drawSyntheticView = true)
-                // pack 03 H: the grid sits under the pins and warnings
-                if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
+                // the camera grid (main) and the fork's framing grid (pack 03 H) sit under the pins and warnings
+                if (!small) GridOverlay(grid, Modifier.fillMaxSize())
+                if (forkGrid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
                 if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
@@ -849,7 +893,8 @@ private fun VideoArea(
                 if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
                 }
-                if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
+                if (!small && videoSeen) GridOverlay(grid, Modifier.fillMaxSize())
+                if (forkGrid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
                 if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -911,10 +956,12 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
 
 /** DJI Fly's Android package name. */
 const val DJI_FLY_PACKAGE = "dji.go.v5"
+/** Key of the warning shown while DJI Fly still holds the remote. */
+const val REMOTE_BUSY = "remotebusy"
 
 /** The top warning (pack 01 frame 11): icon, level, the text, and "+N more" / "Less". */
 @Composable
-private fun Banner(w: Warning, count: Int, expanded: Boolean, onToggle: () -> Unit) {
+private fun Banner(w: Warning, count: Int, expanded: Boolean, action: Pair<String, () -> Unit>?, onToggle: () -> Unit) {
     val p = LocalPalette.current
     val bg = severityColor(p, w.severity)
     val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
@@ -923,13 +970,23 @@ private fun Banner(w: Warning, count: Int, expanded: Boolean, onToggle: () -> Un
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
         Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (action != null) WarningAction(action, fg)
         if (count > 1) Text(if (expanded) "Less" else "+${count - 1} more", color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** A warning's one button, such as Close DJI Fly: an outlined label, at least 48 dp tall to tap with a glove. */
+@Composable
+private fun WarningAction(action: Pair<String, () -> Unit>, fg: Color) {
+    Box(Modifier.heightIn(min = 48.dp).clickable(onClick = action.second), contentAlignment = Alignment.Center) {
+        Text(action.first, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.border(1.5.dp, fg, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }
 
 /** Every current warning, over the middle, when the banner's "+N more" is tapped. */
 @Composable
-private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> Unit) {
+private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?, onClose: () -> Unit) {
     val p = LocalPalette.current
     CenterPanel("Warnings (${all.size})", onClose, modifier) {
         for (w in all) {
@@ -938,6 +995,7 @@ private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> U
                 Column {
                     Caption(w.severity.name)
                     Text(w.text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    actionFor(w)?.let { Box(Modifier.padding(top = 6.dp)) { WarningAction(it, p.text) } }
                 }
             }
         }
