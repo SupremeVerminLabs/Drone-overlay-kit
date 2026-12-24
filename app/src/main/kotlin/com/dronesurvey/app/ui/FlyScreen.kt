@@ -296,8 +296,11 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- the middle: the open panel, between the rails and above the numbers ----
-            val centre = Modifier.padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 1.dp, bottom = centreBottom)
-            Box(centre.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            // A confirm panel may grow down over the numbers strip when its text needs the room (large font sizes, U03); at
+            // normal sizes it ends above the strip like the other panels, because it only takes the height its content needs.
+            val centre = Modifier.padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop - 1.dp,
+                bottom = if (confirm != null) EDGE else centreBottom)
+            Box(centre.fillMaxSize().zIndex(if (confirm != null) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                 val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
                 if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH)) { showAllWarnings = false }
                 else if (confirm != null) {
