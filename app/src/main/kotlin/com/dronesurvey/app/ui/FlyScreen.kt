@@ -135,6 +135,7 @@ private fun FlyScreenBody(app: AppState) {
 
     val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
+    val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
 
     val model = if (t.model == DroneModel.OTHER) DroneModel.MINI_2 else t.model
     val fov = CameraFov.of(model, t.cameraMode)
@@ -344,7 +345,12 @@ private fun FlyScreenBody(app: AppState) {
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
-                        onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE })
+                        onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
+                        spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
+                        canMarkDrone = t.connected && t.position != null, canMarkCentre = t.connected && footprint?.center != null,
+                        onMarkDrone = { t.position?.let { pos -> app.kml.addSpot(pos, "drone position" + (t.heightM?.let { h -> ", " + Units.ft(h) + " up" } ?: "") + if (settings.demo) " (demo)" else "") } },
+                        onMarkCentre = { footprint?.center?.let { c -> app.kml.addSpot(c, "camera centre on the ground" + if (settings.demo) " (demo)" else "") } },
+                        onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
                     Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
                     Sheet.NONE -> {}
