@@ -10,6 +10,8 @@ import com.dronesurvey.core.Kml
 import com.dronesurvey.core.KmlDocument
 import com.dronesurvey.core.KmlException
 import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.Spot
+import com.dronesurvey.core.Spots
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +100,43 @@ class KmlLibrary(context: Context, private val elevation: Elevation) {
     }
 
     fun clearMessage() { _message.value = null }
+
+    /** The "My spots" file: its id is fixed, so new spots are added to the same file and it shows once in the list. */
+    private val spotsId = "myspots"
+
+    /** Spots marked so far, oldest first. */
+    fun spots(): List<Spot> = _files.value.firstOrNull { it.id == spotsId }?.let { Spots.fromDocument(it.doc) } ?: emptyList()
+
+    /** Adds a spot to "My spots" (made on first use), shown on the map and as an AR pin like any KML pin. */
+    fun addSpot(position: LatLon, what: String) = scope.launch {
+        try {
+            val list = spots()
+            val spot = Spot(Spots.nextName(list), position, what)
+            val bytes = Spots.toKml(list + spot).toByteArray()
+            val doc = Kml.parseAny(bytes)
+            withContext(Dispatchers.IO) { File(dir, "$spotsId.bin").writeBytes(bytes) }
+            val existing = _files.value.any { it.id == spotsId }
+            _files.value = if (existing) _files.value.map { if (it.id == spotsId) it.copy(doc = doc, visible = true) else it }
+                else _files.value + KmlFile(spotsId, Spots.FILE_NAME, true, doc)
+            saveIndex(); rebuildPins(); fetchHeights()
+            _message.value = "Saved ${spot.name}: $what."
+        } catch (e: Exception) {
+            _message.value = "Couldn't save the spot: ${e.message}"
+        }
+    }
+
+    /** Writes "My spots" as a .kml file to where the person picked (Files, Drive, ...). */
+    fun exportSpots(uri: Uri) = scope.launch {
+        try {
+            val bytes = File(dir, "$spotsId.bin").takeIf { it.exists() }?.readBytes() ?: throw KmlException("No spots saved yet.")
+            withContext(Dispatchers.IO) { resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: throw KmlException("Couldn't open that place to save.") }
+            _message.value = "Saved My spots (${spots().size}) as a KML file."
+        } catch (e: KmlException) {
+            _message.value = e.message
+        } catch (e: Exception) {
+            _message.value = "Couldn't save the file: ${e.message}"
+        }
+    }
 
     /** Called as the drone's home point becomes known: pins are measured from that ground. */
     fun setReference(home: LatLon?, aircraft: LatLon?) {
