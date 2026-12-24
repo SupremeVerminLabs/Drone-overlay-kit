@@ -141,7 +141,12 @@ Later frames built (Dec 24):
   may be below the ridge. Terrain estimate only."). It can't predict the real return path; nothing is sent. Unknown when
   the drone doesn't report its return height or lidar has no heights there.
 
-Not yet: the other later frames (L, M, O to Q), the bright-sun map colours for coverage, and "partial log" marking after
+- Q: Tools › Repeater estimates: hover time stays Unknown (no tested model for a payload), radio horizon from the drone's
+  height above the ground (flat-earth geometry, never a promised range), the payload in grams as the pilot enters it, and
+  bare-earth line of sight from the drone to up to three chosen KML or My spots points (antenna 2 m up). Nothing is sent to
+  the drone or the radio.
+
+Not yet: the other later frames (L, M, O, P), the bright-sun map colours for coverage, and "partial log" marking after
 a failed write.
 
 ## In-app updates in the fork

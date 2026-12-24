@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -129,6 +129,9 @@ private fun FlyScreenBody(app: AppState) {
     // feature fork
     val forkPrefs by app.fork.prefs.prefs.collectAsState()
     val returnCheck by app.fork.returnCheck.collectAsState()
+    // feature fork (pack 03 Q): repeater estimates, sites the pilot picked and their bare-earth links
+    var repChosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var repLinks by remember { mutableStateOf<Map<String, com.dronesurvey.app.fork.ForkFeatures.SiteLink>>(emptyMap()) }
     val terrain by app.fork.terrain.collectAsState()
     val pilot by app.fork.pilot.collectAsState()
     val coverage by app.fork.coverage.collectAsState()
@@ -224,6 +227,19 @@ private fun FlyScreenBody(app: AppState) {
     val sunMap = if (forkPrefs.sun && sunSite != null) com.dronesurvey.core.Sun.position(sunMinute * 60_000, sunSite.second).let {
         com.dronesurvey.app.fork.SunMapData(sunSite.second, it.azimuthDeg, com.dronesurvey.app.fork.sunLabel(it.azimuthDeg, it.elevationDeg), it.elevationDeg > com.dronesurvey.core.Sun.HORIZON_DEG)
     } else null
+    val repCandidates = remember(kmlFiles, sheet == Sheet.REPEATER) {
+        val pts = kmlFiles.filter { it.visible }.flatMap { f -> f.doc.placemarks.flatMap { pm ->
+            pm.geometries.filterIsInstance<com.dronesurvey.core.KmlGeometry.Point>().map { pm.name to it.coord.latLon } } }
+        com.dronesurvey.core.Repeater.nearestSites(pts, t.position ?: t.home)
+    }
+    LaunchedEffect(sheet == Sheet.REPEATER, repChosen) {
+        if (sheet != Sheet.REPEATER) return@LaunchedEffect
+        while (true) {
+            val sites = repCandidates.filter { it.first in repChosen }
+            repLinks = if (sites.isEmpty()) emptyMap() else app.fork.siteLinks(sites).associateBy { it.name }
+            kotlinx.coroutines.delay(10_000)
+        }
+    }
     // feature fork (pack 03 S): a saved flight being played back; closes itself the moment a live flight starts
     var replay by remember { mutableStateOf<com.dronesurvey.core.ReplayTrack?>(null) }
     var replayPos by remember { mutableStateOf(0L) }
@@ -295,6 +311,7 @@ private fun FlyScreenBody(app: AppState) {
             sheet == Sheet.CHECKLIST -> { app.fork.finishChecklist(false); sheet = Sheet.NONE }
             sheet == Sheet.MARK -> sheet = Sheet.TOOLS
             sheet == Sheet.RETURN -> sheet = Sheet.NONE
+            sheet == Sheet.REPEATER -> sheet = Sheet.TOOLS
             measuring && sheet == Sheet.NONE -> measuring = false
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
             sheet == Sheet.VOICE || sheet == Sheet.LOGS || sheet == Sheet.STICKS -> sheet = Sheet.TOOLS
@@ -560,6 +577,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { checkTicks = emptySet(); sheet = Sheet.CHECKLIST },
                         onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS }, sticksOn = sticksView.on,
                         onReturn = { app.sticks.refreshFailSafe(); sheet = Sheet.RETURN },
+                        onRepeater = { sheet = Sheet.REPEATER },
                         onScan = { app.scan.clearMessage(); sheet = Sheet.SCAN }, onModels = { app.scan.models.clearMessage(); sheet = Sheet.MODELS }, scanning = scanSession != null)
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
@@ -586,6 +604,10 @@ private fun FlyScreenBody(app: AppState) {
                     } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
                     Sheet.RETURN -> com.dronesurvey.app.fork.ReturnPanel(panel, returnCheck) { sheet = Sheet.NONE }
+                    Sheet.REPEATER -> com.dronesurvey.app.fork.RepeaterPanel(panel, forkPrefs.payloadG, onPayload = { g -> app.fork.prefs.update { it.copy(payloadG = g) } },
+                        aboveGroundM = terrain.aboveGroundM, flying = t.connected && t.flying, candidates = repCandidates, chosen = repChosen,
+                        onToggle = { n -> repChosen = if (n in repChosen) repChosen - n else (repChosen + n).let { s -> if (s.size > 3) s.drop(1).toSet() else s } },
+                        links = repLinks, onClose = { sheet = Sheet.TOOLS })
                     Sheet.MARK -> {
                         val camPos = footprint?.center
                         val dronePos = t.position?.takeIf { t.connected }

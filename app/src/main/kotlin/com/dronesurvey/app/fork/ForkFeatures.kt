@@ -55,6 +55,8 @@ data class ForkPrefs(
     val sun: Boolean = false,
     /** Astra pack 03 I: compare the ground along the line home with the drone's return height (read only). */
     val returnCheck: Boolean = true,
+    /** Astra pack 03 Q: the repeater payload's weight in grams, as the pilot entered it; null until entered. */
+    val payloadG: Int? = null,
 )
 
 class ForkPrefsStore(context: Context) {
@@ -69,7 +71,7 @@ class ForkPrefsStore(context: Context) {
             sp.edit().putString("json", JSONObject().put("log", n.logging).put("cov", n.coverage).put("grid", n.grid).put("voice", n.callouts)
                 .put("vBat", c.battery).put("vH", c.height).put("v400", c.legalHeight).put("vLink", c.weakLink).put("vDist", c.distance)
                 .put("pilot", n.pilotMarker).put("agl", n.aboveGround).put("los", n.lineOfSight)
-                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").put("sun", n.sun).put("rth", n.returnCheck).toString()).apply()
+                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").put("sun", n.sun).put("rth", n.returnCheck).put("payload", n.payloadG ?: -1).toString()).apply()
         }
     }
 
@@ -81,6 +83,7 @@ class ForkPrefsStore(context: Context) {
             pilotMarker = o.optBoolean("pilot", true), aboveGround = o.optBoolean("agl", true), lineOfSight = o.optBoolean("los", true),
             checklist = o.optBoolean("check", true), checklistDay = o.optString("checkDay").ifEmpty { null }, checklistResult = o.optString("checkResult").ifEmpty { null },
             sun = o.optBoolean("sun", false), returnCheck = o.optBoolean("rth", true),
+            payloadG = o.optInt("payload", -1).takeIf { it >= 0 },
         )
     }.getOrDefault(ForkPrefs())
 }
@@ -318,6 +321,28 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
                 _returnCheck.value = com.dronesurvey.core.ReturnSketch.check(setting, t.heightM, homeGround, ground, Geo.distanceM(home, pos))
             }
         } else { _returnCheck.value = null; lastReturnKey = null }
+    }
+
+    // ---------------- repeater estimates (pack 03 Q) ----------------
+
+    /** One chosen site's bare-earth line of sight from the drone (at its height now) to an antenna 2 m above the site. */
+    data class SiteLink(val name: String, val position: LatLon, val distanceM: Double, val sight: Sight?)
+
+    /** Checks each site; read only, a few USGS lookups per site (cached). Unknown when the drone or home isn't known. */
+    suspend fun siteLinks(sites: List<Pair<String, LatLon>>): List<SiteLink> {
+        val t = telemetry.value
+        val pos = t.position?.takeIf { it.valid }
+        val home = t.home?.takeIf { it.valid }
+        val homeGround = home?.let { elevation.height(it) }
+        val droneAlt = if (homeGround != null && t.heightM != null && t.connected) homeGround + t.heightM!! else null
+        return sites.map { (name, ll) ->
+            if (pos == null || droneAlt == null) return@map SiteLink(name, ll, pos?.let { Geo.distanceM(it, ll) } ?: 0.0, null)
+            val siteGround = elevation.height(snap(ll))
+            val samples = Terrain.samples(pos, ll, stepM = 40.0, maxPoints = 30)
+            val ground = samples.map { (f, p) -> f to elevation.height(snap(p)) }
+            val length = Geo.distanceM(pos, ll)
+            SiteLink(name, ll, length, Terrain.lineOfSight(droneAlt, siteGround?.plus(com.dronesurvey.core.Repeater.SITE_ANTENNA_M), ground, length))
+        }
     }
 
     /** About 10 m steps, so nearby lookups share the phone's height cache. */
