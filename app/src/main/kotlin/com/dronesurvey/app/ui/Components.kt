@@ -170,12 +170,12 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
     var pressed by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle, gate) {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { gate.cancel(); pressed = false; progress = 0f } }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs); gate.cancel() }
     }
-    LaunchedEffect(pressed) {
+    LaunchedEffect(pressed, gate, enabled) {
         if (!pressed) { progress = gate.progress(0); return@LaunchedEffect }
         var started = false
         while (pressed) {
@@ -189,7 +189,7 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
     val fill = progress
     Box(
         modifier.height(50.dp).clip(RoundedCornerShape(8.dp)).background(p.holdTrack).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-            .pointerInput(enabled) {
+            .pointerInput(enabled, gate) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown()

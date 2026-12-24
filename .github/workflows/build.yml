@@ -39,11 +39,35 @@ jobs:
       - name: Core unit tests (pure Kotlin)
         run: ./gradlew :core:test --no-daemon --stacktrace
 
+      # Builds must be signed with the same key to install over each other on the phone. The key comes from the optional
+      # SIGNING_KEYSTORE_B64 secret; without it, one debug key is made once and kept in the Actions cache (not in the repo).
+      # The cache is dropped after 7 days without a build, and then a new key is made once (uninstall once on the phone).
+      - name: Restore cached debug signing key
+        id: kscache
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-keystore/debug.keystore
+          key: dronesurvey-debug-keystore-v1
       - name: Restore signing key (optional secret, so builds install over each other)
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored"; else echo "No SIGNING_KEYSTORE_B64 secret: throwaway signing key for this build"; fi
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored from the secret"
+          else
+            if [ ! -f ci-keystore/debug.keystore ]; then
+              mkdir -p ci-keystore
+              keytool -genkeypair -v -keystore ci-keystore/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+                -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+              echo "Made a new debug signing key"
+            else echo "Using the cached debug signing key"; fi
+            cp ci-keystore/debug.keystore app/debug.keystore
+          fi
+      - name: Keep the debug signing key for the next build
+        if: github.ref == 'refs/heads/main' && steps.kscache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ci-keystore/debug.keystore
+          key: dronesurvey-debug-keystore-v1
 
       - name: Build debug APK
         env:
