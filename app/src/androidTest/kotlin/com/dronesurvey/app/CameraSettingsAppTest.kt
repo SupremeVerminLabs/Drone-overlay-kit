@@ -21,7 +21,8 @@ import org.junit.runner.RunWith
 class CameraSettingsAppTest : DemoAppTestBase() {
     private fun cam(): CameraState = (Ds.appOrNull()?.source?.value as DemoDrone).camera.value
     private fun tag(t: String) = compose.onNodeWithTag(t, useUnmergedTree = false)
-    private fun tap(t: String) { tag(t).performScrollTo().performClick(); compose.waitForIdle() }
+    // scroll into view first when the node is inside the panel's scrolling list or a row of choices (the rail button isn't)
+    private fun tap(t: String) { val n = tag(t); runCatching { n.performScrollTo() }; n.performClick(); compose.waitForIdle() }
     private fun waitFor(what: String, ok: () -> Boolean) {
         runCatching { compose.waitUntil(5_000) { ok() } }
         check(ok()) { "camera settings: $what" }
@@ -68,7 +69,7 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         Ds.shot("camera_4_more")
 
         // the Mini 2 preview greys what the Mini 2 lacks instead of hiding it
-        compose.clickableText("Mini 2").performScrollTo().performClick()
+        compose.clickableText("Mini 2").let { n -> runCatching { n.performScrollTo() }; n.performClick() }
         compose.waitForIdle()
         waitFor("Mini 2 preview") { cam().model == com.dronesurvey.core.DroneModel.MINI_2 }
         tap("camtab-PHOTO")
