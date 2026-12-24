@@ -178,6 +178,22 @@ class AcceptanceUiTest {
         }
     }
 
+    /**
+     * Every text on screen that a parent cuts off at the top or bottom (letters sliced through). Sideways clipping is left
+     * out on purpose: the status pills scroll sideways by design.
+     */
+    private fun checkNoTextCutVertically(where: String) {
+        val texts = compose.onAllNodes(SemanticsMatcher("any text") { it.config.getOrNull(SemanticsProperties.Text) != null }, useUnmergedTree = true).fetchSemanticsNodes()
+        for (n in texts) {
+            val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
+            if (vis.width <= 0f || vis.height <= 0f) continue   // scrolled out of sight sideways
+            if (vis.height < full.height - 1.5f) {
+                val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "?"
+                check(false) { "$where: text '$label' is cut off at the top/bottom (shows ${vis.height.toInt()} of ${full.height.toInt()} px)" }
+            }
+        }
+    }
+
     /** The flight targets that must stay visible: battery, landing action, Land, Return home. */
     private fun railTargets(): List<Target> = listOfNotNull(
         target("battery", battery()),
@@ -223,6 +239,7 @@ class AcceptanceUiTest {
         checkNoOverlap(expanded, "U01 expanded list")
         checkReadable("battery", battery(), "U01")
         checkReadable("Confirm landing", text("Confirm landing"), "U01")
+        checkNoTextCutVertically("U01 expanded list")
 
         // open the landing confirm from the rail while the list is open: the hold footer must be there and work
         button("Confirm landing").performClick()
@@ -243,57 +260,87 @@ class AcceptanceUiTest {
     // ---------------------------------------------------------------- U02
 
     @Test fun u02_bothLandscapeRotationsWithCutout() {
+        // On this emulator a cutout overlay only takes effect when the display is set up again (a screen size change),
+        // and the cutout then stays until the next one. So: note the CI's forced size, and after each overlay change set
+        // that same size again, then check the cutout really appeared, and really went away afterwards.
+        val size = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
+        val density = Regex("""Override density: (\d+)""").find(Ds.shell("wm density"))?.groupValues?.get(1)
+        Ds.log("U02 forced size $size, density $density")
+        val baseline = rootWidthDp()
         val listing = Ds.shell("cmd overlay list")
         val overlays = Regex("""com\.android\.internal\.display\.cutout\.emulation\.\w+""").findAll(listing).map { it.value }.distinct().toList()
         Ds.log("U02 cutout overlays on this image: $overlays")
         val chosen = listOf("hole", "tall", "corner").mapNotNull { k -> overlays.firstOrNull { it.endsWith(".$k") } }.take(2)
-        if (chosen.isEmpty()) Ds.log("U02: NO CUTOUT OVERLAY on this emulator image; testing both rotations without a cutout")
+        check(chosen.isNotEmpty()) { "U02: this emulator image has no cutout overlay; both rotations were tested without a cutout" }
         val cases: List<String?> = chosen.ifEmpty { listOf(null) }
         for (ov in cases) {
             try {
-                if (ov != null) enableCutout(ov)
+                if (ov != null) enableCutout(ov, size, density)
                 runRotationCase(ov)
             } finally {
                 runCatching { scenario?.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE } }
                 runCatching { scenario?.close() }; scenario = null
                 Ds.resetApp()
-                if (ov != null) { Ds.shell("cmd overlay disable $ov"); Thread.sleep(3000) }
-                // back to the CI's phone-shaped test screen (as the workflow sets it) if U02 changed it
-                if (nativeSize) { Ds.shell("wm size 540x1170"); Ds.shell("wm density 240"); nativeSize = false; Thread.sleep(2000) }
+                if (ov != null) disableCutout(ov, size, density)
             }
         }
+        val after = rootWidthDp()
+        check(abs(after - baseline) < 1f) { "U02 cleanup: the app's window is $after dp wide after the cutout cases, $baseline dp before" }
         assertNoProblems("U02")
+    }
+
+    /** Opens the app once and returns its window width in dp. */
+    private fun rootWidthDp(): Float {
+        launch()
+        val r = compose.onRoot().getUnclippedBoundsInRoot()
+        runCatching { scenario?.close() }; scenario = null
+        Ds.resetApp()
+        return (r.right - r.left).value
     }
 
     private fun defaultDisplay(): Display = Ds.ctx.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
 
-    private fun enableCutout(ov: String) {
-        val out = Ds.shell("cmd overlay enable-exclusive --category $ov")
-        if (out.isNotBlank()) Ds.log("U02 enable-exclusive $ov: ${out.trim()}")
-        if (!Ds.shell("cmd overlay list").lines().any { it.contains("[x]") && it.contains(ov) }) Ds.shell("cmd overlay enable $ov")
-        val state = Ds.shell("cmd overlay list").lines().filter { it.contains(ov) }.joinToString(" ; ") { it.trim() }
-        Ds.log("U02 $ov overlay state: $state")
-        var c = waitForCutout(15_000)
-        if (c == null) {
-            // diagnostics, then try once at the emulator's own screen size in case the forced test size hides the cutout
-            Ds.log("U02 $ov: no cutout at the forced size; dumpsys display: " +
-                Ds.shell("dumpsys display").lines().filter { it.contains("utout", ignoreCase = true) }.take(4).joinToString(" ; ") { it.trim().take(300) })
-            Ds.shell("wm size reset"); Ds.shell("wm density reset"); nativeSize = true
-            c = waitForCutout(15_000)
-            Ds.log("U02 $ov: at the native size: ${Ds.shell("wm size").trim()} ${Ds.shell("wm density").trim()}; cutout ${c?.boundingRects}")
-        }
-        Ds.log("U02 $ov: display cutout = ${c?.boundingRects} (native size: $nativeSize)")
-        check(c != null) { "U02 $ov: the overlay was enabled ($state) but the display reports no cutout (also at the native size), so this case tests nothing" }
-        Thread.sleep(2000)
+    private fun overlayOn(ov: String) = Ds.shell("cmd overlay list").lines().any { it.contains("[x]") && it.contains(ov) }
+
+    /** Sets the display up again at the same forced size and density, so the current cutout overlay is applied. */
+    private fun reapplyDisplay(size: String?, density: String?) {
+        Ds.shell("wm size reset")
+        if (size != null) Ds.shell("wm size $size")
+        if (density != null) Ds.shell("wm density $density")
     }
 
-    /** True while U02 has put the emulator back to its own size; restored after each case. */
-    private var nativeSize = false
-
-    private fun waitForCutout(ms: Long): android.view.DisplayCutout? {
+    private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
         val t0 = System.currentTimeMillis()
-        while (defaultDisplay().cutout == null && System.currentTimeMillis() - t0 < ms) Thread.sleep(250)
-        return defaultDisplay().cutout
+        while (!ok() && System.currentTimeMillis() - t0 < ms) Thread.sleep(250)
+        return ok()
+    }
+
+    private fun enableCutout(ov: String, size: String?, density: String?) {
+        Ds.shell("cmd overlay enable-exclusive --category $ov")
+        if (!overlayOn(ov)) Ds.shell("cmd overlay enable $ov")
+        check(waitFor(10_000) { overlayOn(ov) }) { "U02 $ov: the overlay would not turn on" }
+        Thread.sleep(2000)
+        var got = false
+        for (attempt in 1..2) {
+            reapplyDisplay(size, density)
+            if (waitFor(10_000) { defaultDisplay().cutout != null }) { got = true; break }
+        }
+        Ds.log("U02 $ov: display cutout = ${defaultDisplay().cutout?.boundingRects}")
+        check(got) { "U02 $ov: the overlay is on but the display reports no cutout, so this case tests nothing" }
+        Thread.sleep(1500)
+    }
+
+    private fun disableCutout(ov: String, size: String?, density: String?) {
+        Ds.shell("cmd overlay disable $ov")
+        waitFor(10_000) { !overlayOn(ov) }
+        Thread.sleep(2000)
+        var gone = false
+        for (attempt in 1..3) {
+            reapplyDisplay(size, density)
+            if (waitFor(10_000) { defaultDisplay().cutout == null }) { gone = true; break }
+        }
+        check(gone) { "U02 $ov cleanup: the display still reports a cutout ${defaultDisplay().cutout?.boundingRects} after turning the overlay off" }
+        Thread.sleep(1500)
     }
 
     private fun runRotationCase(ov: String?) {
@@ -348,6 +395,7 @@ class AcceptanceUiTest {
             checkNoOverlap(rail, "U03")
             checkReadable("battery", battery(), "U03")
             for (l in listOf("Confirm landing", "Land", "Return home", "DANGER")) checkReadable(l, text(l), "U03")
+            checkNoTextCutVertically("U03")
 
             button("Confirm landing").performClick()
             compose.waitUntil(5_000) { has("Hold to confirm landing", substring = true) }
@@ -358,6 +406,7 @@ class AcceptanceUiTest {
             checkNoOverlap(all, "U03 confirm panel")
             checkReadable("hold bar label", text("Hold to confirm landing", substring = true), "U03 confirm panel")
             checkReadable("Cancel", text("Cancel"), "U03 confirm panel")
+            checkNoTextCutVertically("U03 confirm panel")
             if (problems.isNotEmpty()) dumpTree()
         } finally {
             runCatching { scenario?.close() }; scenario = null
