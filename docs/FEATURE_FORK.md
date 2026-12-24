@@ -88,3 +88,21 @@ are unchanged. The fork's tools are under **Menu › Tools (test build)**.
 - Pilot marker: the phone's GPS on the map ("You") and as an AR pin.
 - Voice call-outs (off by default): Android text-to-speech, once per step crossed.
 - Framing grid (off by default): thirds and a short horizon line.
+
+## Astra pack 03 (must-have screens, built)
+
+Astra's reply is in the project files (dronesurvey-astra-03/reply: 03A review set with tokens-03.json, icons and field
+ideas; 03B must frames; 03C later frames and component sheets). Built from the must set (frames A to H):
+
+- A: Menu with Tools first and a TEST BUILD tag; Tools as a two-column grid of switches; Voice and Flight logs open their own panels.
+- B: LOG under the drone name while a log is being written; log rows with Export and Delete; export chooser (GPX track,
+  KML track + patches, CSV telemetry) with the location warning; delete confirm with Cancel; the flight being recorded can't be deleted.
+- C: coverage patches in the pack's teal at 36 %, dark edge, newest with a dark casing and white edge; "N photos · estimated" badge on the map.
+- D: "Ground est." column in the numbers strip (≈ value, Unknown while flying with no lidar answer, never zero).
+- E: line-of-sight badge at the top (Clear / Close / Blocked / Unknown with icon and colour; "Home → drone" when the phone's
+  GPS is missing); profile panel with the spare height marked.
+- F: the pilot as a blue person on the map, and "You · SW" in AR.
+- G: Voice call-outs panel; says so when the phone has no speech engine.
+- H: framing grid under the AR pins, with a gap in the horizon line for the centre cross.
+
+Not yet: the later frames (I to S), the bright-sun map colours for coverage, and "partial log" marking after a failed write.

@@ -30,7 +30,13 @@ class ForkToolsTest {
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("json",
                 """{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","lidar":{},"footprint":true,"track":true,"kml":true,"follow":true}}""").commit()
             ctx.getSharedPreferences("fork", Context.MODE_PRIVATE).edit().putString("json", """{"log":true,"cov":true,"grid":true,"voice":false,"pilot":true,"agl":true,"los":true}""").commit()
-            File(ctx.filesDir, "flightlogs").deleteRecursively()
+            // one saved flight, so the log list, export and delete panels have something to show
+            val dir = File(ctx.filesDir, "flightlogs").apply { deleteRecursively(); mkdirs() }
+            val home = com.dronesurvey.core.LatLon(38.9071, -120.8388)
+            val r = com.dronesurvey.core.FlightLogRecorder("2026-12-23-081200", 1_766_506_320_000, "DJI Mavic Air 2")
+            for (i in 0..40) r.add(com.dronesurvey.core.Telemetry(connected = true, flying = true, position = com.dronesurvey.core.Geo.destination(home, 40.0, i * 6.0),
+                heightM = 30.0 + i, home = home, homeSet = true, batteryPct = 90 - i / 4), 1_766_506_320_000 + i * 2000L)
+            File(dir, "2026-12-23-081200.csv").writeText(com.dronesurvey.core.FlightLogFormat.toCsv(r.snapshot()))
         }
     }
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -69,11 +75,29 @@ class ForkToolsTest {
         shot("f4_tools")
         compose.onNodeWithText("Voice call-outs").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        shot("f5_tools_voice")
+        compose.onNodeWithTag("voice-panel").assertExists()
+        compose.onNodeWithText("Call-outs").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        shot("f5_voice")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
         compose.onNodeWithText("Flight logs").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(800)
         compose.onNodeWithTag("logs-panel").assertExists()
         compose.onNodeWithText("Recording this flight", substring = true, useUnmergedTree = true).assertExists()
         shot("f6_logs")
+        compose.onNodeWithText("Export").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("export-panel").assertExists()
+        shot("f7_export")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("delete-panel").assertExists()
+        shot("f8_delete")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("logs-panel").assertExists()
     }
 }

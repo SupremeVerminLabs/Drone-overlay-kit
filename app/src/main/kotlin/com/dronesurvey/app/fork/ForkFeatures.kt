@@ -120,6 +120,9 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
     private val tracker = CalloutTracker()
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val _speechProblem = MutableStateFlow<String?>(null)
+    /** Set when the phone has no working text-to-speech, so the voice panel can say so. */
+    val speechProblem: StateFlow<String?> = _speechProblem
 
     init {
         scope.launch { reloadLogs() }
@@ -189,6 +192,9 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
         dir.listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedByDescending { it.name }
             .filter { f -> runCatching { f.useLines { it.firstOrNull() } }.getOrNull()?.endsWith(",$DEMO_MODEL") == true }.drop(3).forEach { it.delete() }
     }
+
+    /** The flight being recorded now can't be deleted. */
+    fun isActive(id: String) = recorder?.id == id
 
     fun delete(id: String) = scope.launch {
         if (recorder?.id == id) return@launch
@@ -285,7 +291,11 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
     // ---------------- voice ----------------
 
     private fun speak(text: String) {
-        val engine = tts ?: TextToSpeech(context) { status -> ttsReady = status == TextToSpeech.SUCCESS; if (ttsReady) tts?.language = Locale.US }.also { tts = it }
+        val engine = tts ?: TextToSpeech(context) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) tts?.language = Locale.US
+            _speechProblem.value = if (ttsReady) null else "Speech output is unavailable on this phone (no text-to-speech engine)."
+        }.also { tts = it }
         if (ttsReady) engine.speak(text, TextToSpeech.QUEUE_ADD, null, "ds-${System.nanoTime()}")
     }
 
