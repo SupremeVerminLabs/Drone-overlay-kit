@@ -32,6 +32,12 @@ class AutoSticksDemoTest {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("json",
                 """{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","lidar":{},"footprint":true,"track":true,"kml":true,"follow":true}}""").commit()
+            ctx.getSharedPreferences("autosticks", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+
+        // a lockout is saved and survives restarts on purpose: leave none behind for the other tests
+        override fun after() {
+            InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("autosticks", Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
     private val compose = createAndroidComposeRule<MainActivity>()
