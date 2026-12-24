@@ -49,6 +49,8 @@ class AppState(private val context: Context) {
     /** Feature fork: automated sticks (off at every start). */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry)
     /** Feature fork: guided scan of an area for a 3D model, and the 3D results viewer. Never moves the drone. */
+    /** Feature fork (pack 03 O/P): mesh nodes from the pilot's Meshtastic radio; connects only on the pilot's press. */
+    val mesh = com.dronesurvey.app.fork.MeshFeatures(context, telemetry)
     val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, fork.pilot)
 
     @OptIn(ExperimentalCoroutinesApi::class)

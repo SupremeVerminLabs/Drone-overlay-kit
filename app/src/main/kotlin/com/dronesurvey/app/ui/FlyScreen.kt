@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER, MESH }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -129,6 +129,13 @@ private fun FlyScreenBody(app: AppState) {
     // feature fork
     val forkPrefs by app.fork.prefs.prefs.collectAsState()
     val returnCheck by app.fork.returnCheck.collectAsState()
+    // feature fork (pack 03 O/P): mesh nodes from the pilot's radio, and how old the drone's position is (for Send)
+    val meshView by app.mesh.view.collectAsState()
+    var meshNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(meshView.nodes.isNotEmpty()) { while (meshView.nodes.isNotEmpty()) { meshNow = System.currentTimeMillis(); kotlinx.coroutines.delay(10_000) } }
+    var lastFixAt by remember { mutableStateOf<Long?>(null) }
+    // a new telemetry snapshot with a valid position is a fresh fix; with no link the age only grows
+    LaunchedEffect(t.timestampMs, t.position, t.connected) { if (t.connected && t.position?.valid == true) lastFixAt = android.os.SystemClock.elapsedRealtime() }
     // feature fork (pack 03 Q): repeater estimates, sites the pilot picked and their bare-earth links
     var repChosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     var repLinks by remember { mutableStateOf<Map<String, com.dronesurvey.app.fork.ForkFeatures.SiteLink>>(emptyMap()) }
@@ -209,7 +216,11 @@ private fun FlyScreenBody(app: AppState) {
     // feature fork: the next scan spot as an AR pin, at the height the drone should be (so it sits where the drone goes)
     val scanTarget = scanSession?.targetSpot?.takeIf { scanGuiding }
     val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", "${it.index + 1} · ${it.pass.short}", it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
-    val arPins = (if (pilotPin != null) pins + pilotPin else pins) + listOfNotNull(scanPin)
+    // feature fork (pack 03 O05): fresh mesh nodes as AR pins at an unknown height (old fixes stay on the map only)
+    val meshPins = meshView.nodes.filter { !it.stale(meshNow) }.take(10).map {
+        com.dronesurvey.core.ArPin("mesh-${it.num}", it.name, it.position, 0.0, false, com.dronesurvey.app.fork.MeshColors.LIVE_HEX)
+    }
+    val arPins = (if (pilotPin != null) pins + pilotPin else pins) + listOfNotNull(scanPin) + meshPins
     // feature fork (pack 03 N): sun times for the picked pin, else home, else the drone, else the phone; refreshed each minute
     var sunMinute by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }
     LaunchedEffect(forkPrefs.sun) { while (forkPrefs.sun) { sunMinute = System.currentTimeMillis() / 60_000; kotlinx.coroutines.delay(30_000) } }
@@ -315,6 +326,7 @@ private fun FlyScreenBody(app: AppState) {
             sheet == Sheet.MARK -> sheet = Sheet.TOOLS
             sheet == Sheet.RETURN -> sheet = Sheet.NONE
             sheet == Sheet.REPEATER -> sheet = Sheet.TOOLS
+            sheet == Sheet.MESH -> sheet = Sheet.TOOLS
             measuring && sheet == Sheet.NONE -> measuring = false
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
             sheet == Sheet.VOICE || sheet == Sheet.LOGS || sheet == Sheet.STICKS -> sheet = Sheet.TOOLS
@@ -349,7 +361,7 @@ private fun FlyScreenBody(app: AppState) {
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     coverage = if (forkPrefs.coverage) coverage.map { it.footprint } else emptyList(), pilot = if (forkPrefs.pilotMarker) pilot else null,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
-                    scan = scanMap, sun = sunMap,
+                    scan = scanMap, sun = sunMap, meshNodes = meshView.nodes, meshNowMs = meshNow,
                     measure = if (measuring) measurePts else emptyList(), measureClosed = measureClosed,
                     onMapTap = if (scanDrawing) ({ ll: LatLon -> app.scan.addCorner(ll) })
                         else if (measuring && mapMain && sheet == Sheet.NONE && confirm == null) ({ ll: LatLon -> if (!measureClosed) measurePts = measurePts + ll }) else null)
@@ -598,6 +610,11 @@ private fun FlyScreenBody(app: AppState) {
                         onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS }, sticksOn = sticksView.on,
                         onReturn = { app.sticks.refreshFailSafe(); sheet = Sheet.RETURN },
                         onRepeater = { sheet = Sheet.REPEATER },
+                        onMesh = {
+                            // demo mode shows three sample nodes and never connects to anything
+                            if (settings.demo && meshView.nodes.isEmpty()) (t.home ?: t.position)?.let { c -> app.mesh.demoNodes(com.dronesurvey.app.fork.demoMeshNodes(c)) }
+                            meshNow = System.currentTimeMillis(); sheet = Sheet.MESH
+                        },
                         onScan = { app.scan.clearMessage(); sheet = Sheet.SCAN }, onModels = { app.scan.models.clearMessage(); sheet = Sheet.MODELS }, scanning = scanSession != null)
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
@@ -624,6 +641,12 @@ private fun FlyScreenBody(app: AppState) {
                     } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
                     Sheet.RETURN -> com.dronesurvey.app.fork.ReturnPanel(panel, returnCheck) { sheet = Sheet.NONE }
+                    Sheet.MESH -> com.dronesurvey.app.fork.MeshPanel(panel, meshView, remember(sheet) { app.mesh.pairedDevices() }, remember(sheet) { app.mesh.bluetoothProblem() },
+                        drone = t.position?.takeIf { it.valid && t.connected }, fixAgeMs = lastFixAt?.let { android.os.SystemClock.elapsedRealtime() - it }, nowMs = meshNow,
+                        onConnect = { d -> if (settings.demo) toast("Demo mode doesn't connect to radios.") else app.mesh.connect(d) },
+                        onDisconnect = { app.mesh.disconnect() },
+                        onSend = { app.mesh.sendDronePosition(lastFixAt?.let { android.os.SystemClock.elapsedRealtime() - it }) },
+                        onClose = { sheet = Sheet.TOOLS })
                     Sheet.REPEATER -> com.dronesurvey.app.fork.RepeaterPanel(panel, forkPrefs.payloadG, onPayload = { g -> app.fork.prefs.update { it.copy(payloadG = g) } },
                         aboveGroundM = terrain.aboveGroundM, flying = t.connected && t.flying, candidates = repCandidates, chosen = repChosen,
                         onToggle = { n -> repChosen = if (n in repChosen) repChosen - n else (repChosen + n).let { s -> if (s.size > 3) s.drop(1).toSet() else s } },
