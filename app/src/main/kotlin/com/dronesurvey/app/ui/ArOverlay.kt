@@ -26,7 +26,8 @@ import kotlin.math.tan
  * compass settles.
  */
 @Composable
-fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dronesurvey.core.ArPin>, maxRangeM: Double, drawSyntheticView: Boolean) {
+fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dronesurvey.core.ArPin>, maxRangeM: Double, drawSyntheticView: Boolean,
+              target: com.dronesurvey.core.LatLon? = null) {
     val all: List<PlacedPin> = if (pose == null) emptyList() else ArPins.place(pose, fov, pins, maxRangeM)
     // every pin in the picture, plus edge arrows for the 6 nearest just outside it (more would hide the picture)
     val edge = all.filter { !it.screen.inView }.sortedBy { it.screen.distanceM }.take(6).toSet()
@@ -64,6 +65,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val x = (p.screen.x * w).toFloat(); val y = (p.screen.y * h).toFloat()
                 val d = density
                 if (compact) { drawCircle(color, 3f * d, Offset(x, y)); drawCircle(Color.White, 3f * d, Offset(x, y), style = Stroke(1f * d)); continue }
+                // the picked target gets a mint ring so it stands out from the other pins
+                if (target != null && Geo.distanceM(target, p.pin.position) < 1.0) drawCircle(Color(0xFF70F2DF), 11f * d, Offset(x, y), style = Stroke(2.5f * d))
                 val stem = 18f * d
                 drawLine(Color.White, Offset(x, y), Offset(x, y - stem), 2f * d)
                 drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))

@@ -61,6 +61,8 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
           DS_VERSION_SUFFIX: "-fork"
+          # the in-app updater of a fork build only looks at fork builds (core UpdateChannel)
+          DS_UPDATE_CHANNEL: "fork"
         run: |
           if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: demo mode only."; fi
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
