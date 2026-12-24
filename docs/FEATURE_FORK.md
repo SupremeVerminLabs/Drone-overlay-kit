@@ -116,5 +116,8 @@ belongs to the other channel is thrown away. A fork install can look for the mai
 main app" in About (two taps, not while flying); a main install never sees fork builds, because it reads only the Latest
 release and fork builds would be pre-releases tagged `fork-build-N` with `DroneSurvey-fork.apk`.
 
-Not done yet: publishing fork builds to the public releases repo. That step waits for Vermin's yes, so until then a fork
-install's Check for updates says no fork build is published, and fork builds are only on the private repo's feature-fork release.
+Each fork build is also published to the public releases repo as a pre-release tagged `fork-build-N` with
+`DroneSurvey-fork.apk` and SHA256SUMS (Vermin's yes, Dec 24), never marked Latest, so main installs ignore it.
+
+The fork is kept mergeable with main: main is merged into it as main moves, so it can go into main once the first main
+version is ready.
