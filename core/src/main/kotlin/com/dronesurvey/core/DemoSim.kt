@@ -22,6 +22,8 @@ class DemoSim(
         GROUND("on the ground"), TAKEOFF("taking off"), HOVER("hovering"), CLIMB_OUT("climbing to the circle"), CIRCLE("circling"),
         LANDING("landing"), WAIT_CONFIRM("waiting for landing confirm"), TOUCHDOWN("touching down"),
         RTH_CLIMB("return home: climbing"), RTH_FLY("return home: flying back"), RTH_LAND("return home: landing"),
+        // feature fork: automated sticks
+        STICKS("automated sticks"), STICK_HOLD("hovering"),
     }
 
     var phase: Phase = if (startFlying) Phase.CIRCLE else Phase.GROUND; private set
@@ -39,6 +41,46 @@ class DemoSim(
         set(v) { if (v && !field) recordingTime = 0.0; field = v }
 
     val flying: Boolean get() = phase != Phase.GROUND
+
+    // ---------------- feature fork: automated sticks, link quality and the signal-loss setting ----------------
+
+    /** The last virtual stick command, while the demo drone's virtual sticks are on; null when they are off. */
+    var sticks: StickCommand? = null; private set
+    private var stickAge = 0.0
+    /** Remote link quality the demo reports (both ways), 0 to 100. */
+    var linkPct = 90
+    /** True while the demo pretends the remote's signal is lost completely: it stops reporting and its fail-safe takes over. */
+    var linkLost = false
+        set(v) { if (v && !field) lostFor = 0.0; field = v }
+    private var lostFor = 0.0
+    private var failSafeDone = false
+    /** What the demo drone does when the signal is lost (DJI's default is return home). */
+    var failSafe: FailSafe = FailSafe.RETURN_HOME
+
+    /** The pilot armed automated sticks: like centring the sticks on a real drone, the demo drone stops circling and hovers. */
+    fun holdHere() { if (flying && phase in HOLDABLE) go(Phase.STICK_HOLD) }
+
+    /** Virtual stick mode on or off. Returns an error to show, or null. */
+    fun setVirtualSticks(on: Boolean): String? {
+        if (on) {
+            if (linkLost) return "No link to the drone."
+            if (!flying) return "Not flying."
+            if (phase !in HOLDABLE && phase != Phase.STICKS) return "The drone is busy (${phase.label})."
+            sticks = StickCommand.ZERO; stickAge = 0.0; go(Phase.STICKS)
+        } else {
+            sticks = null
+            if (phase == Phase.STICKS) go(Phase.STICK_HOLD)
+        }
+        return null
+    }
+
+    /** One virtual stick command. Like DJI's, it only lasts a moment: with no new command for a second, the drone hovers. */
+    fun sendSticks(c: StickCommand): String? {
+        if (linkLost) return "No link to the drone."
+        if (phase != Phase.STICKS || sticks == null) return "Virtual sticks are off."
+        sticks = c.clamped(); stickAge = 0.0
+        return null
+    }
 
     /** Applies a confirmed flight button. Returns an error to show, or null when the demo drone took it. */
     fun perform(action: FlightAction): String? {
@@ -62,7 +104,22 @@ class DemoSim(
         phaseTime += dt
         if (flying) { flightTime += dt; battery = (battery - dt / 30.0).coerceAtLeast(40.0) }
         if (recording) recordingTime += dt
+        stickAge += dt
+        if (linkLost) {
+            lostFor += dt
+            // the app's commands can't arrive any more: hover, then do what the signal-loss setting says
+            if (phase == Phase.STICKS) { sticks = null; go(Phase.STICK_HOLD) }
+            if (!failSafeDone && lostFor >= DEMO_FAILSAFE_SEC && flying) {
+                failSafeDone = true
+                when (failSafe) {
+                    FailSafe.RETURN_HOME -> if (!phase.name.startsWith("RTH")) go(Phase.RTH_CLIMB)
+                    FailSafe.LAND -> if (phase != Phase.TOUCHDOWN && phase != Phase.RTH_LAND) go(Phase.LANDING)
+                    FailSafe.HOVER, FailSafe.UNKNOWN -> if (phase in HOLDABLE) go(Phase.STICK_HOLD)
+                }
+            }
+        } else failSafeDone = false
         var tN = 0.0; var tE = 0.0; var climb = 0.0
+        var keepHeading = false
         when (phase) {
             Phase.GROUND -> {}
             Phase.TAKEOFF -> if (height >= TAKEOFF_HEIGHT_M - 0.001) go(Phase.HOVER) else climb = min(1.0, (TAKEOFF_HEIGHT_M - height) / dt)
@@ -85,6 +142,16 @@ class DemoSim(
             Phase.TOUCHDOWN, Phase.RTH_LAND -> if (height <= 0.001) { height = 0.0; go(Phase.GROUND) }
                 else climb = -min(if (height > 10.0) DESCENT_MS else 0.8, height / dt)
             Phase.RTH_CLIMB -> { climb = towardHeight(maxOf(RTH_HEIGHT_M, height), 4.0, dt); if (height >= RTH_HEIGHT_M - 0.1) go(Phase.RTH_FLY) }
+            Phase.STICK_HOLD -> {}
+            Phase.STICKS -> {
+                val c = sticks?.takeIf { stickAge <= STICK_TIMEOUT_SEC } ?: StickCommand.ZERO
+                yaw = Geo.norm360(yaw + c.yawDegS * dt)
+                val r = Geo.rad(yaw)
+                tN = c.forwardMs * cos(r) - c.rightMs * sin(r)
+                tE = c.forwardMs * sin(r) + c.rightMs * cos(r)
+                climb = c.upMs
+                keepHeading = true
+            }
             Phase.RTH_FLY -> {
                 val d = Geo.distanceM(pos, home)
                 if (d < 0.5) { pos = home; go(Phase.RTH_LAND) } else { val v = toward(home, min(RTH_MS, d / dt)); tN = v.first; tE = v.second }
@@ -93,7 +160,7 @@ class DemoSim(
         velN = tN; velE = tE; velD = -climb
         if (tN != 0.0 || tE != 0.0) {
             pos = Geo.fromEastNorth(pos, tE * dt, tN * dt)
-            yaw = Geo.norm360(Geo.deg(atan2(tE, tN)))
+            if (!keepHeading) yaw = Geo.norm360(Geo.deg(atan2(tE, tN)))
         }
         height = (height + climb * dt).coerceAtLeast(0.0)
     }
@@ -111,10 +178,10 @@ class DemoSim(
     }
 
     fun telemetry(): Telemetry = Telemetry(
-        connected = true, stateFresh = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
+        connected = true, stateFresh = !linkLost, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
         aircraftYawDeg = yaw, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
         gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalYawDeg = yaw,
-        uplinkPct = 90, downlinkPct = 85, flightMode = "Demo: ${phase.label}",
+        uplinkPct = linkPct.coerceIn(0, 100), downlinkPct = (linkPct - 5).coerceIn(0, 100), flightMode = "Demo: ${phase.label}",
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
         recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(), timestampMs = (flightTime * 1000).toLong(),
@@ -128,5 +195,10 @@ class DemoSim(
         const val RTH_MS = 10.0
         const val DESCENT_MS = 3.0
         const val HOVER_SEC = 4.0
+        /** Like DJI: virtual sticks with no new command for this long count as centred. */
+        const val STICK_TIMEOUT_SEC = 1.0
+        /** How long the demo drone waits after losing the signal before its fail-safe (a demo value, not DJI's). */
+        const val DEMO_FAILSAFE_SEC = 3.0
+        private val HOLDABLE = setOf(Phase.HOVER, Phase.CLIMB_OUT, Phase.CIRCLE, Phase.STICK_HOLD)
     }
 }

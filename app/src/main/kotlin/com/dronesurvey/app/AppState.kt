@@ -46,6 +46,8 @@ class AppState(private val context: Context) {
 
     /** The feature fork's additions (flight logs, call-outs, lidar line of sight, pilot marker). */
     val fork = com.dronesurvey.app.fork.ForkFeatures(context, scope, telemetry, elevation)
+    /** Feature fork: automated sticks (off at every start). */
+    val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry)
 
     init {
         DjiDrone.start(context)
