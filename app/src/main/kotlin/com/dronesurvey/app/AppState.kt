@@ -31,8 +31,10 @@ import kotlinx.coroutines.launch
 class AppState(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = SettingsStore(context)
-    val elevation = Elevation(context)
+    val offlineHeights = com.dronesurvey.app.data.OfflineHeights(context)
+    val elevation = Elevation(context, offlineHeights)
     val kml = KmlLibrary(context, elevation)
+    val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)
     private var demo: DemoDrone? = null
 
