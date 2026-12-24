@@ -1,95 +1,183 @@
 package com.dronesurvey.app.fork
 
+import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.SystemClock
 import android.util.Log
+import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.app.drone.Done
 import com.dronesurvey.app.drone.DroneSource
 import com.dronesurvey.app.drone.StickLink
+import com.dronesurvey.core.Authority
 import com.dronesurvey.core.AutoStickGuard
 import com.dronesurvey.core.FailSafe
+import com.dronesurvey.core.FlightEnvelope
+import com.dronesurvey.core.Geo
+import com.dronesurvey.core.LegSpec
+import com.dronesurvey.core.LegStep
+import com.dronesurvey.core.LegSupervisor
+import com.dronesurvey.core.Motion
+import com.dronesurvey.core.PilotEdges
 import com.dronesurvey.core.PilotInput
+import com.dronesurvey.core.ScanPass
+import com.dronesurvey.core.ScanSession
+import com.dronesurvey.core.ScanSpot
 import com.dronesurvey.core.StickCommand
 import com.dronesurvey.core.StickInput
 import com.dronesurvey.core.StickMove
 import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.TestMoves
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The one leg the pilot can authorise next: the guided scan's current spot, checked against the plan's boundary. */
+data class LegReview(
+    val spec: LegSpec,
+    /** 1-based spot number and the plan's spot count. */
+    val number: Int,
+    val total: Int,
+    val pass: ScanPass,
+    val distanceM: Double,
+    val climbM: Double,
+    /** Empty when the leg passes review. */
+    val problems: List<String>,
+)
 
 /** What the screen shows about automated sticks. */
 data class AutoSticksView(
-    val state: AutoStickGuard.State = AutoStickGuard.State.Off,
-    /** Where the next move will push the sticks (shown during the warning), or null. */
-    val preview: StickCommand? = null,
-    /** What is being sent to the drone right now (zero during the warning). */
-    val live: StickCommand = StickCommand.ZERO,
-    val countdownSec: Int? = null,
-    /** Seconds the link has been weak, while holding. */
-    val weakForSec: Int? = null,
-    val pilot: PilotInput = PilotInput(),
-    val failSafe: FailSafe = FailSafe.UNKNOWN,
-    /** Why arming or starting isn't possible right now; null when it is. */
-    val armBlock: String? = null,
-    val startBlock: String? = null,
-    val supported: Boolean = false,
-    /** The last error or notice for the pilot. */
+    val auth: Authority = Authority.OFF,
+    val enabled: Boolean = false,
+    val motion: Motion? = null,
+    /** Why it's locked (or the last fault). */
+    val reason: String? = null,
+    /** The last notice for the pilot (canceled, done, cleared). */
+    val note: String? = null,
+    /** The last error from the drone or the app. */
     val message: String? = null,
-    /** The drone's return-home height above takeoff, metres, if read. */
+    /** Where the next move will push the sticks (during the warning), or null. */
+    val preview: StickCommand? = null,
+    /** The last command actually handed to the drone, how long ago, and how long ago the drone answered one. */
+    val lastSubmitted: StickCommand? = null,
+    val submittedAgoMs: Long? = null,
+    val answeredAgoMs: Long? = null,
+    val countdownSec: Int? = null,
+    /** Seconds the link has been weak, or null. */
+    val weakForSec: Int? = null,
+    val inStateMs: Long = 0,
+    val pilot: PilotInput = PilotInput(),
+    /** How old the remote's stick report and the flight controller's state are (receipt time), or null if never. */
+    val pilotAgeMs: Long? = null,
+    val stateAgeMs: Long? = null,
+    val failSafe: FailSafe = FailSafe.UNKNOWN,
+    val failSafeAgeMs: Long? = null,
+    /** The signal-loss choice the pilot asked for, until a readback shows it. */
+    val failSafeAsked: FailSafe? = null,
+    /** How long ago a readback showed virtual sticks off on this link, or null. */
+    val offVerifiedAgeMs: Long? = null,
+    val uplinkPct: Int? = null,
+    val downlinkPct: Int? = null,
+    val armBlock: String? = null,
+    /** Why an axis check can't start now (null when it can). */
+    val axisBlock: String? = null,
+    val leg: LegReview? = null,
+    /** Why the reviewed leg can't start now (null when it can). */
+    val legBlock: String? = null,
+    /** The running leg's latest step. */
+    val legStep: LegStep? = null,
+    /** On a real drone: what the leg would send now, worked out and never sent. */
+    val shadow: LegStep? = null,
+    val supported: Boolean = false,
+    val real: Boolean = false,
+    val simulator: Boolean = false,
     val returnHeightM: Int? = null,
-    /** True when virtual sticks didn't switch off within a second: the pilot should flip the mode switch to Sport and back. */
-    val escapeHint: Boolean = false,
+    /** Newest last: state changes with their time and cause. */
+    val trace: List<String> = emptyList(),
+    val stopShown: Boolean = false,
+    val locksSinceLanding: Int = 0,
 ) {
-    val on: Boolean get() = state !is AutoStickGuard.State.Off
-    val active: Boolean get() = when (state) {
-        is AutoStickGuard.State.Countdown, is AutoStickGuard.State.Starting, is AutoStickGuard.State.Moving,
-        is AutoStickGuard.State.Braking, is AutoStickGuard.State.Holding -> true
-        else -> false
-    }
+    /** The panel shows its "on" side while the switch is on or a lockout stands. */
+    val on: Boolean get() = enabled || auth.latched
+    val active: Boolean get() = auth == Authority.WARN || auth.motionCapable
+    val locked: Boolean get() = auth.latched
 }
 
 /**
- * Runs [AutoStickGuard] about 10 times a second and does what it says: virtual sticks on or off, and the stick commands.
- * Off at every app start (not saved). Everything that starts motion is a pilot's press on screen; everything else only
- * stops it. If this loop stops for any reason, DJI's drones hover once commands stop arriving.
+ * Runs [AutoStickGuard] about 10 times a second and does what it says, against the drone's own answers: virtual sticks count as
+ * on only once read back on, off only once read back off; commands go out only while the guard's state allows them and its
+ * epoch is current (Astra pack 05).
+ *
+ * One guard per drone kind (the demo drone and the real one), so landing the demo drone can never clear a real drone's lockout.
+ * A lockout and an unfinished run are saved at once and survive a restart (pack 05 A01, A06, C08).
  */
 class AutoSticksController(
     private val scope: CoroutineScope,
     private val source: StateFlow<DroneSource>,
     private val telemetry: StateFlow<Telemetry>,
+    private val prefs: SharedPreferences?,
+    private val scanSession: () -> ScanSession?,
 ) {
-    private val guard = AutoStickGuard()
+    private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
+    private var real = false
+    private val guard: AutoStickGuard get() = guards.getValue(real)
+
     private val _view = MutableStateFlow(AutoSticksView())
     val view: StateFlow<AutoSticksView> = _view
 
-    @Volatile var appInFront = true
+    @Volatile private var resumed = true
+    @Volatile private var focused = true
+    private val appInFront: Boolean get() = resumed && focused
     private var boundTo: DroneSource? = null
-    /** What the drone last confirmed for virtual stick mode, and whether a change is waiting for its answer. */
+
+    // ---------------- what the drone told us, per link ----------------
+    /** True from the moment virtual sticks were asked on until a readback shows them off. */
+    private var vsMaybeOn = false
+    /** True once a readback showed virtual sticks on for the current run. */
     private var vsOn = false
-    private var vsPending = false
-    private var sendPending = false
-    private var vsAskedAt = 0L
+    /** Operation ids: an answer to an older request is ignored. */
+    private var op = 0
+    private var modeOp = 0
+    private var modeAt = 0L
+    private var sendOp = 0
     private var sendAt = 0L
-    /** When the last stick command went out; after a gap the next one is zero (spec S7). */
-    private var lastSentAt = 0L
-    /** Since when virtual sticks have been wanted off while still on (spec S10), or 0. */
-    private var offWantedSince = 0L
-    /** The drone's state and when it last changed: the heartbeat (spec S12). */
-    private var lastT: Telemetry? = null
-    private var lastTChangeAt = 0L
+    private var readOp = 0
+    private var readAt = 0L
+    private var offVerifiedAt: Long? = null
+    private var lastReleaseTry = 0L
+    private var lastRead = 0L
+    private var lastSubmitted: StickCommand? = null
+    private var submittedAt = 0L
+    private var answeredAt = 0L
     private var lastFailSafeRefresh = 0L
+    private var failSafeAsked: FailSafe? = null
     private var lastBeepSec: Int? = null
-    private val tone: ToneGenerator? by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() }
+    private var lastAuth: Authority? = null
+    private val trace = ArrayDeque<String>()
+    private val shadowProgress = LegSupervisor.Progress()
+    private var shadowSince = 0L
     private var message: String? = null
+    private val savedLatch = mutableMapOf<Boolean, String?>()
+    private val tone: ToneGenerator? by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() }
+    private val clock = SimpleDateFormat("HH:mm:ss.S", Locale.US)
 
     private val link: StickLink? get() = source.value.sticks
     private fun now() = SystemClock.elapsedRealtime()
 
     init {
+        for ((r, g) in guards) {
+            val k = key(r)
+            val name = prefs?.getString("$k.latch", null)
+            val latch = Authority.entries.firstOrNull { it.name == name }
+            g.restore(latch, prefs?.getBoolean("$k.open", false) == true, prefs?.getString("$k.why", null))
+            savedLatch[r] = name
+        }
         scope.launch {
             while (isActive) {
                 runCatching { step() }.onFailure { Log.e(TAG, "step", it); guard.fault("App error: ${it.message}", now()) }
@@ -98,129 +186,335 @@ class AutoSticksController(
         }
     }
 
-    private fun input(): StickInput {
-        val l = link
-        val n = now()
-        val t = telemetry.value
-        if (t != lastT) { lastT = t; lastTChangeAt = n }
-        return StickInput(
-            t = t, pilot = l?.pilot?.value ?: PilotInput(), failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
-            appInFront = appInFront, supported = l != null, stateAgeMs = n - lastTChangeAt,
-            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it },
-            // DJI's FlySafe messages live in the fly-zone view now; they expire there once DJI stops repeating them
-            flyZoneNotice = source.value.flyZones.value.notices.firstOrNull()?.djiText,
-        )
-    }
+    private fun key(r: Boolean) = if (r) "real" else "demo"
+
+    // ---------------- the tick ----------------
 
     private fun step() {
         val src = source.value
-        // demo on or off, or a different drone: whatever was going on stops (and locks if it was moving)
-        if (src !== boundTo) {
-            val old = boundTo
-            boundTo = src
-            if (old != null) {
-                if (vsOn || vsPending) old.sticks?.setVirtualSticks(false) {}
-                vsOn = false; vsPending = false
-                if (guard.active) guard.fault("Switched between demo and the real drone.", now()) else guard.disarm()
-            }
-            src.sticks?.refreshFailSafe()
-        }
+        if (src !== boundTo) rebind(src)
         val l = link
         val n = now()
-        // keep the signal-loss setting read back fresh while the feature is on and nothing is moving (spec S2)
-        if (guard.state !is AutoStickGuard.State.Off && !guard.active && n - lastFailSafeRefresh > FAILSAFE_REFRESH_MS) {
-            lastFailSafeRefresh = n; l?.refreshFailSafe()
-        }
-        val inp = input()
-        val wasArmed = guard.state is AutoStickGuard.State.Armed || guard.active
+
+        // expire what the drone never answered before deciding anything (pack 05 P0)
+        if (sendOp != 0 && n - sendAt > NO_ANSWER_MS) { sendOp = 0; guard.fault("The drone stopped answering stick commands.", n) }
+        if (modeOp != 0 && n - modeAt > MODE_ANSWER_MS) modeOp = 0
+        if (readOp != 0 && n - readAt > NO_ANSWER_MS) readOp = 0
+
+        // keep the signal-loss setting fresh while the feature is on and nothing is moving
+        if (guard.enabled && !guard.active && n - lastFailSafeRefresh > FAILSAFE_REFRESH_MS) { lastFailSafeRefresh = n; l?.refreshFailSafe() }
+
+        // pilot edges are acted on only while something is armed; otherwise they're just the pilot flying
+        val edges = l?.takeEdges() ?: PilotEdges()
+        val inp = input(n, if (guard.auth != Authority.OFF && guard.auth != Authority.DISARMED) edges else PilotEdges())
+        val wasArmed = guard.auth == Authority.ARMED || guard.active
         val out = guard.tick(inp, n)
 
-        // a drone that stops answering: stick commands that get no answer end the move; a mode change is asked again
-        if (sendPending && n - sendAt > NO_ANSWER_MS) { sendPending = false; guard.fault("The drone stopped answering stick commands.", n) }
-        if (vsPending && n - vsAskedAt > 3 * NO_ANSWER_MS) vsPending = false
-
         if (l != null) {
-            // virtual stick mode: only change it when no earlier change is waiting for the drone's answer
-            if (out.virtualSticks != vsOn && !vsPending) {
-                val want = out.virtualSticks
-                // stop first: a zero command, then let go of virtual sticks (spec S8)
-                if (!want) l.send(StickCommand.ZERO) {}
-                vsPending = true; vsAskedAt = n
-                l.setVirtualSticks(want, onMain { e ->
-                    vsPending = false
-                    if (e == null) { vsOn = want; guard.virtualSticksConfirmed(want, now()) }
-                    else if (want) { message = "Virtual sticks: $e"; guard.fault("The drone refused virtual sticks: $e", now()) }
-                    else Log.w(TAG, "virtual sticks off failed: $e (trying again)")
-                })
-            }
-            // after any gap in the stream, the first command is zero, never an old one (spec S7)
-            val cmd = out.send?.let { if (n - lastSentAt > STREAM_GAP_MS) StickCommand.ZERO else it }
-            if (cmd != null && vsOn && out.virtualSticks && !sendPending) {
-                sendPending = true; sendAt = n; lastSentAt = n
-                l.send(cmd, onMain { e ->
-                    sendPending = false
-                    if (e != null) { message = "Stick command: $e"; guard.fault("A stick command failed: $e", now()) }
-                })
-            }
+            // virtual sticks on: save the open run first, then ask, then believe only the readback
+            if (out.virtualSticks && !vsMaybeOn && modeOp == 0) enable(l)
+            // virtual sticks off (or maybe still on): zero, ask off, read back; again every second until a readback says off
+            if (!out.virtualSticks && vsMaybeOn && modeOp == 0 && n - lastReleaseTry > RELEASE_RETRY_MS) release(l)
+            // nothing asked for them: read back now and then, to unlock arming and the ground reset, and to catch them on unexpectedly
+            // (also during the warning, so the end-of-warning check finds a fresh read-back)
+            if (!vsMaybeOn && !guard.auth.motionCapable && readOp == 0 && n - lastRead > READBACK_MS && (guard.enabled || guard.auth.latched)) readBack(l)
+            // a command, only after the send boundary's own check: state, epoch and a confirmed mode
+            out.send?.let { c -> if (vsOn && sendOp == 0 && out.epoch == guard.epoch && guard.auth in SENDING) submit(l, c, n) }
         }
-        // virtual sticks that won't switch off: tell the pilot how to take the sticks back (spec S10)
-        offWantedSince = if (!out.virtualSticks && vsOn) (if (offWantedSince == 0L) n else offWantedSince) else 0L
+
+        traceChanges()
+        persist()
         beep(n)
-        val armedNow = guard.state is AutoStickGuard.State.Armed || guard.active
+        val armedNow = guard.auth == Authority.ARMED || guard.active
         if (armedNow != wasArmed) l?.armed(armedNow)
         publish(inp, n)
     }
 
-    private fun publish(inp: StickInput = input(), n: Long = now()) {
-        val s = guard.state
-        val live = if (vsOn && (s is AutoStickGuard.State.Moving)) s.move.command else StickCommand.ZERO
-        _view.value = AutoSticksView(
-            state = s, preview = guard.preview(), live = live, countdownSec = guard.countdownLeftSec(n),
-            weakForSec = (s as? AutoStickGuard.State.Holding)?.let { ((n - it.weakSinceMs) / 1000).toInt() },
-            pilot = inp.pilot, failSafe = inp.failSafe, armBlock = guard.armBlock(inp), startBlock = guard.startBlock(inp),
-            supported = inp.supported, message = message, returnHeightM = link?.returnHeightM?.value,
-            escapeHint = offWantedSince != 0L && n - offWantedSince > RELEASE_CHECK_MS,
+    private fun rebind(src: DroneSource) {
+        val old = boundTo
+        val oldReal = real
+        boundTo = src
+        real = src !is DemoDrone
+        if (old != null) {
+            val g = guards.getValue(oldReal)
+            // virtual sticks on the old link: ask them off; no readback can come, so the old guard stays unresolved
+            if (vsMaybeOn) old.sticks?.setVirtualSticks(false) {}
+            if (g.active || vsMaybeOn) g.fault("Switched between demo and the real drone.", now()) else if (g.auth == Authority.ARMED) g.stop(now())
+            old.sticks?.onLinkChange(null)
+        }
+        resetLink()
+        src.sticks?.onLinkChange { scope.launch { linkChanged() } }
+        src.sticks?.refreshFailSafe()
+        src.sticks?.takeEdges()
+    }
+
+    private fun resetLink() {
+        vsMaybeOn = guard.auth.motionCapable
+        vsOn = false
+        modeOp = 0; sendOp = 0; readOp = 0
+        offVerifiedAt = null
+        lastSubmitted = null
+    }
+
+    /** The link ended or changed under us (USB, a new drone): nothing earlier counts, and a run stops at once. */
+    private fun linkChanged() {
+        val n = now()
+        offVerifiedAt = null; vsOn = false
+        modeOp = 0; sendOp = 0; readOp = 0
+        if (guard.active) guard.tick(input(n), n)
+        traceChanges(); persist(); publish()
+    }
+
+    private fun runningLeg(): LegSpec? = (guard.motion as? Motion.Leg)?.spec?.takeIf { guard.active || guard.auth == Authority.ARRIVED }
+
+    private fun input(n: Long, edges: PilotEdges = PilotEdges()): StickInput {
+        val l = link
+        val t = telemetry.value
+        val s = scanSession()
+        val leg = runningLeg()
+        val spot = s?.let { ss -> if (leg != null) ss.plan.spots.getOrNull(leg.spotIndex) else ss.targetSpot }
+        return StickInput(
+            t = t, pilot = l?.pilot?.value ?: PilotInput(), pilotAgeMs = l?.pilotAtMs?.let { n - it },
+            edges = edges, failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
+            appInFront = appInFront, supported = l != null, stateAgeMs = l?.stateAtMs?.let { n - it },
+            // DJI's FlySafe messages live in the fly-zone view; they expire there once DJI stops repeating them
+            flyZoneNotice = source.value.flyZones.value.notices.firstOrNull()?.djiText,
+            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, offVerifiedAgeMs = offVerifiedAt?.let { n - it },
+            planRevision = s?.let { revision(it) }, spot = spot, envelope = s?.let { envelope(it) },
+            spotsDone = s?.done?.keys ?: emptySet(),
         )
     }
 
-    /** A short beep each second of the warning and a long one as the move starts (spec S4: count down with sound). */
-    private fun beep(n: Long) {
-        val sec = guard.countdownLeftSec(n)
-        if (sec != null && sec != lastBeepSec) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
-        if (sec == null && lastBeepSec != null && guard.state is AutoStickGuard.State.Starting) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_ACK, 400) }
-        lastBeepSec = sec
+    /** A fingerprint of the plan's spots and boundary: re-measured heights or a moved corner cancel a reviewed leg. */
+    private fun revision(s: ScanSession): Int =
+        s.plan.spots.map { listOf(it.position.lat, it.position.lon, it.heightM) }.hashCode() * 31 + s.plan.area.hashCode()
+
+    private fun envelope(s: ScanSession): FlightEnvelope = FlightEnvelope.of(s.plan.area, s.plan.spots.map { it.position })
+
+    // ---------------- talking to the drone ----------------
+
+    private fun enable(l: StickLink) {
+        val id = ++op
+        modeOp = id; modeAt = now()
+        vsMaybeOn = true
+        persistOpen(true)
+        l.setVirtualSticks(true, onMain { e ->
+            if (modeOp != id) return@onMain
+            modeOp = 0
+            if (e != null) { message = "Virtual sticks: $e"; guard.fault("The drone refused virtual sticks: $e", now()); return@onMain }
+            // a success answer isn't proof: read it back
+            val rid = ++op
+            readOp = rid; readAt = now()
+            l.readVirtualSticks { on, err ->
+                scope.launch {
+                    if (readOp == rid) readOp = 0
+                    when (on) {
+                        true -> { vsOn = true; guard.enableVerified(now()) }
+                        false -> guard.fault("The drone said yes but reads back virtual sticks off.", now())
+                        null -> guard.fault("Couldn't read virtual sticks back: ${err ?: "no answer"}", now())
+                    }
+                    traceChanges(); publish()
+                }
+            }
+        })
+    }
+
+    private fun release(l: StickLink) {
+        val n = now()
+        lastReleaseTry = n
+        // a zero first, so nothing old keeps pushing while the mode changes
+        if (vsOn) l.send(StickCommand.ZERO) {}
+        vsOn = false
+        val id = ++op
+        modeOp = id; modeAt = n
+        l.setVirtualSticks(false, onMain { e ->
+            if (modeOp == id) modeOp = 0
+            if (e != null) Log.w(TAG, "virtual sticks off: $e (asking again)")
+            readBack(l)
+        })
+    }
+
+    private fun readBack(l: StickLink) {
+        val id = ++op
+        readOp = id; readAt = now(); lastRead = readAt
+        l.readVirtualSticks { on, _ ->
+            scope.launch {
+                if (readOp != id) return@launch
+                readOp = 0
+                val n = now()
+                when (on) {
+                    false -> {
+                        offVerifiedAt = n
+                        if (vsMaybeOn) { vsMaybeOn = false; vsOn = false; persistOpen(false) }
+                        guard.offVerified(n)
+                    }
+                    true -> if (guard.auth !in ON_STATES) {
+                        offVerifiedAt = null
+                        if (!vsMaybeOn) { vsMaybeOn = true; persistOpen(true); guard.unexpectedOn(n) }
+                    }
+                    null -> {}
+                }
+                traceChanges(); persist(); publish()
+            }
+        }
+    }
+
+    private fun submit(l: StickLink, c0: StickCommand, n: Long) {
+        // after any gap in the stream, the first command is zero, never an old one
+        val c = if (lastSubmitted != null && n - submittedAt > STREAM_GAP_MS) StickCommand.ZERO else c0
+        val id = ++op
+        sendOp = id; sendAt = n
+        lastSubmitted = c; submittedAt = n
+        l.send(c, onMain { e ->
+            if (sendOp == id) sendOp = 0
+            answeredAt = now()
+            if (e != null) { message = "Stick command: $e"; guard.fault("A stick command failed: $e", now()) } else guard.sendAcked()
+        })
     }
 
     /** Runs a drone callback's result on this controller's (main) scope. */
     private fun onMain(f: (String?) -> Unit): Done = { e -> scope.launch { f(e) } }
 
+    // ---------------- records ----------------
+
+    private fun traceChanges() {
+        val a = guard.auth
+        if (a == lastAuth) return
+        val why = when (a) {
+            Authority.LOCKED, Authority.UNKNOWN, Authority.LAND_FIRST, Authority.CANCELING -> guard.reason
+            else -> guard.note
+        }
+        trace.addLast("${clock.format(Date())}  ${lastAuth?.label ?: "start"} → ${a.label}${why?.let { ": $it" } ?: ""}")
+        while (trace.size > TRACE_LINES) trace.removeFirst()
+        Log.i(TAG, trace.last())
+        lastAuth = a
+    }
+
+    private fun persist() {
+        val p = prefs ?: return
+        val k = key(real)
+        val latch = guard.auth.takeIf { it.latched }?.name
+        if (savedLatch[real] == latch) return
+        savedLatch[real] = latch
+        p.edit().putString("$k.latch", latch).putString("$k.why", if (latch != null) guard.reason else null).apply()
+    }
+
+    /** Written synchronously before virtual sticks are asked on: a restart mid-run must find it (pack 05 C08). */
+    private fun persistOpen(open: Boolean) {
+        prefs?.edit()?.putBoolean("${key(real)}.open", open)?.commit()
+    }
+
+    private fun publish(inp: StickInput = input(now()), n: Long = now()) {
+        val g = guard
+        val t = inp.t
+        // off and nothing latched: a view that doesn't change every tick, so the flying screen isn't redrawn 10 times a second
+        if (!g.enabled && !g.auth.latched && !g.stopShown) {
+            _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
+                real = real, trace = trace.toList())
+            return
+        }
+        val leg = legReview(inp)
+        val shadow = if (real && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
+        _view.value = AutoSticksView(
+            auth = g.auth, enabled = g.enabled, motion = g.motion, reason = g.reason, note = g.note, message = message,
+            preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { sec(n - submittedAt) },
+            answeredAgoMs = if (answeredAt == 0L) null else sec(n - answeredAt),
+            countdownSec = g.countdownLeftSec(n), weakForSec = g.weakForSec(n),
+            pilot = inp.pilot, pilotAgeMs = inp.pilotAgeMs?.let(::sec), stateAgeMs = inp.stateAgeMs?.let(::sec), failSafe = inp.failSafe,
+            failSafeAgeMs = inp.failSafeAgeMs?.let(::sec), failSafeAsked = failSafeAsked?.takeIf { it != inp.failSafe },
+            offVerifiedAgeMs = inp.offVerifiedAgeMs?.let(::sec), uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct,
+            armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),
+            leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
+            shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
+            returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = g.stopShown,
+            locksSinceLanding = g.locksSinceLanding,
+        )
+    }
+
+    /** Ages rounded down to whole seconds for the screen (the checks themselves use exact ages). */
+    private fun sec(ms: Long): Long = ms / 1000 * 1000
+
+    private fun legReview(inp: StickInput): LegReview? {
+        val s = scanSession() ?: return null
+        val running = runningLeg()
+        val spot: ScanSpot = (running?.let { s.plan.spots.getOrNull(it.spotIndex) } ?: s.targetSpot) ?: return null
+        val t = inp.t
+        val pos = t.position?.takeIf { it.valid } ?: return null
+        val h = t.heightM ?: return null
+        val spec = running ?: LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, h, revision(s))
+        return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
+            LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real))
+    }
+
+    private fun shadowStep(spec: LegSpec, t: Telemetry, n: Long): LegStep {
+        if (shadowSince == 0L) { shadowSince = n; shadowProgress.reset(n, Double.MAX_VALUE) }
+        // shadow only: worked out from the live drone with the start set to where it is now, shown, never sent
+        val s = spec.copy(start = t.position ?: spec.start, startHeightM = t.heightM ?: spec.startHeightM)
+        return LegSupervisor.step(s, t, n, n, shadowProgress)
+    }
+
+    /** A short beep each second of the warning and a long one as motion starts. */
+    private fun beep(n: Long) {
+        val sec = guard.countdownLeftSec(n)
+        if (sec != null && sec != lastBeepSec) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+        if (sec == null && lastBeepSec != null && guard.auth == Authority.ENABLING) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_ACK, 400) }
+        lastBeepSec = sec
+    }
+
     // ---------------- the pilot's presses ----------------
 
-    fun turnOn() { message = null; guard.turnOn(); link?.refreshFailSafe(); publish() }
-    fun turnOff() { guard.turnOff(); message = null; link?.armed(false); publish() }
-    fun arm(): String? = guard.arm(now(), input()).also { message = it; if (it == null) link?.armed(true); publish() }
-    fun disarm() { guard.disarm(); link?.armed(false); publish() }
-    fun start(plan: List<StickMove>): String? = guard.start(plan, now(), input()).also { message = it; publish() }
-    /** STOP: hover now. Always allowed, never needs a hold. */
-    fun stop() { guard.stop(); link?.armed(false); publish() }
-    fun clearLock(): String? = guard.clearLock().also { message = it; publish() }
+    fun turnOn() { message = null; guard.turnOn(); link?.refreshFailSafe(); link?.let { if (readOp == 0) readBack(it) }; step0() }
+    fun turnOff() { guard.turnOff(now()); message = null; link?.armed(false); releaseNow(); step0() }
+    fun arm(): String? = guard.arm(now(), input(now())).also { message = it; if (it == null) link?.armed(true); step0() }
+    /** Disarm while armed: nothing was moving, nothing to release. */
+    fun disarm() { if (guard.auth == Authority.ARMED) guard.stop(now()); link?.armed(false); step0() }
+    fun startAxis(move: StickMove): String? = guard.start(Motion.AxisCheck(move), now(), input(now())).also { message = it; step0() }
+    fun startLeg(): String? {
+        val inp = input(now())
+        val leg = legReview(inp) ?: return "No scan spot to fly to. Start a guided scan first.".also { message = it; step0() }
+        return guard.start(Motion.Leg(leg.spec), now(), inp).also { message = it; step0() }
+    }
+    /** STOP: always allowed, never needs a hold. Release starts now, not on the next tick. */
+    fun stop() { guard.stop(now()); link?.armed(false); releaseNow(); step0() }
+    fun clearLock(): String? = guard.clearLock(now(), input(now())).also { message = it; step0() }
     fun refreshFailSafe() = link?.refreshFailSafe()
     fun setFailSafe(value: FailSafe, done: Done) {
         val l = link ?: run { done("No drone connected."); return }
-        l.setFailSafe(value, onMain { e -> done(e); publish() })
+        failSafeAsked = value
+        l.setFailSafe(value, onMain { e -> if (e != null) failSafeAsked = null; done(e); publish() })
     }
 
-    /** The app left the screen: anything in progress stops and locks on the next tick. */
-    fun appLeft() { appInFront = false }
-    fun appBack() { appInFront = true }
+    /** The app left the screen (or DJI Fly came forward): the run is revoked now, not on the next tick. */
+    fun appLeft() { resumed = false; invalidate("The app left the screen.") }
+    fun appBack() { resumed = true }
+    /** Another window took focus (a system dialog, the notification shade): treated like leaving the screen. */
+    fun focusChanged(has: Boolean) { focused = has; if (!has) invalidate("The app lost focus.") }
+
+    private fun invalidate(why: String) {
+        val n = now()
+        if (guard.active && guard.auth != Authority.UNKNOWN) guard.fault(why, n)
+        else if (guard.auth == Authority.ARMED) guard.stop(n)
+        releaseNow()
+        step0()
+    }
+
+    private fun releaseNow() { val l = link ?: return; if (vsMaybeOn && modeOp == 0) release(l) }
+
+    private fun step0() { traceChanges(); persist(); publish() }
 
     companion object {
         private const val TAG = "DroneSurvey/AutoSticks"
         /** 10 times a second: inside DJI's 5 to 25 Hz. */
         const val TICK_MS = 100L
         const val NO_ANSWER_MS = 1_000L
+        const val MODE_ANSWER_MS = 3_000L
         const val STREAM_GAP_MS = 300L
-        const val RELEASE_CHECK_MS = 1_000L
+        const val RELEASE_RETRY_MS = 1_000L
+        const val READBACK_MS = 3_000L
         const val FAILSAFE_REFRESH_MS = 5_000L
+        const val TRACE_LINES = 40
+        private val SENDING = setOf(Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
+        /** States where virtual sticks are meant to be on: a read-back saying on is expected there and nowhere else. */
+        private val ON_STATES = setOf(Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
     }
 }

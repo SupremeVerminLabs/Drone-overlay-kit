@@ -58,6 +58,7 @@ class DemoDrone(private val center: LatLon) : DroneSource {
                 val dt = ((now - last) / 1e9).coerceIn(0.01, 0.5)
                 last = now
                 publish { sim.step(dt) }
+                if (!sim.linkLost) stateAt = android.os.SystemClock.elapsedRealtime()
                 if (_zones.value.notices.isNotEmpty()) _zones.update { it.copy(notices = FlyZones.merge(it.notices, null, System.currentTimeMillis())) }
             }
         }
@@ -160,12 +161,16 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     private val _pilot = MutableStateFlow(PilotInput(sticks = StickPositions.CENTRE))
     private val _failSafe = MutableStateFlow(FailSafe.RETURN_HOME)
     @Volatile private var failSafeReadAt: Long? = null
+    /** The demo drone's heartbeat: stops while its pretend link is lost. */
+    @Volatile private var stateAt: Long? = null
+    private var demoEdges = com.dronesurvey.core.PilotEdges()
     private val _returnHeight = MutableStateFlow<Int?>(DemoSim.RTH_HEIGHT_M.toInt())
 
     /** Demo-only test controls: a weak or lost link, and the pilot nudging the sticks. */
     fun demoWeakLink(on: Boolean) = publish { sim.linkPct = if (on) 20 else 90 }
     fun demoLoseLink(on: Boolean) = publish { sim.linkLost = on }
     fun demoNudgeSticks() {
+        synchronized(lock) { demoEdges = demoEdges.copy(stickMoved = true) }
         _pilot.value = PilotInput(sticks = StickPositions(rightY = 0.5))
         scope.launch { delay(800); _pilot.value = PilotInput(sticks = StickPositions.CENTRE) }
     }
@@ -176,6 +181,14 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         override val pilot: StateFlow<PilotInput> = _pilot
         override val failSafe: StateFlow<FailSafe> = _failSafe
         override val failSafeReadAtMs: Long? get() = failSafeReadAt
+        // the pretend remote always reports its sticks (centred unless nudged)
+        override val pilotAtMs: Long? get() = android.os.SystemClock.elapsedRealtime()
+        override val stateAtMs: Long? get() = stateAt
+        override fun takeEdges(): com.dronesurvey.core.PilotEdges = synchronized(lock) { demoEdges.also { demoEdges = com.dronesurvey.core.PilotEdges() } }
+        override fun readVirtualSticks(done: (on: Boolean?, error: String?) -> Unit) {
+            val r = synchronized(lock) { if (sim.linkLost) null else sim.sticks != null }
+            done(r, if (r == null) "No link to the drone." else null)
+        }
         override val returnHeightM: StateFlow<Int?> = _returnHeight
         override fun refreshFailSafe() { _failSafe.value = synchronized(lock) { sim.failSafe }; failSafeReadAt = android.os.SystemClock.elapsedRealtime() }
         override fun setFailSafe(value: FailSafe, done: Done) {
