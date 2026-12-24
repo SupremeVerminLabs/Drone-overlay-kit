@@ -28,6 +28,8 @@ import org.junit.runner.RunWith
 class ForkSunReplayTest {
     private val setup = object : ExternalResource() {
         override fun before() {
+            // one AppState lives for the whole test process; drop it so this test's saved settings are read fresh
+            Ds.resetApp()
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("json",
                 """{"safetyOk":true,"demo":false,"ar":true,"map":{"base":"base:osm","lidar":{},"footprint":true,"track":true,"kml":true,"follow":true}}""").commit()
@@ -44,6 +46,8 @@ class ForkSunReplayTest {
             for (i in 41..60) add(i, start + 120_000L + (i - 41) * 2000L)
             File(dir, "2026-12-23-081200.csv").writeText(com.dronesurvey.core.FlightLogFormat.toCsv(r.snapshot()))
         }
+        // and drop it again afterwards, so the next test class doesn't inherit this one's prefs (sun on, demo off)
+        override fun after() = Ds.resetApp()
     }
     private val compose = createAndroidComposeRule<MainActivity>()
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
