@@ -474,6 +474,15 @@ private fun FlyScreenBody(app: AppState) {
                     onDone = { app.scan.finishDrawing(); sheet = Sheet.SCAN },
                     areaM2 = if (scanDraft.size >= 3) com.dronesurvey.core.ScanPlanner.areaM2(scanDraft) else null)
             }
+            // feature fork (pack 03 L): overlap with the last photo of this flight, in the bottom centre slot when the scan guide
+            // and the measuring controls aren't using it; only with a ground patch the camera really sees (not cut at the sky)
+            val fp = footprint
+            val overlapNow = if (forkPrefs.overlap && t.connected && t.flying && coverage.isNotEmpty() && fp != null && !fp.clipped && !coverage.last().footprint.isEmpty())
+                com.dronesurvey.core.Overlap.fraction(fp.outline, coverage.last().footprint) else null
+            if (overlapNow != null && !scanGuiding && !scanDrawing && !measuring && confirm == null && sheet == Sheet.NONE) {
+                com.dronesurvey.app.fork.OverlapBar(overlapNow, Modifier.align(Alignment.BottomCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp,
+                    bottom = STRIP_H + EDGE + 6.dp).widthIn(max = 520.dp))
+            }
             val ss = scanSession
             if (ss != null && scanGuiding && !scanDrawing && confirm == null && sheet == Sheet.NONE) {
                 val spot = ss.targetSpot

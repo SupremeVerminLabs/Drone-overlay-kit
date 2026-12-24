@@ -57,6 +57,8 @@ data class ForkPrefs(
     val returnCheck: Boolean = true,
     /** Astra pack 03 Q: the repeater payload's weight in grams, as the pilot entered it; null until entered. */
     val payloadG: Int? = null,
+    /** Astra pack 03 L: show how much the camera still overlaps the last photo, prompting the next one at 70%. */
+    val overlap: Boolean = false,
 )
 
 class ForkPrefsStore(context: Context) {
@@ -71,7 +73,7 @@ class ForkPrefsStore(context: Context) {
             sp.edit().putString("json", JSONObject().put("log", n.logging).put("cov", n.coverage).put("grid", n.grid).put("voice", n.callouts)
                 .put("vBat", c.battery).put("vH", c.height).put("v400", c.legalHeight).put("vLink", c.weakLink).put("vDist", c.distance)
                 .put("pilot", n.pilotMarker).put("agl", n.aboveGround).put("los", n.lineOfSight)
-                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").put("sun", n.sun).put("rth", n.returnCheck).put("payload", n.payloadG ?: -1).toString()).apply()
+                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").put("sun", n.sun).put("rth", n.returnCheck).put("payload", n.payloadG ?: -1).put("overlap", n.overlap).toString()).apply()
         }
     }
 
@@ -83,7 +85,7 @@ class ForkPrefsStore(context: Context) {
             pilotMarker = o.optBoolean("pilot", true), aboveGround = o.optBoolean("agl", true), lineOfSight = o.optBoolean("los", true),
             checklist = o.optBoolean("check", true), checklistDay = o.optString("checkDay").ifEmpty { null }, checklistResult = o.optString("checkResult").ifEmpty { null },
             sun = o.optBoolean("sun", false), returnCheck = o.optBoolean("rth", true),
-            payloadG = o.optInt("payload", -1).takeIf { it >= 0 },
+            payloadG = o.optInt("payload", -1).takeIf { it >= 0 }, overlap = o.optBoolean("overlap", false),
         )
     }.getOrDefault(ForkPrefs())
 }

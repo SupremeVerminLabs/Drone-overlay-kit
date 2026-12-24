@@ -3,6 +3,7 @@ package com.dronesurvey.app
 import android.Manifest
 import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,7 +32,7 @@ class ForkToolsTest {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("json",
                 """{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","lidar":{},"footprint":true,"track":true,"kml":true,"follow":true}}""").commit()
-            ctx.getSharedPreferences("fork", Context.MODE_PRIVATE).edit().putString("json", """{"log":true,"cov":true,"grid":true,"voice":false,"pilot":true,"agl":true,"los":true}""").commit()
+            ctx.getSharedPreferences("fork", Context.MODE_PRIVATE).edit().putString("json", """{"log":true,"cov":true,"grid":true,"voice":false,"pilot":true,"agl":true,"los":true,"overlap":true}""").commit()
             // one saved flight, so the log list, export and delete panels have something to show
             val dir = File(ctx.filesDir, "flightlogs").apply { deleteRecursively(); mkdirs() }
             val home = com.dronesurvey.core.LatLon(38.9071, -120.8388)
@@ -60,6 +61,9 @@ class ForkToolsTest {
         compose.onNodeWithContentDescription("Take photo").performClick()
         compose.waitForIdle(); Thread.sleep(1500)
         shot("f1_video_grid_chips")
+        // pack 03 L: after a photo, the overlap bar shows how much the camera still covers the last patch (it only prompts)
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("overlap-bar", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("l1_overlap")
         compose.onNodeWithTag("pip-map").performClick()
         compose.waitForIdle(); Thread.sleep(8000); compose.waitForIdle()
         shot("f2_map_coverage")

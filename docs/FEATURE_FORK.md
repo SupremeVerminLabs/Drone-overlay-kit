@@ -146,7 +146,12 @@ Later frames built (Dec 24):
   bare-earth line of sight from the drone to up to three chosen KML or My spots points (antenna 2 m up). Nothing is sent to
   the drone or the radio.
 
-Not yet: the other later frames (L, M, O, P), the bright-sun map colours for coverage, and "partial log" marking after
+- L: Tools › Overlap prompt (off at first): in flight, after a photo, a bar shows how much of the last photo's ground patch
+  the camera still covers, with a mark at 70%: "Wait for 70%" above it, "Take next photo" at or under it. Only with a patch
+  that doesn't reach the sky. It never takes a photo; auto shutter is left out until it's been checked on both drones.
+- M: offline maps are main's "Going offline" (offline areas); they come into the fork with main.
+
+Not yet: frames O and P (mesh nodes over a radio, receive only), the bright-sun map colours for coverage, and "partial log" marking after
 a failed write.
 
 ## In-app updates in the fork
