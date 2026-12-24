@@ -68,6 +68,9 @@ class AppState(private val context: Context) {
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE)) { scan.session.value }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val returnHeight: kotlinx.coroutines.flow.Flow<Int?> = _source.flatMapLatest { it.sticks?.returnHeightM ?: kotlinx.coroutines.flow.flowOf(null) }
+
     init {
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
@@ -89,6 +92,8 @@ class AppState(private val context: Context) {
                 delay(5_000)
             }
         }
+        // feature fork (pack 03 I): the return height the drone reports, for the terrain-to-home sketch (read only)
+        scope.launch { returnHeight.collect { fork.returnSettingM = it } }
     }
 
     fun setDemo(on: Boolean) {
