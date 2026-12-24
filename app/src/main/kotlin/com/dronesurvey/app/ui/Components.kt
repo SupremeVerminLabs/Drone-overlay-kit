@@ -115,11 +115,17 @@ fun StatusPill(icon: ImageVector, text: String, tint: Color, modifier: Modifier 
  * body, and an optional footer that never scrolls (the hold bar lives there, so it can't be pushed off a short screen).
  */
 @Composable
-fun CenterPanel(title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+fun CenterPanel(
+    title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null,
+    /** A short caption at the right of the title (Astra pack 03: "TEST BUILD", "ESTIMATE / CLEAR"). */
+    tag: String? = null, tagColor: Color? = null,
+    body: @Composable ColumnScope.() -> Unit,
+) {
     val p = LocalPalette.current
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(12.dp))) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+            if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
             if (onClose != null) Box(Modifier.size(44.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                 Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
             }

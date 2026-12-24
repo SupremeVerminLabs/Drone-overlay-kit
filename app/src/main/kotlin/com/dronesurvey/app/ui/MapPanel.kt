@@ -97,6 +97,7 @@ fun MapPanel(
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_CENTER_LAT, FALLBACK_CENTER_LON), 3.0))
             m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
                 st.addImage("drone", droneIcon())
+                st.addImage("pilot", pilotIcon())
                 style = st
             }
         }
@@ -218,10 +219,13 @@ private fun styleJson(): String {
     layers.put(layer("kml-label", "symbol", "kml", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
-    // feature fork: photo coverage (overlaps add up, so gaps stand out), the newest patch outlined brighter
-    layers.put(layer("cov-fill", "fill", "coverage", JSONObject().put("fill-color", "#70F2DF").put("fill-opacity", 0.16)))
-    layers.put(layer("cov-line", "line", "coverage", JSONObject().put("line-color", "#70F2DF").put("line-opacity", 0.7)
-        .put("line-width", JSONArray().put("case").put(JSONArray().put("==").put(JSONArray().put("get").put("newest")).put(true)).put(2.5).put(1))))
+    // feature fork (Astra pack 03 C): one patch per photo, oldest first, overlaps add up so gaps stand out; the newest gets a
+    // dark casing and a white edge
+    val newest = JSONArray().put("==").put(JSONArray().put("get").put("newest")).put(true)
+    layers.put(layer("cov-fill", "fill", "coverage", JSONObject().put("fill-color", com.dronesurvey.app.fork.ForkColors.COVERAGE_HEX).put("fill-opacity", 0.36)))
+    layers.put(layer("cov-line", "line", "coverage", JSONObject().put("line-color", com.dronesurvey.app.fork.ForkColors.COVERAGE_EDGE_HEX).put("line-width", 1.5)))
+    layers.put(layer("cov-latest-casing", "line", "coverage", JSONObject().put("line-color", "#081522").put("line-width", 5), newest))
+    layers.put(layer("cov-latest", "line", "coverage", JSONObject().put("line-color", "#FFFFFF").put("line-width", 2.5), newest))
     layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
     layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
     layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))
@@ -230,10 +234,10 @@ private fun styleJson(): String {
     layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", MapColors.HOME).put("circle-radius", 10).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
     layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
         layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
-    layers.put(layer("pilot", "circle", "pilot", JSONObject().put("circle-color", "#FFFFFF").put("circle-radius", 7).put("circle-stroke-color", "#70F2DF").put("circle-stroke-width", 3)))
-    layers.put(layer("pilot-label", "symbol", "pilot", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
-        layout = JSONObject().put("text-field", "You").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-anchor", "top")
-            .put("text-offset", JSONArray().put(0).put(0.9)).put("text-allow-overlap", true)))
+    // feature fork (pack 03 F): the pilot's phone as a blue person, labelled You
+    layers.put(layer("pilot", "symbol", "pilot", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
+        layout = JSONObject().put("icon-image", "pilot").put("icon-allow-overlap", true).put("text-field", "You").put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(1.5)).put("text-allow-overlap", true)))
     layers.put(layer("stale", "symbol", "stale", JSONObject().put("icon-opacity", 0.6).put("text-color", "#FFFFFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
         layout = JSONObject().put("icon-image", "drone").put("icon-rotate", JSONArray().put("get").put("yaw")).put("icon-rotation-alignment", "map")
             .put("icon-allow-overlap", true).put("text-field", "Last known position").put("text-font", JSONArray().put(FONT)).put("text-size", 13)
@@ -252,5 +256,19 @@ private fun droneIcon(): Bitmap {
     // map.drone white with a map.droneCore edge (tokens.json)
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF007586.toInt(); style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL })
+    return b
+}
+
+/** Feature fork (Astra pack 03 F): a blue disc (pilotMeasureOffline) with a dark ring and a dark person. */
+private fun pilotIcon(): Bitmap {
+    val s = 64
+    val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+    val c = Canvas(b)
+    val dark = 0xFF081522.toInt()
+    c.drawCircle(s / 2f, s / 2f, s / 2f - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF81CDFF.toInt() })
+    c.drawCircle(s / 2f, s / 2f, s / 2f - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 4f })
+    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark }
+    c.drawCircle(s / 2f, s * 0.36f, s * 0.12f, ink)
+    c.drawPath(Path().apply { moveTo(s * 0.24f, s * 0.76f); quadTo(s * 0.26f, s * 0.52f, s / 2f, s * 0.52f); quadTo(s * 0.74f, s * 0.52f, s * 0.76f, s * 0.76f); close() }, ink)
     return b
 }

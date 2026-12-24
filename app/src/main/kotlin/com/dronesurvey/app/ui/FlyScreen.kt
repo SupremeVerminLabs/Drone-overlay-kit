@@ -81,7 +81,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -126,6 +126,8 @@ private fun FlyScreenBody(app: AppState) {
     val recording by app.fork.recording.collectAsState()
     val flightLogs by app.fork.logs.collectAsState()
     val forkMessage by app.fork.message.collectAsState()
+    val speechProblem by app.fork.speechProblem.collectAsState()
+    var chosenLog by remember { mutableStateOf<com.dronesurvey.app.fork.LogSummary?>(null) }
 
     var mapMain by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -155,7 +157,10 @@ private fun FlyScreenBody(app: AppState) {
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
     // feature fork: the pilot as an AR pin ("You"), at the pilot's ground height when lidar knows it
-    val pilotPin = pilot?.takeIf { forkPrefs.pilotMarker }?.let { com.dronesurvey.core.ArPin("fork-pilot", "You", it, terrain.pilotAboveHomeM ?: 0.0, terrain.pilotAboveHomeM != null, "#70F2DF") }
+    val pilotPin = pilot?.takeIf { forkPrefs.pilotMarker }?.let {
+        com.dronesurvey.core.ArPin("fork-pilot", com.dronesurvey.app.fork.pilotLabel(t.position, it), it, terrain.pilotAboveHomeM ?: 0.0, terrain.pilotAboveHomeM != null,
+            com.dronesurvey.app.fork.ForkColors.PILOT_HEX)
+    }
     val arPins = if (pilotPin != null) pins + pilotPin else pins
 
     // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
@@ -200,6 +205,9 @@ private fun FlyScreenBody(app: AppState) {
     BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null) {
         when {
             confirm != null -> confirm = null
+            // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
+            sheet == Sheet.VOICE || sheet == Sheet.LOGS -> sheet = Sheet.TOOLS
+            sheet == Sheet.EXPORT || sheet == Sheet.DELETE -> sheet = Sheet.LOGS
             sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
             t.flying -> {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -249,7 +257,7 @@ private fun FlyScreenBody(app: AppState) {
             val centreBottom = STRIP_H + EDGE + 6.dp
 
             Column(Modifier.fillMaxWidth()) {
-                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
+                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly, logging = recording) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
                 }
@@ -306,12 +314,15 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- numbers along the bottom ----
-            TelemetryStrip(t, Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
+            TelemetryStrip(t, groundEst = if (forkPrefs.aboveGround) (terrain.aboveGroundM?.let { "≈" + Units.ft(it) } ?: if (t.connected && t.flying) "Unknown" else "—") else null,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H))
 
-            // feature fork: height above ground, line of sight and the log's red dot, just above the numbers
-            if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected) {
-                com.dronesurvey.app.fork.TerrainChips(terrain, forkPrefs, recording, t.flying,
-                    Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)) { sheet = Sheet.SIGHT }
+            // feature fork (Astra pack 03 E, C): line-of-sight badge and photo-coverage badge at the top of the view, between the rails
+            if (confirm == null && sheet == Sheet.NONE && !showAllWarnings && t.connected && t.flying) {
+                Row(Modifier.padding(start = RAIL_START + 166.dp, top = railTop - 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (forkPrefs.lineOfSight) com.dronesurvey.app.fork.SightBadge(terrain) { sheet = Sheet.SIGHT }
+                    if (forkPrefs.coverage && mapMain && coverage.isNotEmpty()) com.dronesurvey.app.fork.CoverageBadge(coverage.size)
+                }
             }
 
             // after dragging the big map, one tap puts the drone back in the middle
@@ -376,11 +387,22 @@ private fun FlyScreenBody(app: AppState) {
                         onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
                     Sheet.ABOUT -> AboutPanel(panel, status) { sheet = Sheet.NONE }
-                    Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, recording, flightLogs.size, onChange = { n -> app.fork.prefs.update { n } },
-                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onTestVoice = { app.fork.testVoice() }, onClose = { sheet = Sheet.NONE })
+                    Sheet.TOOLS -> com.dronesurvey.app.fork.ToolsPanel(panel, forkPrefs, onChange = { n -> app.fork.prefs.update { n } },
+                        onLogs = { app.fork.clearMessage(); sheet = Sheet.LOGS }, onVoice = { sheet = Sheet.VOICE }, onClose = { sheet = Sheet.NONE })
+                    Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
+                        onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
                     Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
-                        onExport = { l, f -> pendingExport = l.id to f; com.dronesurvey.app.MainActivity.ownScreenOpen = true; logSavers.getValue(f).launch(com.dronesurvey.app.fork.logFileName(l, f)) },
-                        onDelete = { app.fork.delete(it.id) }, onClose = { app.fork.clearMessage(); sheet = Sheet.TOOLS })
+                        onExport = { app.fork.clearMessage(); chosenLog = it; sheet = Sheet.EXPORT },
+                        onDelete = { if (app.fork.isActive(it.id)) toast("This flight is still being recorded.") else { chosenLog = it; sheet = Sheet.DELETE } },
+                        onClose = { app.fork.clearMessage(); sheet = Sheet.TOOLS })
+                    Sheet.EXPORT -> chosenLog?.let { l ->
+                        com.dronesurvey.app.fork.ExportPanel(panel, l, forkMessage, onPick = { f ->
+                            pendingExport = l.id to f; com.dronesurvey.app.MainActivity.ownScreenOpen = true; logSavers.getValue(f).launch(com.dronesurvey.app.fork.logFileName(l, f))
+                        }, onClose = { sheet = Sheet.LOGS })
+                    } ?: run { sheet = Sheet.LOGS }
+                    Sheet.DELETE -> chosenLog?.let { l ->
+                        com.dronesurvey.app.fork.DeletePanel(panel, l, onDelete = { app.fork.delete(l.id); chosenLog = null; sheet = Sheet.LOGS }, onCancel = { sheet = Sheet.LOGS })
+                    } ?: run { sheet = Sheet.LOGS }
                     Sheet.SIGHT -> com.dronesurvey.app.fork.SightPanel(panel, terrain) { sheet = Sheet.NONE }
                     Sheet.NONE -> {}
                 }
@@ -413,8 +435,10 @@ private fun VideoArea(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true)
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, emptyList(), arRange, drawSyntheticView = true)
+                // pack 03 H: the grid sits under the pins and warnings
                 if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -422,8 +446,8 @@ private fun VideoArea(
             }
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
                 com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
-                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
                 if (grid) com.dronesurvey.app.fork.GridOverlay(Modifier.fillMaxSize())
+                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -436,7 +460,7 @@ private fun VideoArea(
 
 /** Top bar (pack 01): drone name and state, status pills, DJI Fly switch and Menu. Unknown values show a dash, never a guess. */
 @Composable
-private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, onDjiFly: () -> Unit, onMenu: () -> Unit) {
+private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, onDjiFly: () -> Unit, logging: Boolean = false, onMenu: () -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().height(STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = RAIL_START), verticalAlignment = Alignment.CenterVertically) {
         val (name, sub, nameColor) = when {
@@ -448,7 +472,12 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
         }
         Column(Modifier.widthIn(max = 128.dp).padding(end = 10.dp)) {
             Text(name, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = if (demo) p.demo else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(sub, color = if (demo) p.demo else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                // feature fork (pack 03 B): the flight log is being written, apart from the camera's REC
+                if (logging) Text("  ● LOG", color = p.rec, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("log-chip"))
+            }
         }
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly and Menu off the screen
         Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
@@ -514,13 +543,21 @@ private fun WarningList(all: List<Warning>, modifier: Modifier, onClose: () -> U
 
 /** The numbers strip (pack 01: 570 x 54 on the reference screen). */
 @Composable
-private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
+private fun TelemetryStrip(t: Telemetry, modifier: Modifier, groundEst: String? = null) {
     val p = LocalPalette.current
     Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically) {
         val on = t.connected
         Cell("Height", t.heightM?.let { Units.ft(it) } ?: "—")
         StripDivider()
+        // feature fork (pack 03 D): estimated clearance over bare ground under the drone; never a made-up zero
+        if (groundEst != null) {
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp).testTag("agl-chip")) {
+                Caption("Ground est.")
+                Text(groundEst, color = p.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            StripDivider()
+        }
         HomeCell(t)
         StripDivider()
         Cell("Speed", if (on) Units.mph(t.horizontalSpeedMs) else "—")
