@@ -208,7 +208,13 @@ object DjiDrone : DroneSource {
 
     /** Called when the remote is plugged in again (USB accessory intent). */
     fun reconnect() {
-        if (registered) main.post { if (switch.state == LinkState.HANDED_OFF) switch.back(); askForRemote() }
+        // same as back(): show the reconnect message and start the 10 s guidance timer on this path too
+        if (registered) main.post {
+            if (switch.state == LinkState.HANDED_OFF) switch.back()
+            askForRemote()
+            publishHandoff()
+            main.removeCallbacks(tick); main.postDelayed(tick, 1000)
+        }
     }
 
     @Synchronized
@@ -342,7 +348,7 @@ object DjiDrone : DroneSource {
                 gimbalYawDeg = yaw?.let { y -> y + relYaw },
                 flightMode = s.flightModeString,
                 goingHome = s.isGoingHome,
-                landing = mode == FlightMode.AUTO_LANDING || mode == FlightMode.ATTI_LANDING,
+                landing = mode == FlightMode.AUTO_LANDING || mode == FlightMode.ATTI_LANDING || mode == FlightMode.CONFIRM_LANDING || mode == FlightMode.MOTOR_STOP_LANDING,
                 landingConfirmationNeeded = s.isLandingConfirmationNeeded,
                 simulatorActive = runCatching { fc?.simulator?.isSimulatorActive == true }.getOrDefault(false),
                 flightTimeSec = if (takeoffAtMs > 0) ((now - takeoffAtMs) / 1000).toInt() else 0,
@@ -443,7 +449,7 @@ object DjiDrone : DroneSource {
         val p = deg.coerceIn(-90.0, 0.0)
         val s = session.get()
         runCatching {
-            g.rotate(Rotation.Builder().mode(RotationMode.ABSOLUTE_ANGLE).pitch(p.toFloat()).time(0.8).build(), cb { e ->
+            g.rotate(Rotation.Builder().mode(RotationMode.ABSOLUTE_ANGLE).pitch(p.toFloat()).yaw(Rotation.NO_ROTATION).roll(Rotation.NO_ROTATION).time(0.8).build(), cb { e ->
                 if (e == null) gimbal.updateAndGet { v -> if (v.session != s) v else v.copy(commandedPitch = p) }
                 done(e)
             })
