@@ -8,207 +8,323 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.ui.CenterPanel
 import com.dronesurvey.app.ui.DsIcons
+import com.dronesurvey.app.ui.DsSwitch
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.LocalPalette
-import com.dronesurvey.app.ui.PanelRow
-import com.dronesurvey.app.ui.Caption
+import com.dronesurvey.core.Geo
+import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.SightState
-import com.dronesurvey.core.Terrain
 import com.dronesurvey.core.Units
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Tools (feature fork): the switches for everything this test build adds. Plain look until Astra's pack 03 arrives. */
+// ---------------- shared pieces (pack 03 components) ----------------
+
+/** One cell of a two-column tool grid (pack 03 toolCell 216 x 52): icon, label, and a switch or a chevron. */
 @Composable
-fun ToolsPanel(modifier: Modifier, p: ForkPrefs, recording: Boolean, logCount: Int, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onTestVoice: () -> Unit, onClose: () -> Unit) {
-    CenterPanel("Tools (test build)", onClose, modifier.testTag("tools-panel")) {
-        PanelRow(DsIcons.File, "Flight logs", if (recording) "Recording this flight now" else "$logCount saved · export as GPX, KML or CSV", onClick = onLogs)
+fun ToolCell(icon: ImageVector, label: String, modifier: Modifier = Modifier, checked: Boolean? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
+        Text(label, color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
+    }
+}
+
+@Composable
+private fun Pair2(a: @Composable (Modifier) -> Unit, b: (@Composable (Modifier) -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { a(Modifier.weight(1f)); if (b != null) b(Modifier.weight(1f)) else Spacer(Modifier.weight(1f)) }
+}
+
+@Composable
+private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(modifier.height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (danger) p.danger else p.raised).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+// ---------------- A: Tools ----------------
+
+/** Tools (pack 03 frames A02 / A03): the fork's switches as a two-column grid. Voice and Flight logs open their own panels. */
+@Composable
+fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit) {
+    val pal = LocalPalette.current
+    CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
+        Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
         Gap(6.dp)
-        PanelRow(DsIcons.Time, "Save every flight", "Starts on take-off, stops on landing", checked = p.logging) { onChange(p.copy(logging = !p.logging)) }
+        Pair2({ ToolCell(ForkIcons.Grid, "Framing grid", it, p.grid) { onChange(p.copy(grid = !p.grid)) } }, { ToolCell(ForkIcons.Voice, "Voice call-outs", it, onClick = onVoice) })
         Gap(6.dp)
-        PanelRow(DsIcons.Camera, "Photo coverage on map", "The ground each photo covered this flight", checked = p.coverage) { onChange(p.copy(coverage = !p.coverage)) }
+        Pair2({ ToolCell(ForkIcons.Pilot, "Pilot marker", it, p.pilotMarker) { onChange(p.copy(pilotMarker = !p.pilotMarker)) } },
+            { ToolCell(ForkIcons.Agl, "Above ground", it, p.aboveGround) { onChange(p.copy(aboveGround = !p.aboveGround)) } })
         Gap(6.dp)
-        PanelRow(DsIcons.Level, "Height above ground", "From USGS lidar under the drone (estimate)", checked = p.aboveGround) { onChange(p.copy(aboveGround = !p.aboveGround)) }
-        Gap(6.dp)
-        PanelRow(DsIcons.Signal, "Line of sight to me", "Warns when a ridge is between you and the drone (estimate)", checked = p.lineOfSight) { onChange(p.copy(lineOfSight = !p.lineOfSight)) }
-        Gap(6.dp)
-        PanelRow(DsIcons.Pin, "Pilot marker", "Your phone on the map and as a \"You\" pin on the video", checked = p.pilotMarker) { onChange(p.copy(pilotMarker = !p.pilotMarker)) }
-        Gap(6.dp)
-        PanelRow(DsIcons.Center, "Framing grid", "Thirds and a horizon line over the video", checked = p.grid) { onChange(p.copy(grid = !p.grid)) }
-        Gap(6.dp)
-        PanelRow(DsIcons.Info, "Voice call-outs", "Battery, height, 400 ft, weak signal, distance", checked = p.callouts) { onChange(p.copy(callouts = !p.callouts)) }
-        if (p.callouts) {
-            val c = p.calloutPrefs
-            Gap(6.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("Battery", c.battery, Modifier.weight(1f)) { onChange(p.copy(calloutPrefs = c.copy(battery = !c.battery))) }
-                Chip("Height", c.height, Modifier.weight(1f)) { onChange(p.copy(calloutPrefs = c.copy(height = !c.height))) }
-                Chip("400 ft", c.legalHeight, Modifier.weight(1f)) { onChange(p.copy(calloutPrefs = c.copy(legalHeight = !c.legalHeight))) }
-            }
-            Gap(6.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("Signal", c.weakLink, Modifier.weight(1f)) { onChange(p.copy(calloutPrefs = c.copy(weakLink = !c.weakLink))) }
-                Chip("Distance", c.distance, Modifier.weight(1f)) { onChange(p.copy(calloutPrefs = c.copy(distance = !c.distance))) }
-                Chip("Test voice", null, Modifier.weight(1f), onTestVoice)
-            }
-        }
+        Pair2({ ToolCell(ForkIcons.Los, "Sight to me", it, p.lineOfSight) { onChange(p.copy(lineOfSight = !p.lineOfSight)) } },
+            { ToolCell(DsIcons.Time, "Save flights", it, p.logging) { onChange(p.copy(logging = !p.logging)) } })
         Gap(10.dp)
-        Caption("Test build: these tools are new and not tried on a real drone yet")
+        Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Gap(4.dp)
+        Text("Voice call-outs and framing grid start off. Heights, coverage and line of sight are estimates and haven't flown yet.", color = pal.secondary, fontSize = 12.sp)
     }
 }
 
+// ---------------- G: Voice ----------------
+
+/** Voice call-outs (pack 03 frame G01). */
 @Composable
-private fun Chip(label: String, on: Boolean?, modifier: Modifier, onClick: () -> Unit) {
+fun VoicePanel(modifier: Modifier, p: ForkPrefs, speechProblem: String?, onChange: (ForkPrefs) -> Unit, onTest: () -> Unit, onClose: () -> Unit) {
     val pal = LocalPalette.current
-    Box(modifier.height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on == true) pal.accent else pal.raised.copy(alpha = 0.6f))
-        .border(1.dp, pal.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, color = if (on == true) pal.onLight else pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val c = p.calloutPrefs
+    CenterPanel("Voice call-outs", onClose, modifier.testTag("voice-panel"), tag = "MEDIA VOLUME / PHONE") {
+        Pair2({ ToolCell(ForkIcons.Voice, "Call-outs", it, p.callouts) { onChange(p.copy(callouts = !p.callouts)) } },
+            { ToolCell(DsIcons.Battery, "Battery · 10%", it, c.battery, enabled = p.callouts) { onChange(p.copy(calloutPrefs = c.copy(battery = !c.battery))) } })
+        Gap(6.dp)
+        Pair2({ ToolCell(ForkIcons.Agl, "Height · 100 ft", it, c.height, enabled = p.callouts) { onChange(p.copy(calloutPrefs = c.copy(height = !c.height))) } },
+            { ToolCell(DsIcons.Warn, "400 ft reached", it, c.legalHeight, enabled = p.callouts) { onChange(p.copy(calloutPrefs = c.copy(legalHeight = !c.legalHeight))) } })
+        Gap(6.dp)
+        Pair2({ ToolCell(DsIcons.Signal, "Weak signal", it, c.weakLink, enabled = p.callouts) { onChange(p.copy(calloutPrefs = c.copy(weakLink = !c.weakLink))) } },
+            { ToolCell(DsIcons.Home, "Range · 500 ft", it, c.distance, enabled = p.callouts) { onChange(p.copy(calloutPrefs = c.copy(distance = !c.distance))) } })
+        Gap(6.dp)
+        Pair2({ ToolCell(DsIcons.Info, "Test voice", it, enabled = p.callouts, onClick = onTest) }, null)
+        Gap(8.dp)
+        if (speechProblem != null) Text(speechProblem, color = pal.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        else Text("Spoken through the phone's media volume, once per step. Starts off.", color = pal.secondary, fontSize = 12.sp)
     }
 }
 
-/** Saved flights, newest first, each with Export and Delete (Delete asks for a second tap). */
+// ---------------- B: Flight logs ----------------
+
+private fun dateTime(ms: Long) = SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(ms))
+private fun shortDateTime(ms: Long) = SimpleDateFormat("MMM d · h:mm a", Locale.US).format(Date(ms))
+private fun length(sec: Int) = if (sec >= 60) String.format(Locale.US, "%dm %02ds", sec / 60, sec % 60) else "${sec}s"
+
+/** Saved flights (pack 03 frames B01 / B02). Export and Delete open their own panels (B03, B04). */
 @Composable
-fun LogsPanel(modifier: Modifier, logs: List<LogSummary>, recording: Boolean, message: String?, onExport: (LogSummary, ExportFormat) -> Unit, onDelete: (LogSummary) -> Unit, onClose: () -> Unit) {
+fun LogsPanel(modifier: Modifier, logs: List<LogSummary>, recording: Boolean, message: String?, onExport: (LogSummary) -> Unit, onDelete: (LogSummary) -> Unit, onClose: () -> Unit) {
     val pal = LocalPalette.current
-    var armed by remember { mutableStateOf<String?>(null) }
-    CenterPanel("Flight logs", onClose, modifier.testTag("logs-panel")) {
+    CenterPanel("Flight logs", onClose, modifier.testTag("logs-panel"), tag = if (recording) "● Recording this flight" else null) {
         if (message != null) { Text(message, color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
-        if (recording) { Text("● Recording this flight. It shows here after landing.", color = pal.rec, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
-        if (logs.isEmpty()) Text("No flights saved yet. Each flight is saved from take-off to landing.", color = pal.secondary, fontSize = 13.sp)
+        if (logs.isEmpty()) {
+            Gap(12.dp)
+            Text("No saved flights yet", color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Gap(4.dp)
+            Text(if (recording) "This flight shows here after landing." else "Each flight is saved from take-off to landing.",
+                color = pal.secondary, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Gap(12.dp)
+        }
         for (l in logs) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).padding(10.dp)) {
-                Text(l.title, color = if (l.demo) pal.demo else pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                val bits = listOfNotNull(
-                    Units.clock(l.durationSec), l.maxHeightM?.let { "up to " + Units.ft(it) }, l.maxHomeDistM?.let { Units.distance(it) + " out" },
-                    if (l.photos > 0) "${l.photos} photo" + (if (l.photos == 1) "" else "s") else null,
-                )
-                Text(bits.joinToString(" · "), color = pal.secondary, fontSize = 11.sp)
-                Gap(6.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (f in ExportFormat.entries) Chip(f.name, null, Modifier.weight(1f)) { onExport(l, f) }
-                    Chip(if (armed == l.id) "Sure?" else "Delete", armed == l.id, Modifier.weight(1f)) {
-                        if (armed == l.id) { armed = null; onDelete(l) } else armed = l.id
-                    }
+            Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(dateTime(l.startMs) + if (l.demo) " · demo" else "", color = if (l.demo) pal.demo else pal.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(length(l.durationSec) + " / ${l.photos} photo" + if (l.photos == 1) "" else "s", color = pal.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(listOfNotNull(l.maxHeightM?.let { "Max height " + Units.ft(it) }, l.maxHomeDistM?.let { "Max range " + Units.distance(it) }).joinToString(" · "),
+                        color = pal.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                ActionButton("Export", Modifier.width(78.dp)) { onExport(l) }
+                ActionButton("Delete", Modifier.width(78.dp)) { onDelete(l) }
+            }
+            Gap(6.dp)
+        }
+    }
+}
+
+/** Export one flight (pack 03 frame B03): three big choices and the location warning. */
+@Composable
+fun ExportPanel(modifier: Modifier, log: LogSummary, message: String?, onPick: (ExportFormat) -> Unit, onClose: () -> Unit) {
+    val pal = LocalPalette.current
+    CenterPanel("Export flight", onClose, modifier.testTag("export-panel"), tag = shortDateTime(log.startMs).uppercase().replace(" · ", " / ")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((f, icon, sub) in listOf(Triple(ExportFormat.GPX, DsIcons.Pin, "Track"), Triple(ExportFormat.KML, DsIcons.Layers, "Track + patches"), Triple(ExportFormat.CSV, DsIcons.File, "Telemetry"))) {
+                Column(Modifier.weight(1f).height(96.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).border(1.dp, pal.border, RoundedCornerShape(8.dp))
+                    .clickable { onPick(f) }.semantics { contentDescription = "Export as ${f.name}" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(icon, null, Modifier.size(24.dp), tint = pal.accent)
+                    Gap(4.dp)
+                    Text(f.name, color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(sub, color = pal.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Gap(6.dp)
+        }
+        Gap(12.dp)
+        Text(message ?: "Exports include precise location data.", color = if (message != null) pal.accent else pal.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+    }
+}
+
+/** Delete confirmation (pack 03 frame B04). Back or Cancel leaves the log as it is. */
+@Composable
+fun DeletePanel(modifier: Modifier, log: LogSummary, onDelete: () -> Unit, onCancel: () -> Unit) {
+    val pal = LocalPalette.current
+    CenterPanel("Delete saved flight?", onCancel, modifier.testTag("delete-panel"), footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Cancel", Modifier.weight(1f), onClick = onCancel)
+            ActionButton("Delete log", Modifier.weight(1.4f), danger = true, onClick = onDelete)
+        }
+    }) {
+        Text(shortDateTime(log.startMs) + " · " + length(log.durationSec), color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Gap(6.dp)
+        Text("This permanently removes the saved log and its track.", color = pal.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ---------------- E: line of sight ----------------
+
+private data class SightLook(val icon: ImageVector, val word: String, val color: Color)
+
+@Composable
+private fun look(s: SightState?): SightLook {
+    val pal = LocalPalette.current
+    return when (s) {
+        SightState.CLEAR -> SightLook(DsIcons.Check, "Clear", pal.accent)
+        SightState.CLOSE -> SightLook(ForkIcons.Los, "Close", pal.demo)
+        SightState.BLOCKED -> SightLook(DsIcons.Warn, "Blocked", pal.caution)
+        else -> SightLook(DsIcons.Info, "Unknown", pal.secondary)
+    }
+}
+
+/** The badge at the top of the view (pack 03 frames E01 to E03, E14): 30 dp tall, 48 dp touch target. */
+@Composable
+fun SightBadge(info: TerrainInfo, onClick: () -> Unit) {
+    val pal = LocalPalette.current
+    val l = look(info.sight?.state)
+    Box(Modifier.height(48.dp).testTag("sight-chip").clickable(onClick = onClick).semantics { contentDescription = "Line of sight: ${l.word}. Tap for the profile." },
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, l.color, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (info.fromPilot) l.icon else DsIcons.Home, null, Modifier.size(18.dp), tint = l.color)
+            Text(if (info.fromPilot) "≈ LOS · ${l.word}" else "Home → drone · ${l.word}",
+                color = if (info.fromPilot) l.color else pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
 
-/** A small chip above the numbers strip: height above ground, line of sight, and the flight log's red dot. */
+/** Photo coverage badge (pack 03 frame C01). */
 @Composable
-fun TerrainChips(info: TerrainInfo, p: ForkPrefs, recording: Boolean, flying: Boolean, modifier: Modifier, onSight: () -> Unit) {
+fun CoverageBadge(count: Int) {
     val pal = LocalPalette.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (recording) ChipBox(Modifier.testTag("log-chip")) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(pal.rec)); Text("LOG", color = pal.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        if (p.aboveGround && flying) ChipBox(Modifier.testTag("agl-chip")) {
-            Text("Above ground", color = pal.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(info.aboveGroundM?.let { "≈ " + Units.ft(it) } ?: "—", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
-        if (p.lineOfSight && flying) {
-            val s = info.sight
-            val (text, color) = when (s?.state) {
-                SightState.CLEAR -> "Clear" to pal.accent
-                SightState.CLOSE -> "Close" to pal.caution
-                SightState.BLOCKED -> "Blocked" to pal.rec
-                else -> "—" to pal.secondary
-            }
-            ChipBox(Modifier.testTag("sight-chip").clickable(onClick = onSight)) {
-                Text(if (info.fromPilot) "Sight to me" else "Sight to home", color = pal.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                // a shape as well as a colour, so it reads without telling red from green
-                Text(when (s?.state) { SightState.CLEAR -> "✓ "; SightState.CLOSE -> "! "; SightState.BLOCKED -> "✕ "; else -> "" } + text,
-                    color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
+    Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, pal.accent, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(ForkIcons.Coverage, null, Modifier.size(18.dp), tint = pal.accent)
+            Text("$count photo" + (if (count == 1) "" else "s") + " · estimated", color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
 
-@Composable
-private fun ChipBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val pal = LocalPalette.current
-    Row(modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(pal.surface.copy(alpha = 0.94f)).border(1.dp, pal.border, RoundedCornerShape(6.dp))
-        .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { content() }
-}
-
-/** The side view behind the line-of-sight chip: ground from lidar, the straight line, and where it's tightest. */
+/** The side view behind the badge (pack 03 frames E10 to E12): bare-earth profile, the straight line, and the tightest spot. */
 @Composable
 fun SightPanel(modifier: Modifier, info: TerrainInfo, onClose: () -> Unit) {
     val pal = LocalPalette.current
-    CenterPanel("Line of sight", onClose, modifier.testTag("sight-panel")) {
-        val s = info.sight
-        Text(s?.let { Terrain.describe(it) } ?: "Line of sight shows while flying, once lidar heights load (needs signal the first time here).",
-            color = pal.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Gap(4.dp)
-        Text((if (info.fromPilot) "From your phone" else "From the home point (your phone's position isn't known)") +
-            (info.lengthM?.let { " to the drone, " + Units.distance(it) } ?: "") + ". USGS lidar is bare ground: trees and buildings aren't counted.",
-            color = pal.secondary, fontSize = 12.sp)
+    val fc = ForkColors.of(pal)
+    val s = info.sight
+    val l = look(s?.state)
+    val density = LocalDensity.current.density
+    val labelPaint = remember(density, l.color) { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = l.color.toArgb(); textSize = 13f * density; typeface = android.graphics.Typeface.DEFAULT_BOLD } }
+    val endPaint = remember(density) { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC5D7E5.toInt(); textSize = 11f * density; typeface = android.graphics.Typeface.DEFAULT_BOLD } }
+    CenterPanel(if (info.fromPilot) "Sight to me" else "Sight from home", onClose, modifier.testTag("sight-panel"), tag = "ESTIMATE / " + l.word.uppercase(), tagColor = l.color) {
         val ground = s?.profile.orEmpty().mapNotNull { (f, g) -> g?.let { f to it } }
-        val lineStart = info.startAltM; val lineEnd = info.endAltM
-        if (s != null && s.minClearanceM != null && ground.size >= 3 && lineStart != null && lineEnd != null) {
-            Gap(8.dp)
+        val a = info.startAltM; val b = info.endAltM
+        val gap = s?.minClearanceM
+        if (s != null && gap != null && ground.size >= 3 && a != null && b != null) {
             val worstF = s.worstAt ?: 0.5
             val worstG = ground.minByOrNull { kotlin.math.abs(it.first - worstF) }!!.second
-            val lo = minOf(ground.minOf { it.second }, lineStart, lineEnd) - 5
-            val hi = maxOf(ground.maxOf { it.second }, lineStart, lineEnd) + 5
-            val groundColor = pal.secondary; val lineColor = if (s.state == SightState.CLEAR) pal.accent else if (s.state == SightState.CLOSE) pal.caution else pal.rec
-            Canvas(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)).background(pal.base)) {
-                fun x(f: Double) = (f * size.width).toFloat()
-                fun y(v: Double) = (size.height - (v - lo) / (hi - lo) * size.height).toFloat()
-                val path = Path().apply { moveTo(0f, size.height); ground.forEach { (f, g) -> lineTo(x(f), y(g)) }; lineTo(size.width, size.height); close() }
-                drawPath(path, groundColor.copy(alpha = 0.35f))
-                drawPath(Path().apply { ground.forEachIndexed { i, (f, g) -> if (i == 0) moveTo(x(f), y(g)) else lineTo(x(f), y(g)) } }, groundColor, style = Stroke(2.dp.toPx()))
-                drawLine(lineColor, Offset(0f, y(lineStart)), Offset(size.width, y(lineEnd)), 3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f)))
-                drawCircle(Color.White, 5.dp.toPx(), Offset(x(worstF), y(worstG)))
-                drawCircle(lineColor, 6.dp.toPx(), Offset(size.width - 6.dp.toPx(), y(lineEnd)))
+            val lineAtWorst = a + worstF * (b - a)
+            val lo = minOf(ground.minOf { it.second }, a, b) - 8
+            val hi = maxOf(ground.maxOf { it.second }, a, b) + 8
+            val spare = if (gap >= 0) "≈" + Units.ft(gap) + " spare" else "≈" + Units.ft(-gap) + " above the line"
+            Canvas(Modifier.fillMaxWidth().height(111.dp).clip(RoundedCornerShape(8.dp)).background(pal.base)) {
+                val pad = 18f * density
+                fun x(f: Double) = (pad + f * (size.width - 2 * pad)).toFloat()
+                fun y(v: Double) = (size.height - 18f * density - (v - lo) / (hi - lo) * (size.height - 30f * density)).toFloat()
+                val bottom = size.height - 18f * density
+                drawPath(Path().apply { moveTo(x(0.0), bottom); ground.forEach { (f, g) -> lineTo(x(f), y(g)) }; lineTo(x(1.0), bottom); close() }, fc.profile)
+                drawPath(Path().apply { ground.forEachIndexed { i, (f, g) -> if (i == 0) moveTo(x(f), y(g)) else lineTo(x(f), y(g)) } }, fc.profileStroke, style = Stroke(1.5f * density))
+                drawLine(Color.White, Offset(x(0.0), y(a)), Offset(x(1.0), y(b)), 2.5f * density)
+                drawLine(l.color, Offset(x(worstF), y(worstG)), Offset(x(worstF), y(lineAtWorst)), 2f * density)
+                drawCircle(l.color, 4.5f * density, Offset(x(worstF), y(worstG)))
+                drawCircle(pal.accent, 5f * density, Offset(x(0.0), y(a))); drawCircle(pal.accent, 5f * density, Offset(x(1.0), y(b)))
+                val nc = drawContext.canvas.nativeCanvas
+                val tw = labelPaint.measureText(spare)
+                nc.drawText(spare, (x(worstF) - tw / 2).coerceIn(pad, (size.width - pad - tw).coerceAtLeast(pad)),
+                    (minOf(y(lineAtWorst), y(worstG)) - 10f * density).coerceAtLeast(14f * density), labelPaint)
+                nc.drawText(if (info.fromPilot) "You" else "Home", pad, size.height - 4f * density, endPaint)
+                nc.drawText("Drone", size.width - pad - endPaint.measureText("Drone"), size.height - 4f * density, endPaint)
             }
-            Row(Modifier.fillMaxWidth()) {
-                Caption(if (info.fromPilot) "You" else "Home", Modifier.weight(1f)); Caption("Drone")
-            }
+            Gap(8.dp)
         }
+        Text(when (s?.state) {
+            SightState.CLEAR -> "Terrain below line · trees excluded"
+            SightState.CLOSE -> "Terrain close to the line · trees excluded"
+            SightState.BLOCKED -> "Ridge above the line · the video may drop"
+            else -> "No terrain profile yet (needs lidar heights here, and signal the first time)"
+        }, color = l.color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text((if (info.fromPilot) "Phone to aircraft" else "Home to aircraft · phone GPS missing") + (info.lengthM?.let { " / " + Units.distance(it) } ?: "") + " / terrain only",
+            color = pal.secondary, fontSize = 12.sp)
     }
 }
 
-/** Thirds and a horizon line, thin and with a dark edge so they show on sky and rock. */
+// ---------------- H: framing grid ----------------
+
+/** Thirds and a horizon with a gap for the centre cross (pack 03 grid tokens), dark halo under light lines. Draws under the pins. */
 @Composable
 fun GridOverlay(modifier: Modifier) {
+    val density = LocalDensity.current.density
     Canvas(modifier.testTag("framing-grid")) {
         val w = size.width; val h = size.height
-        val dark = Color.Black.copy(alpha = 0.45f); val light = Color.White.copy(alpha = 0.7f)
-        fun line(a: Offset, b: Offset, width: Float) { drawLine(dark, a, b, width + 2f); drawLine(light, a, b, width) }
-        for (i in 1..2) { line(Offset(w * i / 3, 0f), Offset(w * i / 3, h), 1.5f); line(Offset(0f, h * i / 3), Offset(w, h * i / 3), 1.5f) }
-        // horizon line across the middle, shorter and a little thicker
-        line(Offset(w * 0.35f, h / 2), Offset(w * 0.65f, h / 2), 2.5f)
+        val dark = Color(0xFF081522).copy(alpha = 0.6f); val light = Color.White.copy(alpha = 0.83f)
+        fun line(a: Offset, b: Offset, stroke: Float, halo: Float) { drawLine(dark, a, b, (stroke + halo) * density); drawLine(light, a, b, stroke * density) }
+        for (i in 1..2) { line(Offset(w * i / 3, 0f), Offset(w * i / 3, h), 0.9f, 2.2f); line(Offset(0f, h * i / 3), Offset(w, h * i / 3), 0.9f, 2.2f) }
+        val gap = 35f * density
+        line(Offset(w * 0.3f, h / 2), Offset(w / 2 - gap, h / 2), 2f, 4f)
+        line(Offset(w / 2 + gap, h / 2), Offset(w * 0.7f, h / 2), 2f, 4f)
     }
+}
+
+// ---------------- F: pilot ----------------
+
+/** "You · SW": the compass direction from the drone to the pilot, for the AR label. */
+fun pilotLabel(drone: LatLon?, pilot: LatLon): String {
+    if (drone == null || Geo.distanceM(drone, pilot) < 3) return "You"
+    val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    return "You · " + dirs[((Geo.norm360(Geo.bearingDeg(drone, pilot)) + 22.5) / 45).toInt() % 8]
 }
 
 fun logFileName(l: LogSummary, f: ExportFormat): String =

@@ -94,11 +94,22 @@ fun MenuPanel(
     /** Feature fork: opens the Tools panel. */
     onTools: (() -> Unit)? = null,
 ) {
-    CenterPanel("Menu", onClose, modifier) {
+    CenterPanel("Menu", onClose, modifier, tag = if (onTools != null) "TEST BUILD" else null) {
         if (onTools != null) {
-            PanelRow(DsIcons.Plus, "Tools (test build)", "Flight logs, line of sight, call-outs, grid and more", onClick = onTools)
+            // feature fork (Astra pack 03 A01 / A04): Tools first, then the usual entries; Safety and About stay reachable
+            GridRow({ PanelRow(com.dronesurvey.app.fork.ForkIcons.Tools, "Tools (test build)", modifier = it, onClick = onTools) },
+                { PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) })
             Gap(6.dp)
-        }
+            GridRow({ PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) }, { PanelRow(DsIcons.Pin, "AR pins", modifier = it, checked = arOn, onClick = onToggleAr) })
+            Gap(6.dp)
+            GridRow({ PanelRow(DsIcons.Video, "Demo mode", modifier = it, checked = demo, onClick = onToggleDemo) },
+                { PanelRow(com.dronesurvey.app.fork.ForkIcons.Sun, "Bright-sun colours", modifier = it, checked = brightSun, onClick = onToggleSun) })
+            Gap(6.dp)
+            GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
+            Gap(10.dp)
+            PanelRow(DsIcons.Switch, "Free the remote for DJI Fly", "Let go of the remote when I switch to DJI Fly; take it back when I return",
+                checked = freeRemote, onClick = onToggleFreeRemote)
+        } else {
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Pin, "AR pins on video", modifier = it, checked = arOn, onClick = onToggleAr) },
@@ -110,6 +121,7 @@ fun MenuPanel(
             checked = freeRemote, onClick = onToggleFreeRemote)
         Gap(6.dp)
         PanelRow(DsIcons.Center, "Bright-sun colours", "Black panels and white text, easier to read in full sun", checked = brightSun, onClick = onToggleSun)
+        }
         if (connected && !demo) {
             Gap(6.dp)
             PanelRow(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test with the props off", onClick = onSimulator)
