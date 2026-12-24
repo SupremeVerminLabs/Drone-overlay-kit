@@ -143,3 +143,36 @@ object ArProjection {
         return ScreenPoint((xn + 1) / 2, (1 - yn) / 2, dist, inView)
     }
 }
+
+/** A flat wedge on the map showing which way the camera faces, for when no ground footprint can be drawn (on the ground, or looking at the horizon). */
+object ViewCone {
+    /** Closed outline: the drone, then an arc [lengthM] out spanning [hfovDeg] around [yawDeg]. */
+    fun wedge(origin: LatLon, yawDeg: Double, hfovDeg: Double, lengthM: Double = 150.0, steps: Int = 8): List<LatLon> {
+        if (!origin.valid || !yawDeg.isFinite() || hfovDeg <= 0.0 || lengthM <= 0.0) return emptyList()
+        val half = hfovDeg.coerceAtMost(170.0) / 2
+        val arc = (0..steps).map { i -> Geo.destination(origin, Geo.norm360(yawDeg - half + 2 * half * i / steps), lengthM) }
+        return listOf(origin) + arc + origin
+    }
+}
+
+/**
+ * Height above the ground under the drone, for the footprint. The drone reports height above its take-off spot; this adds the
+ * take-off spot's own height above ground (a deck or rooftop, set by the pilot) and, where the ground heights at home and under
+ * the drone are known (USGS lidar), the change in ground between them. GPS altitude alone is too rough (several metres) for this.
+ */
+object GroundHeight {
+    const val MAX_TAKEOFF_AGL_M = 60.0
+    /** One step of the take-off height control: 1 m (about 3 ft); GPS can't tell finer than that anyway. */
+    const val STEP_M = 1.0
+
+    fun aboveGroundM(heightAboveTakeoffM: Double, takeoffAboveGroundM: Double, homeGroundM: Double?, groundBelowM: Double?): Double {
+        val terrain = if (homeGroundM != null && groundBelowM != null && homeGroundM.isFinite() && groundBelowM.isFinite()) homeGroundM - groundBelowM else 0.0
+        return heightAboveTakeoffM + takeoffAboveGroundM.coerceIn(0.0, MAX_TAKEOFF_AGL_M) + terrain
+    }
+
+    /** What to pass to [Telemetry.cameraPose] as its ground offset so the pose height is height above the ground below. */
+    fun groundOffsetM(heightAboveTakeoffM: Double, takeoffAboveGroundM: Double, homeGroundM: Double?, groundBelowM: Double?): Double =
+        heightAboveTakeoffM - aboveGroundM(heightAboveTakeoffM, takeoffAboveGroundM, homeGroundM, groundBelowM)
+
+    fun step(currentM: Double, dir: Int): Double = (Math.round(currentM / STEP_M) + dir).times(STEP_M).coerceIn(0.0, MAX_TAKEOFF_AGL_M)
+}

@@ -21,7 +21,7 @@ DJI's Mobile SDK v5 only supports newer aircraft (Mini 3 / 3 Pro / 4 Pro, Mavic 
 Mini 2 and Mavic Air 2 are supported by **Mobile SDK v4**, whose last version is 4.18 (Mini 2 support arrived in 4.16).
 
 Limits DJI lists for the Mini 2 in SDK 4.16+: no panorama mode, no DJI Assistant 2 simulator (the built-in simulator works),
-gimbal angle may not be reported (the app then uses the last tilt it asked for), and the fly-zone notice API isn't available.
+gimbal angle may not be reported (the app then uses the last tilt it asked for), and DJI's fly-zone messages there are unconfirmed.
 DJI's geofencing is still enforced by the drone itself.
 
 ## Safety design
@@ -29,7 +29,7 @@ DJI's geofencing is still enforced by the drone itself.
 - Flight commands (take off, land, confirm landing, return home, stop return home, simulator) are only sent after you **hold** a
   confirm button for a second. Nothing is sent automatically, and the app never uses virtual sticks or waypoints.
 - Return home is always offered while flying. The remote's pause and RTH buttons keep working whatever the app does.
-- DJI fly-zone limits are never switched off, not even in the simulator.
+- DJI fly-zone limits are never switched off, not even in the simulator. Menu › Fly zones shows DJI's zones on the map, pops up DJI's warnings for an "I understand", and unlocks authorization zones only when the pilot asks, signed in on DJI's own page.
 - Warnings for battery, GPS, home point, radio link, height over 400 ft and distance.
 
 ## Getting the APK

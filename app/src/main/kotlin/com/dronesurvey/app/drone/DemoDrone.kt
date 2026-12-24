@@ -6,7 +6,14 @@ import com.dronesurvey.core.FailSafe
 import com.dronesurvey.core.PilotInput
 import com.dronesurvey.core.StickCommand
 import com.dronesurvey.core.StickPositions
+import android.app.Activity
+import com.dronesurvey.core.DjiAccount
 import com.dronesurvey.core.FlightAction
+import com.dronesurvey.core.FlyZoneView
+import com.dronesurvey.core.FlyZones
+import com.dronesurvey.core.NoticeKind
+import com.dronesurvey.core.ZoneNotice
+import kotlinx.coroutines.flow.update
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +30,7 @@ import kotlinx.coroutines.launch
  * A pretend drone for demo mode. It circles by itself and answers the flight buttons (takeoff, landing with the confirm,
  * return home, the stop buttons), so the whole flow can be practised on the ground. Sends nothing to any aircraft.
  */
-class DemoDrone(center: LatLon) : DroneSource {
+class DemoDrone(private val center: LatLon) : DroneSource {
     private val sim = DemoSim(center)
     private val lock = Any()
     private val _telemetry = MutableStateFlow(sim.telemetry())
@@ -44,6 +51,7 @@ class DemoDrone(center: LatLon) : DroneSource {
                 val dt = ((now - last) / 1e9).coerceIn(0.01, 0.5)
                 last = now
                 publish { sim.step(dt) }
+                if (_zones.value.notices.isNotEmpty()) _zones.update { it.copy(notices = FlyZones.merge(it.notices, null, System.currentTimeMillis())) }
             }
         }
     }
@@ -56,6 +64,26 @@ class DemoDrone(center: LatLon) : DroneSource {
     override fun shootPhoto(done: Done) = done(null)
     override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
     override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; done(null) }
+    // Pretend fly zones round the demo centre, so the zone map, warnings and unlock screens can be practised.
+    // Nothing here talks to DJI; the unlock only marks the pretend zone.
+    private val _zones = MutableStateFlow(FlyZoneView(supported = true, zones = FlyZones.demoZones(center), loadedAt = center, loadedMs = System.currentTimeMillis(),
+        account = DjiAccount.SIGNED_IN, accountName = "demo pilot (pretend)", database = "Demo zones (pretend)", demo = true))
+    override val flyZones: StateFlow<FlyZoneView> = _zones
+    override fun refreshZones(at: LatLon) {}
+    override fun unlockZone(zoneId: Int, done: Done) {
+        val z = _zones.value.zones.firstOrNull { it.id == zoneId }
+        if (z == null || !z.selfUnlockable) { done("This zone can't be unlocked."); return }
+        _zones.update { v -> v.copy(zones = v.zones.map { if (it.id == zoneId) it.copy(unlockedUntil = "end of the demo") else it }) }
+        done(null)
+    }
+    override fun signIn(activity: Activity, done: Done) = done(null)
+    override fun signOut(done: Done) = done("Demo mode keeps its pretend pilot signed in.")
+    override fun sampleZoneWarning() {
+        val ids = _zones.value.zones.filter { it.selfUnlockable }.map { it.id }.take(1)
+        val n = ZoneNotice(NoticeKind.WARNING, "TAKE_OFF_FAILED_IN_AUTHORIZED_ZONE_WITHOUT_UNLOCKING", "Sample message (demo): the aircraft is in an authorization zone.", zoneIds = ids)
+        _zones.update { it.copy(notices = FlyZones.merge(it.notices, n, System.currentTimeMillis())) }
+    }
+
     override fun setGimbalPitch(deg: Double, done: Done) { publish { sim.gimbalPitchDeg = deg.coerceIn(-90.0, 0.0) }; done(null) }
 
     // ---------------- feature fork: automated sticks on the pretend drone ----------------

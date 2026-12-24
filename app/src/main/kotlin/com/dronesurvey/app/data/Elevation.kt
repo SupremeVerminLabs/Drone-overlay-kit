@@ -18,8 +18,9 @@ import org.json.JSONObject
 /**
  * Ground heights above sea level from USGS 3DEP (1 m lidar where flown), one point at a time. Answers are kept on the phone,
  * so pins checked once keep their heights with no signal. US only; elsewhere the answer is null and pins sit on the takeoff ground.
+ * Areas saved in Going offline ([offline]) answer first, from the phone, with or without signal.
  */
-class Elevation(context: Context) {
+class Elevation(context: Context, private val offline: OfflineHeights? = null) {
     private val file = File(context.filesDir, "elevation-cache.json")
     private val cache = ConcurrentHashMap<String, Double>()
     private val misses = ConcurrentHashMap<String, Long>()
@@ -31,11 +32,12 @@ class Elevation(context: Context) {
 
     private fun key(p: LatLon) = String.format(Locale.ROOT, "%.5f,%.5f", p.lat, p.lon)   // about 1 m
 
-    fun cached(p: LatLon): Double? = cache[key(p)]
+    fun cached(p: LatLon): Double? = cache[key(p)] ?: offline?.heightAt(p)
 
     suspend fun height(p: LatLon): Double? {
         val k = key(p)
         cache[k]?.let { return it }
+        offline?.let { o -> withContext(Dispatchers.IO) { o.heightAt(p) } }?.let { return it }
         misses[k]?.let { if (System.currentTimeMillis() - it < 10 * 60_000) return null }   // don't hammer USGS after a failure
         return gate.withPermit {
             withContext(Dispatchers.IO) {

@@ -1,5 +1,6 @@
 package com.dronesurvey.app.drone
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -12,6 +13,7 @@ import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
+import com.dronesurvey.core.FlyZoneView
 import com.dronesurvey.core.Handoff
 import com.dronesurvey.core.LinkState
 import com.dronesurvey.core.LatLon
@@ -48,6 +50,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Safety: it sends a flight command only when [perform] is called, which the screen does only after an on-screen confirm.
  * It never turns off DJI's fly-zone limits and never flies the drone by itself. (Feature fork: virtual sticks live in
  * DjiSticks and only run after the pilot turned automated sticks on, armed them and started a move.)
+ * Fly zones (DJI's GEO map, warnings and pilot-asked unlocks) are in DjiFlyZones, which only this object uses.
  */
 object DjiDrone : DroneSource {
     private const val TAG = "DroneSurvey/DJI"
@@ -105,6 +108,7 @@ object DjiDrone : DroneSource {
         override fun run() {
             if (aircraft == null) return
             val s = session.get()
+            DjiFlyZones.prune()
             if (SystemClock.elapsedRealtime() - lastStateAt > STALE_MS) {
                 _telemetry.update { if (s != session.get() || !it.stateFresh) it else it.copy(stateFresh = false) }
             }
@@ -142,6 +146,7 @@ object DjiDrone : DroneSource {
             aircraft = null
             newSession()
             _telemetry.value = Telemetry()
+            DjiFlyZones.onLinkGone()
             t.flying
         }
         stopWatchdog()
@@ -184,6 +189,7 @@ object DjiDrone : DroneSource {
                 override fun onRegister(error: DJIError?) {
                     if (error == DJISDKError.REGISTRATION_SUCCESS) {
                         registered = true
+                        DjiFlyZones.onRegistered()
                         _status.value = "Plug the remote into the phone and turn on the drone."
                         DJISDKManager.getInstance().startConnectionToProduct()
                     } else {
@@ -227,6 +233,7 @@ object DjiDrone : DroneSource {
     private fun onDisconnected() {
         aircraft = null
         newSession()
+        DjiFlyZones.onLinkGone()
         _telemetry.value = Telemetry()
         stopWatchdog()
         // while handed to DJI Fly or reconnecting, the switch message says what's going on
@@ -250,6 +257,7 @@ object DjiDrone : DroneSource {
             aircraft = null
             newSession()
             _telemetry.value = Telemetry()
+            DjiFlyZones.onLinkGone()
             stopWatchdog()
         }
         if (product != null) _status.value = "Remote connected. Waiting for the drone…"
@@ -266,7 +274,7 @@ object DjiDrone : DroneSource {
         if (newLink) newSession()
         aircraft = ac
         val s = session.get()
-        if (newLink) { lastStateAt = SystemClock.elapsedRealtime(); startWatchdog() }
+        if (newLink) { lastStateAt = SystemClock.elapsedRealtime(); startWatchdog(); DjiFlyZones.onNewLink() }
         main.post {
             if (s == session.get() && switch.state == LinkState.RECONNECTING) { switch.connected(); publishHandoff(); Log.i(TAG, "remote taken back") }
         }
@@ -302,14 +310,6 @@ object DjiDrone : DroneSource {
             _telemetry.update {
                 if (s != session.get()) it
                 else it.copy(recording = st.isRecording, recordingSec = st.currentVideoRecordingTimeInSeconds, cameraMode = if (video) CameraMode.VIDEO else CameraMode.PHOTO)
-            }
-        }
-        // Fly-zone notices. DJI notes FlyZoneManager isn't available on Mini 2; the geofence itself is enforced by the drone either way.
-        // A null or blank notice clears the warning; a new session starts with none.
-        runCatching {
-            DJISDKManager.getInstance().flyZoneManager?.setFlySafeNotificationCallback { n ->
-                val text = n?.seriousWarningInformation?.description ?: n?.warningInformation?.description ?: n?.noticeInformation?.description
-                _telemetry.update { if (s != session.get()) it else it.copy(flySafeNotice = text?.takeIf { t -> t.isNotBlank() }) }
             }
         }
     }
@@ -413,6 +413,15 @@ object DjiDrone : DroneSource {
             reply(t.message ?: t.javaClass.simpleName)
         }
     }
+
+    // ---- fly zones: see DjiFlyZones ----
+    override val flyZones: StateFlow<FlyZoneView> get() = DjiFlyZones.view
+    override fun refreshZones(at: LatLon) { if (registered) DjiFlyZones.refresh(at) }
+    override fun unlockZone(zoneId: Int, done: Done) = DjiFlyZones.unlock(zoneId, done)
+    override fun signIn(activity: Activity, done: Done) { if (registered) DjiFlyZones.signIn(activity, done) else done("DJI hasn't accepted the app key yet, so its sign-in isn't available.") }
+    override fun signOut(done: Done) = DjiFlyZones.signOut(done)
+    override fun loadCustomUnlocks(done: Done) = DjiFlyZones.loadCustom(done)
+    override fun setCustomUnlock(id: Int, on: Boolean, done: Done) = DjiFlyZones.setCustom(id, on, done)
 
     private fun camera(): Camera? = aircraft?.camera
 

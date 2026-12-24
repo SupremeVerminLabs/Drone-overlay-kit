@@ -9,6 +9,8 @@ import com.dronesurvey.app.data.SettingsStore
 import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.app.drone.DroneSource
+import com.dronesurvey.core.FlyZoneView
+import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LatLon
 import kotlinx.coroutines.CoroutineScope
@@ -21,14 +23,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Everything that lives as long as the app: settings, KML files, heights, and which drone (real or demo) is shown. */
 class AppState(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val settings = SettingsStore(context)
-    val elevation = Elevation(context)
+    val offlineHeights = com.dronesurvey.app.data.OfflineHeights(context)
+    val elevation = Elevation(context, offlineHeights)
+    /** The phone's own GPS, shown on the map and used for pins when no drone is linked. */
+    val phoneGps = com.dronesurvey.app.data.PhoneGps(context)
     val kml = KmlLibrary(context, elevation)
+    val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)
     private var demo: DemoDrone? = null
 
@@ -39,6 +47,14 @@ class AppState(private val context: Context) {
     val telemetry = _source.flatMapLatest { it.telemetry }.stateIn(scope, SharingStarted.Eagerly, DjiDrone.telemetry.value)
     @OptIn(ExperimentalCoroutinesApi::class)
     val status = _source.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, "")
+
+    /** DJI fly zones round the drone (or the phone), DJI's fly-zone messages and the pilot's DJI account. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val flyZones = _source.flatMapLatest { it.flyZones }.stateIn(scope, SharingStarted.Eagerly, FlyZoneView())
+    /** Fly-zone messages the pilot tapped "I understand" on. A message that stops and comes back later is shown again. */
+    private val _acked = MutableStateFlow<Set<String>>(emptySet())
+    val acknowledgedZoneNotices: StateFlow<Set<String>> = _acked
+    fun acknowledgeZoneNotice(key: String) { _acked.value = _acked.value + key }
 
     /** The drone's path this session, thinned to a point every couple of metres. */
     private val _track = MutableStateFlow<List<LatLon>>(emptyList())
@@ -63,6 +79,15 @@ class AppState(private val context: Context) {
             }
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
+        scope.launch { flyZones.collect { v -> val now = v.notices.map { it.key }.toSet(); if (!now.containsAll(_acked.value)) _acked.value = _acked.value.intersect(now) } }
+        // read the fly zones round the drone, or round the phone before a drone is linked; again when it moves far or the list is old
+        scope.launch {
+            while (isActive) {
+                val at = telemetry.value.position?.takeIf { it.valid } ?: phoneLocation()
+                if (at != null && FlyZones.needsReload(flyZones.value, at, System.currentTimeMillis())) _source.value.refreshZones(at)
+                delay(5_000)
+            }
+        }
     }
 
     fun setDemo(on: Boolean) {
@@ -79,10 +104,10 @@ class AppState(private val context: Context) {
     fun clearTrack() { _track.value = emptyList() }
 
     @SuppressLint("MissingPermission")
-    fun phoneLocation(): LatLon? = runCatching {
+    fun phoneLocation(): LatLon? = (phoneGps.fix.value?.position ?: runCatching {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }?.let { LatLon(it.latitude, it.longitude) }
-    }.getOrNull()?.takeIf { it.valid }.also { DjiDrone.fallbackLocation = it ?: DjiDrone.fallbackLocation }
+    }.getOrNull()?.takeIf { it.valid }).also { DjiDrone.fallbackLocation = it ?: DjiDrone.fallbackLocation }
 
     companion object {
         /** Georgetown, California: where demo mode circles if the phone's location isn't known. */
