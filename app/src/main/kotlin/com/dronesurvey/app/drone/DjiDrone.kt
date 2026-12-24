@@ -58,6 +58,11 @@ object DjiDrone : DroneSource {
     @Volatile private var started = false
     @Volatile private var registered = false
     @Volatile private var aircraft: Aircraft? = null
+    /**
+     * Connection session. Bumped whenever the link to an aircraft starts or ends, so callbacks from an older link (for
+     * example one that arrives just after a switch to DJI Fly) are ignored instead of updating the screen (pack 02 test C03).
+     */
+    @Volatile private var session = 0
     /** Last tilt the app asked for; used when the drone doesn't report its gimbal angle (a known Mini 2 firmware gap). */
     @Volatile private var commandedPitch: Double? = null
     @Volatile private var gimbalPitch: Double? = null
@@ -90,6 +95,7 @@ object DjiDrone : DroneSource {
         runCatching { DJISDKManager.getInstance().stopConnectionToProduct() }.onFailure { Log.w(TAG, "stopConnectionToProduct", it) }
         runCatching { DJISDKManager.getInstance().closeAOAConnection() }.onFailure { Log.w(TAG, "closeAOAConnection", it) }
         aircraft = null
+        session++
         _telemetry.value = Telemetry()
         _status.value = "The remote is free for DJI Fly."
         publishHandoff()
@@ -160,6 +166,7 @@ object DjiDrone : DroneSource {
 
     private fun onDisconnected() {
         aircraft = null
+        session++
         _telemetry.value = Telemetry()
         // while handed to DJI Fly or reconnecting, the switch message says what's going on
         if (switch.state == LinkState.HELD) _status.value = if (registered) "Drone disconnected. Plug in the remote and turn on the drone." else _status.value
@@ -178,27 +185,33 @@ object DjiDrone : DroneSource {
             if (product != null) _status.value = "Remote connected. Waiting for the drone…"
             return
         }
+        val newLink = ac !== aircraft
+        if (newLink) session++
         aircraft = ac
+        val s = session
         main.post { if (switch.state != LinkState.HELD) { switch.connected(); publishHandoff(); Log.i(TAG, "remote taken back") } }
         val model = modelOf(ac.model)
         _status.value = when (model) {
             DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app is made for Mini 2 and Mavic Air 2; the camera view on the map may be off."
             else -> "Connected to ${model.label}."
         }
-        _telemetry.update { it.copy(connected = true, model = model, modelName = ac.model?.displayName) }
+        // linked, but the drone's state stays unknown (stateFresh false, no flight commands) until the flight controller reports
+        _telemetry.update { if (it.connected && !newLink) it.copy(model = model, modelName = ac.model?.displayName) else Telemetry(connected = true, model = model, modelName = ac.model?.displayName) }
 
-        ac.flightController?.setStateCallback(FlightControllerState.Callback { s -> onFlightState(s, ac.flightController) })
-        ac.battery?.setStateCallback { b -> _telemetry.update { it.copy(batteryPct = b.chargeRemainingInPercent) } }
+        ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> if (s == session) onFlightState(st, ac.flightController) })
+        ac.battery?.setStateCallback { b -> if (s == session) _telemetry.update { it.copy(batteryPct = b.chargeRemainingInPercent) } }
         ac.gimbal?.setStateCallback { g ->
+            if (s != session) return@setStateCallback
             val att = g.attitudeInDegrees
             gimbalPitch = att?.pitch?.toDouble()
             gimbalRelYaw = g.yawRelativeToAircraftHeading.toDouble()
         }
         ac.airLink?.let { link ->
-            runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { it.copy(uplinkPct = q) } } }
-            runCatching { link.setDownlinkSignalQualityCallback { q -> _telemetry.update { it.copy(downlinkPct = q) } } }
+            runCatching { link.setUplinkSignalQualityCallback { q -> if (s == session) _telemetry.update { it.copy(uplinkPct = q) } } }
+            runCatching { link.setDownlinkSignalQualityCallback { q -> if (s == session) _telemetry.update { it.copy(downlinkPct = q) } } }
         }
         ac.camera?.setSystemStateCallback { st ->
+            if (s != session) return@setSystemStateCallback
             val video = st.flatMode?.let { it == SettingsDefinitions.FlatCameraMode.VIDEO_NORMAL || it.name.startsWith("VIDEO") || it == SettingsDefinitions.FlatCameraMode.SLOW_MOTION }
                 ?: (st.mode == SettingsDefinitions.CameraMode.RECORD_VIDEO)
             _telemetry.update { it.copy(recording = st.isRecording, recordingSec = st.currentVideoRecordingTimeInSeconds, cameraMode = if (video) CameraMode.VIDEO else CameraMode.PHOTO) }
@@ -232,6 +245,7 @@ object DjiDrone : DroneSource {
         _telemetry.update {
             it.copy(
                 connected = true,
+                stateFresh = true,
                 position = pos,
                 heightM = loc?.altitude?.toDouble()?.takeIf { a -> a.isFinite() },
                 home = home,
@@ -257,7 +271,13 @@ object DjiDrone : DroneSource {
         }
     }
 
-    private fun cb(done: Done) = CommonCallbacks.CompletionCallback<DJIError> { e -> main.post { done(e?.description) } }
+    /** Command result on the main thread. A result from an older link is reported as such, never as a fresh success. */
+    private fun cb(done: Done): CommonCallbacks.CompletionCallback<DJIError> {
+        val s = session
+        return CommonCallbacks.CompletionCallback { e ->
+            main.post { if (s != session) done("The link changed before the drone answered. Check the drone before trying again.") else done(e?.description) }
+        }
+    }
 
     override fun perform(action: FlightAction, done: Done) {
         val check = FlightSafety.check(action, _telemetry.value)

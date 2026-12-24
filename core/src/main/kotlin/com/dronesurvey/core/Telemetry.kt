@@ -7,6 +7,11 @@ import kotlin.math.sin
 /** Everything the screen shows about the drone, in one snapshot. Values the drone hasn't sent yet are null. */
 data class Telemetry(
     val connected: Boolean = false,
+    /**
+     * True once the flight controller has reported its state on the current connection. Until then the drone's state is
+     * unknown (never assumed to be on the ground), so no flight command is offered.
+     */
+    val stateFresh: Boolean = false,
     val model: DroneModel = DroneModel.OTHER,
     val modelName: String? = null,
     val position: LatLon? = null,
@@ -66,7 +71,7 @@ class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0
         val heading = Geo.norm360(Geo.deg(a) + 90.0)
         val speed = 2 * Math.PI * radiusM / periodSec
         return Telemetry(
-            connected = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = heightM, home = center, homeSet = true,
+            connected = true, stateFresh = true, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = heightM, home = center, homeSet = true,
             aircraftYawDeg = heading, velN = speed * cos(Geo.rad(heading)), velE = speed * sin(Geo.rad(heading)), flying = true, motorsOn = true,
             gpsLevel = 5, satellites = 18, batteryPct = (95 - (tSec / 30).toInt()).coerceAtLeast(35), gimbalPitchDeg = gimbalPitchDeg,
             gimbalYawDeg = heading, uplinkPct = 90, downlinkPct = 85, flightMode = "Demo", cameraMode = mode,

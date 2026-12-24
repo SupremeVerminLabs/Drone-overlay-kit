@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +62,7 @@ import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Warning
 import com.dronesurvey.app.drone.HandoffInfo
+import com.dronesurvey.app.drone.DjiDrone
 
 private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT }
 
@@ -97,7 +99,17 @@ fun FlyScreen(app: AppState) {
     val pose = t.cameraPose()
     val footprint = pose?.let { FootprintCalc.compute(it, fov) }
     // while the remote is handed to DJI Fly or being taken back, that comes first in the banner
-    val warnings = listOfNotNull(handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) }) + FlightSafety.warnings(t)
+    val real by DjiDrone.telemetry.collectAsState()
+    // the last warnings from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
+    var lastKnownWarnings by remember { mutableStateOf<List<Warning>>(emptyList()) }
+    val liveWarnings = FlightSafety.warnings(t)
+    SideEffect { if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO } }
+    val staleWarnings = if (handoff != null && !t.connected) lastKnownWarnings.map { it.copy(text = it.text + " (before switching)") } else emptyList()
+    val warnings = listOfNotNull(
+        handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
+        // demo shows a pretend drone; say so if a real one is linked at the same time
+        if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
+    ) + staleWarnings + liveWarnings
 
     fun openDjiFly() {
         val i = ctx.packageManager.getLaunchIntentForPackage(DJI_FLY_PACKAGE)
@@ -155,6 +167,8 @@ fun FlyScreen(app: AppState) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                   // after switching back from DJI Fly the buttons wait for the drone; Take off would be wrong if it's in the air
                   if (handoff != null && !t.connected) SmallButton("Reconnecting…", enabled = false) {}
+                  // linked but the flight controller hasn't reported yet: the drone's state is unknown, so nothing is offered
+                  else if (t.connected && !t.stateFresh) SmallButton("Waiting for drone state…", enabled = false) {}
                   else {
                     // Confirm landing shares a row with Land, so three buttons never reach down into the corner picture
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +230,11 @@ fun FlyScreen(app: AppState) {
                 onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                 onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
                 onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
-                onToggleDemo = { app.setDemo(!settings.demo); sheet = Sheet.NONE },
+                onToggleDemo = {
+                    // never swap the screen to (or away from) the pretend drone while a real one is in the air
+                    if (DjiDrone.telemetry.value.flying) toast("Demo mode can't be switched while the real drone is flying.")
+                    else { app.setDemo(!settings.demo); sheet = Sheet.NONE }
+                },
                 onSimulator = { sheet = Sheet.NONE; app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                 onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE })
             Sheet.LAYERS -> LayersDialog(settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }

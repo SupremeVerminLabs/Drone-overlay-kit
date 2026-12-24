@@ -59,6 +59,7 @@ object FlightSafety {
     fun check(action: FlightAction, t: Telemetry): ActionCheck {
         fun no(r: String) = ActionCheck(action, false, r, "")
         if (!t.connected) return no("No drone connected.")
+        if (!t.stateFresh) return no("Waiting for the drone to report its state.")
         return when (action) {
             FlightAction.TAKEOFF -> when {
                 t.flying || t.motorsOn -> no("Already flying.")
