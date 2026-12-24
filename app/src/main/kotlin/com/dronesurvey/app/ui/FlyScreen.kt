@@ -391,9 +391,9 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----
-            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE) {
+            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
                 Text(CameraBook.readout(cam), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
                 histogram?.let { h ->
                     HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = RIGHT_RAIL_END + 130.dp, top = railTop).size(110.dp, 54.dp).testTag("histogram"))
