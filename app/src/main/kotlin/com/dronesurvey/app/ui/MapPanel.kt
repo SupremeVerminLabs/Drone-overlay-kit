@@ -64,6 +64,8 @@ fun MapPanel(
     target: LatLon? = null,
     /** A KML or My spots pin was tapped on the full-screen map. */
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
+    // which way the camera faces, drawn under the footprint (also on the ground, or looking at the horizon)
+    viewCone: List<LatLon> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -137,6 +139,11 @@ fun MapPanel(
         val st = style ?: return@LaunchedEffect
         val f = footprint
         setData(st, "footprint", if (settings.showFootprint && f != null && f.outline.size >= 3) footprintGeoJson(f, telemetry.position) else empty())
+    }
+    LaunchedEffect(style, viewCone, settings.showFootprint) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "cone", if (settings.showFootprint && viewCone.size >= 4)
+            fc(listOf(feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray(viewCone.map { coord(it) })))))) else empty())
     }
     LaunchedEffect(style, telemetry.position, telemetry.aircraftYawDeg, telemetry.home) {
         val st = style ?: return@LaunchedEffect
@@ -217,7 +224,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("kml", "track", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("kml", "track", "cone", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -231,6 +238,8 @@ private fun styleJson(): String {
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
     layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
+    layers.put(layer("cone-fill", "fill", "cone", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY * 0.6)))
+    layers.put(layer("cone-line", "line", "cone", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 1.5).put("line-dasharray", JSONArray().put(3).put(2))))
     layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
     layers.put(layer("fp-line", "line", "footprint", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 2.5), eq("kind", "area")))
     layers.put(layer("fp-aim", "line", "footprint", JSONObject().put("line-color", MapColors.AIM).put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "aim")))
