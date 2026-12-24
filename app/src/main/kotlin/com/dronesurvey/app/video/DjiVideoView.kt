@@ -28,7 +28,10 @@ fun DjiVideoView(modifier: Modifier, onSize: (Int, Int) -> Unit) {
 
 private class VideoHolder(private val onSize: (Int, Int) -> Unit) {
     @Volatile private var codec: DJICodecManager? = null
-    private val data = VideoFeeder.VideoDataListener { buf, size -> codec?.sendDataToDecoder(buf, size) }
+    private val lock = Any()
+    // frames arrive on DJI's thread while release() runs on the main thread: both hold the lock, so a frame never goes
+    // to a decoder that is being destroyed
+    private val data = VideoFeeder.VideoDataListener { buf, size -> synchronized(lock) { codec?.sendDataToDecoder(buf, size) } }
     private var attached = false
 
     fun listener(ctx: android.content.Context) = object : TextureView.SurfaceTextureListener {
@@ -50,7 +53,7 @@ private class VideoHolder(private val onSize: (Int, Int) -> Unit) {
     fun release() {
         runCatching { if (attached) VideoFeeder.getInstance()?.primaryVideoFeed?.removeVideoDataListener(data) }
         attached = false
-        runCatching { codec?.cleanSurface(); codec?.destroyCodec() }
-        codec = null
+        val c = synchronized(lock) { codec.also { codec = null } }
+        runCatching { c?.cleanSurface(); c?.destroyCodec() }
     }
 }
