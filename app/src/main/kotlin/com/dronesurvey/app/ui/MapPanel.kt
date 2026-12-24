@@ -72,6 +72,11 @@ fun MapPanel(
     onZoneTapped: (Int) -> Unit = {},
     // which way the camera faces, drawn under the footprint (also on the ground, or looking at the horizon)
     viewCone: List<LatLon> = emptyList(),
+    /** The phone's own GPS position and accuracy in metres, drawn as a blue dot; the map centres on it until a drone appears. */
+    phone: LatLon? = null,
+    phoneAccuracyM: Float? = null,
+    /** A long press on the full-screen map: drop a pin there. */
+    onLongPress: (LatLon) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -84,6 +89,7 @@ fun MapPanel(
     val tapCb by rememberUpdatedState(onPinTapped)
     val zoneTapCb by rememberUpdatedState(onZoneTapped)
     val canTap by rememberUpdatedState(interactive)
+    val longCb by rememberUpdatedState(onLongPress)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -122,6 +128,8 @@ fun MapPanel(
                 tapCb(f.getStringProperty("name") ?: "Pin", LatLon(g.latitude(), g.longitude()))
                 true
             }
+            // a long press drops a pin where the finger is (full-screen map only)
+            m.addOnMapLongClickListener { ll -> if (canTap) { longCb(LatLon(ll.latitude, ll.longitude)); true } else false }
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_CENTER_LAT, FALLBACK_CENTER_LON), 3.0))
             m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
                 st.addImage("drone", droneIcon())
@@ -183,10 +191,17 @@ fun MapPanel(
         val k = lastKnown
         setData(st, "stale", if (k != null && telemetry.position == null) point(k, JSONObject().put("yaw", lastKnownYaw ?: 0.0)) else empty())
     }
-    // follow the drone (or jump to it once when it first appears)
-    LaunchedEffect(map, telemetry.position, settings.follow) {
+    LaunchedEffect(style, phone, phoneAccuracyM) {
+        val st = style ?: return@LaunchedEffect
+        val ph = phone
+        setData(st, "phone", if (ph != null) fc(listOfNotNull(
+            phoneAccuracyM?.takeIf { it in 3f..2000f }?.let { feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(circleRing(ph, it.toDouble()))), JSONObject().put("kind", "acc")) },
+            feature(JSONObject().put("type", "Point").put("coordinates", coord(ph)), JSONObject().put("kind", "dot")))) else empty())
+    }
+    // follow the drone (or jump to it once when it first appears); with no drone yet, the phone
+    LaunchedEffect(map, telemetry.position, settings.follow, phone) {
         val m = map ?: return@LaunchedEffect
-        val p = telemetry.position ?: telemetry.home ?: return@LaunchedEffect
+        val p = telemetry.position ?: telemetry.home ?: phone ?: return@LaunchedEffect
         if (!centred) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0)); centred = true }
         else if (settings.follow) m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 300)
     }
@@ -198,6 +213,10 @@ fun MapPanel(
 }
 
 private fun setData(st: Style, id: String, json: String) { runCatching { st.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) } }
+
+/** A circle of [radiusM] round [c] as a closed GeoJSON ring. */
+private fun circleRing(c: LatLon, radiusM: Double, steps: Int = 36): JSONArray =
+    JSONArray((0..steps).map { i -> coord(com.dronesurvey.core.Geo.destination(c, 360.0 * (i % steps) / steps, radiusM)) })
 
 private fun empty() = """{"type":"FeatureCollection","features":[]}"""
 private fun coord(p: LatLon) = JSONArray().put(p.lon).put(p.lat)
@@ -266,7 +285,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -296,6 +315,9 @@ private fun styleJson(): String {
         JSONArray().put("==").put(JSONArray().put("geometry-type")).put("LineString")))
     layers.put(layer("target-ring", "circle", "target", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 13)
         .put("circle-stroke-color", "#70F2DF").put("circle-stroke-width", 3), JSONArray().put("==").put(JSONArray().put("geometry-type")).put("Point")))
+    // the phone: a blue dot with a faint accuracy circle (under the home point and the drone)
+    layers.put(layer("phone-acc", "fill", "phone", JSONObject().put("fill-color", "#2F80ED").put("fill-opacity", 0.15), eq("kind", "acc")))
+    layers.put(layer("phone-dot", "circle", "phone", JSONObject().put("circle-color", "#2F80ED").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), eq("kind", "dot")))
     layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", MapColors.HOME).put("circle-radius", 10).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
     layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
         layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
