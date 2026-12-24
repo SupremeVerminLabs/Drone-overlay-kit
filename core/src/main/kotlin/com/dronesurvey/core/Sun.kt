@@ -57,14 +57,19 @@ object Sun {
         return SunPosition(az, elev)
     }
 
-    /** The sun times for the local calendar day that contains [dayMs], in [zone]. */
+    /**
+     * The sun times for the date that [dayMs] falls on in [zone], over the site's own solar day (local solar noon of that
+     * date plus and minus 12 hours), so sunrise, golden hour and sunset always belong to the same day at the site even when
+     * the phone's clock is set to another time zone. Show the times in the phone's zone.
+     */
     fun day(dayMs: Long, at: LatLon, zone: TimeZone): SunDay {
-        val cal = Calendar.getInstance(zone).apply {
-            timeInMillis = dayMs; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }
-        val start = cal.timeInMillis
-        cal.add(Calendar.DAY_OF_MONTH, 1)
-        val end = cal.timeInMillis // 23 or 25 hours on a clock-change day
+        val local = Calendar.getInstance(zone).apply { timeInMillis = dayMs }
+        val utcNoon = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH), 12, 0, 0)
+        }.timeInMillis
+        val solarNoon = utcNoon - (at.lon * 4 * 60_000).toLong()
+        val start = solarNoon - 12 * 3_600_000L
+        val end = solarNoon + 12 * 3_600_000L
         val step = 5 * 60_000L
         fun elev(ms: Long) = position(ms, at).elevationDeg
         fun crossing(level: Double, rising: Boolean): Long? {

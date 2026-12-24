@@ -43,6 +43,14 @@ class SunReplayTest {
         assertTrue(afternoon.azimuthDeg in 200.0..250.0)
     }
 
+    @Test fun phoneInAnotherZoneStillGetsTheSitesOwnDay() {
+        // an emulator or phone left on UTC: the times are shown in UTC, but sunset still comes after that day's sunrise
+        val day = Sun.day(utcMs(2026, 12, 24, 12), LatLon(38.9071, -120.8388), utc)
+        assertNear(utcMs(2026, 12, 24, 15, 20), day.sunriseMs)
+        assertNear(utcMs(2026, 12, 25, 0, 46), day.sunsetMs)
+        assertTrue(day.sunsetMs!! > day.sunriseMs!!)
+    }
+
     @Test fun polarNightAndMidnightSun() {
         val tromso = LatLon(69.65, 18.96)
         val winter = Sun.day(utcMs(2024, 12, 21, 12), tromso, utc)
