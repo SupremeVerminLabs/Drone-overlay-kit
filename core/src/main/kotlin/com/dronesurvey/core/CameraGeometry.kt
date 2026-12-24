@@ -84,12 +84,24 @@ object FootprintCalc {
     const val DEFAULT_MAX_RANGE_M = 1500.0
 
     /**
+     * Ground seen less than this far below the horizon isn't drawn. Past it the camera sees the ground almost edge-on, so the
+     * picture shows little of it, and trees, buildings and small rises hide most of it. That limit matters most low down:
+     * at 10 m up it is 57 m out; at 120 m up, 680 m. Without it, a level camera at 10 m drew ground out to 1.5 km.
+     */
+    const val MIN_LOOK_DOWN_DEG = 10.0
+
+    /** How far out the footprint and the view cone reach from [heightM] above the ground: [MIN_LOOK_DOWN_DEG], capped at the map limit. */
+    fun usefulRangeM(heightM: Double, maxRangeM: Double = DEFAULT_MAX_RANGE_M): Double =
+        if (!heightM.isFinite() || heightM <= 0.0) 0.0 else minOf(maxRangeM, heightM / tan(Geo.rad(MIN_LOOK_DOWN_DEG)))
+
+    /**
      * Ground footprint on flat ground [pose].heightM below the camera. Samples the picture's edge so a view that reaches the
-     * horizon still gives a sensible shape (cut at [maxRangeM]). Null when the camera is on the ground, the pose is unknown, or no part of the picture reaches the ground.
+     * horizon still gives a sensible shape (cut at [usefulRangeM]: [MIN_LOOK_DOWN_DEG] below the horizon, at most [maxRangeM]). Null when the camera is on the ground, the pose is unknown, or no part of the picture reaches the ground.
      */
     fun compute(pose: CameraPose, fov: Fov, maxRangeM: Double = DEFAULT_MAX_RANGE_M, samplesPerEdge: Int = 6): Footprint? {
         if (!pose.position.valid || !pose.heightM.isFinite() || pose.heightM < 0.5) return null
         val axes = CameraAxes.of(pose)
+        val range = usefulRangeM(pose.heightM, maxRangeM)
         val edge = ArrayList<Pair<Double, Double>>()
         val n = samplesPerEdge.coerceAtLeast(1)
         for (i in 0 until n) edge += (-1.0 + 2.0 * i / n) to -1.0      // bottom, left to right
@@ -98,10 +110,10 @@ object FootprintCalc {
         for (i in 0 until n) edge += -1.0 to (1.0 - 2.0 * i / n)       // left, top to bottom
         var clipped = false
         var hits = 0
-        val pts = edge.map { (x, y) -> ground(pose, axes, fov, x, y, maxRangeM).also { if (it.second) clipped = true else hits++ }.first }
+        val pts = edge.map { (x, y) -> ground(pose, axes, fov, x, y, range).also { if (it.second) clipped = true else hits++ }.first }
         // no ray of the picture reaches the ground (camera above the horizon): no footprint at all, rather than a made-up band
         if (hits == 0) return null
-        val center = ground(pose, axes, fov, 0.0, 0.0, maxRangeM).let { if (it.second) null else it.first }
+        val center = ground(pose, axes, fov, 0.0, 0.0, range).let { if (it.second) null else it.first }
         return Footprint(pts, center, clipped)
     }
 
