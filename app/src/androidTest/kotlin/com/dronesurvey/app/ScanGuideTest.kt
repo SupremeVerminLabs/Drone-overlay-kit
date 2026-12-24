@@ -71,7 +71,7 @@ class ScanGuideTest {
         compose.onNodeWithTag("scan-panel").assertExists()
         shot("s3_plan")
         // a plan only appears if the taps reached the map; when they did, start it and look at the guide card
-        val planned = runCatching { compose.onNodeWithText("photo spots", substring = true).assertExists() }.isSuccess
+        val planned = runCatching { compose.onNodeWithText("Start guided scan ·", substring = true).assertExists() }.isSuccess
         if (planned) {
             compose.onNodeWithTag("scan-start").performClick(); idle(2500)
             compose.onNodeWithTag("scan-guide", useUnmergedTree = true).assertExists()

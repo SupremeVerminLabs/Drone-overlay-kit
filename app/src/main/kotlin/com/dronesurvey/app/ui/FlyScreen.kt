@@ -157,6 +157,7 @@ private fun FlyScreenBody(app: AppState) {
     val scanGuiding by app.scan.guiding.collectAsState()
     val scanMessage by app.scan.message.collectAsState()
     val scanPast by app.scan.past.collectAsState()
+    val scanReceipt by app.scan.receipt.collectAsState()
     val models by app.scan.models.models.collectAsState()
     val modelsMessage by app.scan.models.message.collectAsState()
     val upd by app.updater.state.collectAsState()
@@ -207,7 +208,7 @@ private fun FlyScreenBody(app: AppState) {
     }
     // feature fork: the next scan spot as an AR pin, at the height the drone should be (so it sits where the drone goes)
     val scanTarget = scanSession?.targetSpot?.takeIf { scanGuiding }
-    val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", "Spot ${it.index + 1}", it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
+    val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", "${it.index + 1} · ${it.pass.short}", it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
     val arPins = (if (pilotPin != null) pins + pilotPin else pins) + listOfNotNull(scanPin)
     // feature fork (pack 03 N): sun times for the picked pin, else home, else the drone, else the phone; refreshed each minute
     var sunMinute by remember { mutableStateOf(System.currentTimeMillis() / 60_000) }
@@ -244,10 +245,12 @@ private fun FlyScreenBody(app: AppState) {
     var replay by remember { mutableStateOf<com.dronesurvey.core.ReplayTrack?>(null) }
     var replayPos by remember { mutableStateOf(0L) }
     LaunchedEffect(t.flying, recording) { if (replay != null && (t.flying || recording)) { replay = null; toast("A flight is live, so the replay closed.") } }
-    val scanMap = remember(scanSession, scanDraft, scanDrawing, scanPreview) {
+    // pack 04: the dashed aim line runs from the drone to the next spot while the guide is on
+    val scanAimFrom = if (scanGuiding) t.position?.takeIf { it.valid } else null
+    val scanMap = remember(scanSession, scanDraft, scanDrawing, scanPreview, scanAimFrom) {
         val ses = scanSession
         when {
-            ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, null)
+            ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, scanAimFrom)
             scanDraft.isNotEmpty() -> com.dronesurvey.app.fork.ScanMapData(scanDraft, closed = !scanDrawing, spots = if (scanDrawing) emptyList() else scanPreview?.spots.orEmpty())
             else -> null
         }
@@ -464,9 +467,12 @@ private fun FlyScreenBody(app: AppState) {
 
             // feature fork, guided scan: the corner bar while drawing the area, and the lead-to-spot card while a scan runs
             if (scanDrawing && confirm == null) {
-                com.dronesurvey.app.fork.ScanDrawBar(Modifier.align(Alignment.TopCenter).padding(top = railTop), scanDraft.size,
+                // pack 04 frames 04-05: the bottom centre slot, the same place the guide card uses
+                com.dronesurvey.app.fork.ScanDrawBar(Modifier.align(Alignment.BottomCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp,
+                    bottom = STRIP_H + EDGE + 6.dp).widthIn(max = 470.dp), scanDraft.size,
                     com.dronesurvey.core.ScanPlanner.problem(scanDraft), onUndo = { app.scan.undoCorner() }, onClear = { app.scan.clearArea() },
-                    onDone = { app.scan.finishDrawing(); sheet = Sheet.SCAN })
+                    onDone = { app.scan.finishDrawing(); sheet = Sheet.SCAN },
+                    areaM2 = if (scanDraft.size >= 3) com.dronesurvey.core.ScanPlanner.areaM2(scanDraft) else null)
             }
             val ss = scanSession
             if (ss != null && scanGuiding && !scanDrawing && confirm == null && sheet == Sheet.NONE) {
@@ -478,8 +484,13 @@ private fun FlyScreenBody(app: AppState) {
                     onHide = { app.scan.setGuiding(false) }, onOpen = { app.scan.clearMessage(); sheet = Sheet.SCAN })
             }
 
-            // after dragging the big map, one tap puts the drone back in the middle
-            if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE && !(scanGuiding && scanSession != null)) {
+            // pack 04 frame 34: while a confirmation (landing) has the screen, the guide steps aside and a small chip keeps the count
+            if (ss != null && scanGuiding && confirm != null) {
+                com.dronesurvey.app.fork.ScanPausedChip(Modifier.align(Alignment.TopCenter).padding(top = railTop), ss)
+            }
+
+            // after dragging the big map, one tap puts the drone back in the middle (hidden while the bottom slot is drawing or guiding)
+            if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE && !(scanGuiding && scanSession != null) && !scanDrawing) {
                 DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = STRIP_H + EDGE + 8.dp), width = 172.dp) {
                     app.settings.update { it.copy(map = it.map.copy(follow = true)) }
                 }
@@ -657,11 +668,14 @@ private fun FlyScreenBody(app: AppState) {
                         onStart = { if (app.scan.start()) { mapMain = true; sheet = Sheet.NONE } },
                         onLead = { app.scan.setGuiding(true); sheet = Sheet.NONE },
                         onExport = { id -> pendingScan = id ?: ""; com.dronesurvey.app.MainActivity.ownScreenOpen = true; scanSaver.launch(app.scan.exportName(id)) },
-                        onEnd = { app.scan.end() }, onDeletePast = { app.scan.deletePast(it) }, onClose = { app.scan.clearMessage(); sheet = Sheet.NONE })
+                        onEnd = { app.scan.end() }, onDeletePast = { app.scan.deletePast(it) }, onClose = { app.scan.clearMessage(); sheet = Sheet.NONE },
+                        receipt = scanReceipt, onReceiptDone = { app.scan.clearMessage() })
                     Sheet.MODELS -> com.dronesurvey.app.fork.ModelsPanel(panel, models, modelsMessage,
                         onImport = { app.scan.models.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; modelPicker.launch(arrayOf("*/*")) },
                         onOpen = { e -> if (t.flying || real.flying) toast("Land first: the 3D viewer covers the flying screen.") else { app.scan.models.clearMessage(); app.scan.openModel.value = e } },
-                        onDelete = { app.scan.models.delete(it.id) }, onClose = { app.scan.models.clearMessage(); sheet = Sheet.TOOLS })
+                        onDelete = { app.scan.models.delete(it.id) }, onClose = { app.scan.models.clearMessage(); sheet = Sheet.TOOLS },
+                        flying = t.flying || real.flying,
+                        onBackToFlight = { app.scan.models.clearMessage(); sheet = Sheet.NONE })
                     Sheet.NONE -> {}
                 }
             }

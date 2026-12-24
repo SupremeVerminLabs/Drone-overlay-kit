@@ -7,14 +7,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,16 +57,18 @@ import java.util.Locale
 
 // ---------------- shared pieces (pack 03 components) ----------------
 
-/** One cell of a two-column tool grid (pack 03 toolCell 216 x 52): icon, label, and a switch or a chevron. */
+/** One cell of a two-column tool grid (pack 03 toolCell 216 x 52, pack 04 frame 01): icon, label, and a switch or a chevron. The label wraps with large fonts. */
 @Composable
-fun ToolCell(icon: ImageVector, label: String, modifier: Modifier = Modifier, checked: Boolean? = null, enabled: Boolean = true, onClick: () -> Unit) {
+fun ToolCell(icon: ImageVector, label: String, modifier: Modifier = Modifier, checked: Boolean? = null, enabled: Boolean = true,
+             /** Pack 04 frame 01 tints the icon with the accent; null keeps the text colour. */
+             iconTint: Color? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (!enabled) p.disabledText else iconTint ?: p.text)
         Text(label, color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
     }
@@ -71,21 +76,30 @@ fun ToolCell(icon: ImageVector, label: String, modifier: Modifier = Modifier, ch
 
 @Composable
 private fun Pair2(a: @Composable (Modifier) -> Unit, b: (@Composable (Modifier) -> Unit)?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { a(Modifier.weight(1f)); if (b != null) b(Modifier.weight(1f)) else Spacer(Modifier.weight(1f)) }
+    // both cells take the taller one's height when a label wraps (large fonts)
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        a(Modifier.weight(1f).fillMaxHeight()); if (b != null) b(Modifier.weight(1f).fillMaxHeight()) else Spacer(Modifier.weight(1f))
+    }
 }
 
 @Composable
-private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
+private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(modifier.height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (danger) p.danger else p.raised).clickable(onClick = onClick).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center) {
-        Text(label, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    // at least 48 dp tall; a long label (large fonts) wraps to a second line instead of being cut off
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (danger) p.danger else p.raised).clickable(enabled = enabled, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
 // ---------------- A: Tools ----------------
 
-/** Tools (pack 03 frames A02 / A03): the fork's switches as a two-column grid. Voice and Flight logs open their own panels. */
+/**
+ * Tools (pack 03 frames A02 / A03, pack 04 frame 01): the fork's tools as a two-column grid of row cards.
+ * The six cards of frame 01 come first; every other fork tool follows under "More tools" (the panel scrolls).
+ * Voice and Flight logs open their own panels.
+ */
 @Composable
 fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
     onMark: () -> Unit = {}, onMeasure: () -> Unit = {}, onChecklist: () -> Unit = {},
@@ -97,25 +111,30 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
     /** Pack 03 Q: open the repeater estimates. */
     onRepeater: () -> Unit = {}) {
     val pal = LocalPalette.current
-    CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
-        Pair2({ ToolCell(ForkIcons.Scan, if (scanning) "Scan an area · running" else "Scan an area", it.testTag("tool-scan"), onClick = onScan) },
-            { ToolCell(ForkIcons.Model3d, "3D results", it.testTag("tool-models"), onClick = onModels) })
+    val a = pal.accent
+    CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "FEATURE FORK") {
+        // pack 04 frame 01
+        Pair2({ ToolCell(ForkIcons.Scan, if (scanning) "Scan an area · running" else "Scan an area", it.testTag("tool-scan"), iconTint = a, onClick = onScan) },
+            { ToolCell(ForkIcons.Model3d, "3D results", it.testTag("tool-models"), iconTint = a, onClick = onModels) })
         Gap(6.dp)
-        Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
+        Pair2({ ToolCell(ForkIcons.site("portal"), "Site marks", it.testTag("tool-marks"), iconTint = a, onClick = onMark) },
+            { ToolCell(ForkIcons.Measure, "Measure on map", it.testTag("tool-measure"), iconTint = a, onClick = onMeasure) })
         Gap(6.dp)
-        Pair2({ ToolCell(ForkIcons.Grid, "Framing grid", it, p.grid) { onChange(p.copy(grid = !p.grid)) } }, { ToolCell(ForkIcons.Voice, "Voice call-outs", it, onClick = onVoice) })
+        Pair2({ ToolCell(DsIcons.Check, "Daily checklist", it.testTag("tool-checklist-daily"), p.checklist, iconTint = a) { onChange(p.copy(checklist = !p.checklist)) } },
+            { ToolCell(DsIcons.Check, "Open checklist", it.testTag("tool-checklist"), iconTint = a, onClick = onChecklist) })
+        Gap(12.dp)
+        Text("MORE TOOLS", color = pal.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Gap(6.dp)
+        Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Voice, "Voice call-outs", it, onClick = onVoice) })
+        Gap(6.dp)
+        Pair2({ ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } },
+            { ToolCell(ForkIcons.Grid, "Framing grid", it, p.grid) { onChange(p.copy(grid = !p.grid)) } })
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Pilot, "Pilot marker", it, p.pilotMarker) { onChange(p.copy(pilotMarker = !p.pilotMarker)) } },
             { ToolCell(ForkIcons.Agl, "Above ground", it, p.aboveGround) { onChange(p.copy(aboveGround = !p.aboveGround)) } })
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Los, "Sight to me", it, p.lineOfSight) { onChange(p.copy(lineOfSight = !p.lineOfSight)) } },
             { ToolCell(DsIcons.Time, "Save flights", it, p.logging) { onChange(p.copy(logging = !p.logging)) } })
-        Gap(6.dp)
-        // later frames (pack 03 J, K, R)
-        Pair2({ ToolCell(ForkIcons.site("portal"), "Site marks", it, onClick = onMark) }, { ToolCell(ForkIcons.Measure, "Measure on map", it, onClick = onMeasure) })
-        Gap(6.dp)
-        Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } },
-            { ToolCell(ForkIcons.Checklist, "Open checklist", it, onClick = onChecklist) })
         Gap(6.dp)
         // later frame N: sun times banner and the sun's direction on the map
         if (onSticks != null) Pair2({ ToolCell(ForkIcons.Sun, "Sun times", it.testTag("tool-sun"), p.sun) { onChange(p.copy(sun = !p.sun)) } },
@@ -367,45 +386,80 @@ fun logFileName(l: LogSummary, f: ExportFormat): String =
 /** Where a site mark goes: the middle of the camera picture on the ground, or straight under the drone. */
 enum class MarkAt(val label: String) { CAMERA("Camera centre"), DRONE("Under the drone") }
 
-/** Mark selected spot (pack 03 frame J01): pick where, then one press saves a typed point to My spots. Undo takes the last one back. */
+/**
+ * Mark selected spot (pack 03 frame J01, pack 04 frames 28 / 29): pick where, then one press saves a typed point to My spots.
+ * Camera centre is never swapped for Under the drone behind the pilot's back: when the camera centre is unavailable the types stay
+ * off until Under the drone is picked on purpose. Undo is its own button and takes the last mark back.
+ */
 @Composable
 fun MarkPanel(modifier: Modifier, at: MarkAt, cameraOk: Boolean, droneOk: Boolean, message: String?, canUndo: Boolean,
               onAt: (MarkAt) -> Unit, onMark: (com.dronesurvey.core.SiteType) -> Unit, onUndo: () -> Unit, onClose: () -> Unit) {
     val pal = LocalPalette.current
-    CenterPanel("Mark selected spot", onClose, modifier.testTag("mark-panel"), tag = "SAVE TO KML") {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val ready = if (at == MarkAt.CAMERA) cameraOk else droneOk
+    val tag = when {
+        !cameraOk && !droneOk -> "NO POSITION YET"
+        !cameraOk -> "CAMERA UNAVAILABLE"
+        else -> "SAVE TO KML"
+    }
+    CenterPanel("Mark selected spot", onClose, modifier.testTag("mark-panel"), tag = tag) {
+        // the two real sources; selected = filled accent with a tick, unavailable = outline only with "unavailable" spoken
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (a in MarkAt.entries) {
                 val ok = if (a == MarkAt.CAMERA) cameraOk else droneOk
                 val on = a == at
-                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) pal.accent else pal.raised.copy(alpha = 0.6f))
-                    .clickable(enabled = ok) { onAt(a) }, contentAlignment = Alignment.Center) {
-                    Text(a.label, color = if (on) pal.onLight else if (ok) pal.text else pal.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                val shape = RoundedCornerShape(8.dp)
+                Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).clip(shape)
+                    .background(if (on && ok) pal.accent else if (ok) pal.raised else Color.Transparent)
+                    .border(1.5.dp, if (on && ok) pal.accent else if (on) pal.caution else pal.border, shape)
+                    .clickable(enabled = ok) { onAt(a) }.padding(horizontal = 10.dp, vertical = 4.dp)
+                    .semantics { if (!ok) contentDescription = a.label + ", unavailable" },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    if (on && ok) { Icon(DsIcons.Check, null, Modifier.size(18.dp), tint = pal.onLight); Spacer(Modifier.width(6.dp)) }
+                    Text(a.label, color = if (on && ok) pal.onLight else if (ok) pal.text else pal.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 }
             }
         }
         Gap(8.dp)
+        // seven types in a 4-wide grid; Undo takes the free slot but keeps its own (filled, borderless) look
         val types = com.dronesurvey.core.SiteType.entries
-        val ready = if (at == MarkAt.CAMERA) cameraOk else droneOk
-        for (row in types.chunked(4)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cells: List<com.dronesurvey.core.SiteType?> = types + listOf(null)
+        for (row in cells.chunked(4)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (t in row) {
-                    Column(Modifier.weight(1f).height(79.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).border(1.dp, pal.border, RoundedCornerShape(8.dp))
-                        .clickable(enabled = ready) { onMark(t) }.semantics { contentDescription = "Mark ${t.label}" },
+                    if (t == null) {
+                        Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp).padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised)
+                            .clickable(enabled = canUndo, onClick = onUndo).testTag("mark-undo")
+                            .semantics { contentDescription = if (canUndo) "Undo last mark" else "Undo, nothing to undo" },
+                            contentAlignment = Alignment.Center) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(ForkIcons.Undo, null, Modifier.size(18.dp), tint = if (canUndo) pal.text else pal.disabledText)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Undo", color = if (canUndo) pal.text else pal.disabledText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp).clip(RoundedCornerShape(8.dp)).background(pal.base.copy(alpha = if (ready) 0.6f else 0.3f))
+                        .border(1.dp, if (ready) pal.border else pal.border.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .clickable(enabled = ready) { onMark(t) }.padding(horizontal = 4.dp, vertical = 6.dp).semantics { contentDescription = "Mark ${t.label}" },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(ForkIcons.site(t.id), null, Modifier.size(26.dp), tint = if (ready) pal.demo else pal.disabledText)
-                        Gap(6.dp)
-                        Text(t.label, color = if (ready) pal.text else pal.disabledText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Icon(ForkIcons.site(t.id), null, Modifier.size(24.dp), tint = if (ready) pal.demo else pal.disabledText)
+                        Gap(4.dp)
+                        Text(t.label, color = if (ready) pal.text else pal.disabledText, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
             Gap(6.dp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(message ?: if (ready) "One press saves a point with its type to My spots (KML)." else "Waiting for the drone's position.",
-                color = if (message != null) pal.accent else pal.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            if (canUndo) ActionButton("Undo", Modifier.width(96.dp), onClick = onUndo)
-        }
+        val cameraMissing = at == MarkAt.CAMERA && !cameraOk
+        Text(message ?: when {
+                cameraMissing && droneOk -> "Camera centre isn't available. Pick Under the drone to mark the spot straight below the aircraft."
+                cameraMissing -> "Camera centre isn't available, and the drone's position isn't either."
+                !ready -> "Waiting for the drone's position."
+                else -> "One press saves a point with its type to My spots (KML)."
+            },
+            color = if (message != null) pal.accent else if (cameraMissing) pal.caution else pal.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -422,24 +476,35 @@ fun MeasureBadge(points: List<LatLon>, closed: Boolean) {
         else -> com.dronesurvey.core.Measure.legs(points).last().let { "Last leg · " + Units.distance(it.distanceM) + " / " + String.format(Locale.US, "%.0f°", it.bearingDeg) } +
             if (points.size > 2) " · total " + Units.distance(com.dronesurvey.core.Measure.lengthM(points)) else ""
     }
-    Box(Modifier.height(48.dp).testTag("measure-badge"), contentAlignment = Alignment.Center) {
-        Row(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, ForkColors.of(pal).pilot, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(ForkIcons.Measure, null, Modifier.size(18.dp), tint = ForkColors.of(pal).pilot)
-            Text(text, color = ForkColors.of(pal).pilot, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    val pilot = ForkColors.of(pal).pilot
+    // pack 04 frame 30: a wide bar with the ruler at the left; with large fonts the text wraps to a second line instead of being cut
+    Box(Modifier.heightIn(min = 48.dp).testTag("measure-badge"), contentAlignment = Alignment.Center) {
+        Row(Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(6.dp)).background(pal.base.copy(alpha = 0.92f)).border(1.5.dp, pilot, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(ForkIcons.Measure, null, Modifier.size(18.dp), tint = pilot)
+            Text(text, color = pilot, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
         }
     }
 }
 
-/** Undo, Close shape and Done along the bottom while measuring (pack 03 K01). */
+/**
+ * Undo, Close shape and Done along the bottom while measuring (pack 03 K01, pack 04 frame 30). Undo and Close shape look
+ * disabled (grey label) when they'd do nothing; the shape's state is in the label ("Close shape" / "Open shape"), not only colour.
+ */
 @Composable
 fun MeasureControls(modifier: Modifier, count: Int, closed: Boolean, onUndo: () -> Unit, onClose: () -> Unit, onDone: () -> Unit) {
     val pal = LocalPalette.current
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionButton("Undo", Modifier.width(110.dp).testTag("measure-undo"), onClick = { if (count > 0) onUndo() })
-        ActionButton(if (closed) "Open shape" else "Close shape", Modifier.width(130.dp), onClick = { if (count >= 3 || closed) onClose() })
-        Box(Modifier.width(130.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onDone).testTag("measure-done"), contentAlignment = Alignment.Center) {
-            Text("Done", color = pal.onLight, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    val canUndo = count > 0
+    val canClose = count >= 3 || closed
+    Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton("Undo", Modifier.width(104.dp).fillMaxHeight().testTag("measure-undo"), enabled = canUndo, onClick = { if (canUndo) onUndo() })
+        ActionButton(if (closed) "Open shape" else "Close shape", Modifier.width(164.dp).fillMaxHeight().testTag("measure-close"), enabled = canClose,
+            onClick = { if (canClose) onClose() })
+        Box(Modifier.width(160.dp).fillMaxHeight().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(pal.accent).clickable(onClick = onDone)
+            .testTag("measure-done").padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+            Text("Done", color = pal.onLight, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -448,29 +513,35 @@ fun MeasureControls(modifier: Modifier, count: Int, closed: Boolean, onUndo: () 
 
 val CHECKLIST_ITEMS = listOf("Props checked", "Battery checked", "SD card ready", "Compass checked", "Home verified", "People clear")
 
-/** Daily checklist (pack 03 R01): six ticks; all ticked or Skip today closes it for the day. Take off still needs its own hold. */
+/**
+ * Daily checklist (pack 03 R01, pack 04 frame 37): six ticks; all ticked or Skip today closes it for the day. Take off still needs its own hold.
+ * Skipping and finishing stay separate outcomes: onSkip is only ever called by Skip today or Close, never when the ticks are complete.
+ */
 @Composable
 fun ChecklistPanel(modifier: Modifier, ticked: Set<Int>, onTick: (Int) -> Unit, onSkip: () -> Unit) {
     val pal = LocalPalette.current
     CenterPanel("Daily checklist", onSkip, modifier.testTag("checklist-panel"), tag = "${ticked.size} / ${CHECKLIST_ITEMS.size}") {
         for (pair in CHECKLIST_ITEMS.indices.chunked(2)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (i in pair) {
                     val on = i in ticked
-                    Row(Modifier.weight(1f).height(49.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f)).clickable { onTick(i) }.padding(horizontal = 12.dp)
+                    // ticked = filled box with a tick; not ticked = empty outlined box (shape, not only colour)
+                    Row(Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(pal.raised.copy(alpha = 0.55f))
+                        .clickable { onTick(i) }.padding(horizontal = 12.dp, vertical = 4.dp)
                         .semantics { contentDescription = CHECKLIST_ITEMS[i] + if (on) ", checked" else ", not checked" },
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)).background(if (on) pal.accent else Color.Transparent).border(2.dp, if (on) pal.accent else pal.secondary, RoundedCornerShape(5.dp)),
                             contentAlignment = Alignment.Center) { if (on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = pal.onLight) }
-                        Text(CHECKLIST_ITEMS[i], color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(CHECKLIST_ITEMS[i], color = pal.text, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     }
                 }
             }
             Gap(6.dp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Gap(2.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Ticking all six closes this for today. Skipping is saved as skipped, never as checked.", color = pal.secondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            ActionButton("Skip today", Modifier.width(120.dp).testTag("checklist-skip"), onClick = onSkip)
+            ActionButton("Skip today", Modifier.widthIn(min = 120.dp).testTag("checklist-skip"), onClick = onSkip)
         }
     }
 }

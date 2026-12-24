@@ -24,6 +24,7 @@ data class ScanMapData(
 private fun coord(p: LatLon) = JSONArray().put(p.lon).put(p.lat)
 private fun feat(geom: JSONObject, kind: String) = JSONObject().put("type", "Feature").put("geometry", geom).put("properties", JSONObject().put("kind", kind))
 private fun pt(p: LatLon, kind: String) = feat(JSONObject().put("type", "Point").put("coordinates", coord(p)), kind)
+private fun numbered(p: LatLon, kind: String, n: Int) = pt(p, kind).also { it.getJSONObject("properties").put("n", n.toString()) }
 
 /** GeoJSON for the map's "scan" source. Spots are only drawn once, the target on top. */
 fun scanGeoJson(d: ScanMapData): String {
@@ -33,7 +34,7 @@ fun scanGeoJson(d: ScanMapData): String {
     } else if (d.area.size >= 2) {
         f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray((d.area + if (d.area.size >= 3) listOf(d.area.first()) else emptyList()).map { coord(it) })), "draft-edge")
     }
-    if (!d.closed) d.area.forEach { f += pt(it, "corner") }
+    if (!d.closed) d.area.forEachIndexed { i, c -> f += numbered(c, "corner", i + 1) }
     for (s in d.spots) if (s.index != d.target?.index) f += pt(s.position, if (s.index in d.done) "done" else "todo")
     val tg = d.target
     if (tg != null) {
