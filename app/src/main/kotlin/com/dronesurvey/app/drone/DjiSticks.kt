@@ -2,6 +2,7 @@ package com.dronesurvey.app.drone
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.dronesurvey.core.DjiVirtualStick
 import com.dronesurvey.core.FailSafe
@@ -38,6 +39,9 @@ internal object DjiSticks : StickLink {
     override val pilot: StateFlow<PilotInput> = _pilot
     private val _failSafe = MutableStateFlow(FailSafe.UNKNOWN)
     override val failSafe: StateFlow<FailSafe> = _failSafe
+    @Volatile override var failSafeReadAtMs: Long? = null; private set
+    private val _returnHeight = MutableStateFlow<Int?>(null)
+    override val returnHeightM: StateFlow<Int?> = _returnHeight
 
     /** The connection session the callbacks belong to (DjiDrone's), so an older link's callbacks are ignored. */
     @Volatile private var session = -1
@@ -51,10 +55,10 @@ internal object DjiSticks : StickLink {
                 if (session != s) return@HardwareStateCallback
                 val l = hs.leftStick; val r = hs.rightStick
                 val sticks = if (l != null && r != null) StickPositions.fromDji(l.horizontalPosition, l.verticalPosition, r.horizontalPosition, r.verticalPosition) else null
-                _pilot.value = PilotInput(sticks, hs.pauseButton?.isClicked == true, hs.goHomeButton?.isClicked == true)
+                _pilot.value = PilotInput(sticks, hs.pauseButton?.isClicked == true, hs.goHomeButton?.isClicked == true, hs.flightModeSwitch?.name)
             })
         }.onFailure { Log.w(TAG, "remote hardware state", it) }
-        if (fresh) { _failSafe.value = FailSafe.UNKNOWN; refreshFailSafe() }
+        if (fresh) { _failSafe.value = FailSafe.UNKNOWN; failSafeReadAtMs = null; _returnHeight.value = null; refreshFailSafe() }
     }
 
     /** The link ended: nothing from it counts any more. */
@@ -62,6 +66,8 @@ internal object DjiSticks : StickLink {
         session = -1
         _pilot.value = PilotInput()
         _failSafe.value = FailSafe.UNKNOWN
+        failSafeReadAtMs = null
+        _returnHeight.value = null
     }
 
     override fun refreshFailSafe() {
@@ -69,8 +75,17 @@ internal object DjiSticks : StickLink {
         val s = session
         runCatching {
             fc.getConnectionFailSafeBehavior(object : CommonCallbacks.CompletionCallbackWith<ConnectionFailSafeBehavior> {
-                override fun onSuccess(v: ConnectionFailSafeBehavior?) { if (s == session) _failSafe.value = fromDji(v) }
+                override fun onSuccess(v: ConnectionFailSafeBehavior?) {
+                    if (s != session) return
+                    _failSafe.value = fromDji(v)
+                    failSafeReadAtMs = if (_failSafe.value == FailSafe.UNKNOWN) null else SystemClock.elapsedRealtime()
+                }
                 override fun onFailure(e: DJIError?) { Log.w(TAG, "read fail-safe: ${e?.description}") }
+            })
+            // read only: shown beside "Return home", since a return height under the treetops is the danger there
+            fc.getGoHomeHeightInMeters(object : CommonCallbacks.CompletionCallbackWith<Int> {
+                override fun onSuccess(v: Int?) { if (s == session) _returnHeight.value = v }
+                override fun onFailure(e: DJIError?) { Log.w(TAG, "read return height: ${e?.description}") }
             })
         }.onFailure { Log.w(TAG, "read fail-safe", it) }
     }

@@ -14,6 +14,10 @@ interface StickLink {
     val pilot: StateFlow<PilotInput>
     /** The drone's own choice when the remote's signal is lost completely. */
     val failSafe: StateFlow<FailSafe>
+    /** When [failSafe] was last read back from the drone (SystemClock.elapsedRealtime), or null if never on this link. */
+    val failSafeReadAtMs: Long?
+    /** The drone's return-home height above takeoff, metres, if read. */
+    val returnHeightM: StateFlow<Int?>
 
     /** Reads the signal-loss setting from the drone again. Sends nothing that changes the drone. */
     fun refreshFailSafe()

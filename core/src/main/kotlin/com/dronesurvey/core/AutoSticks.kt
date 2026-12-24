@@ -67,7 +67,11 @@ data class StickPositions(val leftX: Double = 0.0, val leftY: Double = 0.0, val 
 }
 
 /** What the pilot is doing on the remote: stick positions (null if the remote doesn't report them) and the pause button. */
-data class PilotInput(val sticks: StickPositions? = null, val pausePressed: Boolean = false, val goHomePressed: Boolean = false)
+data class PilotInput(
+    val sticks: StickPositions? = null, val pausePressed: Boolean = false, val goHomePressed: Boolean = false,
+    /** The remote's flight mode switch position, if it reports one. Moving it ends DJI's virtual stick session. */
+    val modeSwitch: String? = null,
+)
 
 /** One automated move: a steady command held for a time. */
 data class StickMove(val id: String, val label: String, val command: StickCommand, val durationMs: Long) {
@@ -83,8 +87,8 @@ object TestMoves {
         StickMove("right", "Right 6 ft", StickCommand(rightMs = 1.0), 2_000),
         StickMove("up", "Up 6 ft", StickCommand(upMs = 0.5), 4_000),
         StickMove("down", "Down 6 ft", StickCommand(upMs = -0.5), 4_000),
-        StickMove("yawR", "Turn right 90°", StickCommand(yawDegS = 30.0), 3_000),
-        StickMove("yawL", "Turn left 90°", StickCommand(yawDegS = -30.0), 3_000),
+        StickMove("yawR", "Turn right 90°", StickCommand(yawDegS = 20.0), 4_500),
+        StickMove("yawL", "Turn left 90°", StickCommand(yawDegS = -20.0), 4_500),
     )
 }
 
@@ -118,6 +122,10 @@ data class StickInput(
     val appInFront: Boolean = true,
     /** False when the drone (or demo drone) has no virtual stick support at all. */
     val supported: Boolean = true,
+    /** How long since the drone's state last changed (the heartbeat; DJI sends it up to 10 times a second). */
+    val stateAgeMs: Long = 0,
+    /** How long since the signal-loss setting was last read back from the drone; null if never. */
+    val failSafeAgeMs: Long? = 0,
 )
 
 /** What the controller should do after a tick. */
@@ -152,11 +160,15 @@ class AutoStickGuard(
         /** The link went weak mid-move: zero sticks (hover) while it lasts; [weakSinceMs] is when it started. */
         data class Holding(val plan: List<StickMove>, val index: Int, val weakSinceMs: Long) : State("Holding")
         /** Something went wrong mid-automation. Needs [clearLock] and then [arm] again: a manual restart. */
-        data class Locked(val reason: String, val atMs: Long) : State("Locked")
+        data class Locked(val reason: String, val atMs: Long, val landFirst: Boolean = false) : State("Locked")
     }
 
     var state: State = State.Off; private set
     private var vsConfirmed = false
+    /** Lockouts since the drone was last on the ground; a second one (or a lost link) means land before going again. */
+    private var locksSinceLanding = 0
+    /** The mode switch position when the current plan started. */
+    private var switchAtStart: String? = null
 
     /** True while the automation is doing something the pilot must watch (countdown, moving, stopping, holding). */
     val active: Boolean get() = when (state) { is State.Countdown, is State.Starting, is State.Moving, is State.Braking, is State.Holding -> true; else -> false }
@@ -200,6 +212,7 @@ class AutoStickGuard(
         val safe = plan.map { it.safe() }.filter { it.durationMs > 0 && !it.command.isZero }
         if (safe.isEmpty()) return "Nothing to do."
         startBlock(input)?.let { return it }
+        switchAtStart = input.pilot.modeSwitch
         state = State.Countdown(safe, 0, nowMs)
         return null
     }
@@ -209,7 +222,13 @@ class AutoStickGuard(
         if (state is State.Armed || active) state = State.Disarmed("Stopped. The drone is hovering; you have the sticks.")
     }
 
-    fun clearLock() { if (state is State.Locked) state = State.Disarmed("Lockout cleared. Arm again when ready.") }
+    /** The pilot's press to clear a lockout. Refused (with why) when the drone has to land first. */
+    fun clearLock(): String? {
+        val s = state as? State.Locked ?: return null
+        if (s.landFirst) return "Land first, then take off by hand before arming again."
+        state = State.Disarmed("Lockout cleared. Arm again when ready.")
+        return null
+    }
 
     // ---------------- results from the drone ----------------
 
@@ -230,13 +249,19 @@ class AutoStickGuard(
     // ---------------- the tick, about 10 times a second ----------------
 
     fun tick(input: StickInput, nowMs: Long): StickOutput {
+        // on the ground with a live link: a fresh start for the land-first rule
+        val t0 = input.t
+        if (t0.connected && t0.stateFresh && !t0.flying && !t0.motorsOn) {
+            locksSinceLanding = 0
+            (state as? State.Locked)?.let { if (it.landFirst) state = it.copy(landFirst = false) }
+        }
         val s = state
         if (s is State.Off || s is State.Disarmed || s is State.Locked) return OFF
 
         // things that end any automation at once, and lock it if a move was on its way
         hardStop(input)?.let { reason ->
             if (s is State.Armed) { state = State.Disarmed(reason); return OFF }
-            lock(reason, nowMs); return OFF
+            lock(reason, nowMs, linkLost = linkGone(input)); return OFF
         }
 
         if (s is State.Armed) {
@@ -287,7 +312,9 @@ class AutoStickGuard(
             }
             is State.Moving -> {
                 val m = s.move
-                if (nowMs - s.startMs >= m.durationMs) {
+                // the first command after virtual sticks come on is always zero, never a stale one
+                if (nowMs - s.startMs < FIRST_ZERO_MS) StickOutput(true, StickCommand.ZERO)
+                else if (nowMs - s.startMs >= m.durationMs + FIRST_ZERO_MS) {
                     state = State.Braking(s.plan, s.index + 1, nowMs + BRAKE_MS)
                     StickOutput(true, StickCommand.ZERO)
                 } else StickOutput(true, guarded(m.command, input.t))
@@ -315,7 +342,10 @@ class AutoStickGuard(
     /** Seconds left in the countdown, rounded up, or null outside it. */
     fun countdownLeftSec(nowMs: Long): Int? = (state as? State.Countdown)?.let { ((countdownMs - (nowMs - it.startMs)).coerceAtLeast(0) + 999) / 1000 }?.toInt()
 
-    private fun lock(reason: String, nowMs: Long) { state = State.Locked(reason, nowMs) }
+    private fun lock(reason: String, nowMs: Long, linkLost: Boolean = false) {
+        locksSinceLanding++
+        state = State.Locked(reason, nowMs, landFirst = linkLost || locksSinceLanding >= 2)
+    }
 
     /** Never push down near the ground or up past the height limit; the move just stops climbing or sinking there. */
     private fun guarded(c: StickCommand, t: Telemetry): StickCommand {
@@ -326,10 +356,12 @@ class AutoStickGuard(
         return c.copy(upMs = up).clamped()
     }
 
+    private fun linkGone(i: StickInput): Boolean = !i.t.connected || !i.t.stateFresh || i.stateAgeMs > STALE_MS
     private fun linkPct(t: Telemetry): Int? = listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull()
     private fun linkWeak(t: Telemetry): Boolean = (linkPct(t) ?: 0) < WEAK_LINK_PCT
 
     private fun pilotOverride(p: PilotInput): String? = when {
+        switchAtStart != null && p.modeSwitch != null && p.modeSwitch != switchAtStart -> "You moved the flight mode switch."
         p.pausePressed -> "You pressed pause on the remote."
         p.goHomePressed -> "You pressed return home on the remote."
         (p.sticks?.maxAbs ?: 0.0) > PILOT_DEADBAND -> "You moved the sticks, so you have control."
@@ -342,12 +374,12 @@ class AutoStickGuard(
         return when {
             !i.supported -> "This drone can't take virtual sticks."
             !t.connected -> "The drone disconnected."
-            !t.stateFresh -> "The drone stopped reporting. The app can't reach it, so its own signal-loss setting is in charge."
+            !t.stateFresh || i.stateAgeMs > STALE_MS -> "The drone stopped reporting. The app can't reach it, so its own signal-loss setting is in charge."
             !i.appInFront -> "The app left the screen."
             !t.flying -> "The drone isn't flying."
             t.goingHome -> "The drone is returning home (DJI is in control)."
             t.landing || t.landingConfirmationNeeded -> "The drone is landing."
-            t.batteryCritical || t.batteryLow || (t.batteryPct ?: 0) <= MIN_BATTERY -> "Battery low (${t.batteryPct ?: "?"}%)."
+            t.batteryCritical || t.batteryLow || (t.batteryPct ?: 0) <= STOP_BATTERY -> "Battery ${t.batteryPct ?: "?"}%: time to fly back by hand."
             (t.gpsLevel ?: 0) < MIN_GPS_RUNNING -> "GPS too weak to hold position."
             t.flySafeNotice != null -> "DJI fly-zone notice."
             else -> null
@@ -361,10 +393,12 @@ class AutoStickGuard(
         val link = linkPct(t)
         return when {
             link == null || link < STABLE_LINK_PCT -> "Remote link must be steady: ${link?.let { "$it%" } ?: "unknown"} (needs $STABLE_LINK_PCT%)."
+            forArm && (t.batteryPct ?: 0) <= ARM_BATTERY -> "Battery must be over $ARM_BATTERY% to arm."
             (t.gpsLevel ?: 0) < MIN_GPS_START -> "Needs strong GPS (level $MIN_GPS_START of 5)."
             (t.heightM ?: 0.0) < MIN_HEIGHT_M -> String.format(Locale.US, "Fly at least %.0f ft up first.", MIN_HEIGHT_M * 3.28084)
             !t.homeSet -> "No home point recorded yet."
             i.failSafe == FailSafe.UNKNOWN -> "Read the drone's signal-loss setting first."
+            i.failSafeAgeMs == null || i.failSafeAgeMs > FAILSAFE_FRESH_MS -> "Reading the drone's signal-loss setting again…"
             (i.pilot.sticks?.maxAbs ?: 0.0) > PILOT_DEADBAND -> "Let go of the sticks."
             !forArm && t.horizontalSpeedMs > 1.0 -> "Bring the drone to a hover first."
             else -> null
@@ -375,22 +409,29 @@ class AutoStickGuard(
         const val COUNTDOWN_MS = 5_000L
         const val WEAK_LINK_MS = 5_000L
         const val BRAKE_MS = 600L
+        /** Zero sticks for this long when a move starts, so the first command is never a stale one. */
+        const val FIRST_ZERO_MS = 200L
+        /** No change in the drone's state for this long counts as the link gone. */
+        const val STALE_MS = 1_000L
+        /** The signal-loss setting must have been read back from the drone this recently to arm or start. */
+        const val FAILSAFE_FRESH_MS = 15_000L
         const val START_TIMEOUT_MS = 3_000L
         const val ARM_TIMEOUT_MS = 180_000L
         const val MAX_MOVE_MS = 30_000L
-        /** Below this, a move is weak: hold, then lock. Same as the main app's weak-link warning. */
-        const val WEAK_LINK_PCT = FlightSafety.WEAK_LINK_PCT
-        /** Needed to arm or start. */
-        const val STABLE_LINK_PCT = 60
-        /** Same as the main app's low-battery step. */
-        const val MIN_BATTERY = FlightSafety.LOW_BATTERY
+        /** Below this (either way), a move is weak: hover at once, lock after 5 s. Research spec S11: 40 %. */
+        const val WEAK_LINK_PCT = 40
+        /** Needed to arm or start (spec S1: 70 %). */
+        const val STABLE_LINK_PCT = 70
+        /** Arming needs more than this (spec S1), and automation stops at [STOP_BATTERY] (spec S18). */
+        const val ARM_BATTERY = 50
+        const val STOP_BATTERY = 35
         const val MIN_GPS_START = 4
         const val MIN_GPS_RUNNING = 3
         /** About 16 ft above takeoff. Moves never push down below this. */
         const val MIN_HEIGHT_M = 5.0
         const val MAX_HEIGHT_M = FlightSafety.LEGAL_HEIGHT_M
-        /** A stick moved more than this (of full travel) counts as the pilot taking over. */
-        const val PILOT_DEADBAND = 0.15
+        /** A stick moved more than this (of full travel, 33 of 660) counts as the pilot taking over (spec S8). */
+        const val PILOT_DEADBAND = 0.05
         private val OFF = StickOutput(false, null)
     }
 }

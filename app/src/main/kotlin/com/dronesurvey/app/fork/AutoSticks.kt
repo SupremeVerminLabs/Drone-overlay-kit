@@ -1,5 +1,7 @@
 package com.dronesurvey.app.fork
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.SystemClock
 import android.util.Log
 import com.dronesurvey.app.drone.Done
@@ -37,6 +39,10 @@ data class AutoSticksView(
     val supported: Boolean = false,
     /** The last error or notice for the pilot. */
     val message: String? = null,
+    /** The drone's return-home height above takeoff, metres, if read. */
+    val returnHeightM: Int? = null,
+    /** True when virtual sticks didn't switch off within a second: the pilot should flip the mode switch to Sport and back. */
+    val escapeHint: Boolean = false,
 ) {
     val on: Boolean get() = state !is AutoStickGuard.State.Off
     val active: Boolean get() = when (state) {
@@ -68,6 +74,16 @@ class AutoSticksController(
     private var sendPending = false
     private var vsAskedAt = 0L
     private var sendAt = 0L
+    /** When the last stick command went out; after a gap the next one is zero (spec S7). */
+    private var lastSentAt = 0L
+    /** Since when virtual sticks have been wanted off while still on (spec S10), or 0. */
+    private var offWantedSince = 0L
+    /** The drone's state and when it last changed: the heartbeat (spec S12). */
+    private var lastT: Telemetry? = null
+    private var lastTChangeAt = 0L
+    private var lastFailSafeRefresh = 0L
+    private var lastBeepSec: Int? = null
+    private val tone: ToneGenerator? by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() }
     private var message: String? = null
 
     private val link: StickLink? get() = source.value.sticks
@@ -84,9 +100,13 @@ class AutoSticksController(
 
     private fun input(): StickInput {
         val l = link
+        val n = now()
+        val t = telemetry.value
+        if (t != lastT) { lastT = t; lastTChangeAt = n }
         return StickInput(
-            t = telemetry.value, pilot = l?.pilot?.value ?: PilotInput(), failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
-            appInFront = appInFront, supported = l != null,
+            t = t, pilot = l?.pilot?.value ?: PilotInput(), failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
+            appInFront = appInFront, supported = l != null, stateAgeMs = n - lastTChangeAt,
+            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it },
         )
     }
 
@@ -105,6 +125,10 @@ class AutoSticksController(
         }
         val l = link
         val n = now()
+        // keep the signal-loss setting read back fresh while the feature is on and nothing is moving (spec S2)
+        if (guard.state !is AutoStickGuard.State.Off && !guard.active && n - lastFailSafeRefresh > FAILSAFE_REFRESH_MS) {
+            lastFailSafeRefresh = n; l?.refreshFailSafe()
+        }
         val inp = input()
         val wasArmed = guard.state is AutoStickGuard.State.Armed || guard.active
         val out = guard.tick(inp, n)
@@ -117,6 +141,8 @@ class AutoSticksController(
             // virtual stick mode: only change it when no earlier change is waiting for the drone's answer
             if (out.virtualSticks != vsOn && !vsPending) {
                 val want = out.virtualSticks
+                // stop first: a zero command, then let go of virtual sticks (spec S8)
+                if (!want) l.send(StickCommand.ZERO) {}
                 vsPending = true; vsAskedAt = n
                 l.setVirtualSticks(want, onMain { e ->
                     vsPending = false
@@ -125,15 +151,19 @@ class AutoSticksController(
                     else Log.w(TAG, "virtual sticks off failed: $e (trying again)")
                 })
             }
-            val cmd = out.send
+            // after any gap in the stream, the first command is zero, never an old one (spec S7)
+            val cmd = out.send?.let { if (n - lastSentAt > STREAM_GAP_MS) StickCommand.ZERO else it }
             if (cmd != null && vsOn && out.virtualSticks && !sendPending) {
-                sendPending = true; sendAt = n
+                sendPending = true; sendAt = n; lastSentAt = n
                 l.send(cmd, onMain { e ->
                     sendPending = false
                     if (e != null) { message = "Stick command: $e"; guard.fault("A stick command failed: $e", now()) }
                 })
             }
         }
+        // virtual sticks that won't switch off: tell the pilot how to take the sticks back (spec S10)
+        offWantedSince = if (!out.virtualSticks && vsOn) (if (offWantedSince == 0L) n else offWantedSince) else 0L
+        beep(n)
         val armedNow = guard.state is AutoStickGuard.State.Armed || guard.active
         if (armedNow != wasArmed) l?.armed(armedNow)
         publish(inp, n)
@@ -146,8 +176,17 @@ class AutoSticksController(
             state = s, preview = guard.preview(), live = live, countdownSec = guard.countdownLeftSec(n),
             weakForSec = (s as? AutoStickGuard.State.Holding)?.let { ((n - it.weakSinceMs) / 1000).toInt() },
             pilot = inp.pilot, failSafe = inp.failSafe, armBlock = guard.armBlock(inp), startBlock = guard.startBlock(inp),
-            supported = inp.supported, message = message,
+            supported = inp.supported, message = message, returnHeightM = link?.returnHeightM?.value,
+            escapeHint = offWantedSince != 0L && n - offWantedSince > RELEASE_CHECK_MS,
         )
+    }
+
+    /** A short beep each second of the warning and a long one as the move starts (spec S4: count down with sound). */
+    private fun beep(n: Long) {
+        val sec = guard.countdownLeftSec(n)
+        if (sec != null && sec != lastBeepSec) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+        if (sec == null && lastBeepSec != null && guard.state is AutoStickGuard.State.Starting) runCatching { tone?.startTone(ToneGenerator.TONE_PROP_ACK, 400) }
+        lastBeepSec = sec
     }
 
     /** Runs a drone callback's result on this controller's (main) scope. */
@@ -162,7 +201,7 @@ class AutoSticksController(
     fun start(plan: List<StickMove>): String? = guard.start(plan, now(), input()).also { message = it; publish() }
     /** STOP: hover now. Always allowed, never needs a hold. */
     fun stop() { guard.stop(); link?.armed(false); publish() }
-    fun clearLock() { message = null; guard.clearLock(); publish() }
+    fun clearLock(): String? = guard.clearLock().also { message = it; publish() }
     fun refreshFailSafe() = link?.refreshFailSafe()
     fun setFailSafe(value: FailSafe, done: Done) {
         val l = link ?: run { done("No drone connected."); return }
@@ -178,5 +217,8 @@ class AutoSticksController(
         /** 10 times a second: inside DJI's 5 to 25 Hz. */
         const val TICK_MS = 100L
         const val NO_ANSWER_MS = 1_000L
+        const val STREAM_GAP_MS = 300L
+        const val RELEASE_CHECK_MS = 1_000L
+        const val FAILSAFE_REFRESH_MS = 5_000L
     }
 }
