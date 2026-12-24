@@ -51,6 +51,8 @@ data class ForkPrefs(
     /** The local day (yyyy-MM-dd) the checklist was last done or skipped, and which. */
     val checklistDay: String? = null,
     val checklistResult: String? = null,
+    /** Astra pack 03 N: sun times banner and sun direction on the map. */
+    val sun: Boolean = false,
 )
 
 class ForkPrefsStore(context: Context) {
@@ -65,7 +67,7 @@ class ForkPrefsStore(context: Context) {
             sp.edit().putString("json", JSONObject().put("log", n.logging).put("cov", n.coverage).put("grid", n.grid).put("voice", n.callouts)
                 .put("vBat", c.battery).put("vH", c.height).put("v400", c.legalHeight).put("vLink", c.weakLink).put("vDist", c.distance)
                 .put("pilot", n.pilotMarker).put("agl", n.aboveGround).put("los", n.lineOfSight)
-                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").toString()).apply()
+                .put("check", n.checklist).put("checkDay", n.checklistDay ?: "").put("checkResult", n.checklistResult ?: "").put("sun", n.sun).toString()).apply()
         }
     }
 
@@ -76,6 +78,7 @@ class ForkPrefsStore(context: Context) {
             calloutPrefs = CalloutPrefs(o.optBoolean("vBat", true), o.optBoolean("vH", true), o.optBoolean("v400", true), o.optBoolean("vLink", true), o.optBoolean("vDist", true)),
             pilotMarker = o.optBoolean("pilot", true), aboveGround = o.optBoolean("agl", true), lineOfSight = o.optBoolean("los", true),
             checklist = o.optBoolean("check", true), checklistDay = o.optString("checkDay").ifEmpty { null }, checklistResult = o.optString("checkResult").ifEmpty { null },
+            sun = o.optBoolean("sun", false),
         )
     }.getOrDefault(ForkPrefs())
 }
@@ -202,6 +205,9 @@ class ForkFeatures(private val context: Context, private val scope: CoroutineSco
 
     /** The flight being recorded now can't be deleted. */
     fun isActive(id: String) = recorder?.id == id
+
+    /** Pack 03 S: a saved flight for replay. Null for the flight being recorded now, or a file that can't be read. */
+    suspend fun loadForReplay(id: String): FlightLog? = if (isActive(id)) null else read(id)
 
     fun delete(id: String) = scope.launch {
         if (recorder?.id == id) return@launch
