@@ -231,7 +231,9 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
 
 @Composable
 fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), color = LocalPalette.current.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = modifier)
+    // one line: on a phone whose camera cutout narrows the window, a wrapped caption pushed the value below the strip
+    Text(text.uppercase(), color = LocalPalette.current.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = modifier,
+        maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 @Composable
