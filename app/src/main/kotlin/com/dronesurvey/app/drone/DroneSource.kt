@@ -30,6 +30,9 @@ interface DroneSource {
     fun leave() {}
     /** The app is back in front: ask for the remote again. Sends nothing to the drone. */
     fun back() {}
+
+    /** Feature fork: virtual sticks and the signal-loss setting, or null when this drone can't do them. */
+    val sticks: StickLink? get() = null
 }
 
 data class HandoffInfo(val message: String, val wasFlying: Boolean, val slow: Boolean)

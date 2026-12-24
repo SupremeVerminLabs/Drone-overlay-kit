@@ -2,6 +2,10 @@ package com.dronesurvey.app.drone
 
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DemoSim
+import com.dronesurvey.core.FailSafe
+import com.dronesurvey.core.PilotInput
+import com.dronesurvey.core.StickCommand
+import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Telemetry
@@ -53,4 +57,36 @@ class DemoDrone(center: LatLon) : DroneSource {
     override fun setRecording(on: Boolean, done: Done) { publish { sim.recording = on }; done(null) }
     override fun setCameraMode(mode: CameraMode, done: Done) { publish { sim.cameraMode = mode }; done(null) }
     override fun setGimbalPitch(deg: Double, done: Done) { publish { sim.gimbalPitchDeg = deg.coerceIn(-90.0, 0.0) }; done(null) }
+
+    // ---------------- feature fork: automated sticks on the pretend drone ----------------
+
+    private val _pilot = MutableStateFlow(PilotInput(sticks = StickPositions.CENTRE))
+    private val _failSafe = MutableStateFlow(FailSafe.RETURN_HOME)
+    @Volatile private var failSafeReadAt: Long? = null
+    private val _returnHeight = MutableStateFlow<Int?>(DemoSim.RTH_HEIGHT_M.toInt())
+
+    /** Demo-only test controls: a weak or lost link, and the pilot nudging the sticks. */
+    fun demoWeakLink(on: Boolean) = publish { sim.linkPct = if (on) 20 else 90 }
+    fun demoLoseLink(on: Boolean) = publish { sim.linkLost = on }
+    fun demoNudgeSticks() {
+        _pilot.value = PilotInput(sticks = StickPositions(rightY = 0.5))
+        scope.launch { delay(800); _pilot.value = PilotInput(sticks = StickPositions.CENTRE) }
+    }
+    val demoLinkWeak: Boolean get() = synchronized(lock) { sim.linkPct < 50 }
+    val demoLinkLost: Boolean get() = synchronized(lock) { sim.linkLost }
+
+    override val sticks: StickLink = object : StickLink {
+        override val pilot: StateFlow<PilotInput> = _pilot
+        override val failSafe: StateFlow<FailSafe> = _failSafe
+        override val failSafeReadAtMs: Long? get() = failSafeReadAt
+        override val returnHeightM: StateFlow<Int?> = _returnHeight
+        override fun refreshFailSafe() { _failSafe.value = synchronized(lock) { sim.failSafe }; failSafeReadAt = android.os.SystemClock.elapsedRealtime() }
+        override fun setFailSafe(value: FailSafe, done: Done) {
+            if (value == FailSafe.UNKNOWN) { done("Pick hover, land or return home."); return }
+            publish { sim.failSafe = value }; refreshFailSafe(); done(null)
+        }
+        override fun armed(on: Boolean) { if (on) publish { sim.holdHere() } }
+        override fun setVirtualSticks(on: Boolean, done: Done) { var e: String? = null; publish { e = sim.setVirtualSticks(on) }; done(e) }
+        override fun send(command: StickCommand, done: Done) { var e: String? = null; publish { e = sim.sendSticks(command) }; done(e) }
+    }
 }

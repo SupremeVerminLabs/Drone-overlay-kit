@@ -40,11 +40,14 @@ class MainActivity : ComponentActivity() {
     // Switching to DJI Fly and back: let go of the remote when this app leaves the screen, take it back when it returns.
     override fun onStart() {
         super.onStart()
+        app.sticks.appBack()
         app.source.value.back()
     }
 
     override fun onStop() {
         super.onStop()
+        // feature fork: automated sticks never run while the app isn't on screen (stops and locks on the next tick)
+        if (!isChangingConfigurations) app.sticks.appLeft()
         // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly
         val own = ownScreenOpen; ownScreenOpen = false
         // nor is the screen turning off (power button, timeout) while the drone is on the bench or in the air

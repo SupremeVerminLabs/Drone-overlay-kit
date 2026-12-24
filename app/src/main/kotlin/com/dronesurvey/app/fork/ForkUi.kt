@@ -88,7 +88,9 @@ private fun ActionButton(label: String, modifier: Modifier = Modifier, danger: B
 /** Tools (pack 03 frames A02 / A03): the fork's switches as a two-column grid. Voice and Flight logs open their own panels. */
 @Composable
 fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, onLogs: () -> Unit, onVoice: () -> Unit, onClose: () -> Unit,
-    onMark: () -> Unit = {}, onMeasure: () -> Unit = {}, onChecklist: () -> Unit = {}) {
+    onMark: () -> Unit = {}, onMeasure: () -> Unit = {}, onChecklist: () -> Unit = {},
+    /** Automated sticks (opens its own panel); null hides the cell. */
+    onSticks: (() -> Unit)? = null, sticksOn: Boolean = false) {
     val pal = LocalPalette.current
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "TEST BUILD") {
         Pair2({ ToolCell(ForkIcons.Log, "Flight logs", it, onClick = onLogs) }, { ToolCell(ForkIcons.Coverage, "Photo coverage", it, p.coverage) { onChange(p.copy(coverage = !p.coverage)) } })
@@ -106,6 +108,10 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         Gap(6.dp)
         Pair2({ ToolCell(ForkIcons.Checklist, "Daily checklist", it, p.checklist) { onChange(p.copy(checklist = !p.checklist)) } },
             { ToolCell(ForkIcons.Checklist, "Open checklist", it, onClick = onChecklist) })
+        if (onSticks != null) {
+            Gap(6.dp)
+            Pair2({ ToolCell(DsIcons.Drone, if (sticksOn) "Auto sticks · ON" else "Auto sticks", it.testTag("tool-sticks"), onClick = onSticks) }, null)
+        }
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)
