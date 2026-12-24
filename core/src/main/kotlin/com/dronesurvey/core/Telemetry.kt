@@ -43,6 +43,8 @@ data class Telemetry(
     val cameraMode: CameraMode = CameraMode.VIDEO,
     val recording: Boolean = false,
     val recordingSec: Int = 0,
+    /** A Timed shot (interval) series is running: the shutter button stops it. */
+    val shootingTimed: Boolean = false,
     val simulatorActive: Boolean = false,
     val flightTimeSec: Int = 0,
     /** Latest fly-zone notice from DJI's geofencing, if any. */

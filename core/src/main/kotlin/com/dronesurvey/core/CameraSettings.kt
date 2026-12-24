@@ -292,6 +292,8 @@ object CameraBook {
     fun options(s: CameraState, key: CamKey): List<CamOption> {
         val spec = CameraProfiles.options(s.model, key, s.values)
         val listed = s.ranges[key]?.takeIf { it.isNotEmpty() } ?: return spec
+        // the drone's own list of resolutions is for normal video; slow motion and HDR keep the spec sheet's
+        if (key == CamKey.RES_FPS && (s[CamKey.VIDEO_MODE] ?: "VIDEO_NORMAL") != "VIDEO_NORMAL") return spec
         val byId = spec.associateBy { it.id }
         val narrowed = spec.map { o -> if (o.unavailable == null && o.id !in listed) o.copy(unavailable = "This drone didn't list it.") else o }
         val extras = listed.filter { it !in byId }.map { CamOption(it, CamLabels.label(key, it)) }
