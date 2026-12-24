@@ -91,8 +91,14 @@ fun MenuPanel(
     modifier: Modifier, demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean, brightSun: Boolean,
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit,
+    /** Feature fork: opens the Tools panel. */
+    onTools: (() -> Unit)? = null,
 ) {
     CenterPanel("Menu", onClose, modifier) {
+        if (onTools != null) {
+            PanelRow(DsIcons.Plus, "Tools (test build)", "Flight logs, line of sight, call-outs, grid and more", onClick = onTools)
+            Gap(6.dp)
+        }
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Pin, "AR pins on video", modifier = it, checked = arOn, onClick = onToggleAr) },
