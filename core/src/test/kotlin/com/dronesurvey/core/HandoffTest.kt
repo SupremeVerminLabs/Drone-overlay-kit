@@ -48,4 +48,25 @@ class HandoffTest {
         h.leave(true, false); h.back()
         assertFalse(h.message()!!.contains("keeps flying"))
     }
+
+    @Test fun leavingFromManyThreadsLetsGoExactlyOnce() {
+        val wins = java.util.concurrent.atomic.AtomicInteger()
+        val start = java.util.concurrent.CountDownLatch(1)
+        val threads = List(16) { Thread { start.await(); if (h.leave(true, true)) wins.incrementAndGet() } }
+        threads.forEach { it.start() }
+        start.countDown()
+        threads.forEach { it.join() }
+        assertEquals(1, wins.get())
+        assertEquals(LinkState.HANDED_OFF, h.state)
+    }
+
+    @Test fun stateIsHandedOffUntilBackSoALateBindCanBeIgnored() {
+        h.leave(true, false)
+        // the app ignores drone callbacks while HANDED_OFF; back() must leave that state before any reconnect
+        assertEquals(LinkState.HANDED_OFF, h.state)
+        assertTrue(h.back())
+        assertEquals(LinkState.RECONNECTING, h.state)
+        h.connected()
+        assertEquals(LinkState.HELD, h.state)
+    }
 }

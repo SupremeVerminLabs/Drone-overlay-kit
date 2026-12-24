@@ -13,12 +13,14 @@ enum class LinkState { HELD, HANDED_OFF, RECONNECTING }
  * Pure logic with an injected clock, so it can be unit-tested; the DJI calls live in the app's DjiDrone.
  */
 class Handoff(private val now: () -> Long) {
-    var state: LinkState = LinkState.HELD; private set
-    private var since = 0L
+    // Read from DJI's callback threads as well as the main thread: fields are volatile and changes are synchronized.
+    @Volatile var state: LinkState = LinkState.HELD; private set
+    @Volatile private var since = 0L
     /** Whether the drone was in the air when the link was let go, so the screen doesn't offer Take off while reconnecting. */
-    var wasFlying = false; private set
+    @Volatile var wasFlying = false; private set
 
     /** The app went to the background (or the DJI Fly button was pressed). Returns true when the link should be let go. */
+    @Synchronized
     fun leave(connected: Boolean, flying: Boolean): Boolean {
         if (state != LinkState.HELD || !connected) return false
         state = LinkState.HANDED_OFF; since = now(); wasFlying = flying
@@ -26,6 +28,7 @@ class Handoff(private val now: () -> Long) {
     }
 
     /** The app came back to the front. Returns true when it should ask for the link again. */
+    @Synchronized
     fun back(): Boolean {
         if (state != LinkState.HANDED_OFF) return false
         state = LinkState.RECONNECTING; since = now()
@@ -33,9 +36,11 @@ class Handoff(private val now: () -> Long) {
     }
 
     /** The drone is connected again (or was never handed off). */
+    @Synchronized
     fun connected() { state = LinkState.HELD; wasFlying = false }
 
     /** Gives up waiting (for example the remote was unplugged): back to the normal not-connected screen. */
+    @Synchronized
     fun reset() { state = LinkState.HELD; wasFlying = false }
 
     val waitingMs: Long get() = if (state == LinkState.RECONNECTING) now() - since else 0L

@@ -45,7 +45,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
+        // the app's own file picker or permission screen also stops this activity; that is not a switch to DJI Fly
+        val own = ownScreenOpen; ownScreenOpen = false
+        if (!isChangingConfigurations && !own && app.settings.settings.value.freeRemoteOnLeave) app.source.value.leave()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,5 +68,9 @@ class MainActivity : ComponentActivity() {
         if (want.isNotEmpty()) permissions.launch(want.toTypedArray()) else app.phoneLocation()
     }
 
-    companion object { private var holder: AppState? = null }
+    companion object {
+        private var holder: AppState? = null
+        /** Set just before this app opens a screen of its own (file picker), so onStop keeps the remote. */
+        @Volatile var ownScreenOpen = false
+    }
 }
