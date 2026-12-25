@@ -94,9 +94,10 @@ class FieldMissionDemoTest {
         // the builder steps aside for the map; its bar says what a tap does
         compose.onNodeWithTag("field-tap-bar", useUnmergedTree = true).assertExists()
         val f = Ds.app().fieldMissions
-        // the takeoff exactly at the demo drone's home (the default may be the phone's position)
-        compose.runOnUiThread { f.startTapping(FieldTap.TAKEOFF) }
-        tapMap(home)
+        // the takeoff exactly at the demo drone's home (the default may be the phone's position): the builder's own
+        // "use the drone's home" button, since a map tap can land a few metres off and the takeoff check is strict
+        compose.runOnUiThread { f.useDrone(forPin = false); f.startTapping(FieldTap.POINTS) }
+        idle(500)
         assertEquals(FieldTap.POINTS, f.tap.value)
         tapMap(Geo.fromEastNorth(home, 0.0, 20.0), Geo.fromEastNorth(home, 20.0, 20.0), Geo.fromEastNorth(home, 20.0, 40.0))
         compose.waitUntil(5_000) { has("3 points") }
