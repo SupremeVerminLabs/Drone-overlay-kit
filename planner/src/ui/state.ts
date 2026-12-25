@@ -2,7 +2,7 @@
 // The pure helpers at the top (undo stack and plan edits) have no DOM, so they are unit tested in Node.
 import type { LatLon, Plan, PlanItem } from "../core/types";
 import { APP_SPEED_CAP_MPS } from "../core/types";
-import { defaultPlan } from "../core/missionFile";
+import { defaultPlan, normalizePlan } from "../core/missionFile";
 import { bearingDeg, distanceM } from "../core/geo";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -101,13 +101,11 @@ export function fitPhotoSizes(plan: Plan, allowed: number[]): void {
   for (const it of plan.items) if (it.type === "grid" && !allowed.includes(it.photoWidthPx)) it.photoWidthPx = allowed[0];
 }
 
-/** Plan from saved JSON, or null when it doesn't look like a plan. */
+/** Plan from saved JSON, with damaged shapes dropped, or null when it doesn't look like a plan. */
 export function planFromJson(text: string | null): Plan | null {
   if (!text) return null;
   try {
-    const p = JSON.parse(text) as Plan;
-    if (!p || typeof p !== "object" || !Array.isArray(p.items) || !p.settings || typeof p.name !== "string") return null;
-    return p;
+    return normalizePlan(JSON.parse(text))?.plan ?? null;
   } catch {
     return null;
   }
@@ -141,6 +139,8 @@ export class Store {
   selection: Selection = { itemId: null, point: null };
   tool: Tool = { kind: "none" };
   dirty = false;
+  /** The plan as last saved or opened, to tell whether an undo got back to it. */
+  private savedSnapshot = "";
   fileName: string | null = null;
   /** Items hidden on the map (still flown). Not saved in the file. */
   hidden = new Set<string>();
@@ -180,6 +180,7 @@ export class Store {
     capSpeeds(this.plan);
     this.fileName = fileName;
     this.dirty = dirty;
+    this.savedSnapshot = dirty ? "" : JSON.stringify(planFromJson(JSON.stringify(this.plan)));
     this.undoStack.clear();
     this.lastKey = null;
     this.hidden.clear();
@@ -197,7 +198,7 @@ export class Store {
     if (!p) return;
     this.plan = p;
     this.lastKey = null;
-    this.dirty = true;
+    this.dirty = JSON.stringify(p) !== this.savedSnapshot;
     this.fixSelection();
     this.emit("plan", "undo");
     this.emit("selection", "undo");
@@ -216,6 +217,7 @@ export class Store {
 
   markSaved(fileName: string | null): void {
     this.dirty = false;
+    this.savedSnapshot = JSON.stringify(planFromJson(JSON.stringify(this.plan)));
     if (fileName) this.fileName = fileName;
     this.emit("saved", "other");
   }
@@ -243,10 +245,11 @@ export class Store {
       if (!raw) return false;
       const o = JSON.parse(raw) as { plan?: unknown; dirty?: boolean; fileName?: string | null };
       const plan = planFromJson(JSON.stringify(o.plan ?? null));
-      if (!plan) return false;
+      if (!plan) { localStorage.removeItem(AUTOSAVE_KEY); return false; }
       this.replace(plan, o.fileName ?? null, !!o.dirty);
       return true;
     } catch {
+      try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* storage unavailable */ }
       return false;
     }
   }

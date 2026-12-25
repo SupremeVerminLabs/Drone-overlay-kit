@@ -20,7 +20,7 @@ function fullPlan(): Plan {
 function build(p = fullPlan()) {
   const route = applyHeights(generateRoute(p), p.takeoff, slope, true);
   const est = estimate(route, p.takeoff, p.drone, p.settings.speedMps);
-  return { p, route, est, file: buildMissionFile(p, route, est, "0.1.0", "2026-12-25T01:00:00Z") };
+  return { p, route, est, file: buildMissionFile(p, route, est, "0.1.0", "2026-12-25T01:00:00Z", p.takeoff ? slope(p.takeoff) : null) };
 }
 
 describe("defaults", () => {
@@ -67,7 +67,7 @@ describe("buildMissionFile", () => {
     const p = fullPlan();
     const { route, est } = build(p);
     p.takeoff = null;
-    expect(() => buildMissionFile(p, route, est, "0.1.0", "x")).toThrow(/takeoff/);
+    expect(() => buildMissionFile(p, route, est, "0.1.0", "x", null)).toThrow(/takeoff/);
   });
 });
 

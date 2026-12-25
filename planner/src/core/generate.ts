@@ -13,13 +13,16 @@ function tooMany(): never {
   );
 }
 
-/** Spots for one shape, in flying order. itemIndex is stored on each spot so the map can tell which shape it came from. */
-export function generateItem(item: PlanItem, drone: DroneKind, itemIndex: number): RawWaypoint[] {
+/**
+ * Spots for one shape, in flying order. itemIndex is stored on each spot so the map can tell which shape it came from.
+ * start (the takeoff, or where the drone is before this shape) lets an area grid begin at its nearest corner.
+ */
+export function generateItem(item: PlanItem, drone: DroneKind, itemIndex: number, start?: LatLon): RawWaypoint[] {
   switch (item.type) {
     case "waypoints":
       return genWaypoints(item, itemIndex);
     case "grid":
-      return genGrid(item, drone, itemIndex);
+      return genGrid(item, drone, itemIndex, start);
     case "orbit":
       return genOrbit(item, itemIndex);
     case "facade":
@@ -78,16 +81,66 @@ function sweep(rot: XY[], lineSpacingM: number, marginM: number): Seg[][] {
   return lines;
 }
 
-/** One pass of grid lines at angleDeg. */
-function gridPass(item: GridItem, angleDeg: number, photoSpacingM: number, lineSpacingM: number, itemIndex: number, out: RawWaypoint[]) {
+/** Savings smaller than this don't change the flying order, so rounding in a saved file can't flip it. */
+const TIE_M = 0.5;
+const gap = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+/** A line's two ends: the low end of its first stretch and the high end of its last. */
+const lowEnd = (segs: Seg[]): XY => ({ x: segs[0].x, y: segs[0].y1 });
+const highEnd = (segs: Seg[]): XY => ({ x: segs[0].x, y: segs[segs.length - 1].y2 });
+
+/**
+ * Which way to fly each line (true = high end to low end) so the empty legs between lines, and the leg from prev
+ * to the first line, add up to the least. The lines' own lengths don't depend on direction, so only those legs count.
+ * Two choices per line, so this is exact and quick. With no prev, the first line is flown forward (as before).
+ */
+function lineDirections(lines: Seg[][], prev: XY | null): { cost: number; reverse: boolean[] } {
+  const n = lines.length;
+  const entry = (i: number, r: number) => (r ? highEnd(lines[i]) : lowEnd(lines[i]));
+  const exit = (i: number, r: number) => (r ? lowEnd(lines[i]) : highEnd(lines[i]));
+  let cost = [0, 1].map((r) => (prev ? gap(prev, entry(0, r)) : r ? Infinity : 0));
+  const from: number[][] = [[0, 0]];
+  for (let i = 1; i < n; i++) {
+    const next = [0, 0], pick = [0, 0];
+    for (const r of [0, 1]) {
+      const via = [0, 1].map((e) => cost[e] + gap(exit(i - 1, e), entry(i, r)));
+      pick[r] = via[1] < via[0] - TIE_M ? 1 : 0; // near-ties keep the forward-flown line before
+      next[r] = via[pick[r]];
+    }
+    cost = next;
+    from.push(pick);
+  }
+  let r = cost[1] < cost[0] - TIE_M ? 1 : 0;
+  const total = cost[r];
+  const reverse: boolean[] = new Array(n);
+  for (let i = n - 1; i >= 0; i--) { reverse[i] = r === 1; r = from[i][r]; }
+  return { cost: total, reverse };
+}
+
+/**
+ * One pass of grid lines at angleDeg. Lines are flown in the directions that keep the empty legs between them
+ * shortest (see lineDirections), starting from the spot before the pass (the last spot in out, else start), so
+ * concave shapes and the crosshatch pass don't add long empty legs. With a spot before it, the pass may also begin
+ * from its last line instead of its first, when that is shorter. With none, the first line is flown forward, as before.
+ */
+function gridPass(
+  item: GridItem, angleDeg: number, photoSpacingM: number, lineSpacingM: number, itemIndex: number, out: RawWaypoint[], start?: LatLon,
+) {
   const origin = centroid(item.polygon);
   // Turn the shape so the flight direction points up (+y).
   const rot = item.polygon.map((p) => rotateCw(toLocal(origin, p), -angleDeg));
   const lines = sweep(rot, lineSpacingM, Math.max(0, item.marginM));
   const back = (x: number, y: number): LatLon => fromLocal(origin, rotateCw({ x, y }, angleDeg));
   const gimbal = item.gimbalPitchDeg ?? -90;
+  const before = out.length ? out[out.length - 1] : start;
+  const prev: XY | null = before ? rotateCw(toLocal(origin, before), -angleDeg) : null;
+  if (!lines.length) return;
+  let plan = lineDirections(lines, prev);
+  if (prev && lines.length > 1) {
+    const backwards = lineDirections([...lines].reverse(), prev);
+    if (backwards.cost < plan.cost - TIE_M) { lines.reverse(); plan = backwards; }
+  }
   lines.forEach((segs, i) => {
-    const reverse = i % 2 === 1; // serpentine: every other line flown the other way
+    const reverse = plan.reverse[i];
     const ordered = reverse ? [...segs].reverse() : segs;
     const heading = normDeg(reverse ? angleDeg + 180 : angleDeg);
     for (const s of ordered) {
@@ -108,13 +161,13 @@ function gridPass(item: GridItem, angleDeg: number, photoSpacingM: number, lineS
   });
 }
 
-function genGrid(item: GridItem, drone: DroneKind, itemIndex: number): RawWaypoint[] {
+function genGrid(item: GridItem, drone: DroneKind, itemIndex: number, start?: LatLon): RawWaypoint[] {
   if (item.polygon.length < 3) return [];
   if (!(item.aglM > 0)) throw new Error("The area grid's height must be above 0 m.");
   const { photoSpacingM, lineSpacingM } = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
   if (!(photoSpacingM > 0.1) || !(lineSpacingM > 0.1)) tooMany();
   const out: RawWaypoint[] = [];
-  gridPass(item, item.angleDeg, photoSpacingM, lineSpacingM, itemIndex, out);
+  gridPass(item, item.angleDeg, photoSpacingM, lineSpacingM, itemIndex, out, start);
   if (item.crosshatch) gridPass(item, item.angleDeg + 90, photoSpacingM, lineSpacingM, itemIndex, out);
   return out;
 }
@@ -214,7 +267,12 @@ export function splitLongLegs(points: RawWaypoint[], maxLegM: number, start?: La
 
 /** The whole route: every shape in order, speeds kept under the drone app's cap, long legs split. */
 export function generateRoute(plan: Plan): RawWaypoint[] {
-  const raw = plan.items.flatMap((item, i) => generateItem(item, plan.drone, i));
+  const raw: RawWaypoint[] = [];
+  plan.items.forEach((item, i) => {
+    // Each shape starts from where the last one ended (the takeoff for the first).
+    const start = raw.length ? raw[raw.length - 1] : plan.takeoff ?? undefined;
+    for (const w of generateItem(item, plan.drone, i, start)) raw.push(w);
+  });
   const capped = raw.map((w) => ({ ...w, speedMps: Math.min(APP_SPEED_CAP_MPS, Math.max(0.1, w.speedMps || APP_SPEED_CAP_MPS)) }));
   return splitLongLegs(capped, plan.settings.maxLegM, plan.takeoff ?? undefined);
 }

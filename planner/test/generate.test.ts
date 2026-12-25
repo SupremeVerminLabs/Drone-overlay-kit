@@ -110,6 +110,64 @@ describe("grid", () => {
     expect(hs.has(90) || hs.has(270)).toBe(true);
   });
 
+  // U shape opening north: 300 x 300 with a 100 m wide, 200 m deep notch cut from the top middle.
+  const U_XY: XY[] = [
+    { x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 300 }, { x: 200, y: 300 },
+    { x: 200, y: 100 }, { x: 100, y: 100 }, { x: 100, y: 300 }, { x: 0, y: 300 },
+  ];
+  const U = U_XY.map((q) => fromLocal(O, q));
+  const legs = (w: RawWaypoint[]) => w.slice(1).map((p, i) => distanceM(w[i], p));
+
+  /** Splits a one-pass grid route into its lines: a new line starts wherever the heading changes or a leg leaves the line. */
+  function splitLines(w: RawWaypoint[]): RawWaypoint[][] {
+    const out: RawWaypoint[][] = [[w[0]]];
+    for (let i = 1; i < w.length; i++) {
+      const h = w[i].headingDeg as number;
+      const along = Math.abs(((bearingDeg(w[i - 1], w[i]) - h + 540) % 360) - 180) < 1;
+      if (h === w[i - 1].headingDeg && along) out[out.length - 1].push(w[i]);
+      else out.push([w[i]]);
+    }
+    return out;
+  }
+
+  it("U-shaped polygon: lines flown in the directions that keep the legs between them short", () => {
+    const angleDeg = 75;
+    const item = grid({ polygon: U, aglM: 40, marginM: 0, angleDeg });
+    const w = generateItem(item, "MAVIC_AIR_2", 0);
+    const { photoSpacingM, lineSpacingM } = spacingM(40, "MAVIC_AIR_2", item.frontOverlapPct, item.sideOverlapPct, 0);
+    const lines = splitLines(w);
+    // Every line's photos are still photo spacing apart, apart from hops across the notch.
+    expect(lines.flatMap((l) => legs(l)).filter((d) => d <= photoSpacingM + 0.5).length).toBeGreaterThan(w.length * 0.8);
+    // Between lines: never longer than a line spacing and a notch depth.
+    const between = lines.slice(1).map((l, i) => distanceM(lines[i][lines[i].length - 1], l[0]));
+    for (const d of between) expect(d).toBeLessThanOrEqual(1.5 * lineSpacingM + 200);
+    // The old fixed order (even lines forward along angleDeg, odd lines back) flew the same lines with longer legs between them.
+    const ends = lines.map((l) => (Math.round(l[0].headingDeg as number) === angleDeg ? [l[0], l[l.length - 1]] : [l[l.length - 1], l[0]]));
+    const fixed = ends.map((e, i) => (i % 2 ? [e[1], e[0]] : e));
+    const fixedBetween = fixed.slice(1).map((e, i) => distanceM(fixed[i][1], e[0]));
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    expect(sum(between)).toBeLessThan(sum(fixedBetween) - 50);
+    expect(Math.max(...between)).toBeLessThan(Math.max(...fixedBetween));
+  });
+
+  it("crosshatch: the second pass starts near where the first ended", () => {
+    const item = grid({ crosshatch: true });
+    const w = generateItem(item, "MAVIC_AIR_2", 0);
+    const { photoSpacingM, lineSpacingM } = spacingM(item.aglM, "MAVIC_AIR_2", item.frontOverlapPct, item.sideOverlapPct, 0);
+    const k = w.findIndex((p) => [90, 270].includes(Math.round(p.headingDeg as number)));
+    expect(k).toBeGreaterThan(0);
+    expect(distanceM(w[k - 1], w[k])).toBeLessThanOrEqual(1.5 * Math.max(lineSpacingM, photoSpacingM));
+  });
+
+  it("first line starts at the end nearest the takeoff", () => {
+    const north = destination(O, 0, 500);
+    const w = generateItem(grid({ marginM: 0 }), "MAVIC_AIR_2", 0, north);
+    expect(Math.round(w[0].headingDeg as number)).toBe(180);
+    const south = destination(O, 180, 500);
+    const v = generateItem(grid({ marginM: 0 }), "MAVIC_AIR_2", 0, south);
+    expect(Math.round(v[0].headingDeg as number)).toBe(0);
+  });
+
   it("refuses absurd photo counts with a plain message", () => {
     const big = [{ x: -5000, y: -5000 }, { x: 5000, y: -5000 }, { x: 5000, y: 5000 }, { x: -5000, y: 5000 }].map((q) => fromLocal(O, q));
     expect(() => generateItem(grid({ polygon: big, aglM: 20 }), "MAVIC_AIR_2", 0)).toThrow(/more than 5000/);

@@ -59,7 +59,7 @@ function createWindow() {
 }
 
 ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
-  const list = (Array.isArray(kinds) ? kinds : []).filter((k): k is Kind => k in FILTERS);
+  const list = (Array.isArray(kinds) ? kinds : []).filter((k): k is Kind => typeof k === "string" && Object.hasOwn(FILTERS, k));
   const filters = list.length > 1
     ? [{ name: "Supported files", extensions: list.flatMap((k) => [...FILTERS[k].extensions]) }, ...list.map((k) => ({ name: FILTERS[k].name, extensions: [...FILTERS[k].extensions] }))]
     : list.map((k) => ({ name: FILTERS[k].name, extensions: [...FILTERS[k].extensions] }));
@@ -69,7 +69,9 @@ ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
 });
 
 ipcMain.handle("planner:save", async (_e, defaultName: string, kind: Kind, data: Uint8Array) => {
-  if (!(kind in FILTERS)) throw new Error("Unknown file type");
+  if (typeof kind !== "string" || !Object.hasOwn(FILTERS, kind)) throw new Error("Unknown file type");
+  if (!(data instanceof Uint8Array)) throw new Error("Nothing to save");
+  if (typeof defaultName !== "string") defaultName = "mission";
   const ext = FILTERS[kind].extensions[0];
   const safe = String(defaultName || "mission").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 120);
   const r = await dialog.showSaveDialog(win!, { defaultPath: safe.endsWith(`.${ext}`) ? safe : `${safe}.${ext}`, filters: [{ name: FILTERS[kind].name, extensions: [ext] }] });

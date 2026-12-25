@@ -24,10 +24,33 @@ async function getJson(url: string): Promise<unknown> {
   return res.json();
 }
 
+const MAX_PAGES = 5;
+
+/** True when ArcGIS says it held back features (more than one answer holds). */
+function truncated(j: unknown): boolean {
+  if (!j || typeof j !== "object") return false;
+  const o = j as { exceededTransferLimit?: unknown; properties?: { exceededTransferLimit?: unknown } };
+  return o.exceededTransferLimit === true || o.properties?.exceededTransferLimit === true;
+}
+
+/** Every feature in the box, a page at a time (ArcGIS returns at most 2000 per answer). */
+async function getAll(base: string, bb: BBox): Promise<{ features: unknown[]; partial: boolean }> {
+  const features: unknown[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const j = await getJson(`${airspaceQueryUrl(base, bb)}&resultOffset=${features.length}`);
+    const list = j && typeof j === "object" && Array.isArray((j as { features?: unknown[] }).features) ? (j as { features: unknown[] }).features : [];
+    features.push(...list);
+    if (!truncated(j) || list.length === 0) return { features, partial: false };
+  }
+  return { features, partial: true };
+}
+
 export class Airspace {
   enabled = true;
   status: AirspaceStatus = "idle";
   zones: Zone[] = [];
+  /** True when the FAA had more areas than were fetched, so some may be missing. */
+  partial = false;
   private cache = new Map<string, Zone[]>();
   private currentKey = "";
   private timer: number | undefined;
@@ -59,11 +82,12 @@ export class Airspace {
     this.status = "loading";
     this.onChange();
     try {
-      const [fac, sec] = await Promise.all([
-        getJson(airspaceQueryUrl(FAA_FACILITY_MAP_URL, bb)),
-        getJson(airspaceQueryUrl(FAA_SECURITY_URL, bb)),
-      ]);
-      const zones = [...parseFacilityMap(fac), ...parseSecurity(sec)];
+      const [fac, sec] = await Promise.all([getAll(FAA_FACILITY_MAP_URL, bb), getAll(FAA_SECURITY_URL, bb)]);
+      const zones = [
+        ...parseFacilityMap({ type: "FeatureCollection", features: fac.features }),
+        ...parseSecurity({ type: "FeatureCollection", features: sec.features }),
+      ];
+      this.partial = fac.partial || sec.partial;
       this.cache.set(key, zones);
       if (key !== this.currentKey || !this.enabled) return;
       this.zones = zones;
@@ -82,7 +106,8 @@ export class Airspace {
       case "off": return "Airspace layer is off.";
       case "idle": return "";
       case "loading": return "Loading FAA airspace…";
-      case "ready": return this.zones.length ? `FAA airspace: ${this.zones.length} area${this.zones.length === 1 ? "" : "s"} nearby.` : "FAA airspace: no controlled or restricted areas nearby.";
+      case "ready": if (this.partial) return `FAA airspace: ${this.zones.length} areas loaded, but there are more than the planner fetches at once. Some may be missing: make the mission area smaller.`;
+        return this.zones.length ? `FAA airspace: ${this.zones.length} area${this.zones.length === 1 ? "" : "s"} nearby.` : "FAA airspace: no controlled or restricted areas nearby.";
       case "failed": return "Airspace data couldn't be loaded (offline?)";
     }
   }

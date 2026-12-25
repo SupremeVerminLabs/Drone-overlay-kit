@@ -70,8 +70,8 @@ describe("checkMission", () => {
   it("long legs, missing elevation and battery count", () => {
     const far = destination(T, 0, 150);
     const w = checkMission(plan(), [rw(far, 60, 0)], [], false);
-    expect(w.find((x) => x.level === "danger")?.text).toMatch(/takeoff to spot 1 is 150 m long/);
-    expect(w.find((x) => x.level === "caution")?.text).toMatch(/Terrain follow is on/);
+    expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/takeoff to spot 1 is 150 m long/);
+    expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/Terrain follow is on/);
     const many = Array.from({ length: 200 }, (_, i) => rw(T, 60, i));
     expect(texts(checkMission(plan(), many, [], true))).toMatch(/about 3 batteries/);
   });

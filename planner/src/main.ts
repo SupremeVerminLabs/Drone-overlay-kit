@@ -277,6 +277,7 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
   if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
   try {
     if (kind === "mission") {
+      if (store.plan.settings.terrainFollow && terrain.status === "loading") { window.alert("Ground heights are still loading. Save again in a moment, once the Warnings list says ground heights are ready."); return; }
       if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
       const problems = computed.warnings.filter((w) => w.level === "danger").length;
       if (problems && !window.confirm(`This mission has ${problems} problem${problems === 1 ? "" : "s"} (red in the Warnings list). The drone app may refuse parts of it.\n\nSave anyway?`)) return;

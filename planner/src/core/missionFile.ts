@@ -3,7 +3,8 @@ import type {
   Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, Plan, PlanItem,
   RouteWaypoint, WaypointsItem,
 } from "./types";
-import { MISSION_FORMAT, MISSION_VERSION } from "./types";
+import { APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
+import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
 import { cameraSpec } from "./camera";
 
@@ -96,18 +97,15 @@ export interface MissionFileJson {
 
 /**
  * The mission file as a JSON object, per docs/MISSION_FORMAT.md.
- * takeoffGroundM is the ground height at the takeoff point; when left out it is worked out from the route
- * (only possible with terrain follow on), else null.
+ * takeoffGroundM is the ground height at the takeoff point, or null when unknown.
  */
 export function buildMissionFile(
-  plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM?: number | null,
+  plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
-  let tg: number | null = takeoffGroundM ?? null;
-  if (takeoffGroundM === undefined && plan.settings.terrainFollow) {
-    const w = route.find((x) => x.groundM != null);
-    if (w) tg = (w.groundM as number) - (w.altM - w.aglM);
-  }
+  const tg: number | null = takeoffGroundM;
+  // The file only claims terrain follow when every spot really was set against the ground.
+  const terrainApplied = plan.settings.terrainFollow && tg != null && route.every((w) => w.groundM != null);
   return {
     format: MISSION_FORMAT,
     version: MISSION_VERSION,
@@ -118,7 +116,7 @@ export function buildMissionFile(
     takeoff: { lat: r7(plan.takeoff.lat), lon: r7(plan.takeoff.lon), groundM: tg == null ? null : r2(tg) },
     settings: {
       speedMps: r2(plan.settings.speedMps),
-      terrainFollow: plan.settings.terrainFollow,
+      terrainFollow: terrainApplied,
       elevationSource: plan.settings.elevationSource,
       finishAction: plan.settings.finishAction,
       maxLegM: r2(plan.settings.maxLegM),
@@ -190,7 +188,7 @@ function parseItem(v: unknown, i: number): PlanItem {
     name: str(o.name, "") || `${TYPE_NAMES[t]} ${i + 1}`,
     aglM: num(o.aglM, d.aglM),
     speedMps: num(o.speedMps, d.speedMps),
-    gimbalPitchDeg: num(o.gimbalPitchDeg, d.gimbalPitchDeg),
+    gimbalPitchDeg: clampGimbal(num(o.gimbalPitchDeg, d.gimbalPitchDeg)),
   };
   switch (t) {
     case "waypoints": {
@@ -198,8 +196,9 @@ function parseItem(v: unknown, i: number): PlanItem {
       const points: PathPoint[] = (o.points as Obj[]).map((p) => {
         const q: PathPoint = { lat: p.lat as number, lon: p.lon as number };
         if (typeof p.aglM === "number") q.aglM = p.aglM;
-        if (typeof p.headingDeg === "number" || p.headingDeg === null) q.headingDeg = p.headingDeg as number | null;
-        if (typeof p.gimbalPitchDeg === "number") q.gimbalPitchDeg = p.gimbalPitchDeg;
+        if (typeof p.headingDeg === "number" && Number.isFinite(p.headingDeg)) q.headingDeg = normDeg(p.headingDeg);
+        else if (p.headingDeg === null) q.headingDeg = null;
+        if (typeof p.gimbalPitchDeg === "number") q.gimbalPitchDeg = clampGimbal(p.gimbalPitchDeg);
         if (Array.isArray(p.actions)) q.actions = parseActions(p.actions);
         return q;
       });
@@ -242,6 +241,47 @@ function parseItem(v: unknown, i: number): PlanItem {
 }
 
 /** Reads a .dsmission file's text. Throws an Error with a plain reason when the file can't be used. */
+/** Mission settings with defaults for anything missing or unusable. */
+function parseSettings(v: unknown): MissionSettings {
+  const ds = defaultSettings();
+  const s = isObj(v) ? v : {};
+  const maxLeg = num(s.maxLegM, ds.maxLegM);
+  return {
+    speedMps: Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, num(s.speedMps, ds.speedMps))),
+    terrainFollow: bool(s.terrainFollow, ds.terrainFollow),
+    elevationSource: str(s.elevationSource, ds.elevationSource),
+    finishAction: s.finishAction === "returnHome" ? "returnHome" : "hover",
+    maxLegM: maxLeg >= 20 && maxLeg <= 95 ? maxLeg : ds.maxLegM,
+  };
+}
+
+/**
+ * Rebuilds a plan from saved JSON (the autosave), dropping anything damaged instead of failing, so a bad autosave
+ * can never stop the app from starting. Returns null when there is nothing usable.
+ */
+export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | null {
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const base = defaultPlan();
+  const items: PlanItem[] = [];
+  let dropped = 0;
+  (Array.isArray(v.items) ? v.items : []).forEach((it: unknown, i: number) => {
+    try { items.push(parseItem(it, i)); } catch { dropped++; }
+  });
+  const plan: Plan = {
+    name: str(v.name, base.name) || base.name,
+    drone: v.drone === "MINI_2" ? "MINI_2" : "MAVIC_AIR_2",
+    takeoff: isLatLon(v.takeoff) ? ll(v.takeoff as LatLon) : null,
+    settings: parseSettings(v.settings),
+    items,
+  };
+  return { plan, dropped };
+}
+
+/** Gimbal tilt the drone app accepts: -90 (straight down) to 0 (level). */
+function clampGimbal(v: number): number {
+  return Math.min(0, Math.max(-90, v));
+}
+
 export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoint[] } {
   let j: unknown;
   try {
@@ -250,7 +290,7 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
     throw new Error("This isn't a mission file: it isn't valid JSON.");
   }
   if (!isObj(j) || j.format !== MISSION_FORMAT) throw new Error("This isn't a DroneSurvey mission file (wrong format).");
-  if (typeof j.version !== "number") throw new Error("This mission file has no version number.");
+  if (typeof j.version !== "number" || !Number.isInteger(j.version) || j.version < 1) throw new Error("This mission file has no valid version number.");
   if (j.version > MISSION_VERSION) {
     throw new Error(`This mission file is version ${j.version}, made by a newer planner. Update the planner to open it.`);
   }
@@ -261,15 +301,7 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
     drone = j.drone;
   }
 
-  const ds = defaultSettings();
-  const s = isObj(j.settings) ? j.settings : {};
-  const settings: MissionSettings = {
-    speedMps: num(s.speedMps, ds.speedMps),
-    terrainFollow: bool(s.terrainFollow, ds.terrainFollow),
-    elevationSource: str(s.elevationSource, ds.elevationSource),
-    finishAction: s.finishAction === "returnHome" ? "returnHome" : "hover",
-    maxLegM: num(s.maxLegM, ds.maxLegM) > 0 ? num(s.maxLegM, ds.maxLegM) : ds.maxLegM,
-  };
+  const settings = parseSettings(j.settings);
 
   let items: PlanItem[] = [];
   if (j.plan !== undefined) {
@@ -292,8 +324,8 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
         aglM,
         groundM: typeof o.groundM === "number" ? o.groundM : null,
         speedMps: num(o.speedMps, settings.speedMps),
-        headingDeg: typeof o.headingDeg === "number" ? o.headingDeg : null,
-        gimbalPitchDeg: num(o.gimbalPitchDeg, -90),
+        headingDeg: typeof o.headingDeg === "number" && Number.isFinite(o.headingDeg) ? normDeg(o.headingDeg) : null,
+        gimbalPitchDeg: clampGimbal(num(o.gimbalPitchDeg, -90)),
         actions: parseActions(o.actions),
         item: num(o.item, 0),
       });

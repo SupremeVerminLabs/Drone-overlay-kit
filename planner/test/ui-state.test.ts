@@ -164,8 +164,8 @@ describe("compute", () => {
     expect(c.route.length).toBeGreaterThan(10);
     expect(c.est.photos).toBeGreaterThan(0);
     expect(c.elevKnown).toBe(false);
-    // Terrain follow is on by default and no heights are known: a caution says so.
-    expect(c.warnings.some((w) => w.level === "caution" && /ground heights/.test(w.text))).toBe(true);
+    // Terrain follow is on by default and no heights are known: a problem (red) says so.
+    expect(c.warnings.some((w) => w.level === "danger" && /ground heights/.test(w.text))).toBe(true);
   });
   it("reports a route that can't be built instead of throwing", () => {
     const p = plan3();

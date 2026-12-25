@@ -1,7 +1,7 @@
 // Plain-English checks on a mission before it is saved. "danger" means the drone app would refuse it or it is unsafe;
 // "caution" means look again; "info" is just good to know.
 import type { Plan, RouteWaypoint, Warning } from "./types";
-import { APP_MAX_ALT_M, APP_MIN_ALT_M } from "./types";
+import { APP_MAX_ALT_M, APP_MAX_WAYPOINTS, APP_MIN_ALT_M } from "./types";
 import type { LegClearance } from "./heights";
 import { distanceM } from "./geo";
 import { gsdCmPerPx } from "./camera";
@@ -34,6 +34,12 @@ function listed(out: Warning[], level: Warning["level"], lines: { text: string; 
 }
 
 /** Every warning for a mission. elevKnown says whether ground heights could be looked up. */
+/** Warns when the route has more spots than the drone app opens. */
+function tooManySpots(route: RouteWaypoint[]): Warning | null {
+  if (route.length <= APP_MAX_WAYPOINTS) return null;
+  return { level: "danger", text: `This mission has ${route.length.toLocaleString("en-US")} spots, but the drone app opens at most ${APP_MAX_WAYPOINTS.toLocaleString("en-US")}. Make the area smaller, fly higher, lower the overlap or tree density, or split it into several missions.` };
+}
+
 export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: LegClearance[], elevKnown: boolean): Warning[] {
   const out: Warning[] = [];
 
@@ -43,8 +49,13 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
   if (route.length === 0) {
     out.push({ level: "danger", text: "The route is empty. Add a path, area, orbit or facade." });
   }
-  if (plan.settings.terrainFollow && !elevKnown) {
-    out.push({ level: "caution", text: "Terrain follow is on, but ground heights couldn't be looked up. Heights are measured from the takeoff point only, so hills are not accounted for." });
+  const many = tooManySpots(route);
+  if (many) out.push(many);
+  if (plan.settings.terrainFollow && !elevKnown && route.length > 0) {
+    const missing = route.filter((w) => w.groundM == null).length;
+    out.push({ level: "danger", text: missing > 0
+      ? `Terrain follow is on, but ground heights are missing for ${missing} of ${route.length} spots (still loading, offline, or the area is too big). Those spots would be measured from the takeoff point, not the ground, so hills could be hit. Wait for ground heights to load before saving.`
+      : "Terrain follow is on, but the ground height at the takeoff point is missing (still loading or offline), so heights can't be set against the ground. Wait for ground heights to load before saving." });
   }
 
   const low = route.filter((w) => w.altM < APP_MIN_ALT_M);
