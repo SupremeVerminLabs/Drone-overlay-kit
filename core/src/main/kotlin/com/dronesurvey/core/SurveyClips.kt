@@ -82,6 +82,11 @@ object SurveyClips {
     const val SCHEMA_VERSION = 1
     /** One sample a second. */
     const val SAMPLE_MS = 1_000L
+    /**
+     * Never two samples closer than this: a late tick (a busy phone) or a resume after a storage error takes the next sample
+     * at least this long after the last one, and the following ones drift back onto whole seconds from the start.
+     */
+    const val MIN_SPACING_MS = 900L
     /** Telemetry older than this isn't sampled: the time is a gap instead. */
     const val FRESH_MS = 1_500L
     /** After a link loss, a recording whose own time differs from the clip's by more than this is a new recording. */
@@ -353,7 +358,8 @@ class ClipRecorder(private val newId: () -> String) {
         val c = clip
         if (c?.state == ClipState.RECORDING && openGap != null) {
             closeGap(nowMs, out)
-            nextSampleMs = 0L.coerceAtLeast(((nowMs - c.startEpochMs) / SurveyClips.SAMPLE_MS) * SurveyClips.SAMPLE_MS)
+            val slot = 0L.coerceAtLeast(((nowMs - c.startEpochMs) / SurveyClips.SAMPLE_MS) * SurveyClips.SAMPLE_MS)
+            nextSampleMs = maxOf(slot, c.samples.lastOrNull()?.let { it.offsetMs + SurveyClips.MIN_SPACING_MS } ?: 0L)
         }
         return out
     }
@@ -383,8 +389,8 @@ class ClipRecorder(private val newId: () -> String) {
         val c = clip ?: return
         val s = SurveyClips.sample(off, nowMs, t, ageMs, meta.ground, meta.zoomFactor)
         clip = c.copy(samples = c.samples + s)
-        // the next whole second after this one; a late tick never bunches samples up
-        nextSampleMs = (off / SurveyClips.SAMPLE_MS + 1) * SurveyClips.SAMPLE_MS
+        // the next whole second after this one, but never sooner than MIN_SPACING_MS: a late tick doesn't bunch samples up
+        nextSampleMs = maxOf((off / SurveyClips.SAMPLE_MS + 1) * SurveyClips.SAMPLE_MS, off + SurveyClips.MIN_SPACING_MS)
         out += ClipEvent.Sampled(c.id, s)
     }
 

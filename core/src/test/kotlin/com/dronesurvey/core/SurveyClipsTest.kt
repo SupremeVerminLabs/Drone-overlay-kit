@@ -345,4 +345,25 @@ class SurveyClipsTest {
         assertTrue(col >= 0)
         assertEquals(listOf("2", "2", ""), csv.drop(2).filter { it.startsWith("sample,") }.map { it.split(",")[col] })
     }
+
+    @Test fun aLateTickOrAResumeNeverBunchesSamplesUp() {
+        val r = recorder()
+        r.observe(t0, tel(recording = false), 50, true, meta)
+        val out = ArrayList<ClipEvent>()
+        // ticks every 250 ms from 100 ms, with one 1.6 s stall (a busy phone) after 3.1 s
+        val times = (0..12).map { 100L + it * 250 } + listOf(4750L) + (0..8).map { 5000L + it * 250 }
+        for (at in times) out += r.observe(t0 + at, tel(recSec = (at / 1000).toInt()), 50, true, meta)
+        var offs = out.filterIsInstance<ClipEvent.Sampled>().map { it.sample.offsetMs }
+        assertTrue("samples closer than ${SurveyClips.MIN_SPACING_MS} ms: $offs", offs.zipWithNext().all { (a, b) -> b - a >= SurveyClips.MIN_SPACING_MS })
+        assertEquals(0L, offs.first())
+        // a storage error, then a resume just after a sample was due: the first sample after it keeps its distance too
+        val before = offs.last()
+        r.storageFailed(t0 + 7100)
+        r.storageResumed(t0 + 100 + before + 300)
+        val more = ArrayList<ClipEvent>()
+        for (k in 0..12) more += r.observe(t0 + 100 + before + 300 + k * 250, tel(), 50, true, meta)
+        offs = (out + more).filterIsInstance<ClipEvent.Sampled>().map { it.sample.offsetMs }
+        assertTrue("samples closer than ${SurveyClips.MIN_SPACING_MS} ms after a resume: $offs", offs.zipWithNext().all { (a, b) -> b - a >= SurveyClips.MIN_SPACING_MS })
+        assertTrue(offs.size > out.filterIsInstance<ClipEvent.Sampled>().size)
+    }
 }
