@@ -21,8 +21,41 @@ class FlyZonesTest {
         assertTrue(heliport.contains(inHeli))
         assertFalse(heliport.contains(home))
         assertEquals(60, heliport.lowestHeightLimitM)
-        assertEquals(0.0, airfield.distanceM(airfield.center!!), 0.0)
-        assertTrue(airfield.distanceM(home) in 300.0..500.0)
+        assertEquals(0.0, airfield.distanceM(airfield.center!!)!!, 0.0)
+        assertTrue(airfield.distanceM(home)!! in 300.0..500.0)
+    }
+
+    // ---- edge distance (pack 06 audit: no made-up distance for polygon zones)
+
+    @Test fun polygonEdgeDistanceIsToTheNearestSideNotTheCentre() {
+        // heliport: square 250..550 m east, -500..-250 m north of home
+        val north = Geo.fromEastNorth(home, 400.0, 0.0)
+        assertEquals(250.0, heliport.distanceM(north)!!, 1.0)          // straight above the north side; the centre is 375 m away
+        val corner = Geo.fromEastNorth(home, 600.0, -200.0)
+        assertEquals(70.7, heliport.distanceM(corner)!!, 1.0)          // nearest is the north-east corner
+        assertEquals(0.0, heliport.distanceM(Geo.fromEastNorth(home, 400.0, -400.0))!!, 0.0)
+        // the same from the part itself
+        assertEquals(250.0, heliport.parts.single().distanceM(north)!!, 1.0)
+    }
+
+    @Test fun circleEdgeDistanceAndMixedPartsTakeTheNearestEdge() {
+        val c = Geo.fromEastNorth(home, 1000.0, 0.0)
+        val poly = listOf(Geo.fromEastNorth(home, -300.0, -100.0), Geo.fromEastNorth(home, -200.0, -100.0),
+            Geo.fromEastNorth(home, -200.0, 100.0), Geo.fromEastNorth(home, -300.0, 100.0))
+        val z = FlyZone(1, "Mixed", ZoneCategory.WARNING, parts = listOf(ZonePart(center = c, radiusM = 300.0, maxHeightM = 120), ZonePart(polygon = poly)))
+        assertEquals(200.0, z.distanceM(home)!!, 1.0)                  // polygon side at 200 m west beats the circle edge at 700 m east
+        assertEquals(700.0, z.parts[0].distanceM(home)!!, 1.0)
+        assertEquals(200.0, z.parts[1].distanceM(home)!!, 1.0)
+        // a big part that the old code would have used as "the" radius doesn't shrink the distance to the polygon
+        assertTrue(z.distanceM(Geo.fromEastNorth(home, -250.0, 0.0)) == 0.0)
+    }
+
+    @Test fun noShapeMeansNoDistanceNotAMadeUpOne() {
+        assertNull(FlyZone(2, "No shape", ZoneCategory.UNKNOWN).distanceM(home))
+        assertNull(FlyZone(3, "Empty part", ZoneCategory.WARNING, parts = listOf(ZonePart(maxHeightM = 60))).distanceM(home))
+        assertNull(ZonePart(polygon = listOf(home, Geo.fromEastNorth(home, 10.0, 0.0))).distanceM(home))   // two points is no polygon
+        // a missing height limit stays missing
+        assertNull(FlyZone(4, "Circle", ZoneCategory.WARNING, center = home, radiusM = 100.0).lowestHeightLimitM)
     }
 
     @Test fun onlyAuthorizationAndEnhancedWarningAreSelfUnlockable() {

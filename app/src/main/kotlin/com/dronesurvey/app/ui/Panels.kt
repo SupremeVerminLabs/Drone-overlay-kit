@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,6 +97,7 @@ fun HoldPanel(
 @Composable
 fun MenuPanel(
     modifier: Modifier, demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean, brightSun: Boolean,
+    offlineStatus: String? = null,
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
     onSurvey: () -> Unit = {}, surveyCount: Int = 0,
@@ -105,7 +110,8 @@ fun MenuPanel(
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
         Gap(6.dp)
-        PanelRow(DsIcons.Down, "Going offline", "Save lidar, maps and ground heights for an area before you lose signal", onClick = onOffline)
+        // what is already saved (or downloading) sits right next to Going offline
+        PanelRow(DsIcons.Down, "Going offline", offlineStatus ?: "Save lidar, maps and ground heights for an area before you lose signal", onClick = onOffline)
         Gap(6.dp)
         PanelRow(DsIcons.Warn, "Fly zones", zoneNote ?: "DJI's zones nearby, warnings, and unlocks with your DJI account", modifier = androidx.compose.ui.Modifier.testTag("menu-flyzones"), onClick = onFlyZones)
         Gap(6.dp)
@@ -127,9 +133,17 @@ fun MenuPanel(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { a(Modifier.weight(1f)); b(Modifier.weight(1f)) }
 }
 
-/** Map layers (pack 01 frames 17 to 19): Background, Lidar and Map options tabs, using the app's real layers. */
+/**
+ * Map layers (pack 01 frames 17 to 19, pack 06 frames 08 and 34): Background, Lidar and Map options tabs, using the app's
+ * real layers. Tabs and rows are glove-sized (48 dp and up): a whole row switches its layer, and each lidar layer's opacity
+ * has a full-width track, step buttons and its value. [offlineStatus] says what is saved for offline, next to Going offline.
+ */
 @Composable
-fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> Unit, onClose: () -> Unit) {
+fun LayersPanel(
+    modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> Unit,
+    offlineStatus: String? = null, onOffline: (() -> Unit)? = null, onViewZones: (() -> Unit)? = null,
+    onClose: () -> Unit,
+) {
     val p = LocalPalette.current
     var tab by remember { mutableStateOf(if (s.lidarOn.isEmpty()) 0 else 1) }
     CenterPanel("Map layers", onClose, modifier) {
@@ -137,9 +151,10 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
             listOf("Background", "Lidar", "Map options").forEachIndexed { i, label ->
                 val on = tab == i
                 Box(
-                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f)).clickable { tab = i },
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                        .selectable(selected = on, role = Role.Tab) { tab = i }.padding(horizontal = 4.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
             }
         }
         Gap(10.dp)
@@ -149,20 +164,35 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
                 Gap(6.dp)
             }
             1 -> {
-                Row { Caption("USGS 3DEP · US only · needs signal", Modifier.weight(1f)); Caption("Opacity") }
+                Caption("USGS 3DEP · US only · needs signal")
                 Text("1 m lidar shows once you zoom in close; further out it's the 10 m model.", color = p.secondary, fontSize = 11.sp)
                 Gap(6.dp)
+                // lidar needs signal, so what is saved for offline sits right here
+                if (onOffline != null) { PanelRow(DsIcons.Down, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }
                 for (l in MapLayers.lidar) {
                     val on = s.lidarOn.containsKey(l.id)
                     val op = s.lidarOn[l.id] ?: l.defaultOpacity
-                    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DsSwitch(on) { onChange(s.copy(lidarOn = if (on) s.lidarOn - l.id else s.lidarOn + (l.id to l.defaultOpacity))) }
-                        Text(l.label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 2)
-                        Slider(op, { v -> onChange(s.copy(lidarOn = s.lidarOn + (l.id to v))) }, Modifier.width(120.dp), enabled = on, valueRange = 0.1f..1f,
-                            colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.accent, inactiveTrackColor = p.raised))
-                        Text("${(op * 100).toInt()}%", color = if (on) p.text else p.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
+                    fun setOp(v: Float) = onChange(s.copy(lidarOn = s.lidarOn + (l.id to (Math.round(v.coerceIn(0.1f, 1f) * 100) / 100f))))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))) {
+                        // the whole row is the switch
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                            .toggleable(on, role = Role.Switch) { onChange(s.copy(lidarOn = if (on) s.lidarOn - l.id else s.lidarOn + (l.id to l.defaultOpacity))) }
+                            .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(l.label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 2)
+                            DsSwitch(on, onChange = null)
+                        }
+                        // opacity: step buttons either side of a full-width track, and the value
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SquareButton(DsIcons.Minus, null, enabled = on && op > 0.1f + 1e-3f, description = "Less opacity for ${l.label}") { setOp(op - 0.1f) }
+                            Slider(op, { v -> setOp(v) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = on, valueRange = 0.1f..1f,
+                                colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.accent, inactiveTrackColor = p.base))
+                            SquareButton(DsIcons.Plus, null, enabled = on && op < 1f - 1e-3f, description = "More opacity for ${l.label}") { setOp(op + 0.1f) }
+                            Text("${Math.round(op * 100)}%", color = if (on) p.text else p.disabledText, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.widthIn(min = 44.dp), textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+                        }
                     }
+                    Gap(6.dp)
                 }
             }
             else -> {
@@ -186,7 +216,15 @@ fun LayersPanel(modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> U
                 Gap(6.dp)
                 PanelRow(null, "KML / KMZ shapes and pins", checked = s.showKml) { onChange(s.copy(showKml = !s.showKml)) }
                 Gap(6.dp)
-                PanelRow(null, "DJI fly zones", "Restricted, authorization, warning and height-limit zones", checked = s.showZones) { onChange(s.copy(showZones = !s.showZones)) }
+                PanelRow(null, "DJI fly zones", "Restricted, authorization, warning and height-limit zones", checked = s.showZones,
+                    modifier = Modifier.testTag("layers-zones")) { onChange(s.copy(showZones = !s.showZones)) }
+                // only the drawing is off: DJI's warnings and the drone's own limits carry on (pack 06 frame 38)
+                if (!s.showZones) {
+                    Gap(4.dp)
+                    Text("Zone drawing on the map is off. DJI alerts and flight limits remain in effect.", color = p.caution, fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.testTag("layers-zones-hidden"))
+                    if (onViewZones != null) { Gap(4.dp); PanelRow(DsIcons.Warn, "View DJI zones", "The list of zones nearby and DJI's messages", onClick = onViewZones) }
+                }
                 Gap(6.dp)
                 PanelRow(null, "Keep the drone in the middle", checked = s.follow) { onChange(s.copy(follow = !s.follow)) }
             }

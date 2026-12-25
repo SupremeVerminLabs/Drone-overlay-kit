@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,9 +56,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.dronesurvey.app.AppState
@@ -67,6 +71,7 @@ import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
 import com.dronesurvey.core.CameraBook
+import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.ZoomFlow
 import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.zoomed
@@ -87,7 +92,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, ZONE_DETAIL }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -98,6 +103,8 @@ private val PREVIEW_W = 158.dp
 private val PREVIEW_H = 90.dp
 private val EDGE = 8.dp
 private val STRIP_H = 54.dp
+// the right rail: gimbal column, gap, camera column, and its margin
+private val RIGHT_RAIL_W = RIGHT_RAIL_END + 48.dp + 6.dp + 60.dp
 
 /**
  * The one flying screen (pack 01): status bar on top, warning banner under it, flight buttons on the left rail, gimbal and
@@ -107,7 +114,10 @@ private val STRIP_H = 54.dp
 @Composable
 fun FlyScreen(app: AppState) {
     val settings by app.settings.settings.collectAsState()
-    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day) { FlyScreenBody(app) }
+    // Lines 1.2 times the font size (Material's default body style keeps a fixed 24 sp line, far too tall for 10-13 sp labels,
+    // which cut letters off in fixed-height bars at large phone font sizes; U03). Sizes still follow the phone's font scale.
+    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day,
+        LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { FlyScreenBody(app) }
 }
 
 @Composable
@@ -139,6 +149,9 @@ private fun FlyScreenBody(app: AppState) {
     var unlockError by remember { mutableStateOf<String?>(null) }
 
     var mapMain by remember { mutableStateOf(false) }
+    // a fly zone tapped on the map (its ID and the tapped part), and a one-off move of the map for "View on map"
+    var zoneSel by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
+    var mapFocus by remember { mutableStateOf<Pair<Long, LatLon>?>(null) }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -239,6 +252,9 @@ private fun FlyScreenBody(app: AppState) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { toast("Couldn't open DJI Fly's app info: ${it.message}") }
     }
+    val offlineStatus = rememberOfflineStatus(app.offline)
+    // the list closes by itself once there is nothing left in it, so a later warning doesn't open it unasked
+    LaunchedEffect(sorted.isEmpty()) { if (sorted.isEmpty()) showAllWarnings = false }
     val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w -> if (w.key == REMOTE_BUSY) "Close DJI Fly" to ::closeDjiFly else null }
 
     fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
@@ -281,7 +297,8 @@ private fun FlyScreenBody(app: AppState) {
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second, onPinTapped = { name, pos -> target = name to pos },
-                    zones = zv.zones, onZoneTapped = { if (confirm == null) sheet = Sheet.ZONES },
+                    zones = zv.zones, onZoneTapped = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
+                    selectedZone = zoneSel, focus = mapFocus,
                     phone = phoneFix?.position, phoneAccuracyM = phoneFix?.accuracyM,
                     onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") })
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
@@ -305,12 +322,13 @@ private fun FlyScreenBody(app: AppState) {
             val centreBottom = STRIP_H + EDGE + 6.dp
 
             Column(Modifier.fillMaxWidth()) {
-                // the 48 dp top bar and 54 dp numbers strip are fixed heights, so very large phone font sizes are capped there
-                CappedFont { StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
+                // the top bar follows the phone's font size; its labels are measured and the secondary one gives way first
+                StatusBar(t, status, settings.demo, handoff, onDjiFly = ::openDjiFly) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
-                } }
-                if (banner != null) Banner(banner, sorted.size, showAllWarnings, warningAction(banner)) { showAllWarnings = !showAllWarnings }
+                }
+                // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
+                if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first) { showAllWarnings = !showAllWarnings }
             }
 
             // ---- flight buttons (left rail) ----
@@ -358,14 +376,11 @@ private fun FlyScreenBody(app: AppState) {
                             } }
                         }
                     }
-                    // the zoom and what the camera is set to ("2x" over "4K 30"); a tap opens the camera settings, as in DJI Fly
-                    Box(Modifier.width(60.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(if (t.recording) p.rec else p.surface.copy(alpha = 0.92f))
-                        .border(1.dp, if (sheet == Sheet.CAMERA) p.accent else Color.Transparent, RoundedCornerShape(6.dp))
-                        .clickable { if (confirm == null) sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA }
-                        .testTag("camera-settings").semantics { contentDescription = "Camera settings" },
-                        contentAlignment = Alignment.Center) {
-                        val summary = CameraBook.summary(cam, t.cameraMode)
-                        CameraTileText(cam, when { t.recording -> Units.clock(t.recordingSec); t.shootingTimed -> "TIMED"; summary.isNotEmpty() -> summary; photo -> "PHOTO"; else -> "VIDEO" })
+                    // the camera tile (pack 06): the zoom over a short format ("2x" over "4K 30"), 60 x 48 dp for a glove; the mode is
+                    // on the Photo/Video button above it and in the tile's description. A tap opens the camera settings, as in DJI Fly.
+                    // The recording time is in the status bar, not squeezed in here
+                    CameraTile(cam, photo, t.shootingTimed, CameraBook.summary(cam, t.cameraMode), open = sheet == Sheet.CAMERA) {
+                        if (confirm == null) sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA
                     }
                     // one line, so the taller camera button still clears the numbers along the bottom with a warning banner up
                     Row(Modifier.width(60.dp).height(24.dp).clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.92f)),
@@ -377,8 +392,9 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- numbers along the bottom ----
+            // it ends before the right rail (pack 06 frames 15, 27), so the rail's lowest buttons never sit on it
             Box(Modifier.align(Alignment.BottomEnd)) {
-                CappedFont { TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = 12.dp, bottom = EDGE).fillMaxWidth().height(STRIP_H)) }
+                TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = RIGHT_RAIL_W + 8.dp, bottom = EDGE).fillMaxWidth().heightIn(min = STRIP_H))
             }
 
             // one tap for lidar on the big map: turns the all-sides hillshade on, or every lidar layer off
@@ -398,6 +414,7 @@ private fun FlyScreenBody(app: AppState) {
             if (mapMain && !settings.map.follow && t.position != null && confirm == null && sheet == Sheet.NONE) {
                 DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = STRIP_H + EDGE + 8.dp), width = 172.dp) {
                     app.settings.update { it.copy(map = it.map.copy(follow = true)) }
+                    zoneSel = null
                 }
             }
 
@@ -455,8 +472,10 @@ private fun FlyScreenBody(app: AppState) {
             Box(centre.fillMaxSize().zIndex(if (confirm != null) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                 val panel = Modifier.widthIn(max = 520.dp).fillMaxWidth()
                 val zoneNotice = FlyZones.nextToAcknowledge(zv, ackedZones)
+                // a landing confirmation keeps the middle (pack 06 frame 15); a DJI message waits in the banner until it closes
+                val landingConfirmOpen = confirm?.action == FlightAction.CONFIRM_LANDING
                 // a DJI fly-zone message that needs "I understand" comes first (but never over a command waiting for its answer)
-                if (zoneNotice != null && cmd !is CommandState.Sending) ZoneNoticePanel(panel.heightIn(max = screenH), zoneNotice, zv,
+                if (zoneNotice != null && cmd !is CommandState.Sending && !landingConfirmOpen) ZoneNoticePanel(panel.heightIn(max = screenH), zoneNotice, zv,
                     onUnderstood = { app.acknowledgeZoneNotice(zoneNotice.key) },
                     onOpenZones = { app.acknowledgeZoneNotice(zoneNotice.key); if (confirm == null) sheet = Sheet.ZONES })
                 else if (unlockZone != null && confirm == null) {
@@ -476,7 +495,7 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
                 }
-                else if (showAllWarnings && sorted.size > 1 && confirm == null) WarningList(sorted, panel.heightIn(max = screenH), warningAction) { showAllWarnings = false }
+                else if (showAllWarnings && sorted.isNotEmpty() && confirm == null) WarningList(sorted, panel.heightIn(max = screenH), warningAction) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -511,7 +530,7 @@ private fun FlyScreenBody(app: AppState) {
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,
-                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.size)
+                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.size, offlineStatus = offlineStatus)
                     Sheet.SURVEY -> SurveyPanel(panel, surveyRecords, surveyBusy, onClose = { sheet = Sheet.NONE }, onExport = { f ->
                         surveyBusy = true
                         scope.launch {
@@ -537,7 +556,24 @@ private fun FlyScreenBody(app: AppState) {
                         onSetCustom = { id, on -> source.setCustomUnlock(id, on, toast) },
                         onSample = { source.sampleZoneWarning() },
                         onClose = { sheet = Sheet.NONE })
-                    Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } }) { sheet = Sheet.NONE }
+                    Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
+                        offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
+                    Sheet.ZONE_DETAIL -> {
+                        val sel = zoneSel
+                        val z = sel?.let { (id, _) -> zv.zones.firstOrNull { it.id == id } }
+                        // distance from the drone, or from the phone when no drone is linked; no position means a dash
+                        val from = t.position ?: phoneFix?.position
+                        ZoneDetailPanel(panel, z, sel?.second, from, if (t.position == null && from != null) "from you" else "away",
+                            onViewOnMap = {
+                                val part = sel?.second?.let { z?.parts?.getOrNull(it) }
+                                val c = part?.let { it.center ?: it.polygon.takeIf { ps -> ps.isNotEmpty() }?.let { ps -> FlyZones.centroid(ps) } }
+                                    ?: z?.center ?: z?.parts?.firstOrNull()?.let { it.center ?: it.polygon.takeIf { ps -> ps.isNotEmpty() }?.let { ps -> FlyZones.centroid(ps) } }
+                                mapMain = true
+                                if (c != null) { app.settings.update { it.copy(map = it.map.copy(follow = false)) }; mapFocus = System.currentTimeMillis() to c }
+                                sheet = Sheet.NONE
+                            },
+                            onFlyZones = { sheet = Sheet.ZONES }, onClose = { zoneSel = null; sheet = Sheet.NONE })
+                    }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
@@ -637,9 +673,17 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
             handoff != null -> Triple("Switching", "Remote", p.caution)
             else -> Triple("Not connected", status.ifEmpty { "No drone" }, p.caution)
         }
-        Column(Modifier.widthIn(max = 128.dp).padding(end = 10.dp)) {
+        // both lines are measured at the phone's real font size; if they can't both fit the bar, the second line gives way
+        // (it stays readable to TalkBack) instead of being sliced through
+        val measurer = rememberTextMeasurer()
+        val base = LocalTextStyle.current
+        val bothFit = with(androidx.compose.ui.platform.LocalDensity.current) {
+            measurer.measure(name, base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height +
+                measurer.measure(sub, base.merge(TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height <= (STATUS_H - 4.dp).toPx()
+        }
+        Column(Modifier.widthIn(max = 128.dp).padding(end = 10.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub" }) {
             Text(name, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = if (demo) p.demo else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (bothFit) Text(sub, color = if (demo) p.demo else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly and Menu off the screen
         Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
@@ -652,8 +696,14 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
             val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
             StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.goingHome })
             val gps = if (on) t.gpsLevel else null
-            StatusPill(DsIcons.Gps, if (gps == null) "GPS —" else "GPS $gps/5 · ${t.satellites ?: 0}", when { gps == null -> p.secondary; gps < 3 -> p.caution; else -> p.accent })
+            StatusPill(DsIcons.Gps, if (gps == null) "GPS —" else "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}", when { gps == null -> p.secondary; gps < 3 -> p.caution; else -> p.accent })
             if (on && t.flying) StatusPill(DsIcons.Time, Units.clock(t.flightTimeSec), p.secondary)
+        }
+        // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight (pack 06 frames 25, 27)
+        if (t.connected && t.recording) Row(Modifier.padding(start = 6.dp).height(32.dp).clip(RoundedCornerShape(6.dp)).background(p.rec)
+            .padding(horizontal = 8.dp).testTag("rec-pill"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+            Text("REC " + Units.clock(t.recordingSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         // one tap to DJI Fly; this app lets go of the remote as it leaves the screen and takes it back on return
         Row(Modifier.width(108.dp).fillMaxHeight().clickable(onClick = onDjiFly), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -673,93 +723,137 @@ const val DJI_FLY_PACKAGE = "dji.go.v5"
 /** Key of the warning shown while DJI Fly still holds the remote. */
 const val REMOTE_BUSY = "remotebusy"
 
-/** The top warning (pack 01 frame 11): icon, level, the text, and "+N more" / "Less". */
+/**
+ * The top warning (pack 01 frame 11, pack 06 frames 15 and 25): icon, level and the text on one 36 dp line, a summary only.
+ * The right end says what a tap shows: "+N more" (or "+N DJI notices"), or the name of the top warning's action. The
+ * actions themselves are 48 dp buttons in the expanded list, never squeezed into this line.
+ */
 @Composable
-private fun Banner(w: Warning, count: Int, expanded: Boolean, action: Pair<String, () -> Unit>?, onToggle: () -> Unit) {
+private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionName: String?, onToggle: () -> Unit) {
     val p = LocalPalette.current
     val bg = severityColor(p, w.severity)
     val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
-    Row(Modifier.fillMaxWidth().height(BANNER_H).background(bg).clickable(enabled = count > 1, onClick = onToggle).padding(start = RAIL_START, end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val canExpand = rest.isNotEmpty() || actionName != null
+    Row(Modifier.fillMaxWidth().height(BANNER_H).background(bg).clickable(enabled = canExpand, onClick = onToggle)
+        .semantics { if (canExpand) contentDescription = if (expanded) "Hide the warning list" else "Show every warning and its action" }
+        .padding(start = RAIL_START, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
-        Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
+        Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 64.dp))
         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (action != null) WarningAction(action, fg)
-        if (count > 1) Text(if (expanded) "Less" else "+${count - 1} more", color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        val more = when {
+            expanded -> "Less"
+            rest.isNotEmpty() && rest.all { it.key.startsWith("zone:") } -> "+${rest.size} DJI notice" + if (rest.size == 1) "" else "s"
+            rest.isNotEmpty() -> "+${rest.size} more"
+            actionName != null -> "$actionName ›"
+            else -> null
+        }
+        if (more != null) Text(more, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
-/** A warning's one button, such as Close DJI Fly: an outlined label, at least 48 dp tall to tap with a glove. */
-@Composable
-private fun WarningAction(action: Pair<String, () -> Unit>, fg: Color) {
-    Box(Modifier.heightIn(min = 48.dp).clickable(onClick = action.second), contentAlignment = Alignment.Center) {
-        Text(action.first, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.border(1.5.dp, fg, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
-    }
-}
-
-/** Every current warning, over the middle, when the banner's "+N more" is tapped. */
+/**
+ * Every current warning, over the middle, when the banner is tapped: each on its own full-width row (at least 48 dp tall,
+ * in its level's colour), and a warning's action, such as Close DJI Fly, as its own full-width 48 dp button under it.
+ */
 @Composable
 private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?, onClose: () -> Unit) {
     val p = LocalPalette.current
     CenterPanel("Warnings (${all.size})", onClose, modifier) {
-        for (w in all) {
-            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.padding(top = 4.dp, end = 10.dp).size(10.dp).clip(CircleShape).background(severityColor(p, w.severity)).border(1.dp, p.text, CircleShape))
-                Column {
-                    Caption(w.severity.name)
-                    Text(w.text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    actionFor(w)?.let { Box(Modifier.padding(top = 6.dp)) { WarningAction(it, p.text) } }
+        for ((i, w) in all.withIndex()) {
+            if (i > 0) Gap(6.dp)
+            val bg = severityColor(p, w.severity)
+            val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, p.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("warning-row").padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
+                    Column(Modifier.weight(1f)) {
+                        Text(w.severity.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                actionFor(w)?.let { (label, act) ->
+                    DsButton(label, DsIcons.Right, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp).testTag("warning-action"),
+                        style = BtnStyle.QUIET, width = null, onClick = act)
                 }
             }
         }
     }
 }
 
-/** The numbers strip (pack 01: 570 x 54 on the reference screen). */
+/** One number in the strip: its label, a shorter label for when the full one doesn't fit, the value, and an optional arrow. */
+private class Reading(val label: String, val short: String, val value: String, val arrowDeg: Float? = null)
+
+/**
+ * The numbers strip (pack 01: 570 x 54 on the reference screen; pack 06 frame 27 at large text). Values are measured at the
+ * phone's real font size and each cell gets room in proportion to what its value needs, so a long distance isn't cut off
+ * while the heading has room to spare; labels are secondary and shorten ("Hdg") when the full word doesn't fit.
+ */
 @Composable
 private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
     val p = LocalPalette.current
-    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)),
-        verticalAlignment = Alignment.CenterVertically) {
-        val on = t.connected
-        Cell("Height", t.heightM?.let { Units.ft(it) } ?: "—")
-        StripDivider()
-        HomeCell(t)
-        StripDivider()
-        val fresh = on && t.stateFresh
-        Cell("Speed", if (fresh) Units.mph(t.horizontalSpeedMs) else "—")
-        StripDivider()
+    val on = t.connected
+    val fresh = on && t.stateFresh
+    val d = t.distanceFromHomeM
+    val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
+    val homeArrow = if (d != null && d > 3.0 && pos != null && h != null && yaw != null) Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat() else null
+    val cells = listOf(
+        Reading("Height", "Ht", t.heightM?.let { Units.ft(it) } ?: "—"),
+        Reading("To home", "Home", d?.let { Units.distance(it) } ?: "—", homeArrow),
+        Reading("Speed", "Spd", if (fresh) Units.mph(t.horizontalSpeedMs) else "—"),
         // round tiny values to zero so it never shows "-0.0"
-        Cell("Climb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—")
-        StripDivider()
-        Cell("Heading", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—")
+        Reading("Climb", "Clb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—"),
+        Reading("Heading", "Hdg", t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—"),
+    )
+    val measurer = rememberTextMeasurer()
+    val valueStyle = LocalTextStyle.current.merge(TextStyle(color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold))
+    val captionStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold))
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pad = 6.dp
+    // a cell needs room for its value (and arrow) or its full label, whichever is wider, so a short value like "2 ft"
+    // doesn't squeeze its own label down to "HT" when the strip has room for every full label
+    val needs = cells.map { c ->
+        val value = measurer.measure(c.value, valueStyle, maxLines = 1, softWrap = false).size.width.toFloat() +
+            with(density) { (if (c.arrowDeg != null) 22.dp else 0.dp).toPx() }
+        val label = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+        maxOf(value, label) + with(density) { (pad * 2).toPx() }
     }
-}
-
-@Composable private fun androidx.compose.foundation.layout.RowScope.Cell(label: String, value: String) {
-    val p = LocalPalette.current
-    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-        Caption(label)
-        Text(value, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).testTag("telemetry-strip").padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        cells.forEachIndexed { i, c ->
+            if (i > 0) StripDivider()
+            Column(Modifier.weight(needs[i]).padding(horizontal = pad)) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val full = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth
+                    Caption(if (full) c.label else c.short)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    c.arrowDeg?.let { Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 4.dp).size(18.dp).rotate(it), tint = p.accent) }
+                    Text(c.value, style = valueStyle, maxLines = 1, softWrap = false, modifier = Modifier.testTag("tele-${c.label}"))
+                }
+            }
+        }
     }
 }
 
 @Composable private fun StripDivider() = Box(Modifier.width(1.dp).height(34.dp).background(LocalPalette.current.border.copy(alpha = 0.7f)))
 
-/** Distance home, with an arrow pointing the way home relative to the drone's nose (up = straight ahead). */
-@Composable private fun androidx.compose.foundation.layout.RowScope.HomeCell(t: Telemetry) {
+/**
+ * The camera tile under the shutter (pack 06 frames 15, 27, with the zoom from pack 06's camera frames): the verified zoom
+ * factor over a short format, 60 x 48 dp. The full summary and the mode go to TalkBack; the tile shows the format's first
+ * part ("Single", "4K 30") so it never has to shrink or cut its text.
+ */
+@Composable
+private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val d = t.distanceFromHomeM
-    val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
-    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-        Caption("To home")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (d != null && d > 3.0 && pos != null && h != null && yaw != null) {
-                Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 4.dp).size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat()), tint = p.accent)
-            }
-            Text(d?.let { Units.distance(it) } ?: "—", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
+    val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
+    val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }
+    Box(Modifier.width(60.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f))
+        .border(1.5.dp, if (open) p.accent else p.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick)
+        .testTag("camera-settings").semantics(mergeDescendants = true) { contentDescription = "Camera settings, " + mode.lowercase() + (if (summary.isNotEmpty()) ", $summary" else "") }
+        .padding(horizontal = 2.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center) {
+        CameraTileText(cam, short)
     }
 }
 
@@ -774,11 +868,4 @@ private fun Shutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClic
         if (recording) Box(Modifier.size(22.dp).clip(RoundedCornerShape(4.dp)).background(c))
         else Box(Modifier.size(46.dp).clip(CircleShape).background(c))
     }
-}
-
-/** Caps the phone's font scale at [max] for fixed-height bars, so large font settings can't cut their numbers off. */
-@Composable
-private fun CappedFont(max: Float = 1.15f, content: @Composable () -> Unit) {
-    val d = androidx.compose.ui.platform.LocalDensity.current
-    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, max)), content = content)
 }
