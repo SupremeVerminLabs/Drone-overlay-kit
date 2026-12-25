@@ -140,6 +140,8 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     else if (typeof faa.error !== "undefined" && typeof faa.error !== "string") errors.push("faaObstacles error isn't text");
     const bad = await js<{ count: number; error?: string }>("window.planner.faaObstacles({ west: -125, south: 30, east: -110, north: 45 }).then(r => ({ count: r.obstacles.length, error: r.error }))");
     result.faaTooBig = bad;
+    // OpenStreetMap obstacles for the same area, through the Windows side (count only; errors recorded, never fatal).
+    result.osmObstacles = await js<unknown>("window.planner.osmObstacles({ west: -120.88, south: 38.88, east: -120.80, north: 38.94 }).then(r => ({ server: r.server, error: r.error, elements: r.json && Array.isArray(r.json.elements) ? r.json.elements.length : null }))");
     if (bad.count !== 0 || !bad.error) errors.push("faaObstacles accepted an area over 2 degrees");
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);

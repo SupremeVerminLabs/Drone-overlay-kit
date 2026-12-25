@@ -47,6 +47,8 @@ jobs:
             console.log('FAA obstacles near Georgetown:', f.count, '| file age (days):', f.ageDays, '| error:', f.error || 'none', '| note:', f.note || 'none', '| ms:', f.ms);
             if (f.sample) console.log('FAA sample:', JSON.stringify(f.sample));
             console.log('FAA too-big area:', JSON.stringify(d.faaTooBig));
+            console.log('OSM obstacles near Georgetown:', JSON.stringify(d.osmObstacles));
+            console.log('Obstacle lines in the warnings:', JSON.stringify(d.obstacleLines));
             console.log('Tile/web loads per host (ok / failed, why):');
             for (const [h, c] of Object.entries(d.tileHosts || {})) console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}));
           " || true
