@@ -1,0 +1,106 @@
+// Windows side of DroneSurvey Planner. Opens one window, shows the planner page and handles file dialogs.
+// The planner never talks to a drone: no USB, serial, Bluetooth or DJI code lives here.
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { runSmoke } from "./smoke";
+
+const FILTERS = {
+  mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
+  kml: { name: "KML", extensions: ["kml"] },
+  kmz: { name: "KMZ", extensions: ["kmz"] },
+} as const;
+type Kind = keyof typeof FILTERS;
+const MAX_OPEN_BYTES = 60 * 1024 * 1024;
+const EXTERNAL_HOSTS = new Set(["b4ufly.faa.gov", "www.faa.gov", "faa.gov", "github.com", "faadronezone-access.faa.gov"]);
+
+let win: BrowserWindow | null = null;
+let pendingOpen: string | null = findMissionArg(process.argv);
+let rendererReady = false;
+
+function findMissionArg(argv: string[]): string | null {
+  return argv.slice(1).find((a) => a.toLowerCase().endsWith(".dsmission")) ?? null;
+}
+
+async function readForRenderer(file: string) {
+  const st = await fs.stat(file);
+  if (st.size > MAX_OPEN_BYTES) throw new Error("That file is over 60 MB, which is too big for a mission or KML.");
+  return { name: path.basename(file), data: new Uint8Array(await fs.readFile(file)) };
+}
+
+async function deliverOpen(file: string) {
+  if (!win || !rendererReady) { pendingOpen = file; return; }
+  try { win.webContents.send("planner:opened", await readForRenderer(file)); }
+  catch (e) { dialog.showErrorBox("Couldn't open the file", String((e as Error).message ?? e)); }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 640,
+    title: "DroneSurvey Planner",
+    backgroundColor: "#11151a",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      additionalArguments: [`--planner-version=${app.getVersion()}`],
+    },
+  });
+  // Links and new windows never open inside the app.
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  void win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  if (process.env.PLANNER_SMOKE) win.webContents.once("did-finish-load", () => void runSmoke(win!, process.env.PLANNER_SMOKE!));
+  win.on("closed", () => { win = null; rendererReady = false; });
+}
+
+ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
+  const list = (Array.isArray(kinds) ? kinds : []).filter((k): k is Kind => k in FILTERS);
+  const filters = list.length > 1
+    ? [{ name: "Supported files", extensions: list.flatMap((k) => [...FILTERS[k].extensions]) }, ...list.map((k) => ({ name: FILTERS[k].name, extensions: [...FILTERS[k].extensions] }))]
+    : list.map((k) => ({ name: FILTERS[k].name, extensions: [...FILTERS[k].extensions] }));
+  const r = await dialog.showOpenDialog(win!, { properties: ["openFile"], filters });
+  if (r.canceled || r.filePaths.length === 0) return null;
+  return readForRenderer(r.filePaths[0]);
+});
+
+ipcMain.handle("planner:save", async (_e, defaultName: string, kind: Kind, data: Uint8Array) => {
+  if (!(kind in FILTERS)) throw new Error("Unknown file type");
+  const ext = FILTERS[kind].extensions[0];
+  const safe = String(defaultName || "mission").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 120);
+  const r = await dialog.showSaveDialog(win!, { defaultPath: safe.endsWith(`.${ext}`) ? safe : `${safe}.${ext}`, filters: [{ name: FILTERS[kind].name, extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return null;
+  await fs.writeFile(r.filePath, Buffer.from(data));
+  return path.basename(r.filePath);
+});
+
+ipcMain.handle("planner:external", async (_e, url: string) => {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "https:" && EXTERNAL_HOSTS.has(u.hostname)) await shell.openExternal(u.toString());
+  } catch { /* ignore bad links */ }
+});
+
+ipcMain.on("planner:ready", () => {
+  rendererReady = true;
+  if (pendingOpen) { const f = pendingOpen; pendingOpen = null; void deliverOpen(f); }
+});
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", (_e, argv) => {
+    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    const f = findMissionArg(argv);
+    if (f) void deliverOpen(f);
+  });
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    createWindow();
+  });
+  app.on("window-all-closed", () => app.quit());
+}

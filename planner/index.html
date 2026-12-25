@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com; connect-src 'self' data: blob: https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://services6.arcgis.com ws://localhost:*; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DroneSurvey Planner</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="toolbar">
+        <div class="brand">
+          <span class="brand-name">DroneSurvey Planner</span>
+          <span id="doc-title" class="doc-title"></span>
+        </div>
+
+        <div class="tgroup" aria-label="File">
+          <button type="button" id="btn-new" title="Start a new, empty mission (Ctrl+N)">New</button>
+          <button type="button" id="btn-open" title="Open a .dsmission, .kml or .kmz file (Ctrl+O)">Open</button>
+          <button type="button" id="btn-save" class="primary" title="Save the mission for the drone app (.dsmission, Ctrl+S)">Save mission</button>
+          <button type="button" id="btn-kml" title="Export the route and shapes for Google Earth (.kml)">Export KML</button>
+          <button type="button" id="btn-kmz" title="Export the route and shapes as a zipped KML (.kmz)">Export KMZ</button>
+          <button type="button" id="btn-import" title="Add shapes from a KML or KMZ file to this mission">Import KML/KMZ</button>
+        </div>
+
+        <div class="tgroup" aria-label="Add">
+          <span class="tlabel">Add:</span>
+          <button type="button" id="tool-waypoints" data-tool="waypoints" title="Click the map to add path points">Waypoints</button>
+          <button type="button" id="tool-area" data-tool="area" title="Click the corners of an area to map it with a photo grid">Area map</button>
+          <button type="button" id="tool-orbit" data-tool="orbit" title="Circle around something, taking photos">Orbit</button>
+          <button type="button" id="tool-facade" data-tool="facade" title="Photograph the side of a wall or building">Facade</button>
+          <button type="button" id="tool-takeoff" data-tool="takeoff" title="Set where you'll launch from">Set takeoff</button>
+        </div>
+
+        <div class="tgroup">
+          <label class="tsel" title="Which drone the photo spacing is worked out for">
+            <span class="tlabel">Drone</span>
+            <select id="sel-drone">
+              <option value="MAVIC_AIR_2">Mavic Air 2</option>
+              <option value="MINI_2">Mini 2</option>
+            </select>
+          </label>
+          <label class="tsel" title="Background map">
+            <span class="tlabel">Map</span>
+            <select id="sel-basemap"></select>
+          </label>
+          <label class="ttoggle" title="Show FAA airspace (LAANC grid and no-fly security areas)"><input type="checkbox" id="tog-airspace" checked /> Airspace</label>
+          <label class="ttoggle" title="Show the height profile under the map"><input type="checkbox" id="tog-profile" checked /> Profile</label>
+        </div>
+
+        <span class="spacer"></span>
+        <span id="version" class="version"></span>
+      </header>
+
+      <div id="main">
+        <aside id="side">
+          <div id="summary" class="card summary"></div>
+          <div id="side-scroll">
+            <div id="panel"></div>
+            <section id="warnings" class="card"></section>
+          </div>
+        </aside>
+
+        <div id="map-wrap">
+          <div id="map"></div>
+          <div id="hint" class="hint"></div>
+          <div id="toast" class="toast" role="status" aria-live="polite"></div>
+          <div id="profile" class="profile">
+            <div class="profile-head">
+              <button type="button" id="profile-toggle" class="link">Height profile ▾</button>
+              <span class="profile-note"></span>
+            </div>
+            <canvas></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

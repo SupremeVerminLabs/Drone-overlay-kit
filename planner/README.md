@@ -1,0 +1,38 @@
+# DroneSurvey Planner (Windows)
+
+Plan drone missions on a map at your desk, then fly them with the DroneSurvey app. Like Dronelink's desktop planner,
+built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to or controls a drone.**
+
+## What it does
+
+- **Shapes:** waypoint paths (height, facing, gimbal and photo/hover/video actions per point), area mapping grids,
+  orbits around a point, and facade (wall) scans.
+- **Area grids:** front and side overlap, line direction, margin, crosshatch, photo size, and a **tree density** slider:
+  thicker trees bring photos and lines closer together for a better 3D model and more ground seen through the gaps.
+  Shows the overlap actually used, spacing, ground size of one pixel (GSD), area and photo count as you move it.
+- **Terrain following:** ground heights from AWS Terrain Tiles (USGS 3DEP in the US) keep each spot its set height above
+  the ground; a height profile shows where the route passes close to the ground.
+- **Estimates:** distance, photos, time as the drone app flies it today (one reviewed leg per spot) and as a smooth
+  flight, batteries needed (keeping a 30% reserve).
+- **Airspace:** FAA LAANC grid ceilings and national-security no-fly areas from FAA public data, for awareness only.
+- **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
+- Undo, autosave, and double-clicking a `.dsmission` file opens it.
+
+## Install
+
+Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.
+Windows SmartScreen may warn because the installer isn't signed: More info, then Run anyway.
+
+## For developers
+
+```
+cd planner
+npm ci
+npm run dev        # the page in a browser (file dialogs fall back to the browser's)
+npm test           # unit tests (core maths, files, UI helpers)
+npm run dist:win   # Windows installer (on Windows)
+```
+
+`src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Setting `PLANNER_SMOKE=<dir>`
+runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
+Windows).

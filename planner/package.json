@@ -62,6 +62,7 @@
     }
   },
   "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^24.10.0",
     "@xmldom/xmldom": "^0.9.12",
     "electron": "^39.8.10",
     "electron-builder": "^26.18.1",

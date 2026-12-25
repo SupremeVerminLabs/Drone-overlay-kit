@@ -13,9 +13,9 @@ on:
   push:
     branches: [main]
     # a change to docs alone doesn't change the app, so it doesn't rebuild or republish it
-    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "planner/**", ".github/workflows/planner.yml"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "planner/**", ".github/workflows/planner.yml"]
 
 jobs:
   build:

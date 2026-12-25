@@ -1,0 +1,386 @@
+// Drawing and editing on the map: the active tool (add path points, draw an area, place an orbit or facade, set
+// takeoff), and the draggable handles for every shape. Handles are kept and moved rather than rebuilt, so a drag
+// never loses the marker under the mouse.
+import maplibregl, { type MapMouseEvent } from "maplibre-gl";
+import type { LatLon, Plan, PlanItem } from "../core/types";
+import { newItem } from "../core/missionFile";
+import { bearingDeg, centroid, destination, distanceM } from "../core/geo";
+import { edgeMidpoints, insertCorner, removeCorner, type Store, type Tool } from "./state";
+import type { MapView } from "./map";
+
+interface Handle {
+  key: string;
+  at: LatLon;
+  cls: string;
+  label?: string;
+  title?: string;
+  draggable: boolean;
+  onDragStart?: () => void;
+  onDrag: (p: LatLon) => void;
+  onClick?: () => void;
+  onRightClick?: () => void;
+}
+
+interface Live { marker: maplibregl.Marker; el: HTMLElement; h: Handle }
+
+const toLL = (l: maplibregl.LngLat): LatLon => ({ lat: l.lat, lon: l.lng });
+
+export class Draw {
+  private live = new Map<string, Live>();
+  private dragging = false;
+  private hintEl: HTMLElement;
+  private cursor: LatLon | null = null;
+
+  constructor(private readonly view: MapView, private readonly store: Store, hintEl: HTMLElement) {
+    this.hintEl = hintEl;
+    const map = view.map;
+    map.on("click", (e) => this.onMapClick(e));
+    map.on("dblclick", (e) => this.onDoubleClick(e));
+    map.on("mousemove", (e) => this.onMove(e));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.store.tool.kind !== "none") { e.preventDefault(); this.cancel(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ tools
+
+  start(tool: Tool): void {
+    this.store.setTool(tool);
+  }
+
+  /** Esc / Cancel: throw away what is being drawn. Points already added to a path stay (Ctrl+Z removes them). */
+  cancel(): void {
+    this.store.setTool({ kind: "none" });
+  }
+
+  /** Finish: closes an area being drawn, or stops adding path points. */
+  finish(): void {
+    const t = this.store.tool;
+    if (t.kind === "area") {
+      if (t.corners.length < 3) { this.flashHint("An area needs at least 3 corners."); return; }
+      const corners = t.corners.map((p) => ({ lat: p.lat, lon: p.lon }));
+      this.addItem("grid", centroid(corners), (it) => { if (it.type === "grid") it.polygon = corners; });
+    }
+    this.store.setTool({ kind: "none" });
+  }
+
+  private addItem(type: PlanItem["type"], at: LatLon, init?: (it: PlanItem) => void): PlanItem {
+    const it = newItem(type, at, this.store.plan.drone);
+    it.speedMps = this.store.plan.settings.speedMps;
+    init?.(it);
+    this.store.change((p) => p.items.push(it), "map");
+    this.store.select(it.id);
+    return it;
+  }
+
+  /** Called by main whenever the tool changes. */
+  toolChanged(): void {
+    const t = this.store.tool;
+    const map = this.view.map;
+    map.getCanvas().style.cursor = t.kind === "none" ? "" : "crosshair";
+    if (t.kind === "none") map.doubleClickZoom.enable(); else map.doubleClickZoom.disable();
+    this.renderPreview();
+    this.renderHint();
+    this.sync();
+  }
+
+  private flashHint(text: string): void {
+    const el = this.hintEl.querySelector(".hint-text");
+    if (el) el.textContent = text;
+  }
+
+  private renderHint(): void {
+    const t = this.store.tool;
+    const h = this.hintEl;
+    h.replaceChildren();
+    let text = "";
+    let canFinish = false;
+    switch (t.kind) {
+      case "none": text = "Click a shape to select it. Drag the handles to change it. Right-click a point or corner to delete it."; break;
+      case "waypoints": text = "Click the map to add path points. Esc or Done when finished."; canFinish = true; break;
+      case "area": {
+        const n = t.corners.length;
+        text = n < 3 ? `Click to add the area's corners (${n} so far, need 3+).` : `${n} corners. Click to add more; double-click or Finish to close the area.`;
+        canFinish = true;
+        break;
+      }
+      case "orbit": text = "Click the thing to circle around (the orbit's centre)."; break;
+      case "facade": text = t.start ? "Now click the other end of the wall. The drone flies on the left side (start → end); swap later if needed." : "Click one end of the wall (the facade start)."; break;
+      case "takeoff": text = "Click where you'll launch from. Every height is measured from here."; break;
+    }
+    const span = document.createElement("span");
+    span.className = "hint-text";
+    span.textContent = text;
+    h.append(span);
+    if (canFinish) h.append(button(t.kind === "area" ? "Finish" : "Done", () => this.finish(), "primary"));
+    if (t.kind !== "none") h.append(button("Cancel (Esc)", () => this.cancel()));
+    h.classList.toggle("active", t.kind !== "none");
+  }
+
+  private isMarkerEvent(e: MapMouseEvent): boolean {
+    const target = e.originalEvent.target as HTMLElement | null;
+    return !!target?.closest?.(".maplibregl-marker");
+  }
+
+  private onMapClick(e: MapMouseEvent): void {
+    if (this.isMarkerEvent(e)) return;
+    const p = toLL(e.lngLat);
+    const t = this.store.tool;
+    switch (t.kind) {
+      case "none": this.pick(e); return;
+      case "waypoints": {
+        const existing = t.itemId ? this.store.item(t.itemId) : undefined;
+        if (existing && existing.type === "waypoints") {
+          this.store.change(() => existing.points.push({ lat: p.lat, lon: p.lon }), "map");
+          this.store.select(existing.id, existing.points.length - 1);
+        } else {
+          const it = this.addItem("waypoints", p, (x) => { if (x.type === "waypoints") x.points = [{ lat: p.lat, lon: p.lon }]; });
+          this.store.tool = { kind: "waypoints", itemId: it.id };
+          this.store.select(it.id, 0);
+        }
+        this.renderHint();
+        return;
+      }
+      case "area":
+        t.corners.push(p);
+        this.renderPreview();
+        this.renderHint();
+        return;
+      case "orbit":
+        this.addItem("orbit", p);
+        this.store.setTool({ kind: "none" });
+        return;
+      case "facade":
+        if (!t.start) { this.store.setTool({ kind: "facade", start: p }); return; }
+        if (distanceM(t.start, p) < 1) { this.flashHint("The wall needs two different ends."); return; }
+        {
+          const start = t.start;
+          this.addItem("facade", start, (it) => { if (it.type === "facade") { it.start = start; it.end = p; } });
+        }
+        this.store.setTool({ kind: "none" });
+        return;
+      case "takeoff":
+        this.store.change((plan) => { plan.takeoff = p; }, "map");
+        this.store.setTool({ kind: "none" });
+        return;
+    }
+  }
+
+  /** No tool: a click on a shape selects it; a click on airspace shows what it is. */
+  private pick(e: MapMouseEvent): void {
+    const map = this.view.map;
+    const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]];
+    let shapes: maplibregl.MapGeoJSONFeature[] = [];
+    let air: maplibregl.MapGeoJSONFeature[] = [];
+    try {
+      shapes = map.queryRenderedFeatures(box, { layers: ["plan-wall", "plan-outline", "spots", "route-line", "plan-fill"] });
+      air = map.queryRenderedFeatures(e.point, { layers: ["airspace-fill"] });
+    } catch {
+      return; // map style not ready yet
+    }
+    for (const f of shapes) {
+      const props = f.properties ?? {};
+      if (typeof props.itemId === "string") { this.store.select(props.itemId); return; }
+      if (typeof props.item === "number") { const it = this.store.plan.items[props.item]; if (it) { this.store.select(it.id); return; } }
+    }
+    if (air.length) {
+      const div = document.createElement("div");
+      div.className = "air-popup";
+      for (const f of air.slice(0, 4)) {
+        const p = f.properties ?? {};
+        const title = document.createElement("b");
+        const ceiling = Number(p.ceiling);
+        title.textContent = p.kind === "security"
+          ? `No drones — ${String(p.name)}`
+          : ceiling >= 0 ? `LAANC up to ${ceiling} ft — ${String(p.name)}` : `Controlled airspace — ${String(p.name)}`;
+        const detail = document.createElement("div");
+        detail.textContent = String(p.detail ?? "");
+        div.append(title, detail);
+      }
+      new maplibregl.Popup({ maxWidth: "320px" }).setLngLat(e.lngLat).setDOMContent(div).addTo(map);
+      return;
+    }
+    this.store.select(null);
+  }
+
+  private onDoubleClick(e: MapMouseEvent): void {
+    const t = this.store.tool;
+    if (t.kind !== "area") return;
+    e.preventDefault();
+    // A double-click also sent two clicks; the second one added a corner on top of the first.
+    const c = t.corners;
+    if (c.length >= 2) {
+      const a = this.view.map.project([c[c.length - 1].lon, c[c.length - 1].lat]);
+      const b = this.view.map.project([c[c.length - 2].lon, c[c.length - 2].lat]);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 6) c.pop();
+    }
+    this.finish();
+  }
+
+  private onMove(e: MapMouseEvent): void {
+    const t = this.store.tool;
+    if (t.kind !== "area" && !(t.kind === "facade" && t.start)) return;
+    this.cursor = toLL(e.lngLat);
+    this.renderPreview();
+  }
+
+  private renderPreview(): void {
+    const t = this.store.tool;
+    if (t.kind === "area") {
+      const pts = this.cursor && t.corners.length ? [...t.corners, this.cursor] : t.corners;
+      this.view.renderDrawing(pts, true);
+    } else if (t.kind === "facade" && t.start && this.cursor) {
+      this.view.renderDrawing([t.start, this.cursor], false);
+    } else {
+      this.cursor = null;
+      this.view.renderDrawing([], false);
+    }
+  }
+
+  // ------------------------------------------------------------------ handles
+
+  /** Brings the map handles in line with the plan. Skipped mid-drag; runs again when the drag ends. */
+  sync(): void {
+    if (this.dragging) return;
+    const want = this.handles(this.store.plan);
+    const keep = new Set(want.map((h) => h.key));
+    for (const [k, l] of this.live) if (!keep.has(k)) { l.marker.remove(); this.live.delete(k); }
+    for (const h of want) {
+      const l = this.live.get(h.key);
+      if (l) {
+        const old = l.h;
+        l.h = h;
+        l.marker.setLngLat([h.at.lon, h.at.lat]);
+        l.marker.setDraggable(h.draggable);
+        setCls(l.el, old.cls, h.cls);
+        l.el.textContent = h.label ?? "";
+        l.el.title = h.title ?? "";
+      } else {
+        this.create(h);
+      }
+    }
+  }
+
+  private create(h: Handle): void {
+    const el = document.createElement("div");
+    el.className = `handle ${h.cls}`;
+    el.textContent = h.label ?? "";
+    el.title = h.title ?? "";
+    const marker = new maplibregl.Marker({ element: el, draggable: h.draggable }).setLngLat([h.at.lon, h.at.lat]).addTo(this.view.map);
+    const live: Live = { marker, el, h };
+    this.live.set(h.key, live);
+    marker.on("dragstart", () => { this.dragging = true; live.h.onDragStart?.(); });
+    marker.on("drag", () => live.h.onDrag(toLL(marker.getLngLat())));
+    marker.on("dragend", () => { this.dragging = false; this.sync(); });
+    el.addEventListener("click", (ev) => { ev.stopPropagation(); if (this.store.tool.kind === "none" || this.store.tool.kind === "waypoints") live.h.onClick?.(); });
+    el.addEventListener("contextmenu", (ev) => { ev.preventDefault(); ev.stopPropagation(); live.h.onRightClick?.(); });
+  }
+
+  private handles(plan: Plan): Handle[] {
+    const s = this.store;
+    const sel = s.selection;
+    const out: Handle[] = [];
+    if (plan.takeoff) {
+      out.push({
+        key: "takeoff", at: plan.takeoff, cls: "h-takeoff", label: "H", title: "Takeoff point (drag to move)", draggable: true,
+        onDrag: (p) => s.change((pl) => { pl.takeoff = p; }, "drag", "takeoff"),
+      });
+    }
+    plan.items.forEach((it) => {
+      if (s.hidden.has(it.id)) return;
+      const isSel = sel.itemId === it.id;
+      const id = it.id;
+      const selectMe = () => s.select(id);
+      switch (it.type) {
+        case "waypoints":
+          it.points.forEach((pt, i) => {
+            out.push({
+              key: `wp:${id}:${i}`, at: pt, label: String(i + 1),
+              cls: `h-wp${isSel ? " sel-item" : ""}${isSel && sel.point === i ? " sel" : ""}`,
+              title: `${it.name}, point ${i + 1}. Drag to move, right-click to delete.`, draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "waypoints" && x.points[i]) { x.points[i].lat = p.lat; x.points[i].lon = p.lon; } }, "drag", `wp:${id}:${i}`),
+              onClick: () => s.select(id, i),
+              onRightClick: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "waypoints") x.points.splice(i, 1); }, "map"),
+            });
+          });
+          break;
+        case "grid":
+          if (!isSel) break;
+          it.polygon.forEach((pt, i) => {
+            out.push({
+              key: `corner:${id}:${i}`, at: pt, cls: "h-corner", title: "Corner. Drag to move, right-click to delete.", draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "grid" && x.polygon[i]) x.polygon[i] = p; }, "drag", `corner:${id}:${i}`),
+              onClick: selectMe,
+              onRightClick: () => {
+                const x = find(s.plan, id);
+                if (x?.type !== "grid") return;
+                if (x.polygon.length <= 3) { this.flashHint("An area needs at least 3 corners."); return; }
+                s.change((pl) => { const y = find(pl, id); if (y?.type === "grid") removeCorner(y.polygon, i); }, "map");
+              },
+            });
+          });
+          edgeMidpoints(it.polygon).forEach((m, i) => {
+            const key = `mid:${id}:${i}`;
+            out.push({
+              key, at: m, cls: "h-mid", title: "Drag to add a corner here.", draggable: true,
+              onDragStart: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "grid") insertCorner(x.polygon, i, m); }, "drag", key),
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "grid" && x.polygon[i + 1]) x.polygon[i + 1] = p; }, "drag", key),
+            });
+          });
+          break;
+        case "orbit":
+          out.push({
+            key: `orbit-c:${id}`, at: it.center, cls: `h-orbit${isSel ? " sel" : ""}`, label: "◎", title: `${it.name} centre. Drag to move.`, draggable: true,
+            onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "orbit") x.center = p; }, "drag", `orbit-c:${id}`),
+            onClick: selectMe,
+          });
+          if (isSel) {
+            out.push({
+              key: `orbit-r:${id}`, at: destination(it.center, 90, it.radiusM), cls: "h-radius", title: "Drag to change the radius.", draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "orbit") x.radiusM = Math.max(2, Math.round(distanceM(x.center, p) * 10) / 10); }, "drag", `orbit-r:${id}`),
+            });
+          }
+          break;
+        case "facade":
+          if (!isSel) break;
+          out.push(
+            {
+              key: `fs:${id}`, at: it.start, cls: "h-facade", label: "A", title: "Wall start. Drag to move.", draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "facade") x.start = p; }, "drag", `fs:${id}`),
+            },
+            {
+              key: `fe:${id}`, at: it.end, cls: "h-facade", label: "B", title: "Wall end. Drag to move.", draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "facade") x.end = p; }, "drag", `fe:${id}`),
+            },
+          );
+          {
+            // Little arrow on the drone's side of the wall, half way along.
+            const mid = { lat: (it.start.lat + it.end.lat) / 2, lon: (it.start.lon + it.end.lon) / 2 };
+            out.push({ key: `fside:${id}`, at: destination(mid, bearingDeg(it.start, it.end) - 90, Math.max(0.5, it.distanceM)), cls: "h-side", label: "✈", title: "The drone flies on this side of the wall.", draggable: false, onDrag: () => {} });
+          }
+          break;
+      }
+    });
+    return out;
+  }
+}
+
+/** Swaps our own classes without touching the ones MapLibre puts on a marker. */
+function setCls(el: HTMLElement, oldCls: string, newCls: string): void {
+  if (oldCls === newCls) return;
+  for (const c of oldCls.split(" ").filter(Boolean)) el.classList.remove(c);
+  for (const c of newCls.split(" ").filter(Boolean)) el.classList.add(c);
+}
+
+function find(plan: Plan, id: string): PlanItem | undefined {
+  return plan.items.find((x) => x.id === id);
+}
+
+export function button(text: string, onClick: () => void, cls = ""): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  if (cls) b.className = cls;
+  b.addEventListener("click", onClick);
+  return b;
+}

@@ -1,0 +1,89 @@
+// Opening, saving, exporting and importing files. Uses Windows' dialogs through window.planner in the app, and an
+// <input type=file> / download link when the page runs in a plain browser (npm run dev).
+import type { OpenedFile, FileKind } from "../../electron/bridge";
+import type { Plan } from "../core/types";
+import { buildMissionFile, parseMissionFile, serializeMission } from "../core/missionFile";
+import { exportKml, exportKmz, importKml, importKmz, type ImportResult } from "../core/kml";
+import type { Computed } from "./compute";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export function appVersion(): string {
+  return window.planner?.version || "dev";
+}
+
+const EXT: Record<FileKind, string> = { mission: ".dsmission", kml: ".kml", kmz: ".kmz" };
+const MIME: Record<FileKind, string> = { mission: "application/json", kml: "application/vnd.google-earth.kml+xml", kmz: "application/vnd.google-earth.kmz" };
+
+/** Shows an open dialog. null when cancelled. */
+export async function pickFile(kinds: FileKind[]): Promise<OpenedFile | null> {
+  if (window.planner) return window.planner.openFile(kinds);
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = kinds.map((k) => EXT[k]).join(",");
+    input.addEventListener("change", async () => {
+      const f = input.files?.[0];
+      if (!f) { resolve(null); return; }
+      resolve({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
+/** Shows a save dialog (or downloads in a browser). Returns the saved name, or null when cancelled. */
+export async function writeFile(name: string, kind: FileKind, data: Uint8Array): Promise<string | null> {
+  if (window.planner) return window.planner.saveFile(name, kind, data);
+  const file = name.toLowerCase().endsWith(EXT[kind]) ? name : `${name}${EXT[kind]}`;
+  const blob = new Blob([data as BlobPart], { type: MIME[kind] });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return file;
+}
+
+export function kindOf(name: string): FileKind | null {
+  const n = name.toLowerCase();
+  if (n.endsWith(".dsmission")) return "mission";
+  if (n.endsWith(".kml")) return "kml";
+  if (n.endsWith(".kmz")) return "kmz";
+  return null;
+}
+
+export type Opened =
+  | { kind: "mission"; plan: Plan }
+  | { kind: "import"; result: ImportResult };
+
+/** Reads a mission, KML or KMZ file. Throws an Error with a plain reason when it can't. */
+export async function readOpened(file: OpenedFile): Promise<Opened> {
+  const kind = kindOf(file.name);
+  if (kind === "mission") return { kind: "mission", plan: parseMissionFile(dec.decode(file.data)).plan };
+  if (kind === "kml") return { kind: "import", result: importKml(dec.decode(file.data), new DOMParser()) };
+  if (kind === "kmz") return { kind: "import", result: await importKmz(file.data, new DOMParser()) };
+  throw new Error(`"${file.name}" isn't a .dsmission, .kml or .kmz file.`);
+}
+
+/** A file name from the plan's name. */
+export function baseName(plan: Plan): string {
+  return (plan.name.trim() || "mission").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 100);
+}
+
+export async function saveMission(plan: Plan, c: Computed): Promise<string | null> {
+  const file = buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
+  return writeFile(baseName(plan), "mission", enc.encode(serializeMission(file)));
+}
+
+export async function saveKml(plan: Plan, c: Computed): Promise<string | null> {
+  return writeFile(baseName(plan), "kml", enc.encode(exportKml(plan, c.route)));
+}
+
+export async function saveKmz(plan: Plan, c: Computed): Promise<string | null> {
+  return writeFile(baseName(plan), "kmz", await exportKmz(plan, c.route));
+}

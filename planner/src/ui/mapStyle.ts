@@ -1,0 +1,99 @@
+// The map's style: the four raster basemaps (no keys needed) and the empty layers the planner draws into.
+// Kept apart from map.ts (no MapLibre runtime import) so the style can be validated in tests.
+import type { StyleSpecification } from "maplibre-gl";
+import type { FeatureCollection } from "geojson";
+import type { LatLon } from "../core/types";
+
+export interface Basemap { id: string; label: string; tiles: string; maxzoom: number; attribution: string }
+
+export const BASEMAPS: Basemap[] = [
+  {
+    id: "usgsImagery", label: "USGS Imagery", maxzoom: 16, attribution: "USGS The National Map",
+    tiles: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+  },
+  {
+    id: "usgsTopo", label: "USGS Topo", maxzoom: 16, attribution: "USGS The National Map",
+    tiles: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+  },
+  {
+    id: "osm", label: "OpenStreetMap", maxzoom: 19, attribution: "© OpenStreetMap contributors",
+    tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  },
+  {
+    id: "esri", label: "Esri World Imagery", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  },
+];
+
+export const GEORGETOWN: LatLon = { lat: 38.906, lon: -120.838 };
+
+export const empty = (): FeatureCollection => ({ type: "FeatureCollection", features: [] });
+
+export function style(): StyleSpecification {
+  const sources: StyleSpecification["sources"] = {};
+  const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
+  for (const b of BASEMAPS) {
+    sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
+    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === "usgsImagery" ? "visible" : "none" } });
+  }
+  for (const id of ["airspace", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
+
+  layers.push(
+    {
+      id: "airspace-fill", type: "fill", source: "airspace",
+      paint: {
+        "fill-color": ["case", ["==", ["get", "kind"], "security"], "#e53935", ["==", ["get", "ceiling"], 0], "#ff5722", "#ff9800"],
+        "fill-opacity": ["case", ["==", ["get", "kind"], "security"], 0.3, 0.16],
+      },
+    },
+    {
+      id: "airspace-line", type: "line", source: "airspace",
+      paint: { "line-color": ["case", ["==", ["get", "kind"], "security"], "#ff5252", "#ffb74d"], "line-width": 0.8, "line-opacity": 0.7 },
+    },
+    {
+      id: "plan-fill", type: "fill", source: "plan", filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#4fc3f7", "fill-opacity": ["case", ["get", "sel"], 0.22, 0.1] },
+    },
+    {
+      id: "plan-outline", type: "line", source: "plan", filter: ["in", ["get", "kind"], ["literal", ["area", "orbit"]]],
+      paint: { "line-color": ["case", ["get", "sel"], "#81d4fa", "#4fc3f7"], "line-width": ["case", ["get", "sel"], 2.5, 1.5] },
+    },
+    {
+      id: "plan-standoff", type: "line", source: "plan", filter: ["==", ["get", "kind"], "standoff"],
+      paint: { "line-color": "#80cbc4", "line-width": 1.5, "line-dasharray": [2, 2] },
+    },
+    {
+      id: "plan-wall", type: "line", source: "plan", filter: ["==", ["get", "kind"], "wall"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": ["case", ["get", "sel"], "#ffab91", "#ff7043"], "line-width": ["case", ["get", "sel"], 8, 6] },
+    },
+    {
+      id: "route-takeoff", type: "line", source: "route", filter: ["==", ["get", "kind"], "takeoff"],
+      paint: { "line-color": "#ffffff", "line-width": 1.5, "line-opacity": 0.8, "line-dasharray": [3, 2] },
+    },
+    {
+      id: "route-line", type: "line", source: "route", filter: ["==", ["get", "kind"], "leg"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": ["case", ["get", "sel"], "#fff176", "#fdd835"], "line-width": ["case", ["get", "sel"], 3.5, 2] },
+    },
+    {
+      id: "spots", type: "circle", source: "spots",
+      paint: {
+        "circle-radius": ["case", ["get", "photo"], ["case", ["get", "sel"], 3.5, 2.5], 1.8],
+        "circle-color": ["case", ["get", "photo"], "#ffffff", "#9e9e9e"],
+        "circle-stroke-color": "#212121",
+        "circle-stroke-width": 0.8,
+      },
+    },
+    {
+      id: "draw-fill", type: "fill", source: "drawing", filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#ffee58", "fill-opacity": 0.15 },
+    },
+    {
+      id: "draw-line", type: "line", source: "drawing",
+      paint: { "line-color": "#ffee58", "line-width": 2, "line-dasharray": [2, 1] },
+    },
+  );
+  return { version: 8, sources, layers };
+}
+
