@@ -104,8 +104,15 @@ Each item has `id`, `type`, `name` and its own fields. All share `aglM`, `speedM
   seen through gaps).
 - `orbit`: `center {lat, lon}`, `radiusM`, `points`, `clockwise`, `targetHeightM` (height of the thing being circled,
   for the gimbal angle), `startAngleDeg`, `autoGimbal` (true aims the gimbal at the centre).
+- `patrol`: `path` (array of `{lat, lon}`, at least 2), `closed` (true flies around the outline and back to its first
+  corner; false flies the path to its end and back), `laps` (1 to 20), `photoEveryM` (0 = no photos, else a photo spot
+  about every that many metres along the path), `video` (true starts recording at the first spot and stops at the last).
+  Heading follows the path.
 - `facade`: `start {lat, lon}`, `end {lat, lon}` (along the wall, wall on the right when walking from start to end),
   `distanceM` from the wall, `minAglM`, `maxAglM`, `frontOverlapPct`, `sideOverlapPct`.
+
+Missions made in the drone app use the same format, with `createdBy` naming the app. A reader that meets a plan item
+type it doesn't know draws nothing for it but still uses the route.
 
 ## What the drone app does with it (feature fork)
 

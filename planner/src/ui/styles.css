@@ -176,6 +176,11 @@ ul.warnings li.clickable:hover { filter: brightness(1.25); }
 }
 .h-orbit.sel { background: #81d4fa; box-shadow: 0 0 0 3px rgba(129,212,250,0.4); }
 .h-radius { width: 14px; height: 14px; border-radius: 50%; background: #81d4fa; border: 2px solid #fff; }
+.h-patrol {
+  width: 20px; height: 20px; border-radius: 4px; background: #ce93d8; color: #2a0f33; border: 2px solid #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+}
+.h-mid-patrol { border-color: #ab47bc; }
 .h-facade {
   width: 22px; height: 22px; border-radius: 4px; background: #ff7043; color: #fff; border: 2px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
@@ -188,6 +193,34 @@ ul.warnings li.clickable:hover { filter: brightness(1.25); }
 .air-popup { color: #111; font-size: 12px; }
 .air-popup b { display: block; margin-top: 4px; }
 .air-popup b:first-child { margin-top: 0; }
+
+/* ---------- start a mission (mode chooser) ---------- */
+.mode-chooser {
+  position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 13, 17, 0.6); padding: 20px;
+}
+.mode-chooser[hidden] { display: none; }
+.mode-dialog {
+  position: relative; width: min(760px, 100%); max-height: 100%; overflow-y: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+.mode-dialog h2 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
+.mode-close { position: absolute; top: 10px; right: 10px; font-size: 14px; }
+.mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+button.mode-card {
+  display: flex; align-items: center; gap: 14px; text-align: left; white-space: normal; padding: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-height: 92px;
+}
+button.mode-card:hover, button.mode-card:focus-visible { border-color: var(--accent); background: var(--card2); }
+.mode-icon { flex: none; width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: rgba(79, 195, 247, 0.12); color: var(--accent); }
+#mode-patrol .mode-icon { background: rgba(206, 147, 216, 0.14); color: #ce93d8; }
+#mode-waypoints .mode-icon { background: rgba(253, 216, 53, 0.12); color: #fdd835; }
+#mode-orbit .mode-icon { background: rgba(128, 203, 196, 0.14); color: #80cbc4; }
+.mode-text { display: flex; flex-direction: column; gap: 3px; }
+.mode-text b { font-size: 15px; color: var(--text); }
+.mode-text span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+button.mode-blank { width: 100%; padding: 8px; color: var(--muted); background: transparent; border-style: dashed; }
+button.mode-blank:hover { color: var(--text); }
 
 @media (max-width: 1400px) {
   .brand { min-width: 0; }

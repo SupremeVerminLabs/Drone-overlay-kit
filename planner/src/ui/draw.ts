@@ -1,11 +1,11 @@
-// Drawing and editing on the map: the active tool (add path points, draw an area, place an orbit or facade, set
-// takeoff), and the draggable handles for every shape. Handles are kept and moved rather than rebuilt, so a drag
+// Drawing and editing on the map: the active tool (add path points, draw an area or a patrol, place an orbit or facade,
+// set takeoff), and the draggable handles for every shape. Handles are kept and moved rather than rebuilt, so a drag
 // never loses the marker under the mouse.
 import maplibregl, { type MapMouseEvent } from "maplibre-gl";
 import type { LatLon, Plan, PlanItem } from "../core/types";
 import { newItem } from "../core/missionFile";
 import { bearingDeg, centroid, destination, distanceM } from "../core/geo";
-import { edgeMidpoints, insertCorner, removeCorner, type Store, type Tool } from "./state";
+import { edgeMidpoints, insertCorner, minPatrolPoints, pathMidpoints, removeCorner, removePathPoint, type Store, type Tool } from "./state";
 import type { MapView } from "./map";
 
 interface Handle {
@@ -25,11 +25,18 @@ interface Live { marker: maplibregl.Marker; el: HTMLElement; h: Handle }
 
 const toLL = (l: maplibregl.LngLat): LatLon => ({ lat: l.lat, lon: l.lng });
 
+/** Starting settings a mission mode puts on the shape its tool makes (and on the plan, e.g. terrain follow). */
+export type Preset = (it: PlanItem, plan: Plan) => void;
+
 export class Draw {
   private live = new Map<string, Live>();
   private dragging = false;
   private hintEl: HTMLElement;
   private cursor: LatLon | null = null;
+  /** Settings for the next shape made, from the mission mode the user picked. Used once. */
+  private preset: Preset | null = null;
+  /** The mode's tool, waiting for the takeoff point to be set first. */
+  private pending: { tool: Tool; label: string } | null = null;
 
   constructor(private readonly view: MapView, private readonly store: Store, hintEl: HTMLElement) {
     this.hintEl = hintEl;
@@ -45,22 +52,58 @@ export class Draw {
   // ------------------------------------------------------------------ tools
 
   start(tool: Tool): void {
+    this.preset = null;
+    this.pending = null;
     this.store.setTool(tool);
+  }
+
+  /**
+   * Starts a mission mode's tool with its starting settings. With no takeoff point yet, asks for that first and then
+   * carries on with the tool. label says what the tool will ask for next, for the hint.
+   */
+  startMode(tool: Tool, preset: Preset | null, label: string): void {
+    this.preset = preset;
+    if (!this.store.plan.takeoff) {
+      this.pending = { tool, label };
+      this.store.setTool({ kind: "takeoff" });
+    } else {
+      this.pending = null;
+      this.store.setTool(tool);
+    }
   }
 
   /** Esc / Cancel: throw away what is being drawn. Points already added to a path stay (Ctrl+Z removes them). */
   cancel(): void {
+    this.preset = null;
+    this.pending = null;
     this.store.setTool({ kind: "none" });
   }
 
-  /** Finish: closes an area being drawn, or stops adding path points. */
+  /** Finish: closes an area or a patrol loop being drawn, or stops adding path points. */
   finish(): void {
     const t = this.store.tool;
     if (t.kind === "area") {
       if (t.corners.length < 3) { this.flashHint("An area needs at least 3 corners."); return; }
       const corners = t.corners.map((p) => ({ lat: p.lat, lon: p.lon }));
       this.addItem("grid", centroid(corners), (it) => { if (it.type === "grid") it.polygon = corners; });
+    } else if (t.kind === "patrol") {
+      this.finishPatrol(true);
+      return;
     }
+    this.store.setTool({ kind: "none" });
+  }
+
+  /** Ends a patrol being drawn: closed = a loop back to the first point, else an out-and-back path. */
+  finishPatrol(closed: boolean): void {
+    const t = this.store.tool;
+    if (t.kind !== "patrol") return;
+    const need = minPatrolPoints(closed);
+    if (t.points.length < need) {
+      this.flashHint(closed ? "A loop needs at least 3 corners. Click to add more, or use Done (open path)." : "A path needs at least 2 points.");
+      return;
+    }
+    const path = t.points.map((p) => ({ lat: p.lat, lon: p.lon }));
+    this.addItem("patrol", centroid(path), (it) => { if (it.type === "patrol") { it.path = path; it.closed = closed; } });
     this.store.setTool({ kind: "none" });
   }
 
@@ -68,7 +111,9 @@ export class Draw {
     const it = newItem(type, at, this.store.plan.drone);
     it.speedMps = this.store.plan.settings.speedMps;
     init?.(it);
-    this.store.change((p) => p.items.push(it), "map");
+    const preset = this.preset;
+    this.preset = null;
+    this.store.change((p) => { p.items.push(it); preset?.(it, p); }, "map");
     this.store.select(it.id);
     return it;
   }
@@ -77,6 +122,7 @@ export class Draw {
   toolChanged(): void {
     const t = this.store.tool;
     const map = this.view.map;
+    if (t.kind === "none") { this.pending = null; this.preset = null; }
     map.getCanvas().style.cursor = t.kind === "none" ? "" : "crosshair";
     if (t.kind === "none") map.doubleClickZoom.enable(); else map.doubleClickZoom.disable();
     this.renderPreview();
@@ -105,14 +151,34 @@ export class Draw {
         break;
       }
       case "orbit": text = "Click the thing to circle around (the orbit's centre)."; break;
+      case "patrol": {
+        const n = t.points.length;
+        text = n < 2
+          ? `Click the corners or points to patrol (${n} so far).`
+          : `${n} points. Click to add more, then Finish (loop back to point 1) or Done (open path, out and back).`;
+        break;
+      }
       case "facade": text = t.start ? "Now click the other end of the wall. The drone flies on the left side (start → end); swap later if needed." : "Click one end of the wall (the facade start)."; break;
-      case "takeoff": text = "Click where you'll launch from. Every height is measured from here."; break;
+      case "takeoff":
+        text = this.pending
+          ? `Step 1 of 2: click where you'll launch from (every height is measured from here). Next: ${this.pending.label}.`
+          : "Click where you'll launch from. Every height is measured from here.";
+        break;
     }
     const span = document.createElement("span");
     span.className = "hint-text";
     span.textContent = text;
     h.append(span);
     if (canFinish) h.append(button(t.kind === "area" ? "Finish" : "Done", () => this.finish(), "primary"));
+    if (t.kind === "patrol") {
+      const loop = button("Finish (loop)", () => this.finishPatrol(true), "primary");
+      loop.id = "hint-finish-loop";
+      loop.title = "Fly around the outline and back to the first point (double-click works too)";
+      const open = button("Done (open path)", () => this.finishPatrol(false));
+      open.id = "hint-done-open";
+      open.title = "Fly along the path to its end and back again";
+      h.append(loop, open);
+    }
     if (t.kind !== "none") h.append(button("Cancel (Esc)", () => this.cancel()));
     h.classList.toggle("active", t.kind !== "none");
   }
@@ -146,6 +212,11 @@ export class Draw {
         this.renderPreview();
         this.renderHint();
         return;
+      case "patrol":
+        t.points.push(p);
+        this.renderPreview();
+        this.renderHint();
+        return;
       case "orbit":
         this.addItem("orbit", p);
         this.store.setTool({ kind: "none" });
@@ -159,10 +230,13 @@ export class Draw {
         }
         this.store.setTool({ kind: "none" });
         return;
-      case "takeoff":
+      case "takeoff": {
         this.store.change((plan) => { plan.takeoff = p; }, "map");
-        this.store.setTool({ kind: "none" });
+        const next = this.pending;
+        this.pending = null;
+        this.store.setTool(next ? next.tool : { kind: "none" });
         return;
+      }
     }
   }
 
@@ -173,7 +247,7 @@ export class Draw {
     let shapes: maplibregl.MapGeoJSONFeature[] = [];
     let air: maplibregl.MapGeoJSONFeature[] = [];
     try {
-      shapes = map.queryRenderedFeatures(box, { layers: ["plan-wall", "plan-outline", "spots", "route-line", "plan-fill"] });
+      shapes = map.queryRenderedFeatures(box, { layers: ["plan-wall", "plan-patrol", "plan-patrol-close", "plan-outline", "spots", "route-line", "plan-fill"] });
       air = map.queryRenderedFeatures(e.point, { layers: ["airspace-fill"] });
     } catch {
       return; // map style not ready yet
@@ -205,10 +279,10 @@ export class Draw {
 
   private onDoubleClick(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area") return;
+    if (t.kind !== "area" && t.kind !== "patrol") return;
     e.preventDefault();
     // A double-click also sent two clicks; the second one added a corner on top of the first.
-    const c = t.corners;
+    const c = t.kind === "area" ? t.corners : t.points;
     if (c.length >= 2) {
       const a = this.view.map.project([c[c.length - 1].lon, c[c.length - 1].lat]);
       const b = this.view.map.project([c[c.length - 2].lon, c[c.length - 2].lat]);
@@ -219,7 +293,7 @@ export class Draw {
 
   private onMove(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && !(t.kind === "facade" && t.start)) return;
+    if (t.kind !== "area" && t.kind !== "patrol" && !(t.kind === "facade" && t.start)) return;
     this.cursor = toLL(e.lngLat);
     this.renderPreview();
   }
@@ -229,6 +303,9 @@ export class Draw {
     if (t.kind === "area") {
       const pts = this.cursor && t.corners.length ? [...t.corners, this.cursor] : t.corners;
       this.view.renderDrawing(pts, true);
+    } else if (t.kind === "patrol") {
+      const pts = this.cursor && t.points.length ? [...t.points, this.cursor] : t.points;
+      this.view.renderDrawing(pts, false);
     } else if (t.kind === "facade" && t.start && this.cursor) {
       this.view.renderDrawing([t.start, this.cursor], false);
     } else {
@@ -341,6 +418,34 @@ export class Draw {
             });
           }
           break;
+        case "patrol": {
+          if (!isSel) break;
+          const closed = it.closed;
+          it.path.forEach((pt, i) => {
+            out.push({
+              key: `pp:${id}:${i}`, at: pt, cls: "h-patrol", label: String(i + 1),
+              title: `${it.name}, point ${i + 1}${i === 0 ? " (start)" : ""}. Drag to move, right-click to delete.`, draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "patrol" && x.path[i]) x.path[i] = p; }, "drag", `pp:${id}:${i}`),
+              onClick: selectMe,
+              onRightClick: () => {
+                const x = find(s.plan, id);
+                if (x?.type !== "patrol") return;
+                const min = minPatrolPoints(x.closed);
+                if (x.path.length <= min) { this.flashHint(x.closed ? "A loop needs at least 3 corners." : "A path needs at least 2 points."); return; }
+                s.change((pl) => { const y = find(pl, id); if (y?.type === "patrol") removePathPoint(y.path, i, min); }, "map");
+              },
+            });
+          });
+          pathMidpoints(it.path, closed).forEach((m, i) => {
+            const key = `pmid:${id}:${i}`;
+            out.push({
+              key, at: m, cls: "h-mid h-mid-patrol", title: "Drag to add a point here.", draggable: true,
+              onDragStart: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "patrol") insertCorner(x.path, i, m); }, "drag", key),
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "patrol" && x.path[i + 1]) x.path[i + 1] = p; }, "drag", key),
+            });
+          });
+          break;
+        }
         case "facade":
           if (!isSel) break;
           out.push(

@@ -15,6 +15,7 @@ import type {
   LatLon,
   OrbitItem,
   PathPoint,
+  PatrolItem,
   Plan,
   PlanItem,
   RouteWaypoint,
@@ -120,6 +121,12 @@ function planPlacemark(it: PlanItem): string {
       const line = [it.start, it.end].map((p) => coord(p, it.minAglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
     }
+    case "patrol": {
+      // A closed loop repeats its first corner at the end, as KML rings do.
+      const pts = it.closed ? [...it.path, it.path[0]] : it.path;
+      const line = pts.map((p) => coord(p, it.aglM)).join(" ");
+      return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
+    }
     case "waypoints": {
       const line = it.points.map((p) => coord(p, p.aglM ?? it.aglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
@@ -131,6 +138,7 @@ function planPlacemark(it: PlanItem): string {
 function exportable(it: PlanItem): boolean {
   if (it.type === "grid") return it.polygon.length >= 3;
   if (it.type === "waypoints") return it.points.length >= 2;
+  if (it.type === "patrol") return it.path.length >= 2;
   return true;
 }
 
@@ -359,6 +367,18 @@ function orbitFrom(name: string, ring: LatLon[], s: Rec): OrbitItem {
   return it;
 }
 
+function patrolFrom(name: string, pts: LatLon[], closed: boolean, s: Rec): PatrolItem {
+  const it: PatrolItem = {
+    id: newItemId(), type: "patrol", name, path: pts, closed,
+    aglM: 40, speedMps: 3, gimbalPitchDeg: -30, laps: 1, photoEveryM: 0, video: true,
+  };
+  applyBase(it, s);
+  it.laps = Math.round(num(s.laps, it.laps, 1, 20));
+  it.photoEveryM = num(s.photoEveryM, it.photoEveryM, 0, 1000);
+  it.video = bool(s.video, it.video);
+  return it;
+}
+
 function facadeFrom(name: string, start: LatLon, end: LatLon, s: Rec): FacadeItem {
   const it: FacadeItem = {
     id: newItemId(), type: "facade", name, start, end,
@@ -484,6 +504,12 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
         if (ring.length >= 3) { items.push(orbitFrom(name, ring, settings)); return; }
       }
       const line = dedupe(pts);
+      if (kind === "patrol") {
+        const ends = line.length > 2 && line[0].lat === line[line.length - 1].lat && line[0].lon === line[line.length - 1].lon;
+        const closed = bool(settings.closed, ends);
+        const path = (closed ? cleanRing(pts) : line).map((p) => ({ lat: p.lat, lon: p.lon }));
+        if (path.length >= 2) { items.push(patrolFrom(name, path, closed, settings)); return; }
+      }
       if (kind === "facade" && line.length >= 2) {
         const a = line[0], b = line[line.length - 1];
         items.push(facadeFrom(name, { lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }, settings));

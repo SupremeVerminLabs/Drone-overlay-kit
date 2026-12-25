@@ -78,6 +78,22 @@ export function edgeMidpoints(polygon: LatLon[]): LatLon[] {
   });
 }
 
+/** Midpoint of each stretch of a patrol path; a closed loop also gets its closing stretch (last point to first). */
+export function pathMidpoints(path: LatLon[], closed: boolean): LatLon[] {
+  const out = edgeMidpoints(path);
+  return closed ? out : out.slice(0, -1);
+}
+
+/** Fewest points a patrol keeps: a loop needs 3 corners, an open path 2 points. */
+export const minPatrolPoints = (closed: boolean) => (closed ? 3 : 2);
+
+/** Removes a patrol point, keeping at least `min`. Returns true when removed. */
+export function removePathPoint(path: LatLon[], index: number, min: number): boolean {
+  if (path.length <= min || index < 0 || index >= path.length) return false;
+  path.splice(index, 1);
+  return true;
+}
+
 /** Line direction (0..180) along the outline's longest edge: the fewest turns for most shapes. */
 export function longestSideAngle(polygon: LatLon[]): number {
   let best = 0, bestLen = -1;
@@ -120,6 +136,7 @@ export type Tool =
   | { kind: "waypoints"; itemId: string | null }
   | { kind: "area"; corners: LatLon[] }
   | { kind: "orbit" }
+  | { kind: "patrol"; points: LatLon[] }
   | { kind: "facade"; start: LatLon | null }
   | { kind: "takeoff" };
 

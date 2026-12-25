@@ -63,6 +63,21 @@ export interface OrbitItem extends ItemBase {
   autoGimbal: boolean;
 }
 
+/** Fly around an outline (closed) or along a path and back (open), lap after lap. */
+export interface PatrolItem extends ItemBase {
+  type: "patrol";
+  /** Corners or points, at least 2. */
+  path: LatLon[];
+  /** true: around the outline and back to the first corner. false: to the end of the path and back. */
+  closed: boolean;
+  /** 1 to 20. */
+  laps: number;
+  /** A photo spot about every this many metres along the path (and at each corner). 0 = no photos. */
+  photoEveryM: number;
+  /** Start recording at the first spot and stop at the last. */
+  video: boolean;
+}
+
 export interface FacadeItem extends ItemBase {
   type: "facade";
   /** Along the wall. The wall is on the drone's right when going from start to end. */
@@ -75,7 +90,7 @@ export interface FacadeItem extends ItemBase {
   sideOverlapPct: number;
 }
 
-export type PlanItem = WaypointsItem | GridItem | OrbitItem | FacadeItem;
+export type PlanItem = WaypointsItem | GridItem | OrbitItem | PatrolItem | FacadeItem;
 
 export interface MissionSettings {
   speedMps: number;

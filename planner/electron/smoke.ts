@@ -1,5 +1,6 @@
 // Smoke test of the built app, run only when PLANNER_SMOKE is set (CI and local checks). It drives the real window:
-// draws an area with real mouse clicks, moves the tree density slider, asks for FAA obstacles, counts map tile loads per
+// draws an area with real mouse clicks, moves the tree density slider, starts an orbit and a patrol from the
+// "Start a mission" chooser, asks for FAA obstacles, counts map tile loads per
 // host, and writes screenshots plus a JSON result. Being offline is fine; NAIP failing while other hosts work is not.
 import { app, BrowserWindow } from "electron";
 import { promises as fs } from "node:fs";
@@ -57,6 +58,11 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'naip'; s.dispatchEvent(new Event('change')); return true; })()");
     await js("window.confirm = (m) => { console.log('confirm: ' + m); return true; }; window.alert = (m) => console.log('alert: ' + m); localStorage.clear(); document.getElementById('btn-new')?.click(); true");
     await wait(500);
+    // New opens the "Start a mission" chooser; Blank closes it and leaves the toolbar tools to do the rest.
+    result.chooserOnNew = await js<boolean>("!!document.getElementById('mode-chooser') && !document.getElementById('mode-chooser').hidden");
+    await shot("01b-chooser.png");
+    await js("document.getElementById('mode-blank')?.click(); true");
+    await wait(300);
     const r = await js<{ x: number; y: number; w: number; h: number }>(
       "(() => { const b = document.getElementById('map').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()");
     const cx = Math.round(r.x + r.w / 2), cy = Math.round(r.y + r.h / 2);
@@ -84,6 +90,34 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.summaryDense = await summaryText();
     await shot("03-dense-trees.png");
     result.warnings = await js<string>("document.getElementById('warnings').innerText");
+    const waypoints = () => js<number>("(() => { const dt = [...document.querySelectorAll('#summary dt')].find(d => d.textContent.trim().startsWith('Waypoints')); return Number((dt?.nextElementSibling?.textContent ?? '').replace(/,/g, '')); })()");
+    // New, then "Orbit a pin": the hint asks for the takeoff first, then the pin.
+    await js("document.getElementById('btn-new').click(); true");
+    await wait(400);
+    result.orbitChooserShown = await js<boolean>("!document.getElementById('mode-chooser').hidden");
+    await js("document.getElementById('mode-orbit').click(); true");
+    await wait(300);
+    result.orbitHintTakeoff = await js<string>("document.getElementById('hint').innerText");
+    await click(cx - 150, cy + 150);
+    result.orbitHintPin = await js<string>("document.getElementById('hint').innerText");
+    await click(cx + 20, cy - 20);
+    await wait(1500);
+    result.orbitWaypoints = await waypoints();
+    result.orbitPanel = await js<string>("(document.querySelector('#panel section:last-of-type')?.innerText ?? '').slice(0, 400)");
+    await shot("04-orbit.png");
+    // New, then "Patrol an area": takeoff, four corners, Finish (loop).
+    await js("document.getElementById('btn-new').click(); true");
+    await wait(400);
+    await js("document.getElementById('mode-patrol').click(); true");
+    await wait(300);
+    await click(cx - 150, cy + 150);
+    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) await click(cx + dx, cy + dy);
+    await shot("05-patrol-drawing.png");
+    await js("document.getElementById('hint-finish-loop')?.click(); true");
+    await wait(1500);
+    result.patrolWaypoints = await waypoints();
+    result.patrolPanel = await js<string>("(document.querySelector('#panel section:last-of-type')?.innerText ?? '').slice(0, 600)");
+    await shot("06-patrol.png");
     // FAA obstacles around Georgetown CA, through the Windows side. Offline is fine; it must answer cleanly.
     const t0 = Date.now();
     const faa = await js<{ count: number; ageDays: number | null; error?: string; note?: string; sample?: unknown; threw?: string }>(`(async () => {
@@ -105,6 +139,8 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
+  if (!(Number(result.orbitWaypoints) > 0)) errors.push("no waypoints after starting an orbit from the mission chooser");
+  if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");
   result.tileHosts = hosts;
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
   const othersOk = Object.entries(hosts).some(([k, c]) => k !== "naip" && c.ok > 0);

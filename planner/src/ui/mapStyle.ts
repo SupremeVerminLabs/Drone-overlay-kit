@@ -85,6 +85,16 @@ export function style(): StyleSpecification {
       paint: { "line-color": ["case", ["get", "sel"], "#ffab91", "#ff7043"], "line-width": ["case", ["get", "sel"], 8, 6] },
     },
     {
+      id: "plan-patrol", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      // Wide and under the route line, so the flown route stays visible on top with a purple edge either side.
+      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8 },
+    },
+    {
+      id: "plan-patrol-close", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol-close"],
+      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8, "line-dasharray": [1.2, 1] },
+    },
+    {
       id: "route-takeoff", type: "line", source: "route", filter: ["==", ["get", "kind"], "takeoff"],
       paint: { "line-color": "#ffffff", "line-width": 1.5, "line-opacity": 0.8, "line-dasharray": [3, 2] },
     },

@@ -1,12 +1,13 @@
 // Reading and writing .dsmission files (docs/MISSION_FORMAT.md), plus the starting plan and starting shapes.
 import type {
-  Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, Plan, PlanItem,
+  Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem,
   RouteWaypoint, WaypointsItem,
 } from "./types";
 import { APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
 import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
 import { cameraSpec } from "./camera";
+import { PATROL_MAX_LAPS } from "./generate";
 
 export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)";
 
@@ -34,13 +35,14 @@ function newId(type: string): string {
   return `${type}-${idCounter}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const TYPE_NAMES: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area grid", orbit: "Orbit", facade: "Facade" };
+const TYPE_NAMES: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area grid", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
 
 /** Default numbers for each shape (also used to fill gaps in older files). */
 const DEFAULTS = {
   waypoints: { aglM: 50, speedMps: 3, gimbalPitchDeg: -90 },
   grid: { aglM: 60, speedMps: 3, gimbalPitchDeg: -90, frontOverlapPct: 75, sideOverlapPct: 65, angleDeg: 0, marginM: 5, crosshatch: false, treeDensityPct: 0, photoWidthPx: 4000 },
   orbit: { aglM: 40, speedMps: 3, gimbalPitchDeg: -90, radiusM: 30, points: 12, clockwise: true, targetHeightM: 0, startAngleDeg: 0, autoGimbal: true },
+  patrol: { aglM: 40, speedMps: 3, gimbalPitchDeg: -30, closed: true, laps: 1, photoEveryM: 0, video: true },
   facade: { aglM: 5, speedMps: 3, gimbalPitchDeg: 0, distanceM: 15, minAglM: 5, maxAglM: 30, frontOverlapPct: 70, sideOverlapPct: 60 },
 } as const;
 
@@ -58,6 +60,11 @@ export function newItem(type: PlanItem["type"], at: LatLon, drone: DroneKind): P
     }
     case "orbit":
       return { id, name, type, ...DEFAULTS.orbit, center: { lat: at.lat, lon: at.lon } };
+    case "patrol": {
+      const h = 40; // 80 m square loop centred on `at`
+      const path = [{ x: -h, y: -h }, { x: h, y: -h }, { x: h, y: h }, { x: -h, y: h }].map((q) => fromLocal(at, q));
+      return { id, name, type, ...DEFAULTS.patrol, path };
+    }
     case "facade":
       // 40 m wall running west to east through `at`; the drone stands on its north side.
       return { id, name, type, ...DEFAULTS.facade, start: destination(at, 270, 20), end: destination(at, 90, 20) };
@@ -180,7 +187,7 @@ function parseItem(v: unknown, i: number): PlanItem {
   if (!isObj(v)) bad("not an object");
   const o = v as Obj;
   const type = o.type;
-  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "facade") bad(`unknown type "${String(type)}"`);
+  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "patrol" && type !== "facade") bad(`unknown type "${String(type)}"`);
   const t = type as PlanItem["type"];
   const d = DEFAULTS[t];
   const base = {
@@ -224,6 +231,19 @@ function parseItem(v: unknown, i: number): PlanItem {
         radiusM: num(o.radiusM, g.radiusM), points: num(o.points, g.points), clockwise: bool(o.clockwise, g.clockwise),
         targetHeightM: num(o.targetHeightM, g.targetHeightM), startAngleDeg: num(o.startAngleDeg, g.startAngleDeg),
         autoGimbal: bool(o.autoGimbal, g.autoGimbal),
+      };
+      return item;
+    }
+    case "patrol": {
+      const g = DEFAULTS.patrol;
+      if (!Array.isArray(o.path) || o.path.length < 2 || !o.path.every(isLatLon)) bad("its patrol path needs at least 2 points");
+      const laps = num(o.laps, g.laps);
+      const every = num(o.photoEveryM, g.photoEveryM);
+      const item: PatrolItem = {
+        ...base, type: t, path: (o.path as LatLon[]).map(ll), closed: bool(o.closed, g.closed),
+        laps: Math.min(PATROL_MAX_LAPS, Math.max(1, Math.round(laps))),
+        photoEveryM: Math.min(1000, Math.max(0, every)),
+        video: bool(o.video, g.video),
       };
       return item;
     }

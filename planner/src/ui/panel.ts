@@ -1,17 +1,17 @@
 // The side panel: plan name and drone, mission settings, the list of shapes, and the selected shape's settings.
 // Controls read their value through a getter, so a change made elsewhere (map drag, undo) just refreshes them.
-import type { Action, FacadeItem, GridItem, OrbitItem, PathPoint, Plan, PlanItem, WaypointsItem } from "../core/types";
+import type { Action, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
 import { APP_SPEED_CAP_MPS } from "../core/types";
 import { cameraSpec } from "../core/camera";
-import { orbitGimbalDeg } from "../core/generate";
+import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
 import { fitPhotoSizes, longestSideAngle, moveItem, removeItem, type Store } from "./state";
 import { gridStats } from "./compute";
 import { fmtArea, fmtGsd, fmtHeight, fmtLength, fmtSpeed, treeDensityLabel } from "./units";
 import { btn, h, tip } from "./dom";
 
 const TREE_TIP = "Thicker trees: photos and lines move closer together, so the 3D model gets more views of each tree and more ground through the gaps.";
-const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area map", orbit: "Orbit", facade: "Facade" };
-const TYPE_ICON: Record<PlanItem["type"], string> = { waypoints: "•—•", grid: "▦", orbit: "◎", facade: "▮" };
+const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area map", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
+const TYPE_ICON: Record<PlanItem["type"], string> = { waypoints: "•—•", grid: "▦", orbit: "◎", patrol: "↻", facade: "▮" };
 
 interface SliderOpts {
   label: string;
@@ -170,7 +170,7 @@ export class Panel {
   private itemsSection(): HTMLElement {
     const s = this.store;
     const list = h("ul", { class: "items" });
-    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Use Add in the toolbar: Waypoints, Area map, Orbit or Facade."));
+    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Click New to pick a mission type, or use Add in the toolbar: Waypoints, Area map, Orbit, Patrol or Facade."));
     s.plan.items.forEach((it, i) => {
       const sel = s.selection.itemId === it.id;
       const hidden = s.hidden.has(it.id);
@@ -232,6 +232,7 @@ export class Panel {
       case "waypoints": body.append(...this.waypointsControls(it)); break;
       case "grid": body.append(...this.gridControls(it)); break;
       case "orbit": body.append(...this.orbitControls(it)); break;
+      case "patrol": body.append(...this.patrolControls(it)); break;
       case "facade": body.append(...this.facadeControls(it)); break;
     }
     return body;
@@ -379,6 +380,58 @@ export class Panel {
       hint: "0° level, -90° straight down. Turn off auto-aim to set it yourself.",
     });
     out.push(g);
+    return out;
+  }
+
+  private patrolControls(it: PatrolItem): HTMLElement[] {
+    const L = () => this.live(it);
+    const out: HTMLElement[] = [...this.common(it)];
+    out.push(
+      this.select<string>("Route", [["loop", "Loop: around the outline, back to the start"], ["open", "Out and back: to the end of the path and back"]],
+        () => (L().closed ? "loop" : "open"), (v) => { L().closed = v === "loop"; },
+        "A loop flies around the outline and back to point 1 each lap. Out and back flies to the last point and back again."),
+      this.slider({ label: "Laps", min: 1, max: PATROL_MAX_LAPS, step: 1, key: `${it.id}:laps`, get: () => L().laps, set: (v) => { L().laps = Math.round(v); }, show: (v) => `${Math.round(v)} lap${Math.round(v) === 1 ? "" : "s"}` }),
+      this.slider({
+        label: "Photo every", min: 0, max: 200, step: 1, key: `${it.id}:photoEvery`, get: () => L().photoEveryM, set: (v) => { L().photoEveryM = Math.round(v); },
+        show: (v) => (v <= 0 ? "off" : `${fmtLength(v)} (and every corner)`),
+        hint: "0 takes no photos. Otherwise a photo spot about this far apart along the path, and one at every corner.",
+      }),
+      this.check("Record video for the whole patrol", () => L().video, (v) => { L().video = v; }, "Starts recording at the first spot and stops at the last one."),
+    );
+    const stats = h("dl", { class: "stats" });
+    const row = (k: string, hint?: string) => {
+      const dd = h("dd");
+      stats.append(h("dt", {}, k, hint ? tip(hint) : null), dd);
+      return dd;
+    };
+    const pts = row("Points");
+    const lap = row("One lap", "Distance around the loop (or to the end and back), not counting the flight from takeoff.");
+    const total = row("All laps", "Lap length times the number of laps, not counting the flight from takeoff.");
+    const photos = row("Photos");
+    this.syncers.push(() => {
+      const x = L();
+      const lapM = patrolLapM(x);
+      pts.textContent = String(x.path.length);
+      lap.textContent = fmtLength(lapM);
+      total.textContent = fmtLength(lapM * Math.max(1, Math.round(x.laps)));
+      let n = 0;
+      try {
+        const idx = this.store.plan.items.findIndex((y) => y.id === x.id);
+        n = generateItem(x, this.store.plan.drone, idx).reduce((c, w) => c + w.actions.filter((a) => a.type === "photo").length, 0);
+        photos.textContent = n === 0 ? (x.video ? "none (video)" : "none") : n.toLocaleString("en-US");
+        photos.classList.remove("bad");
+      } catch (e) {
+        photos.textContent = (e as Error).message;
+        photos.classList.add("bad");
+      }
+    });
+    out.push(
+      stats,
+      h("div", { class: "row gap" },
+        btn("Reverse direction", () => this.change(() => { L().path.reverse(); }, `${it.id}:rev:${Math.random()}`), "small", "Fly the same path the other way round (the last point becomes point 1)."),
+      ),
+      h("p", { class: "note" }, "Drag the numbered points on the map to move them. Drag a small dot between points to add one; right-click a point to delete it. Point 1 is where each lap starts."),
+    );
     return out;
   }
 

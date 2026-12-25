@@ -7,7 +7,8 @@ import { defaultPlan } from "./core/missionFile";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
 import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
-import { Draw } from "./ui/draw";
+import { Draw, type Preset } from "./ui/draw";
+import { ModeChooser, type MissionMode } from "./ui/modes";
 import { Panel } from "./ui/panel";
 import { Summary } from "./ui/summary";
 import { ProfileStrip } from "./ui/profile";
@@ -33,6 +34,7 @@ const panel = new Panel($("panel"), store);
 const summary = new Summary($("summary"), $("warnings"));
 const profileEl = $("profile");
 const profileStrip = new ProfileStrip(profileEl);
+const chooser = new ModeChooser($("map-wrap"));
 
 let computed: Computed = computeMission(store.plan, null, []);
 
@@ -66,6 +68,7 @@ function planPoints(): LatLon[] {
     if (it.type === "grid") pts.push(...it.polygon);
     else if (it.type === "waypoints") pts.push(...it.points);
     else if (it.type === "orbit") pts.push(it.center);
+    else if (it.type === "patrol") pts.push(...it.path);
     else pts.push(it.start, it.end);
   }
   return pts;
@@ -109,6 +112,7 @@ function autosaveSoon(): void {
 store.on((kind, source) => {
   switch (kind) {
     case "plan":
+      if (source === "file") chooser.hide(); // a file was opened or imported over the chooser
       view.renderPlan(store.plan, store.hidden, store.selection.itemId);
       draw.sync();
       if (source === "drag") panel.refresh(); else panel.update();
@@ -163,12 +167,14 @@ const TOOLS: Record<string, () => Tool> = {
   waypoints: () => ({ kind: "waypoints", itemId: null }),
   area: () => ({ kind: "area", corners: [] }),
   orbit: () => ({ kind: "orbit" }),
+  patrol: () => ({ kind: "patrol", points: [] }),
   facade: () => ({ kind: "facade", start: null }),
   takeoff: () => ({ kind: "takeoff" }),
 };
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tool]")];
 for (const b of toolButtons) {
   b.addEventListener("click", () => {
+    chooser.hide();
     const name = b.dataset.tool as string;
     if (store.tool.kind === name) draw.cancel();
     else draw.start(TOOLS[name]());
@@ -215,6 +221,41 @@ $("profile-toggle").addEventListener("click", () => setProfile(profileEl.classLi
 
 $("version").textContent = `v${appVersion()}`;
 
+// ------------------------------------------------------------------ mission modes
+
+/** What each "Start a mission" choice does: the tool it starts, the settings its shape gets, and the hint's next step. */
+const MODES: Record<MissionMode, { tool: () => Tool; preset: Preset | null; next: string }> = {
+  scan: {
+    tool: TOOLS.area,
+    next: "click the corners of the area to map",
+    preset: (it, p) => {
+      if (it.type === "grid") { it.aglM = 60; it.frontOverlapPct = 75; it.sideOverlapPct = 65; it.crosshatch = false; }
+      p.settings.terrainFollow = true;
+    },
+  },
+  orbit: {
+    tool: TOOLS.orbit,
+    next: "click the pin to circle around",
+    // Terrain follow keeps every orbit spot the same height above the ground under it (constant AGL).
+    preset: (it, p) => {
+      if (it.type === "orbit") { it.autoGimbal = true; it.radiusM = 30; it.points = 16; }
+      p.settings.terrainFollow = true;
+    },
+  },
+  patrol: {
+    tool: TOOLS.patrol,
+    next: "click the corners or points to patrol",
+    preset: (it) => { if (it.type === "patrol") { it.laps = 1; it.photoEveryM = 0; it.video = true; } },
+  },
+  waypoints: { tool: TOOLS.waypoints, next: "click the map to add the spots to fly to", preset: null },
+};
+
+chooser.onPick = (mode) => {
+  const m = MODES[mode];
+  draw.startMode(m.tool(), m.preset, m.next);
+};
+chooser.onBlank = () => toast("Blank mission. Set the takeoff point, then add a shape from the toolbar.");
+
 // ------------------------------------------------------------------ files
 
 function confirmDiscard(): boolean {
@@ -226,7 +267,7 @@ function newMission(): void {
   const p = defaultPlan();
   p.drone = store.plan.drone;
   store.replace(p, null, false);
-  toast("New mission. Set the takeoff point, then add a shape.");
+  chooser.show();
 }
 
 function addImported(result: ImportResult, fileName: string): void {
@@ -338,9 +379,8 @@ summary.setAirspaceStatus(airspace.statusText(), false);
 if (restored && (store.plan.items.length || store.plan.takeoff)) {
   view.fitPlan(store.plan);
   toast("Your last mission was brought back.");
-} else {
-  toast("Start with Set takeoff, then add Waypoints, an Area map, an Orbit or a Facade.", 7000);
 }
+if (store.plan.items.length === 0) chooser.show();
 runCompute();
 fetchPending = true;
 scheduleCompute(0, true);

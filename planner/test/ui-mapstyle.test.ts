@@ -18,6 +18,8 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Polygon", properties: { itemId: "b", sel: false, kind: "orbit" } },
     { type: "LineString", properties: { itemId: "c", sel: false, kind: "wall" } },
     { type: "LineString", properties: { itemId: "c", sel: true, kind: "standoff" } },
+    { type: "LineString", properties: { itemId: "d", sel: true, kind: "patrol" } },
+    { type: "LineString", properties: { itemId: "d", sel: false, kind: "patrol-close" } },
   ],
   route: [
     { type: "LineString", properties: { kind: "takeoff" } },

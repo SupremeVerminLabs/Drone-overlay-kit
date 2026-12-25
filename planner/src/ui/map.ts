@@ -91,6 +91,12 @@ export class MapView {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "area" }, geometry: { type: "Polygon", coordinates: [ring] } });
       } else if (it.type === "orbit") {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, it.radiusM)] } });
+      } else if (it.type === "patrol" && it.path.length >= 2) {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol" }, geometry: { type: "LineString", coordinates: it.path.map(ll) } });
+        // The stretch from the last point back to the first, dashed so the loop's start and end are easy to see.
+        if (it.closed && it.path.length >= 3) {
+          fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol-close" }, geometry: { type: "LineString", coordinates: [ll(it.path[it.path.length - 1]), ll(it.path[0])] } });
+        }
       } else if (it.type === "facade") {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "wall" }, geometry: { type: "LineString", coordinates: [ll(it.start), ll(it.end)] } });
         // The line the drone flies: distanceM to the left of the wall (start → end).
@@ -186,6 +192,7 @@ export class MapView {
       if (it.type === "waypoints") pts.push(...it.points);
       else if (it.type === "grid") pts.push(...it.polygon);
       else if (it.type === "orbit") pts.push(destination(it.center, 0, it.radiusM), destination(it.center, 180, it.radiusM), destination(it.center, 90, it.radiusM), destination(it.center, 270, it.radiusM));
+      else if (it.type === "patrol") pts.push(...it.path);
       else pts.push(it.start, it.end);
     }
     const bb = bbox(pts, 30);
