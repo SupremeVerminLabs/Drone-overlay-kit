@@ -113,7 +113,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
     /** Pack 03 O/P: open the mesh nodes panel. */
     onMesh: () -> Unit = {},
     /** Planner missions (.dsmission): open the mission panel; [missionOpen] marks one as open. */
-    onMission: () -> Unit = {}, missionOpen: Boolean = false) {
+    onMission: () -> Unit = {}, missionOpen: Boolean = false,
+    /** Field missions: make a mission on the phone in the planner's four modes. */
+    onNewMission: () -> Unit = {}) {
     val pal = LocalPalette.current
     val a = pal.accent
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "FEATURE FORK") {
@@ -158,6 +160,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
         Pair2({ ToolCell(ForkIcons.Pilot, "Mesh nodes", it.testTag("tool-mesh"), onClick = onMesh) },
             // planner missions: open a .dsmission file, review it, use it as a guided route (opening flies nothing)
             { ToolCell(ForkIcons.Boundary, if (missionOpen) "Mission · open" else "Open mission", it.testTag("tool-mission"), onClick = onMission) })
+        Gap(6.dp)
+        // field missions: scan an area, orbit a pin, patrol an area or a waypoint mission, tapped out on the map (flies nothing)
+        Pair2({ ToolCell(ForkIcons.Boundary, "New mission", it.testTag("tool-new-mission"), onClick = onNewMission) }, null)
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)

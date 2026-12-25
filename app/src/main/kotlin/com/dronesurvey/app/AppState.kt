@@ -70,15 +70,18 @@ class AppState(private val context: Context) {
      * Feature fork: planner missions (.dsmission). Opening one flies nothing; its waypoints become the guided scan's spots, flown
      * by hand or one reviewed automated leg at a time.
      */
-    val missions = com.dronesurvey.app.fork.MissionFeatures(context, scope, telemetry, scan)
+    val missions = com.dronesurvey.app.fork.MissionFeatures(context, scope, telemetry, scan, elevation)
+    /** Feature fork: make a mission in the field (the planner's four modes) and open it in the same review. Flies nothing. */
+    val fieldMissions = com.dronesurvey.app.fork.FieldMissionFeatures(context, scope, telemetry, elevation, fork.pilot, missions)
     /** Feature fork: automated sticks (off at every start; a lockout is kept across restarts). */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
-        context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) })
+        context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val returnHeight: kotlinx.coroutines.flow.Flow<Int?> = _source.flatMapLatest { it.sticks?.returnHeightM ?: kotlinx.coroutines.flow.flowOf(null) }
 
     init {
+        missions.log = { line -> sticks.record(line) }
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
         scope.launch {

@@ -10,8 +10,16 @@ import com.dronesurvey.core.MissionDemo
 import com.dronesurvey.core.MissionException
 import com.dronesurvey.core.MissionFormat
 import com.dronesurvey.core.MissionRoute
+import com.dronesurvey.app.data.Elevation
+import com.dronesurvey.core.FirstSpotGuide
 import com.dronesurvey.core.ScanGuide
+import com.dronesurvey.core.TakeoffCheck
+import com.dronesurvey.core.TakeoffChoice
+import com.dronesurvey.core.TakeoffShift
+import com.dronesurvey.core.TakeoffState
 import com.dronesurvey.core.Telemetry
+import java.util.Locale
+import kotlin.math.abs
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +39,11 @@ data class OpenMission(val mission: Mission, val fileName: String)
  */
 class MissionFeatures(
     private val context: Context, private val scope: CoroutineScope, private val telemetry: StateFlow<Telemetry>, private val scan: ScanFeatures,
+    private val elevation: Elevation? = null,
 ) {
+    /** Writes one line to the automated-sticks run log (set by AppState once the controller exists). */
+    var log: (String) -> Unit = {}
+
     private val dir = File(context.filesDir, "missions").apply { mkdirs() }
     private val savedFile = File(dir, "open.${MissionFormat.EXTENSION}")
     private val sp = context.getSharedPreferences("missions", Context.MODE_PRIVATE)
@@ -45,6 +57,21 @@ class MissionFeatures(
     /** The guided-scan session started from the open mission (its id), so the panel knows the route is running. */
     private val _sessionId = MutableStateFlow(sp.getString("session", null))
     val sessionId: StateFlow<String?> = _sessionId
+
+    private val _shift = MutableStateFlow<TakeoffShift?>(null)
+    /** How far the drone's real takeoff is from the open mission's planned one (core/TakeoffShift.kt), or null when unknown. */
+    val shift: StateFlow<TakeoffShift?> = _shift
+    private val _takeoff = MutableStateFlow(loadTakeoff())
+    /** The pilot's takeoff decision for the open mission. */
+    val takeoff: StateFlow<TakeoffState> = _takeoff
+    private val _firstSpot = MutableStateFlow<FirstSpotGuide?>(null)
+    /** Option A's live readout: the drone against the mission's first spot. */
+    val firstSpot: StateFlow<FirstSpotGuide?> = _firstSpot
+    /** The height offset already applied to the running route's spots (saved, so a restart never applies it twice). */
+    private var appliedOffsetM = sp.getFloat("applied", 0f).toDouble()
+    /** Ground heights at the compared point (home or the drone), looked up once per place. */
+    private val refGround = HashMap<String, Double?>()
+    private val refPending = HashSet<String>()
 
     /** A waypoint with no photo action counts as done once the drone has stayed on it this long (its hover time, if any). */
     private var onSpotSince = 0L
@@ -92,6 +119,7 @@ class MissionFeatures(
         withContext(Dispatchers.IO) { runCatching { File(dir, "open.tmp").apply { writeText(text); renameTo(savedFile) } } }
         sp.edit().putString("file", name).apply()
         _open.value = OpenMission(m, name)
+        setTakeoff(TakeoffState())
         _message.value = "Opened ${m.name}: ${m.route.size} waypoint${if (m.route.size == 1) "" else "s"}." +
             if (m.skipped.isNotEmpty()) " ${m.skipped.size} action${if (m.skipped.size == 1) " was" else "s were"} skipped." else ""
     }
@@ -100,9 +128,11 @@ class MissionFeatures(
     fun start(): Boolean {
         val o = _open.value ?: run { _message.value = "Open a mission first."; return false }
         if (running()) return true
-        val id = scan.startRoute(MissionRoute.plan(o.mission), "mission")
+        val offset = TakeoffCheck.offsetM(_takeoff.value, _shift.value)
+        val id = scan.startRoute(MissionRoute.plan(o.mission, offset), "mission")
         if (id == null) { _message.value = scan.message.value ?: "Couldn't start the route."; return false }
-        _sessionId.value = id; sp.edit().putString("session", id).apply()
+        appliedOffsetM = offset
+        _sessionId.value = id; sp.edit().putString("session", id).putFloat("applied", offset.toFloat()).apply()
         _message.value = null
         return true
     }
@@ -111,12 +141,92 @@ class MissionFeatures(
     fun close() {
         if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return }
         _open.value = null; _sessionId.value = null
-        sp.edit().remove("session").remove("file").apply()
+        setTakeoff(TakeoffState())
+        appliedOffsetM = 0.0
+        sp.edit().remove("session").remove("file").remove("applied").apply()
         scope.launch(Dispatchers.IO) { savedFile.delete() }
         _message.value = null
     }
 
     fun clearMessage() { _message.value = null }
+
+    /** Opens a mission made in the field builder (already checked by the builder) in the same review as a planner file. */
+    fun openText(text: String, name: String) = scope.launch {
+        try { use(text, name) } catch (e: MissionException) { _message.value = e.message }
+    }
+
+    // ---------------- takeoff shift (core/TakeoffShift.kt) ----------------
+
+    /** Option A: legs stay refused until the drone has been flown by hand to the first spot. */
+    fun chooseFlyToFirst() {
+        val s = _shift.value ?: run { _message.value = "The drone's position isn't known yet."; return }
+        setTakeoff(TakeoffCheck.decide(TakeoffChoice.FLY_TO_FIRST, s))
+        log(TakeoffCheck.logLine(_takeoff.value, s))
+        _message.value = "Fly by hand to the first spot, at its height. Automated legs stay off until the drone is there."
+        applyOffset()
+    }
+
+    /** Option B, after its hold: heights used as planned. Overrides only the takeoff check; every lock stays. */
+    fun overrideTakeoff() {
+        val s = _shift.value ?: run { _message.value = "The drone's position isn't known yet."; return }
+        setTakeoff(TakeoffCheck.decide(TakeoffChoice.OVERRIDE, s))
+        log(TakeoffCheck.logLine(_takeoff.value, s))
+        _message.value = "Override recorded. " + TakeoffCheck.overrideWarning(s)
+        applyOffset()
+    }
+
+    /** Why the running mission's route refuses automated legs now, or null. Only ever one more refusal for the leg card. */
+    fun legBlock(): String? = if (running()) TakeoffCheck.block(_shift.value, _takeoff.value) else null
+
+    private fun setTakeoff(st: TakeoffState) {
+        _takeoff.value = st
+        sp.edit().putString("takeoff", st.choice.name).putBoolean("confirmed", st.confirmed).putFloat("offset", st.offsetM.toFloat())
+            .putString("decidedAt", st.decidedAt?.let { "${it.lat},${it.lon}" }).apply()
+    }
+
+    private fun loadTakeoff(): TakeoffState = runCatching {
+        val choice = TakeoffChoice.valueOf(sp.getString("takeoff", null) ?: return TakeoffState())
+        val at = sp.getString("decidedAt", null)?.split(',')?.let { LatLon(it[0].toDouble(), it[1].toDouble()) }
+        TakeoffState(choice, at, sp.getBoolean("confirmed", false), sp.getFloat("offset", 0f).toDouble())
+    }.getOrDefault(TakeoffState())
+
+    /** Moves the running route's heights to the offset the decision calls for (once; the applied offset is saved). */
+    private fun applyOffset() {
+        if (!running()) return
+        val want = TakeoffCheck.offsetM(_takeoff.value, _shift.value)
+        val by = want - appliedOffsetM
+        if (abs(by) < 0.01) return
+        val id = _sessionId.value ?: return
+        scan.shiftRoute(id, by)
+        appliedOffsetM = want
+        sp.edit().putFloat("applied", want.toFloat()).apply()
+    }
+
+    private fun groundAt(p: LatLon): Double? {
+        val k = String.format(Locale.ROOT, "%.4f,%.4f", p.lat, p.lon)
+        if (refGround.containsKey(k)) return refGround[k]
+        val e = elevation ?: return null
+        e.cached(p)?.let { refGround[k] = it; return it }
+        if (refPending.add(k)) scope.launch { val g = runCatching { e.height(p) }.getOrNull(); refGround[k] = g; refPending.remove(k) }
+        return null
+    }
+
+    private fun onTakeoffTelemetry(t: Telemetry) {
+        val m = _open.value?.mission ?: run { _shift.value = null; _firstSpot.value = null; return }
+        val s = TakeoffCheck.shift(m, t, ::groundAt)
+        _shift.value = s
+        val before = _takeoff.value
+        val after = TakeoffCheck.update(before, m, s, t, System.currentTimeMillis())
+        if (after != before) {
+            setTakeoff(after)
+            when {
+                after.confirmed && !before.confirmed -> { log(TakeoffCheck.logLine(after, s)); _message.value = "The drone is at the first spot. Later legs are measured from here." }
+                after.choice == TakeoffChoice.NONE && before.choice != TakeoffChoice.NONE -> _message.value = "The drone's takeoff point moved since you chose. Choose again."
+            }
+        }
+        _firstSpot.value = if (after.choice == TakeoffChoice.FLY_TO_FIRST) TakeoffCheck.firstSpot(m, TakeoffCheck.offsetM(after, s), t) else null
+        applyOffset()
+    }
 
     /** What the pilot should do on arrival at waypoint [index] of the running mission, for the leg card and the panel. */
     fun arrivalNote(index: Int): String? {
@@ -126,6 +236,7 @@ class MissionFeatures(
     }
 
     private fun onTelemetry(t: Telemetry) {
+        onTakeoffTelemetry(t)
         if (!running()) { onSpotIndex = -1; return }
         val s = scan.session.value ?: return
         val spot = s.targetSpot ?: return

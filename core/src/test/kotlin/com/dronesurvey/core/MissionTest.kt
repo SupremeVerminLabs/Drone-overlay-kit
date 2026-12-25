@@ -77,6 +77,23 @@ class MissionTest {
         assertNull(MissionFormat.shapeOf(MissionItem("spiral", "new", emptyMap())))
     }
 
+    @Test fun patrolItemsAreDrawnAndUnknownItemsAreSkippedNotRefused() {
+        val items = ""","plan":{"items":[""" +
+            """{"id":"a","type":"patrol","name":"Loop","path":[{"lat":38.9,"lon":-120.84},{"lat":38.9005,"lon":-120.84},{"lat":38.9005,"lon":-120.8395}],"closed":true,"laps":2,"photoEveryM":0,"video":false},""" +
+            """{"id":"b","type":"patrol","name":"Out and back","path":[{"lat":38.9,"lon":-120.84},{"lat":38.9005,"lon":-120.84}],"closed":false,"laps":1},""" +
+            """{"id":"c","type":"spiral3d","name":"From the future","turns":7},""" +
+            """{"id":"d","type":"patrol","name":"Bad","path":[{"lat":38.9,"lon":-120.84}]}]}"""
+        val m = MissionFormat.parse(mission(extra = items))
+        assertEquals(1, m.route.size)
+        assertEquals(listOf("patrol", "patrol", "spiral3d", "patrol"), m.items.map { it.type })
+        val shapes = m.shapes()
+        assertEquals(2, shapes.size)
+        assertTrue(shapes[0] is MissionShape.Area && (shapes[0] as MissionShape.Area).ring.size == 3)
+        assertTrue(shapes[1] is MissionShape.Line && (shapes[1] as MissionShape.Line).points.size == 2)
+        // unknown items are kept for the planner and written back unchanged
+        assertEquals(m, MissionFormat.parse(MissionFormat.write(m)))
+    }
+
     @Test fun distanceAndOwnTime() {
         val m = MissionFormat.parse(mission())
         assertEquals(Geo.distanceM(home, LatLon(38.9005, -120.84)), m.distanceM, 1e-6)
