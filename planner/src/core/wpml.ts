@@ -17,6 +17,7 @@ import {
 } from "./importCommon";
 import type { Action, LatLon, PathPoint, Plan, PlanItem, RouteWaypoint, WaypointsItem } from "./types";
 import { APP_SPEED_CAP_MPS } from "./types";
+import { assertRouteHeightsComplete } from "./missionFile";
 
 /** The WPML namespace we write. Readers match elements by local name, so any 1.0.x version imports. */
 export const WPML_NS = "http://www.dji.com/wpmz/1.0.2";
@@ -428,6 +429,7 @@ export function buildWpml(plan: Plan, route: RouteWaypoint[], now = Date.now()):
 export function wpmlLossReport(plan: Plan, route: RouteWaypoint[]): LossNote[] {
   const notes: LossNote[] = [{ kind: "check", text: WPML_EXPORT_WARNING }];
   notes.push({ kind: "changed", text: "Heights are written above the takeoff point (relativeToStartPoint). The mission must start from the planned takeoff spot." });
+  notes.push({ kind: "check", text: "The template's ellipsoidHeight field repeats the height above takeoff; it isn't a true ellipsoid height (the planner has no geoid model). Software that reads ellipsoidHeight instead of height will put the route at the wrong height." });
   if (plan.settings.terrainFollow) notes.push({ kind: "changed", text: "Terrain follow is baked in: each spot keeps the height worked out from the planner's ground data. The file doesn't follow the ground itself." });
   const shapes = plan.items.filter((it) => it.type !== "waypoints").length;
   if (shapes) notes.push({ kind: "lost", text: `${shapes} shape${shapes === 1 ? " (area, orbit, patrol or facade) was" : "s (areas, orbits, patrols or facades) were"} flattened into plain waypoints; their settings aren't in the file.` });
@@ -440,6 +442,7 @@ export function wpmlLossReport(plan: Plan, route: RouteWaypoint[]): LossNote[] {
 
 /** A WPML KMZ (wpmz/template.kml + wpmz/waylines.wpml) for other software, plus what it couldn't hold. */
 export async function exportWpmlKmz(plan: Plan, route: RouteWaypoint[], now = Date.now()): Promise<{ bytes: Uint8Array; report: LossNote[]; files: { template: string; waylines: string } }> {
+  assertRouteHeightsComplete(plan, route); // same block as saving a flight file
   const files = buildWpml(plan, route, now);
   const zip = new JSZip();
   zip.file("wpmz/template.kml", files.template);

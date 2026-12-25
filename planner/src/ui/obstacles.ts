@@ -9,6 +9,8 @@ import type { LatLon } from "../core/types";
 const PAD_M = 600;
 const SNAP = 0.01;
 const MAX_SPAN_DEG = 0.25;
+/** A partial load (one source failed) is tried again on a later change, but no sooner than this. */
+const PARTIAL_RETRY_MS = 60_000;
 
 export type ObstacleStatus = "off" | "idle" | "loading" | "ready" | "partial" | "failed" | "tooBig";
 
@@ -46,6 +48,9 @@ export class Obstacles {
   private cache = new Map<string, { obstacles: Obstacle[]; osmNote: string; faaNote: string; status: ObstacleStatus }>();
   private currentKey = "";
   private timer: number | undefined;
+  private partialAt = 0;
+  /** Which sources failed in the last load: "OpenStreetMap" and/or "FAA". */
+  missing: string[] = [];
 
   constructor(private readonly onChange: () => void) {}
 
@@ -70,10 +75,11 @@ export class Obstacles {
       this.obstacles = []; this.status = "tooBig"; this.currentKey = ""; this.onChange(); return;
     }
     const key = [bb.west, bb.south, bb.east, bb.north].map((v) => v.toFixed(2)).join(",");
-    if (key === this.currentKey && (this.status === "ready" || this.status === "partial")) return;
+    if (key === this.currentKey && this.status === "ready") return;
+    if (key === this.currentKey && this.status === "partial" && Date.now() - this.partialAt < PARTIAL_RETRY_MS) return;
     this.currentKey = key;
     const hit = this.cache.get(key);
-    if (hit) { Object.assign(this, { obstacles: hit.obstacles, osmNote: hit.osmNote, faaNote: hit.faaNote, status: hit.status }); this.onChange(); return; }
+    if (hit) { Object.assign(this, { obstacles: hit.obstacles, osmNote: hit.osmNote, faaNote: hit.faaNote, status: hit.status, missing: [] }); this.onChange(); return; }
     this.status = "loading";
     this.onChange();
 
@@ -83,20 +89,26 @@ export class Obstacles {
     ]);
     if (key !== this.currentKey) return;
     const list: Obstacle[] = [];
+    const missing: string[] = [];
     let ok = 0;
     if (osm.status === "fulfilled") { list.push(...osm.value); this.osmNote = ""; ok++; }
-    else this.osmNote = (osm.reason as Error)?.message && /busy|OpenStreetMap/.test((osm.reason as Error).message) ? (osm.reason as Error).message : "OpenStreetMap obstacles couldn't be loaded (offline?).";
+    else missing.push("OpenStreetMap");
+    if (osm.status !== "fulfilled") this.osmNote = (osm.reason as Error)?.message && /busy|OpenStreetMap/.test((osm.reason as Error).message) ? (osm.reason as Error).message : "OpenStreetMap obstacles couldn't be loaded (offline?).";
     if (faa.status === "fulfilled" && !faa.value.error) {
       list.push(...faa.value.obstacles);
       ok++;
       const age = faa.value.ageDays;
       this.faaNote = faa.value.note ?? (age != null && age >= 1 ? `FAA obstacle file is ${Math.round(age)} day${Math.round(age) === 1 ? "" : "s"} old.` : "");
     } else {
+      missing.push("FAA");
       this.faaNote = faa.status === "fulfilled" ? (faa.value.error ?? "") : (faa.reason as Error).message;
     }
     this.obstacles = list;
+    this.missing = missing;
     this.status = ok === 2 ? "ready" : ok === 1 ? "partial" : "failed";
-    if (this.status !== "failed") this.cache.set(key, { obstacles: list, osmNote: this.osmNote, faaNote: this.faaNote, status: this.status });
+    // Only a full load is cached. A partial one is shown, warned about and tried again after a minute.
+    if (this.status === "ready") this.cache.set(key, { obstacles: list, osmNote: this.osmNote, faaNote: this.faaNote, status: this.status });
+    else if (this.status === "partial") this.partialAt = Date.now();
     else this.currentKey = ""; // try again on the next change
     this.onChange();
   }

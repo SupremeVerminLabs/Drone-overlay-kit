@@ -50,6 +50,20 @@ drone, and nothing it does can switch off a lock in the DroneSurvey app.
 - Import… reads Litchi CSV and DJI WPML KMZ with their heights, headings and gimbal values (KMZ used to come in as flat
   50 m points).
 
+### Safety fixes from the independent review
+
+- Litchi CSV and DJI WPML exports are blocked, like saving a flight file, while terrain follow is on and a ground height is missing. The only way on is the explicit "plan heights relative to launch instead" choice.
+- A mission with more than 2,000 spots can't be saved (the drone app refuses the whole file); the save review says so. A hover over 10 minutes is now a red problem.
+- Fields from a newer planner on shapes and path points are kept when a file is opened and saved again.
+- The save review closes if the plan changes while it's open, and the "saved" mark is for the plan the file was built from.
+- "Raise shape" gives a height above takeoff when heights are measured from takeoff (terrain follow off or ground missing).
+- An orbit's arc is still checked against the review boundary when terrain spots sit between its circle spots.
+- A partial obstacle load (one source failed) gets a caution naming the missing source and is tried again a minute after the next change.
+- Ground heights load for the whole orbit circle and the facade's flight line, not only their centre and wall; a plan too large for terrain data no longer freezes the app.
+- The test pattern keeps the drone you chose.
+- Obstacle override notes name the shape and the distance instead of spot numbers, which shift when terrain spots are added.
+- The WPML export notes that its ellipsoidHeight field repeats the height above takeoff.
+
 ## Verified here
 - 325 unit tests (core maths, files, UI helpers), typecheck, web and Electron builds.
 - Electron smoke run of the real app (Linux, offline): area grid and tree density, orbit, patrol, batch edit, playback,

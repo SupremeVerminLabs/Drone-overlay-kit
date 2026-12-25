@@ -1,3 +1,4 @@
+import { HeightsIncompleteError } from "../src/core/missionFile";
 import { describe, it, expect } from "vitest";
 import { exportLitchiCsv, importLitchiCsv, looksLikeLitchiCsv, parseCsv, LITCHI_HEADER, LITCHI_LABEL } from "../src/core/litchi";
 import type { Plan, RouteWaypoint, WaypointsItem } from "../src/core/types";
@@ -89,8 +90,8 @@ describe("Litchi CSV export", () => {
     expect(text).toMatch(/lost: 1 shape \(area grid\) was flattened/);
     expect(text).toMatch(/120 waypoints\. Litchi is often said to allow at most 99 per mission \(unconfirmed\)/);
     expect(text).toMatch(/Heading Mode to Custom/);
-    const noGround = exportLitchiCsv(plan(), [wp({ index: 0, lat: 40, lon: -105, groundM: null })]).report.map((n) => n.text).join("\n");
-    expect(noGround).toMatch(/ground heights weren't loaded/);
+    // Terrain follow on with a ground height missing: no file at all, the same block as saving a flight file.
+    expect(() => exportLitchiCsv(plan(), [wp({ index: 0, lat: 40, lon: -105, groundM: null })])).toThrow(HeightsIncompleteError);
   });
 
   it("an empty route gives just the header and says so", () => {

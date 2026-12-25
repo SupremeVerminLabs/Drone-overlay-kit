@@ -22,6 +22,8 @@ export interface ExportDeps {
   computed(): Computed;
   /** The existing Save mission / Export KML / Export KMZ paths, with their own checks. */
   saveNative(kind: NativeKind): Promise<void>;
+  /** The explicit "plan heights relative to launch instead" choice: terrain follow off, whole route recomputed. */
+  launchRelative(): void;
   toast(text: string): void;
 }
 
@@ -103,9 +105,32 @@ export function openExportDialog(deps: ExportDeps): void {
     }
     const c = deps.computed();
     if (c.route.length === 0) { window.alert("There's nothing to export yet: the route is empty. Add a shape first."); return; }
+    // Same block as saving a flight file: with terrain follow on and ground heights missing, no file is written.
+    if (c.heights.blocked) { showBlocked(deps, c, choice); return; }
     if (choice === "litchi") showLitchiPreview(deps, c);
     else await showWpmlPreview(deps, c);
   }
+}
+
+/** Export blocked: terrain follow is on but the heights can't all be set against the ground. */
+function showBlocked(deps: ExportDeps, c: Computed, choice: "litchi" | "wpml"): void {
+  const { body, foot } = dialogShell(choice === "litchi" ? "Export for Litchi" : "Export DJI WPML KMZ (interchange only)");
+  body.append(
+    h("p", { class: "interop-banner", text: "Can't export yet: terrain follow is on, but the heights can't all be set against the ground." }),
+    h("ul", {}, ...c.heights.blockLines.map((t) => h("li", { text: t }))),
+    h("p", { text: "Wait for the ground heights to load, or plan every height relative to the launch point instead. That turns terrain follow off and recomputes the whole route." }),
+  );
+  foot.append(
+    btn("Back", () => openExportDialog(deps)),
+    btn("Cancel", closeDialog),
+    btn("Plan heights relative to launch instead", () => {
+      deps.launchRelative();
+      const again = deps.computed();
+      if (again.heights.blocked) showBlocked(deps, again, choice);
+      else if (choice === "litchi") showLitchiPreview(deps, again);
+      else void showWpmlPreview(deps, again);
+    }, "danger"),
+  );
 }
 
 function reportList(notes: LossNote[], c: Computed): HTMLElement {

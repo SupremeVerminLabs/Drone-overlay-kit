@@ -4,6 +4,7 @@ import "./ui/styles.css";
 import type { LatLon, Warning } from "./core/types";
 import type { OpenedFile } from "../electron/bridge";
 import { defaultPlan } from "./core/missionFile";
+import { bearingDeg, destination } from "./core/geo";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
 import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
@@ -87,9 +88,13 @@ function planPoints(): LatLon[] {
   for (const it of store.plan.items) {
     if (it.type === "grid") pts.push(...it.polygon);
     else if (it.type === "waypoints") pts.push(...it.points);
-    else if (it.type === "orbit") pts.push(it.center);
+    else if (it.type === "orbit") pts.push(it.center, ...[0, 90, 180, 270].map((b) => destination(it.center, b, it.radiusM + 20)));
     else if (it.type === "patrol") pts.push(...it.path);
-    else pts.push(it.start, it.end);
+    else {
+      // The facade route runs beside the wall, distanceM away on the left (start → end).
+      const along = bearingDeg(it.start, it.end), d = it.distanceM + 20;
+      pts.push(it.start, it.end, destination(it.start, along - 90, d), destination(it.end, along - 90, d));
+    }
   }
   return pts;
 }
@@ -101,6 +106,10 @@ function runCompute(): void {
   const zones = airspace.enabled ? airspace.zones : [];
   if (obstacles.status === "tooBig") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) aren't checked: the plan covers too much ground to load them at once. Make the mission smaller or split it." });
   if (obstacles.status === "failed") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) couldn't be loaded, so only the ground is checked. Look over the area yourself." });
+  if (obstacles.status === "partial" && obstacles.missing.length) {
+    const what = obstacles.missing.includes("OpenStreetMap") ? "OpenStreetMap (power lines, towers and tall buildings)" : "the FAA obstacle file (towers and other tall structures)";
+    extra.push({ level: "caution", text: `Only some known obstacles are checked: ${what} couldn't be loaded. The planner tries again a minute after your next change. Look over the area yourself.` });
+  }
   computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
     { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts) });
   heightsCard.update(computed);
@@ -141,6 +150,8 @@ store.on((kind, source) => {
   switch (kind) {
     case "plan":
       if (source === "file") chooser.hide(); // a file was opened or imported over the chooser
+      // The review shows the file built from the plan as it was; any change makes it out of date, so close it.
+      if (saveReview.visible) { saveReview.close(); toast("The plan changed, so the save review was closed. Save again to review the new version."); }
       view.renderPlan(store.plan, store.hidden, store.selection.itemId);
       draw.sync();
       if (source === "drag") panel.refresh(); else panel.update();
@@ -188,7 +199,7 @@ summary.onObstacleOverride = (id, on) => {
     // Remember the conflict the override was set for, so a later change asks for another look.
     const notes = { ...(p.settings.obstacleOverrideNotes ?? {}) };
     const c = computed.conflicts.find((x) => x.obstacleId === id);
-    if (on && c) notes[id] = overrideNote(c); else delete notes[id];
+    if (on && c) notes[id] = overrideNote(c, computed.route, p); else delete notes[id];
     p.settings.obstacleOverrideNotes = notes;
   }, "panel");
   toast(on ? "Override set: this obstacle no longer counts as a problem. It's saved in the mission file." : "Override removed.");
@@ -408,6 +419,7 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
  */
 function openSaveReview(): void {
   runCompute();
+  const builtFrom = store.snapshot();
   const m = reviewModel(store.plan, computed, openedOriginal, baseName(store.plan), () => missionJson(store.plan, computed));
   saveReview.show(m, {
     onLaunchRelative: () => { planLaunchRelative(); openSaveReview(); },
@@ -415,7 +427,7 @@ function openSaveReview(): void {
       try {
         const saved = await writeMission(file, name);
         if (!saved) return;
-        store.markSaved(saved);
+        store.markSaved(saved, builtFrom);
         openedOriginal = { fileName: saved, json: JSON.parse(JSON.stringify(file)), route: computed.route };
         toast(`Saved ${saved}. Copy it to the phone and open it in the drone app.`);
       } catch (e) {
@@ -435,6 +447,7 @@ $("btn-export").addEventListener("click", () => openExportDialog({
   plan: () => store.plan,
   computed: () => { runCompute(); return computed; },
   saveNative: (kind) => save(kind),
+  launchRelative: planLaunchRelative,
   toast,
 }));
 window.planner?.onOpenFile((f) => void handleOpened(f));

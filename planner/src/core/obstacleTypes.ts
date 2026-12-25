@@ -43,6 +43,8 @@ export interface ObstacleConflict {
   droneAglM: number | null;
   /** Height above the ground the leg would need there to clear the top by the vertical clearance. */
   neededAglM: number | null;
+  /** Height above the takeoff point the leg would need there to clear the top by the vertical clearance. */
+  neededAboveTakeoffM: number;
   /** True when the user chose to override this obstacle. */
   overridden: boolean;
 }

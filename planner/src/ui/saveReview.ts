@@ -5,7 +5,8 @@
 import "./review.css";
 import type { Plan, RouteWaypoint } from "../core/types";
 import { compareMissionFiles, lostOnSave, type Difference } from "../core/interchange";
-import { HeightsIncompleteError, type MissionFileJson } from "../core/missionFile";
+import { HeightsIncompleteError, tooManySpotsText, type MissionFileJson } from "../core/missionFile";
+import { APP_MAX_WAYPOINTS } from "../core/types";
 import type { Computed } from "./compute";
 import { fmtHeight } from "./units";
 import { btn, h } from "./dom";
@@ -22,6 +23,8 @@ export interface ReviewLine { level: "info" | "caution" | "danger"; text: string
 export interface ReviewModel {
   /** True when no flight file may be written (terrain follow on, heights missing or loading). */
   blocked: boolean;
+  /** Set when the drone app would refuse the whole file (too many spots): nothing can be saved, not even launch-relative. */
+  refused?: string;
   /** What is missing, one line each, when blocked. */
   blockLines: string[];
   lines: ReviewLine[];
@@ -89,7 +92,8 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   lines.push({ level: "info", text: "Ground and obstacle checks use sampled map data. They are not a guarantee of clearance and not an airspace approval." });
 
   let file: MissionFileJson | null = null;
-  if (!blocked) {
+  const refused = r.length > APP_MAX_WAYPOINTS ? tooManySpotsText(r.length) : undefined;
+  if (!blocked && !refused) {
     try {
       file = build();
     } catch (e) {
@@ -109,7 +113,7 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   }
   const saveAsNew = !!opened && (differences.length > 0 || lost.length > 0);
   const defaultName = originalName ? (saveAsNew ? `${originalName} (edited)` : originalName) : baseName;
-  return { blocked, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file };
+  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file };
 }
 
 export interface ReviewHandlers {
@@ -146,7 +150,9 @@ export class SaveReview {
   show(m: ReviewModel, handlers: ReviewHandlers): void {
     const b = this.body;
     b.replaceChildren();
-    if (m.blocked) {
+    if (m.refused) {
+      b.append(h("div", { class: "review-block" }, h("b", {}, "Can't save this mission."), h("p", {}, m.refused)));
+    } else if (m.blocked) {
       b.append(h("div", { class: "review-block" },
         h("b", {}, "Can't save a flight file yet: terrain follow is on, but the heights can't all be set against the ground."),
         h("ul", {}, ...m.blockLines.map((t) => h("li", {}, t))),
@@ -166,7 +172,9 @@ export class SaveReview {
     }
     this.buttons.replaceChildren();
     const cancel = btn("Cancel", () => this.close(), "", "Close without saving (Esc)");
-    if (m.blocked) {
+    if (m.refused) {
+      this.buttons.append(cancel);
+    } else if (m.blocked) {
       this.buttons.append(
         btn("Plan heights relative to launch instead", () => handlers.onLaunchRelative(), "danger", "Turns terrain follow off and recomputes the whole route. Every height is then measured from the takeoff point; hills are not allowed for."),
         cancel,

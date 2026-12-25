@@ -44,9 +44,8 @@ export function testPatternItem(center: LatLon, offsetM: number = TEST_PATTERN.o
   };
 }
 
-/** Settings the pattern asks for: target height above the ground (terrain follow), slow, hover at the end, boundary. */
+/** Settings the pattern asks for: target height above the ground (terrain follow), slow, hover at the end, boundary. The drone stays as chosen. */
 export function applyTestPatternSettings(plan: Plan, center: LatLon, radiusM: number = TEST_PATTERN.radiusM): void {
-  plan.drone = "MAVIC_AIR_2";
   plan.settings.speedMps = TEST_PATTERN.speedMps;
   plan.settings.terrainFollow = true;
   plan.settings.finishAction = "hover";

@@ -4,7 +4,7 @@ import type {
   PlanExtras, ReviewBoundary, RouteWaypoint, WaypointsItem,
 } from "./types";
 import { parseBoundary } from "./boundary";
-import { APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
+import { APP_MAX_WAYPOINTS, APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
 import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
 import { cameraSpec } from "./camera";
@@ -139,6 +139,19 @@ export function assertHeightsComplete(plan: Plan, route: RouteWaypoint[], takeof
   if (takeoffGroundM == null || missing.length) throw new HeightsIncompleteError(takeoffGroundM == null, route.filter((w) => w.groundM == null).map((w) => w.index));
 }
 
+/** Why a mission with too many spots can't be saved: the drone app refuses the whole file. */
+export function tooManySpotsText(n: number): string {
+  return `This mission has ${n.toLocaleString("en-US")} spots, but the drone app opens at most ${APP_MAX_WAYPOINTS.toLocaleString("en-US")}, so it would refuse the whole file. `
+    + "Make the area smaller, fly higher, lower the overlap or tree density, or split it into several missions.";
+}
+
+/** For exporters with no takeoff ground: throws when terrain follow is on and any spot's ground height is missing. */
+export function assertRouteHeightsComplete(plan: Plan, route: RouteWaypoint[]): void {
+  if (!plan.settings.terrainFollow) return;
+  const missing = route.filter((w) => w.groundM == null || w.heightRef === "launch").map((w) => w.index);
+  if (missing.length) throw new HeightsIncompleteError(false, missing);
+}
+
 const r1m = (b: ReviewBoundary) => ({ center: { lat: r7(b.center.lat), lon: r7(b.center.lon) }, radiusM: r2(b.radiusM) });
 
 /**
@@ -151,6 +164,7 @@ export function buildMissionFile(
   plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
+  if (route.length > APP_MAX_WAYPOINTS) throw new Error(tooManySpotsText(route.length));
   const tg: number | null = takeoffGroundM;
   assertHeightsComplete(plan, route, tg);
   const s = plan.settings;
@@ -232,7 +246,7 @@ function parseActions(v: unknown): Action[] {
   return out;
 }
 
-function parseItem(v: unknown, i: number): PlanItem {
+function parseItemKnown(v: unknown, i: number): PlanItem {
   const bad = (what: string): never => {
     throw new Error(`Shape ${i + 1} in this file is damaged (${what}).`);
   };
@@ -261,7 +275,7 @@ function parseItem(v: unknown, i: number): PlanItem {
         if (Array.isArray(p.actions)) q.actions = parseActions(p.actions);
         if (typeof p.id === "string" && p.id) q.id = p.id.slice(0, 64);
         if (typeof p.speedMps === "number" && Number.isFinite(p.speedMps)) q.speedMps = Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, p.speedMps));
-        return q;
+        return keepUnknown(q, p, KNOWN_POINT_FIELDS);
       });
       const item: WaypointsItem = { ...base, type: t, points };
       return item;
@@ -314,7 +328,30 @@ function parseItem(v: unknown, i: number): PlanItem {
   }
 }
 
-/** Reads a .dsmission file's text. Throws an Error with a plain reason when the file can't be used. */
+/** Shape and path point fields this planner reads or writes. Anything else is kept on the object and written back. */
+const KNOWN_BASE_FIELDS = ["type", "id", "name", "aglM", "speedMps", "gimbalPitchDeg"];
+export const KNOWN_ITEM_FIELDS: Record<PlanItem["type"], string[]> = {
+  waypoints: [...KNOWN_BASE_FIELDS, "points"],
+  grid: [...KNOWN_BASE_FIELDS, "polygon", "frontOverlapPct", "sideOverlapPct", "angleDeg", "marginM", "crosshatch", "treeDensityPct", "photoWidthPx"],
+  orbit: [...KNOWN_BASE_FIELDS, "center", "radiusM", "points", "clockwise", "targetHeightM", "startAngleDeg", "autoGimbal"],
+  patrol: [...KNOWN_BASE_FIELDS, "path", "closed", "laps", "photoEveryM", "video"],
+  facade: [...KNOWN_BASE_FIELDS, "start", "end", "distanceM", "minAglM", "maxAglM", "frontOverlapPct", "sideOverlapPct"],
+};
+export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions"];
+
+/** Copies the fields of `src` this planner doesn't know onto `out` (a known field always wins), so a save keeps them. */
+function keepUnknown<T extends object>(out: T, src: unknown, known: string[]): T {
+  const extra = unknownOf(src, known);
+  if (!extra) return out;
+  for (const [k, v] of Object.entries(extra).slice(0, 50)) if (!(k in out)) (out as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+function parseItem(v: unknown, i: number): PlanItem {
+  const item = parseItemKnown(v, i);
+  return keepUnknown(item, v, KNOWN_ITEM_FIELDS[item.type]);
+}
+
 /** Mission settings with defaults for anything missing or unusable. */
 function parseSettings(v: unknown): MissionSettings {
   const ds = defaultSettings();
@@ -355,7 +392,10 @@ export const KNOWN_PLAN_FIELDS = ["items"];
 const unknownOf = (o: unknown, known: string[]): Record<string, unknown> | undefined => {
   if (!isObj(o)) return undefined;
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(o)) if (!known.includes(k) && v !== undefined) out[k] = JSON.parse(JSON.stringify(v ?? null));
+  for (const [k, v] of Object.entries(o)) {
+    if (known.includes(k) || v === undefined || k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = JSON.parse(JSON.stringify(v ?? null));
+  }
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -409,6 +449,7 @@ function clampGimbal(v: number): number {
   return Math.min(0, Math.max(-90, v));
 }
 
+/** Reads a .dsmission file's text. Throws an Error with a plain reason when the file can't be used. */
 export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoint[] } {
   let j: unknown;
   try {

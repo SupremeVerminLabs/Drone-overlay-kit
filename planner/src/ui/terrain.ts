@@ -58,6 +58,8 @@ export class Terrain {
 
   /** True when every point lies in a tile a finished load has tried, i.e. the data isn't waiting on a newer load. */
   isFresh(points: LatLon[]): boolean {
+    // Too large to load: nothing newer is coming, so the data isn't "out of date"; the heights report says unavailable.
+    if (this.status === "tooBig") return true;
     const z = this.cache.zoom;
     for (const p of points) {
       const t = lonLatToTile(p.lat, p.lon, z);
@@ -72,14 +74,17 @@ export class Terrain {
     const z = this.cache.zoom;
     const nw = lonLatToTile(bb.north, bb.west, z);
     const se = lonLatToTile(bb.south, bb.east, z);
-    for (let x = Math.floor(nw.x); x <= Math.floor(se.x); x++) for (let y = Math.floor(nw.y); y <= Math.floor(se.y); y++) this.tried.add(`${x},${y}`);
+    const x0 = Math.floor(nw.x), x1 = Math.floor(se.x), y0 = Math.floor(nw.y), y1 = Math.floor(se.y);
+    // Only boxes a load could fetch are marked (a huge box would freeze the app counting tiles).
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES_PER_PREFETCH) return;
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) this.tried.add(`${x},${y}`);
   }
 
   private async load(points: LatLon[]): Promise<void> {
     const gen = ++this.gen;
     const k = tileKey(points, this.cache.zoom);
     if (!k) { this.setStatus("idle", false); return; }
-    if (k.count > MAX_TILES_PER_PREFETCH) { this.lastKey = ""; this.markTried(points); this.setStatus("tooBig", false); return; }
+    if (k.count > MAX_TILES_PER_PREFETCH) { this.lastKey = ""; this.setStatus("tooBig", false); return; }
     if (k.key === this.lastKey && this.status === "ready") return;
     this.lastKey = k.key;
     this.setStatus("loading", false);

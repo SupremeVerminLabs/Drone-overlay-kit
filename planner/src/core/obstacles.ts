@@ -295,6 +295,7 @@ export function checkObstacles(
           fromIndex: a.index, toIndex: b.index, at: sample, distanceM: d, marginM: margin,
           droneAglM: gs != null ? drone - gs : null,
           neededAglM: gs != null ? top + clearance - gs : null,
+          neededAboveTakeoffM: top + clearance - (tg ?? 0),
         }, leg);
       }
     }
@@ -321,7 +322,7 @@ export function checkObstacles(
       best.set(p.ob.id, {
         conflict: {
           obstacleId: p.ob.id, fromIndex: -1, toIndex: -1, legs: [[-1, -1]], at: { ...takeoff }, distanceM: d, marginM: margin,
-          droneAglM: 0, neededAglM: top + clearance - base, overridden: overrides.has(p.ob.id),
+          droneAglM: 0, neededAglM: top + clearance - base, neededAboveTakeoffM: top + clearance - (tg ?? 0), overridden: overrides.has(p.ob.id),
         },
         legKeys: new Set(["-1:-1"]),
       });
@@ -372,6 +373,12 @@ export type ObstacleWarning = Warning & {
   neededAglM: number | null;
   /** Index into Plan.items of the shape the conflict is on (absent for the takeoff point). */
   itemIndex?: number;
+  /**
+   * What "Raise this shape" sets the shape's height to, and what that height is measured from: the ground with terrain
+   * follow applied, the takeoff point otherwise (terrain follow off, or ground heights missing). Absent when unknown.
+   */
+  raiseToM?: number;
+  raiseRef?: "ground" | "takeoff";
 };
 
 const SOURCE_LABEL: Record<ObstacleSource, string> = { osm: "OSM", faa: "FAA" };
@@ -410,11 +417,18 @@ export function obstacleWarnings(conflicts: ObstacleConflict[], obstacles: Obsta
   for (const c of conflicts) {
     const ob = byId.get(c.obstacleId);
     if (!ob) continue;
-    const base: Pick<ObstacleWarning, "obstacleId" | "neededAglM" | "waypoint" | "itemIndex"> = { obstacleId: ob.id, neededAglM: c.neededAglM };
+    const base: Pick<ObstacleWarning, "obstacleId" | "neededAglM" | "waypoint" | "itemIndex" | "raiseToM" | "raiseRef"> = { obstacleId: ob.id, neededAglM: c.neededAglM };
+    // Heights set against the ground only when this spot's height really is (terrain follow on and ground loaded).
+    let fromTakeoff = false;
     if (c.toIndex >= 0) {
       base.waypoint = c.toIndex;
       const w = route?.[c.toIndex];
-      if (w) base.itemIndex = w.item;
+      if (w) {
+        base.itemIndex = w.item;
+        fromTakeoff = w.heightRef === "launch";
+        const need = fromTakeoff ? c.neededAboveTakeoffM : c.neededAglM;
+        if (need != null) { base.raiseToM = need; base.raiseRef = fromTakeoff ? "takeoff" : "ground"; }
+      }
     }
     if (c.overridden) {
       overridden.push({ ...base, level: "info", text: `You chose to fly near ${withArticle(ob.name)} (override).` });
@@ -432,7 +446,12 @@ export function obstacleWarnings(conflicts: ObstacleConflict[], obstacles: Obsta
     if (c.droneAglM != null) where = ` at ${fmtHeight(c.droneAglM)} above the ground`;
     else where = c.marginM >= 0 ? `, only ${fmtHeight(c.marginM)} above its top` : `, ${fmtHeight(-c.marginM)} below its top`;
     let fix: string;
-    if (c.neededAglM != null) {
+    if (fromTakeoff) {
+      // Heights measured from the takeoff point: say the target that way, not as a height above the ground.
+      const need = Math.ceil(c.neededAboveTakeoffM);
+      fix = `Fly at least ${fmtHeight(need)} above the takeoff point there, move the path, or override if you've checked it.`;
+      if (c.neededAglM != null && Math.ceil(c.neededAglM) > LEGAL_MAX_AGL_M) fix = `Clearing it would take ${fmtHeight(Math.ceil(c.neededAglM))} above the ground, over the ${fmtHeight(LEGAL_MAX_AGL_M)} legal limit, so move the path, or override if you've checked it.`;
+    } else if (c.neededAglM != null) {
       const need = Math.ceil(c.neededAglM);
       fix = need > LEGAL_MAX_AGL_M
         ? `Clearing it would take ${fmtHeight(need)}, over the ${fmtHeight(LEGAL_MAX_AGL_M)} legal limit, so move the path, or override if you've checked it.`

@@ -101,18 +101,21 @@ export class Summary {
         row.addEventListener("click", (e) => e.stopPropagation());
         li.append(row);
       }
-      const ow = w as Warning & { obstacleId?: string; neededAglM?: number | null; itemIndex?: number };
+      const ow = w as Warning & { obstacleId?: string; raiseToM?: number; raiseRef?: "ground" | "takeoff"; itemIndex?: number };
       if (ow.obstacleId) {
         const row = h("div", { class: "warn-actions" });
         const stop = (fn: () => void) => () => { fn(); };
         if (w.level === "info") {
           row.append(btn("Undo override", stop(() => this.onObstacleOverride(ow.obstacleId!, false)), "small"));
         } else {
-          const need = ow.neededAglM;
+          const need = ow.raiseToM;
           if (need != null && ow.itemIndex !== undefined && need <= 120) {
-            const m = Math.ceil(need);
-            row.append(btn(`Raise shape to ${m} m (${Math.round(m * 3.28084)} ft)`, stop(() => this.onRaiseItem(ow.itemIndex!, m)), "small",
-              "Sets this shape's height above the ground so the whole shape clears the obstacle by the clearance you set."));
+            const m = Math.max(1, Math.ceil(need));
+            const ref = ow.raiseRef === "takeoff" ? " above takeoff" : "";
+            row.append(btn(`Raise shape to ${m} m (${Math.round(m * 3.28084)} ft)${ref}`, stop(() => this.onRaiseItem(ow.itemIndex!, m)), "small",
+              ow.raiseRef === "takeoff"
+                ? "Heights are measured from the takeoff point here (terrain follow off or ground heights missing). Sets this shape's height above takeoff so it clears the obstacle by the clearance you set."
+                : "Sets this shape's height above the ground so the whole shape clears the obstacle by the clearance you set."));
           }
           row.append(btn("Override", stop(() => this.onObstacleOverride(ow.obstacleId!, true)), "small danger",
             "Fly near this obstacle anyway. Only do this if you've checked it yourself (it may be gone, lower, or you'll fly it by hand)."));

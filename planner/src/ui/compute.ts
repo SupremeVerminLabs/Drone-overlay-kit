@@ -66,12 +66,27 @@ const MAX_LISTED = 5;
 
 const spotName = (i: number, n: number) => (i < 0 ? "takeoff" : i >= n ? "takeoff (return home)" : `spot ${i + 1}`);
 
-/** The short note an override remembers: which leg and how far above (+) or below (-) the obstacle's top, to 1 m. */
-export function overrideNote(c: Pick<ObstacleConflict, "fromIndex" | "toIndex" | "marginM">): string {
-  const from = c.fromIndex < 0 ? "takeoff" : String(c.fromIndex + 1);
-  const to = c.toIndex < 0 ? "takeoff" : String(c.toIndex + 1);
+/**
+ * The short note an override remembers: which shape (or the takeoff), how far from the obstacle and how far above (+)
+ * or below (-) its top, to 1 m. Not keyed by spot numbers, which shift when terrain or long-leg spots are added.
+ */
+export function overrideNote(c: Pick<ObstacleConflict, "toIndex" | "distanceM" | "marginM">, route: RouteWaypoint[], plan: Plan): string {
+  const w = c.toIndex >= 0 ? route[c.toIndex] : undefined;
+  const it = w ? plan.items[w.item] : undefined;
+  const where = c.toIndex < 0 ? "takeoff" : it ? it.name : "route";
+  const d = Math.round(c.distanceM) || 0;
   const m = Math.round(c.marginM) || 0;
-  return `leg ${from}-${to}, ${m > 0 ? "+" : ""}${m} m`;
+  return `${where}, ${d} m away, ${m > 0 ? "+" : ""}${m} m`;
+}
+
+/** True when two override notes describe the same conflict: same shape, distance and margin within 2 m. */
+export function sameOverrideNote(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  if (a === b) return true;
+  const re = /^(.*), (-?\d+) m away, \+?(-?\d+) m$/;
+  const x = re.exec(a), y = re.exec(b);
+  if (!x || !y || x[1] !== y[1]) return false;
+  return Math.abs(Number(x[2]) - Number(y[2])) <= 2 && Math.abs(Number(x[3]) - Number(y[3])) <= 2;
 }
 
 /** The state of the ground heights for this plan, and whether a terrain-follow file is blocked. */
@@ -165,7 +180,7 @@ export function computeMission(
 
   // The drone app skips a hover longer than 10 minutes (Mission.kt), so say so before the file goes over.
   const longHover = route.filter((w) => w.actions.some((a) => a.type === "hover" && a.seconds > APP_MAX_HOVER_S));
-  if (longHover.length) warnings.push({ level: "caution", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
+  if (longHover.length) warnings.push({ level: "danger", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
 
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
   let conflicts: ObstacleConflict[] = [];
@@ -182,8 +197,8 @@ export function computeMission(
     for (const c of conflicts) {
       if (!c.overridden) continue;
       const was = s.obstacleOverrideNotes?.[c.obstacleId];
-      const now = overrideNote(c);
-      if (was === now) continue;
+      const now = overrideNote(c, route, plan);
+      if (sameOverrideNote(was, now)) continue;
       overridesToReview.push(c.obstacleId);
       const raw0 = names.get(c.obstacleId) ?? "an obstacle";
       const name = raw0.charAt(0).toLowerCase() + raw0.slice(1);

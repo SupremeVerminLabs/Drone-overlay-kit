@@ -12,6 +12,7 @@ import { bearingDeg, deg, distanceM, normDeg } from "./geo";
 import { newItemId, numText, type ImportResult, type LossNote } from "./importCommon";
 import type { Action, PathPoint, Plan, RouteWaypoint, WaypointsItem } from "./types";
 import { APP_SPEED_CAP_MPS } from "./types";
+import { assertRouteHeightsComplete } from "./missionFile";
 
 /** Litchi allows at most this many actions per waypoint. */
 export const LITCHI_MAX_ACTIONS = 15;
@@ -87,6 +88,7 @@ const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}
 
 /** Writes the computed route as a Litchi CSV (CRLF line ends, no trailing newline) and lists what was lost. */
 export function exportLitchiCsv(plan: Plan, route: RouteWaypoint[]): LitchiExport {
+  assertRouteHeightsComplete(plan, route); // same block as saving a flight file
   const header = [...LITCHI_HEADER];
   const headings = rowHeadings(route);
   const rows: string[][] = [];
@@ -125,7 +127,6 @@ function litchiLossReport(plan: Plan, route: RouteWaypoint[], x: { tooManyAction
   r.push({ kind: "changed", text: "Heights are written above the takeoff point (altitudemode 0). Launch from the planned takeoff spot: launching anywhere else shifts every height by the difference in ground height." });
   const groundKnown = route.every((w) => w.groundM !== null && w.heightRef !== "launch");
   if (plan.settings.terrainFollow && groundKnown) r.push({ kind: "changed", text: "Terrain follow is baked in: each waypoint keeps the height the planner worked out from its ground data. Litchi won't follow the ground between waypoints, and its own \"above ground\" option should stay off." });
-  else if (plan.settings.terrainFollow) r.push({ kind: "lost", text: "Terrain follow is on but ground heights weren't loaded, so the heights are plain heights above takeoff with no allowance for hills. Load ground heights before exporting." });
   const terrainSpots = route.filter((w) => w.added === "terrain").length;
   if (terrainSpots) r.push({ kind: "changed", text: `${terrainSpots} plain spot${terrainSpots === 1 ? "" : "s"} the planner added inside legs to follow the ground ${terrainSpots === 1 ? "is" : "are"} written as ordinary waypoints.` });
   if (route.length > LITCHI_WAYPOINT_LIMIT_UNCONFIRMED) r.push({ kind: "check", text: `${route.length} waypoints. Litchi is often said to allow at most ${LITCHI_WAYPOINT_LIMIT_UNCONFIRMED} per mission (unconfirmed); if Mission Hub refuses the file, split the mission.` });

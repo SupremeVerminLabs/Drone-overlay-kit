@@ -208,7 +208,7 @@ describe("obstacle override review", () => {
     const conflict = c.conflicts.find((x) => x.obstacleId === line.id)!;
     expect(conflict).toBeDefined();
     p.settings.ignoredObstacles = [line.id];
-    p.settings.obstacleOverrideNotes = { [line.id]: overrideNote(conflict) };
+    p.settings.obstacleOverrideNotes = { [line.id]: overrideNote(conflict, c.route, p) };
     const ok = computeMission(p, flat, [], [], [line]);
     expect(ok.overridesToReview).toEqual([]);
     expect(ok.warnings.some((w) => /needs review/.test(w.text))).toBe(false);

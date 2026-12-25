@@ -371,9 +371,15 @@ export class Store {
     this.emit("tool", "other");
   }
 
-  markSaved(fileName: string | null): void {
-    this.dirty = false;
-    this.savedSnapshot = JSON.stringify(planFromJson(JSON.stringify(this.plan)));
+  /** The plan as the saved file holds it, for markSaved. Take it when the file is built, not when it's written. */
+  snapshot(): string {
+    return JSON.stringify(planFromJson(JSON.stringify(this.plan)));
+  }
+
+  /** `snapshot`: the plan the saved file was built from (default: the plan now). Later edits stay unsaved. */
+  markSaved(fileName: string | null, snapshot?: string): void {
+    this.savedSnapshot = snapshot ?? this.snapshot();
+    this.dirty = this.snapshot() !== this.savedSnapshot;
     if (fileName) this.fileName = fileName;
     this.emit("saved", "other");
   }

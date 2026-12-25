@@ -123,10 +123,16 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await js("document.getElementById('mode-patrol').click(); true");
     await wait(300);
     await click(cx - sx(150), cy + sy(150));
-    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) { await click(cx + sx(dx), cy + sy(dy)); await wait(250); }
-    // On a small screen a click can land on a handle or the hint bar; add more points until there are at least 3.
-    const patrolCount = async () => Number(((await js<string>("document.getElementById('hint')?.innerText ?? ''")).match(/(\d+) points?/) ?? [])[1] ?? 0);
-    for (const [dx, dy] of [[0, sy(60)], [-sx(60), 0], [sx(40), sy(30)]]) { if ((await patrolCount()) >= 3) break; await click(cx + dx, cy + dy); await wait(300); }
+    await wait(300);
+    // Keep the corners below the hint bar: on a small screen it wraps and covers the top of the map, and a click on
+    // its Finish (loop) button ended the patrol early on CI's Windows runner.
+    const hb = await js<number>("document.getElementById('hint')?.getBoundingClientRect().bottom ?? 0");
+    const top = Math.max(cy - sy(80), Math.round(hb) + 16), bottom = Math.min(cy + sy(90), Math.round(r.y + r.h) - 24);
+    result.patrolBand = { top, bottom, hintBottom: hb };
+    for (const [x, y] of [[cx - sx(100), top], [cx + sx(110), top], [cx + sx(130), bottom], [cx - sx(90), bottom]]) { await click(x, y); await wait(250); }
+    // On a small screen a click can still land on a handle; add more points until there are at least 3.
+    const patrolCount = async () => Number(((await js<string>("document.getElementById('hint')?.innerText ?? ''")).match(/(\d+) (?:points|so far)/) ?? [])[1] ?? 0);
+    for (const [x, y] of [[cx, bottom - 10], [cx - sx(60), Math.round((top + bottom) / 2)], [cx + sx(40), bottom - 20]]) { if ((await patrolCount()) >= 3) break; await click(x, y); await wait(300); }
     result.patrolHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
     await shot("05-patrol-drawing.png");
     await js("document.getElementById('hint-finish-loop')?.click(); true");

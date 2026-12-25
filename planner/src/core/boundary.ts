@@ -98,16 +98,22 @@ export function checkBoundary(route: RouteWaypoint[], takeoff: LatLon | null, pl
   if (takeoff) pts.unshift({ p: takeoff, index: -1, item: null });
   if (takeoff && route.length && plan.settings.finishAction === "returnHome") pts.push({ p: takeoff, index: route.length, item: null });
   if (pts.length === 1) legs.push(legResult([pts[0].p], boundary, pts[0].index, pts[0].index, "straight"));
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    legs.push(legResult(straight(a.p, b.p, step), boundary, a.index, b.index, "straight"));
-    if (a.item != null && a.item === b.item) {
-      const it = plan.items[a.item];
-      if (it && it.type === "orbit") {
-        const arc = orbitArc(a.p, b.p, it.center, it.radiusM, it.clockwise, step);
-        if (arc) legs.push(legResult(arc, boundary, a.index, b.index, "arc"));
-      }
+  const onCircle = (p: LatLon, c: LatLon, r: number) => Math.abs(distanceM(p, c) - r) <= 0.5;
+  // The last spot on its orbit's circle, so plain spots added inside a leg (terrain or long-leg spots, on the chord)
+  // don't hide the arc between the two circle spots either side of them.
+  let lastOn: { p: LatLon; index: number; item: number } | null = null;
+  for (let i = 0; i < pts.length; i++) {
+    const b = pts[i];
+    if (i > 0) legs.push(legResult(straight(pts[i - 1].p, b.p, step), boundary, pts[i - 1].index, b.index, "straight"));
+    const it = b.item != null ? plan.items[b.item] : undefined;
+    if (!it || it.type !== "orbit") { lastOn = null; continue; }
+    if (lastOn && lastOn.item !== b.item) lastOn = null;
+    if (!onCircle(b.p, it.center, it.radiusM)) continue; // an added spot on the chord: keep looking for the next circle spot
+    if (lastOn) {
+      const arc = orbitArc(lastOn.p, b.p, it.center, it.radiusM, it.clockwise, step);
+      if (arc) legs.push(legResult(arc, boundary, lastOn.index, b.index, "arc"));
     }
+    lastOn = { p: b.p, index: b.index, item: b.item as number };
   }
   let maxM = 0;
   let at: LatLon | null = null;
