@@ -163,7 +163,14 @@ private fun FlyScreenBody(app: AppState) {
     val flash = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    val toast: (String?) -> Unit = { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
+    // a message can come from any thread (a drone callback, or a coroutine resumed off the main thread); Toast needs the main one
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val toast: (String?) -> Unit = { e ->
+        if (e != null) {
+            val show = { Toast.makeText(ctx, e, Toast.LENGTH_LONG).show() }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) show() else mainHandler.post(show)
+        }
+    }
     // a capture that went through is logged (survey log), with a short line of where the camera pointed
     val logCapture: (com.dronesurvey.core.CaptureKind) -> Unit = { kind ->
         // null when survey saving is off
