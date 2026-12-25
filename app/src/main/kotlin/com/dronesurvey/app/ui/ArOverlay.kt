@@ -16,6 +16,9 @@ import com.dronesurvey.core.ArPins
 import com.dronesurvey.core.Airports
 import com.dronesurvey.core.ZoneArLine
 import com.dronesurvey.core.ZoneCategory
+import com.dronesurvey.core.SurveyHud
+import com.dronesurvey.core.VideoView
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,7 +43,13 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
               /** DJI fly-zone boundaries already projected onto the picture (core ZoneAr). */
               zoneLines: List<ZoneArLine> = emptyList(),
               onPinTap: ((com.dronesurvey.core.ArPin) -> Unit)? = null,
-              onZoneTap: ((Int, Int) -> Unit)? = null) {
+              onZoneTap: ((Int, Int) -> Unit)? = null,
+              /** Standard, Survey (adds the survey viewport) or Clean (nothing over the picture). */
+              view: VideoView = VideoView.STANDARD,
+              /** Where the survey compass tape may start, below the top bar and any warning line. */
+              hudTop: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(56f),
+              /** For the survey readout: the gimbal's reported tilt (null: not reported), height above ground if known. */
+              tiltDeg: Double? = null, tiltReported: Boolean = false, aglM: Double? = null) {
     val all: List<PlacedPin> = if (pose == null) emptyList()
         else (ArPins.place(pose, fov, pins, maxRangeM) + ArPins.place(pose, fov, extraPins, Double.MAX_VALUE)).sortedByDescending { it.screen.distanceM }
     // tap targets found while drawing (label boxes), newest last; a tap picks the topmost one it lands on
@@ -73,7 +82,9 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             drawLine(Color.White.copy(alpha = 0.5f), Offset(0f, hy), Offset(w, hy), 2f)
             if (!compact) small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.62f, small) }   // below the centre cross, clear of the buttons at the top
         }
-        // centre cross
+        // a clean view draws nothing over the picture (the demo's pretend sky and ground above is the picture itself)
+        if (view == VideoView.CLEAN) return@Canvas
+        if (view == VideoView.SURVEY && pose != null && !compact) drawSurveyViewport(pose, fov, hudTop.toPx(), density, label, small, box, edgeLine, tiltDeg, tiltReported, aglM)
         // centre cross with a gap in the middle (pack 01)
         val c = 10f * density; val g = 4f * density; val cs = 2f * density
         drawLine(Color.White, Offset(w / 2 - c - g, h / 2), Offset(w / 2 - g, h / 2), cs); drawLine(Color.White, Offset(w / 2 + g, h / 2), Offset(w / 2 + c + g, h / 2), cs)
@@ -164,3 +175,62 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
 private fun zoneColor(c: ZoneCategory): Color = ZoneColors.color(ZoneColors.hex(c))
 
 private fun Color.toArgbInt(): Int = toArgb()
+
+/**
+ * The survey viewport (like the Field Survey Camera app): a compass tape across the top with the camera's heading, the
+ * true horizon with a pitch ladder every 10 degrees, and a readout of tilt, heading and height above ground. Every mark is
+ * placed from the camera's heading, tilt and field of view, so it sits where that direction really is in the picture.
+ */
+private fun DrawScope.drawSurveyViewport(
+    pose: CameraPose, fov: Fov, topPx: Float, d: Float, label: Paint, small: Paint, box: Paint, edge: Paint,
+    tiltDeg: Double?, tiltReported: Boolean, aglM: Double?,
+) {
+    val w = size.width; val h = size.height
+    val nc = drawContext.canvas.nativeCanvas
+    val shadow = Color(0x99000000)
+    // ---- compass tape (drawn first so the ladder can keep clear of it) ----
+    val tapeW = minOf(w * 0.5f, 420f * d); val tapeH = 34f * d
+    val left = (w - tapeW) / 2; val top = topPx
+    nc.drawRoundRect(android.graphics.RectF(left, top, left + tapeW, top + tapeH), 6f * d, 6f * d, box)
+    nc.drawRoundRect(android.graphics.RectF(left, top, left + tapeW, top + tapeH), 6f * d, 6f * d, edge)
+    val tickP = Paint(small).apply { textAlign = Paint.Align.CENTER; color = android.graphics.Color.WHITE }
+    val cardinal = Paint(tickP).apply { color = 0xFFFFD54F.toInt() }
+    for (k in SurveyHud.tape(pose.yawDeg, 90.0)) {
+        val x = left + (k.xFrac * tapeW).toFloat()
+        val len = (if (k.label != null) 10f else if (k.major) 7f else 4f) * d
+        drawLine(Color.White, Offset(x, top + tapeH - len), Offset(x, top + tapeH), 1.5f * d)
+        k.label?.let { nc.drawText(it, x, top + 15f * d, if (it.first().isLetter()) cardinal else tickP) }
+    }
+    // centre marker, then one box under it: heading, tilt (marked when only the last commanded tilt is known), height
+    val cx = w / 2
+    drawPath(Path().apply { moveTo(cx, top + tapeH - 2f * d); lineTo(cx - 6f * d, top + tapeH + 6f * d); lineTo(cx + 6f * d, top + tapeH + 6f * d); close() }, Color(0xFFFFD54F))
+    val hdg = String.format(java.util.Locale.US, "%03.0f°", com.dronesurvey.core.Geo.norm360(pose.yawDeg))
+    val tilt = tiltDeg?.let { String.format(java.util.Locale.US, "%+.0f°", it) + if (tiltReported) "" else " (set)" } ?: "—"
+    val agl = aglM?.let { Units.ft(it) } ?: "—"
+    val big = Paint(label).apply { textAlign = Paint.Align.LEFT }
+    val rest = "   TILT $tilt   AGL $agl"
+    val bw = big.measureText(hdg) + small.measureText(rest) + 20f * d
+    val hb = android.graphics.RectF(cx - bw / 2, top + tapeH + 6f * d, cx + bw / 2, top + tapeH + 30f * d)
+    nc.drawRoundRect(hb, 5f * d, 5f * d, box); nc.drawRoundRect(hb, 5f * d, 5f * d, edge)
+    nc.drawText(hdg, hb.left + 10f * d, hb.bottom - 7f * d, big)
+    nc.drawText(rest, hb.left + 10f * d + big.measureText(hdg), hb.bottom - 7f * d, Paint(small).apply { color = android.graphics.Color.WHITE })
+    val clearBelow = hb.bottom + 8f * d
+    // ---- horizon and pitch ladder, kept below the tape and readout ----
+    val hy = (SurveyHud.horizonY(pose.pitchDeg, fov) * h).toFloat()
+    if (hy in clearBelow..h) {
+        val gap = 36f * d
+        drawLine(shadow, Offset(0f, hy), Offset(w / 2 - gap, hy), 5f * d); drawLine(shadow, Offset(w / 2 + gap, hy), Offset(w, hy), 5f * d)
+        drawLine(Color.White, Offset(0f, hy), Offset(w / 2 - gap, hy), 2f * d); drawLine(Color.White, Offset(w / 2 + gap, hy), Offset(w, hy), 2f * d)
+    }
+    val rung = Paint(small).apply { color = android.graphics.Color.WHITE; setShadowLayer(3f * d, 0f, 0f, android.graphics.Color.BLACK) }
+    for (r in SurveyHud.ladder(pose.pitchDeg, fov)) {
+        if (r.elevationDeg == 0) continue
+        val y = (r.yFrac * h).toFloat()
+        if (y < clearBelow) continue
+        val half = (if (r.elevationDeg % 30 == 0) 46f else 30f) * d
+        drawLine(shadow, Offset(w / 2 - half, y), Offset(w / 2 + half, y), 5f * d)
+        drawLine(Color.White, Offset(w / 2 - half, y), Offset(w / 2 + half, y), 2f * d)
+        val t = (if (r.elevationDeg > 0) "+" else "") + r.elevationDeg
+        nc.drawText(t, w / 2 + half + 6f * d, y + 4f * d, rung)
+    }
+}

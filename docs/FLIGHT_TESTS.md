@@ -34,6 +34,12 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 3. **Camera:** switch Photo/Video mode, take a photo (the screen flashes), start and stop a video. Check the files on the card.
 4. **Gimbal:** ▲ ▼ Level Down move the camera; the number under "Gimbal" follows. Also tilt with the remote's wheel and see if
    the number follows (if it doesn't, the drone isn't reporting the angle and the footprint/AR will lag behind the wheel).
+4a. **Tilt above level:** press Level, then ▲. On a Mavic Air 2 each press tilts 10° up to +24°, on a Mini 2 up to +20°;
+   the first press past level switches on DJI's upward tilt (no extra prompt). One more ▲ at the top says the limit. If it
+   says the gimbal can't tilt above level, note the drone and firmware. Check DJI Fly afterwards still tilts as usual.
+4b. **Video views:** Menu › Camera overlays › Video view. Survey: the heading box matches the top bar heading, the horizon
+   line sits on the real horizon when you tilt (± a few degrees), TILT follows the wheel. Clean: nothing over the picture
+   but the buttons and warnings. Put it back to Standard.
 5. **DJI simulator:** Menu › DJI simulator. Take off and land in the simulator; the motors must stay off. Restart the drone after.
 6. **Back button:** with the simulator flying, press back once: a message asks for a second press instead of closing the app.
 

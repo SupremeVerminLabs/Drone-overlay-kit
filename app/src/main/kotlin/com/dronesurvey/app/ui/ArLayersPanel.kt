@@ -1,6 +1,17 @@
 package com.dronesurvey.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import com.dronesurvey.core.VideoView
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,11 +36,31 @@ private fun bearingText(deg: Double) = String.format(Locale.US, "%03.0f° %s", d
 @Composable
 fun ArLayersPanel(
     modifier: Modifier, kmlOn: Boolean, airportsOn: Boolean, zonesOn: Boolean, dataset: AirportDataset?, nearbyCount: Int,
+    view: VideoView = VideoView.STANDARD, onView: (VideoView) -> Unit = {},
     onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
         Gap(6.dp)
+        // what is drawn over the video at all: as before, plus the survey viewport, or nothing
+        Caption("Video view")
+        Row(Modifier.fillMaxWidth().testTag("video-view"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (v in VideoView.entries) {
+                val on = v == view
+                val p = LocalPalette.current
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised)
+                    .border(1.5.dp, if (on) p.accent else p.border, RoundedCornerShape(8.dp)).clickable { onView(v) }.testTag("video-view-${v.name}"),
+                    contentAlignment = Alignment.Center) {
+                    Text((if (on) "✓ " else "") + v.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text(when (view) {
+            VideoView.STANDARD -> "Pins, airports, zone lines, centre cross and grid."
+            VideoView.SURVEY -> "Adds a compass tape, the horizon with a pitch ladder, and tilt and height above ground."
+            VideoView.CLEAN -> "Nothing over the picture. The flight buttons and warnings stay."
+        }, color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        Gap(8.dp)
         PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins; off hides every overlay below too",
             modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)
         Gap(6.dp)
