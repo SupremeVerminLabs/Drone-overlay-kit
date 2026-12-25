@@ -1,7 +1,20 @@
 // The only things the page can ask the Windows side to do. Kept small on purpose (contextIsolation, sandbox).
+import type { BBox } from "../src/core/geo";
+import type { Obstacle } from "../src/core/obstacleTypes";
+
 export type FileKind = "mission" | "kml" | "kmz";
 
 export interface OpenedFile { name: string; data: Uint8Array }
+
+/** FAA Digital Obstacle File points in a map area. ageDays: how old the saved national file is (null = none yet). */
+export interface FaaObstaclesResult {
+  obstacles: Obstacle[];
+  ageDays: number | null;
+  /** Plain-English reason nothing could be loaded (offline, area too big...). */
+  error?: string;
+  /** Set when a fresh download failed and an older saved copy was used instead. */
+  note?: string;
+}
 
 export interface PlannerBridge {
   version: string;
@@ -13,6 +26,9 @@ export interface PlannerBridge {
   onOpenFile(cb: (file: OpenedFile) => void): void;
   /** Opens an https link in the user's browser (allow-listed hosts only). */
   openExternal(url: string): Promise<void>;
+  /** FAA obstacles (towers, stacks, turbines...) in an area up to 2 degrees across. Downloads the national file on first
+   *  use and when it's over 7 days old; never rejects (problems come back in error). */
+  faaObstacles(bbox: BBox): Promise<FaaObstaclesResult>;
 }
 
 declare global {

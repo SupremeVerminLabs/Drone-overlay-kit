@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { FileKind, OpenedFile, PlannerBridge } from "./bridge";
+import type { BBox } from "../src/core/geo";
 
 const bridge: PlannerBridge = {
   version: (process.argv.find((a) => a.startsWith("--planner-version=")) ?? "").split("=")[1] ?? "0.0.0",
@@ -10,6 +11,7 @@ const bridge: PlannerBridge = {
     ipcRenderer.send("planner:ready");
   },
   openExternal: (url: string) => ipcRenderer.invoke("planner:external", url),
+  faaObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:dof", bbox),
 };
 
 contextBridge.exposeInMainWorld("planner", bridge);

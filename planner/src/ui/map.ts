@@ -53,7 +53,7 @@ export class MapView {
       style: style(),
       center: ll(start),
       zoom,
-      maxZoom: 20,
+      maxZoom: 21,
       attributionControl: { compact: false },
       doubleClickZoom: true,
     });

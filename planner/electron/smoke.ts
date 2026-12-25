@@ -1,5 +1,6 @@
 // Smoke test of the built app, run only when PLANNER_SMOKE is set (CI and local checks). It drives the real window:
-// draws an area with real mouse clicks, moves the tree density slider, and writes screenshots plus a JSON result.
+// draws an area with real mouse clicks, moves the tree density slider, asks for FAA obstacles, counts map tile loads per
+// host, and writes screenshots plus a JSON result. Being offline is fine; NAIP failing while other hosts work is not.
 import { app, BrowserWindow } from "electron";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -16,6 +17,26 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (e.level === "error" && !/Failed to fetch|NetworkError|ERR_|AJAXError|net::|tile|Load failed/i.test(e.message)) errors.push(line);
   });
   win.webContents.on("render-process-gone", (_e, d) => errors.push(`renderer gone: ${d.reason}`));
+  // Web requests per host: ok = 2xx/304 answers, failed = other answers or network errors (with why). NAIP counted on
+  // its own. "proxy" counts requests a local network proxy refused (dev containers); those say nothing about the host.
+  const hosts: Record<string, { ok: number; failed: number; proxy: number; why: Record<string, number> }> = {};
+  const count = (url: string, ok: boolean, why = "") => {
+    let host: string;
+    try { host = new URL(url).hostname; } catch { return; }
+    if (!host) return;
+    const key = host === "imagery.nationalmap.gov" && url.includes("/exportImage") ? "naip" : host;
+    const c = (hosts[key] ??= { ok: 0, failed: 0, proxy: 0, why: {} });
+    if (ok) { c.ok++; return; }
+    c.failed++;
+    if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY/.test(why)) c.proxy++;
+    if (why) c.why[why] = (c.why[why] ?? 0) + 1;
+  };
+  const wr = win.webContents.session.webRequest;
+  wr.onCompleted({ urls: ["https://*/*"] }, (d) => {
+    const ok = (d.statusCode >= 200 && d.statusCode < 300) || d.statusCode === 304;
+    count(d.url, ok, ok ? "" : `HTTP ${d.statusCode}`);
+  });
+  wr.onErrorOccurred({ urls: ["https://*/*"] }, (d) => { if (d.error !== "net::ERR_ABORTED") count(d.url, false, d.error); });
   const js = <T>(code: string) => win.webContents.executeJavaScript(code) as Promise<T>;
   const shot = async (name: string) => fs.writeFile(path.join(outDir, name), (await win.webContents.capturePage()).toPNG());
   const click = async (x: number, y: number, count = 1) => {
@@ -31,6 +52,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await shot("01-start.png");
     result.title = await js<string>("document.title");
     result.mapCanvas = await js<boolean>("!!document.querySelector('#map canvas')");
+    // the default basemap is NAIP; pick it explicitly in case an earlier run saved another choice
+    result.basemapOptions = await js<string[]>("[...document.querySelectorAll('#sel-basemap option')].map(o => o.value)");
+    await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'naip'; s.dispatchEvent(new Event('change')); return true; })()");
     await js("window.confirm = (m) => { console.log('confirm: ' + m); return true; }; window.alert = (m) => console.log('alert: ' + m); localStorage.clear(); document.getElementById('btn-new')?.click(); true");
     await wait(500);
     const r = await js<{ x: number; y: number; w: number; h: number }>(
@@ -60,11 +84,35 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.summaryDense = await summaryText();
     await shot("03-dense-trees.png");
     result.warnings = await js<string>("document.getElementById('warnings').innerText");
+    // FAA obstacles around Georgetown CA, through the Windows side. Offline is fine; it must answer cleanly.
+    const t0 = Date.now();
+    const faa = await js<{ count: number; ageDays: number | null; error?: string; note?: string; sample?: unknown; threw?: string }>(`(async () => {
+      if (!window.planner?.faaObstacles) return { count: -1, ageDays: null, threw: "bridge missing" };
+      const timeout = new Promise((r) => setTimeout(() => r({ obstacles: [], ageDays: null, error: "smoke: no answer in 120 s" }), 120000));
+      try {
+        const r = await Promise.race([window.planner.faaObstacles({ west: -120.88, south: 38.88, east: -120.80, north: 38.94 }), timeout]);
+        return { count: r.obstacles.length, ageDays: r.ageDays, error: r.error, note: r.note, sample: r.obstacles.slice(0, 2) };
+      } catch (e) { return { count: -1, ageDays: null, threw: String(e) }; }
+    })()`);
+    result.faaObstacles = { ...faa, ms: Date.now() - t0 };
+    if (faa.threw) errors.push(`faaObstacles threw: ${faa.threw}`);
+    else if (typeof faa.error !== "undefined" && typeof faa.error !== "string") errors.push("faaObstacles error isn't text");
+    const bad = await js<{ count: number; error?: string }>("window.planner.faaObstacles({ west: -125, south: 30, east: -110, north: 45 }).then(r => ({ count: r.obstacles.length, error: r.error }))");
+    result.faaTooBig = bad;
+    if (bad.count !== 0 || !bad.error) errors.push("faaObstacles accepted an area over 2 degrees");
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
+  result.tileHosts = hosts;
+  const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
+  const othersOk = Object.entries(hosts).some(([k, c]) => k !== "naip" && c.ok > 0);
+  const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;
+  result.naipProxyBlocked = naipProxyBlocked;
+  if (naip.ok === 0 && othersOk && !naipProxyBlocked) {
+    errors.push(`NAIP imagery never loaded (${naip.failed} failed: ${JSON.stringify(naip.why)}) while other hosts did`);
+  }
   result.errors = errors;
   result.logs = logs.slice(-80);
   await fs.writeFile(path.join(outDir, "smoke.json"), JSON.stringify(result, null, 2));

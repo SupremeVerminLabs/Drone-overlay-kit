@@ -1,14 +1,33 @@
-// The map's style: the four raster basemaps (no keys needed) and the empty layers the planner draws into.
+// The map's style: the raster basemaps (no keys needed) and the empty layers the planner draws into.
 // Kept apart from map.ts (no MapLibre runtime import) so the style can be validated in tests.
 import type { StyleSpecification } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import type { LatLon } from "../core/types";
 
-export interface Basemap { id: string; label: string; tiles: string; maxzoom: number; attribution: string }
+export interface Basemap {
+  id: string;
+  label: string;
+  tiles: string;
+  /** Deepest zoom the source serves; MapLibre stretches (overzooms) its tiles beyond this. */
+  maxzoom: number;
+  attribution: string;
+}
 
+/** Shown in the picker in this order. The first one is the default. */
 export const BASEMAPS: Basemap[] = [
   {
-    id: "usgsImagery", label: "USGS Imagery", maxzoom: 16, attribution: "USGS The National Map",
+    // USDA/USGS NAIP orthoimagery (public domain, about 0.3-1 m per pixel, US only), drawn on the fly by an ArcGIS
+    // ImageServer. Each 256-px tile asks for a 512x512 picture, so it stays sharp on high-DPI screens and at deep zoom.
+    id: "naip", label: "Aerial, sharpest (USGS NAIP, US only)", maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery",
+    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image",
+  },
+  {
+    id: "esri", label: "Aerial, worldwide (Esri World Imagery)", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  },
+  {
+    // Cached tiles stop at zoom 16; deeper than that they're stretched.
+    id: "usgsImagery", label: "USGS Imagery (fast, lower detail)", maxzoom: 16, attribution: "USGS The National Map",
     tiles: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
   },
   {
@@ -19,11 +38,9 @@ export const BASEMAPS: Basemap[] = [
     id: "osm", label: "OpenStreetMap", maxzoom: 19, attribution: "© OpenStreetMap contributors",
     tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   },
-  {
-    id: "esri", label: "Esri World Imagery", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
-    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  },
 ];
+
+export const DEFAULT_BASEMAP = BASEMAPS[0].id;
 
 export const GEORGETOWN: LatLon = { lat: 38.906, lon: -120.838 };
 
@@ -34,7 +51,7 @@ export function style(): StyleSpecification {
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
-    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === "usgsImagery" ? "visible" : "none" } });
+    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
   for (const id of ["airspace", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
 

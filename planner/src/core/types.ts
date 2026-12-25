@@ -82,6 +82,11 @@ export interface MissionSettings {
   terrainFollow: boolean;
   elevationSource: string;
   finishAction: "hover" | "returnHome";
+  /** Obstacle ids the user chose to fly near anyway (planner only; the drone app ignores it). */
+  ignoredObstacles?: string[];
+  /** Obstacle check distances, metres. */
+  obstacleBufferM?: number;
+  obstacleClearanceM?: number;
   /** Longest straight leg; longer ones get plain spots in between. The drone app refuses legs over 100 m. */
   maxLegM: number;
 }
