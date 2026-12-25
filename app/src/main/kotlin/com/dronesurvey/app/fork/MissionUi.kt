@@ -25,7 +25,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
 import com.dronesurvey.app.ui.CenterPanel
+import com.dronesurvey.app.ui.HoldBar
+import com.dronesurvey.core.FirstSpotGuide
+import com.dronesurvey.core.HoldGate
+import com.dronesurvey.core.TakeoffCheck
+import com.dronesurvey.core.TakeoffChoice
+import com.dronesurvey.core.TakeoffShift
+import com.dronesurvey.core.TakeoffState
+import kotlin.math.abs
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.core.DroneModel
@@ -76,6 +85,11 @@ fun MissionPanel(
     modifier: Modifier, open: OpenMission?, message: String?, home: LatLon?, connected: DroneModel?, running: Boolean, session: ScanSession?,
     demo: Boolean, onPick: () -> Unit, onSample: () -> Unit, onStart: () -> Unit, onLead: () -> Unit, onSticks: () -> Unit, onCloseMission: () -> Unit,
     onClose: () -> Unit,
+    /** The takeoff shift decision (core/TakeoffShift.kt). */
+    shift: TakeoffShift? = null, takeoff: TakeoffState = TakeoffState(), firstSpot: FirstSpotGuide? = null,
+    onFlyToFirst: () -> Unit = {}, onOverride: () -> Unit = {},
+    /** Opens the field mission builder. */
+    onNew: () -> Unit = {},
 ) {
     val pal = LocalPalette.current
     val m = open?.mission
@@ -84,6 +98,7 @@ fun MissionPanel(
             if (m == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MBtn("Open a mission file", Modifier.weight(1f).testTag("mission-pick"), accent = true, onClick = onPick)
+                    MBtn("Make a new mission", Modifier.weight(1f).testTag("mission-new"), onClick = onNew)
                     if (demo) MBtn("Try the sample (demo)", Modifier.weight(1f).testTag("mission-sample"), onClick = onSample)
                 }
             } else if (running) {
@@ -100,7 +115,7 @@ fun MissionPanel(
         }) {
         if (message != null) { Text(message, color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
         if (m == null) {
-            Text("Open a mission saved by the DroneSurvey planner on Windows (.dsmission).", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("Open a mission saved by the DroneSurvey planner on Windows (.dsmission), or make one here in the field.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
             Text("• Opening a mission flies nothing. You see its route and every warning first.\n" +
                 "• Its waypoints become a guided route: fly to each by hand with Lead me, or, in demo mode, one reviewed automated leg at a time " +
@@ -132,6 +147,14 @@ fun MissionPanel(
             }
         }
         Gap(10.dp)
+        if (shift != null && (shift.needsDecision || takeoff.choice == TakeoffChoice.FLY_TO_FIRST)) {
+            TakeoffDecision(shift, takeoff, firstSpot, onFlyToFirst, onOverride)
+            Gap(10.dp)
+        } else if (shift == null) {
+            Text("The takeoff can't be checked until the drone reports its home point or, on the ground, its position. Automated legs wait for it.",
+                color = pal.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-unknown"))
+            Gap(10.dp)
+        }
         if (running && session != null) {
             val next = session.targetSpot
             Text("${session.doneCount} of ${session.total} waypoints done", color = pal.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -149,4 +172,62 @@ fun MissionPanel(
                 color = if (session != null) pal.caution else pal.secondary, fontSize = 12.sp, fontWeight = if (session != null) FontWeight.Bold else FontWeight.Normal)
         }
     }
+}
+
+/**
+ * The takeoff shift decision (core/TakeoffShift.kt): the drone isn't where the mission expects to take off. Option A keeps
+ * automated legs off until the drone has been flown by hand to the first spot; option B, a hold, uses the heights as planned
+ * and overrides only this check.
+ */
+@Composable
+private fun TakeoffDecision(shift: TakeoffShift, st: TakeoffState, first: FirstSpotGuide?, onFlyToFirst: () -> Unit, onOverride: () -> Unit) {
+    val pal = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, if (st.confirmed || st.choice == TakeoffChoice.OVERRIDE) pal.border else pal.caution, RoundedCornerShape(8.dp))
+        .padding(10.dp).testTag("takeoff-decision")) {
+        Text("TAKEOFF CHECK", color = pal.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Gap(4.dp)
+        Text(TakeoffCheck.message(shift), color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-message"))
+        Gap(8.dp)
+        when {
+            st.choice == TakeoffChoice.OVERRIDE -> {
+                Text("Overridden: heights used as planned. ${TakeoffCheck.overrideWarning(shift)}", color = pal.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("takeoff-overridden"))
+                Gap(4.dp)
+                Text(TakeoffCheck.OVERRIDE_SCOPE, color = pal.secondary, fontSize = 12.sp)
+            }
+            st.choice == TakeoffChoice.FLY_TO_FIRST && st.confirmed -> {
+                Text("The drone reached the first spot by hand. Heights moved ${if (st.offsetM >= 0) "up" else "down"} ${Units.ft(abs(st.offsetM))} to match the ground; later legs are measured from here.",
+                    color = pal.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-confirmed"))
+            }
+            st.choice == TakeoffChoice.FLY_TO_FIRST -> {
+                Text("Fly by hand to the first spot. Automated legs stay off until the drone is within ${Units.ft(TakeoffCheck.SPOT_HORIZONTAL_M)} across and ${Units.ft(TakeoffCheck.SPOT_VERTICAL_M)} up or down of it, for 2 seconds.",
+                    color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Gap(6.dp)
+                val line = if (first == null) "Waiting for the drone's position and height…" else {
+                    val h = first.heightErrorM
+                    val up = when { abs(h) <= TakeoffCheck.SPOT_VERTICAL_M -> "height OK"; h < 0 -> "climb ${Units.ft(-h)}"; else -> "descend ${Units.ft(h)}" }
+                    "Spot 1: ${Units.ft(first.horizontalM)} (${String.format(Locale.US, "%.0f", first.horizontalM)} m) away · $up · target ${Units.ft(first.targetHeightM)} above takeoff" +
+                        if (first.within) " · holding…" else ""
+                }
+                Text(line, color = if (first?.within == true) pal.accent else ScanColors.target, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-readout"))
+                Gap(8.dp)
+                OverrideHold(shift, onOverride)
+            }
+            else -> {
+                MBtn("Fly to the first spot by hand first", Modifier.fillMaxWidth().testTag("takeoff-fly-first"), accent = true, onClick = onFlyToFirst)
+                Gap(8.dp)
+                OverrideHold(shift, onOverride)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverrideHold(shift: TakeoffShift, onOverride: () -> Unit) {
+    val pal = LocalPalette.current
+    val gate = remember { HoldGate(1500L) }
+    HoldBar("Hold: override, use heights as planned", gate, shift.ref, Modifier.fillMaxWidth().testTag("takeoff-override")) { onOverride(); gate.result(null) }
+    Gap(4.dp)
+    Text("⚠ ${TakeoffCheck.overrideWarning(shift)} It's written in the run log.", color = pal.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text(TakeoffCheck.OVERRIDE_SCOPE, color = pal.secondary, fontSize = 11.sp)
 }

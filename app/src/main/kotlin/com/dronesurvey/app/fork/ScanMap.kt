@@ -19,6 +19,8 @@ data class ScanMapData(
     val takeoff: LatLon? = null,
     val route: List<LatLon> = emptyList(),
     val shapes: List<com.dronesurvey.core.MissionShape> = emptyList(),
+    /** The field mission builder's tapped points, each with its label ("1", "2", "P" for an orbit's pin). */
+    val labels: List<Pair<LatLon, String>> = emptyList(),
 ) {
     companion object {
         fun of(session: ScanSession, drone: LatLon?) = ScanMapData(session.plan.area, true, session.plan.spots, session.done.keys, session.targetSpot, drone)
@@ -46,6 +48,7 @@ fun scanGeoJson(d: ScanMapData): String {
     if (path.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(path.map { coord(it) })), "route")
     d.takeoff?.let { f += pt(it, "takeoff") }
     if (!d.closed) d.area.forEachIndexed { i, c -> f += numbered(c, "corner", i + 1) }
+    for ((c, label) in d.labels) f += pt(c, "corner").also { it.getJSONObject("properties").put("n", label) }
     for (s in d.spots) if (s.index != d.target?.index) f += pt(s.position, if (s.index in d.done) "done" else "todo")
     val tg = d.target
     if (tg != null) {

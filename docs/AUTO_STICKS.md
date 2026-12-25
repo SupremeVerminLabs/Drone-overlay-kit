@@ -105,6 +105,11 @@ shadow only on a real drone in this build.
   braking room must stay inside it, and the drone must start inside it. A leg longer than 328 ft is refused.
 - The next leg never starts by itself: a photo waypoint completes when its photo is saved; one without a photo completes once
   the drone has held it for its hover time. Then arm and review again.
+- **Takeoff check** (FEATURE_FORK.md, "Takeoff check"): when the drone isn't where the mission expects to take off, legs are
+  refused until the pilot either flies to the first spot by hand (the drone's read-backs within 16 ft across and 10 ft up or
+  down, held 2 s) or holds the override. The check reaches the supervisor as `StickInput.routeBlock`, which can only add a
+  refusal, at review and again at the end of the warning; the override lifts that one refusal and nothing else. Missions made
+  in the field (New mission) go through exactly the same review.
 
 ## Demo mode test (no drone)
 

@@ -127,6 +127,8 @@ class AutoSticksController(
     private val scanSession: () -> ScanSession?,
     /** A line about spot n's arrival (a planner mission's actions), or null. */
     private val spotNote: (Int) -> String? = { null },
+    /** Why the route refuses automated legs now (a mission's takeoff check), or null. Only ever adds a refusal. */
+    private val legGate: () -> String? = { null },
 ) {
     private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
     private var real = false
@@ -286,6 +288,7 @@ class AutoSticksController(
             failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, offVerifiedAgeMs = offVerifiedAt?.let { n - it },
             planRevision = s?.let { revision(it) }, spot = spot, envelope = s?.let { envelope(it) },
             spotsDone = s?.done?.keys ?: emptySet(),
+            routeBlock = if (s != null) legGate() else null,
         )
     }
 
@@ -447,7 +450,7 @@ class AutoSticksController(
         val h = t.heightM ?: return null
         val spec = running ?: LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, h, revision(s))
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
-            LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
+            listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
     }
 
     private fun shadowStep(spec: LegSpec, t: Telemetry, n: Long): LegStep {
@@ -482,6 +485,14 @@ class AutoSticksController(
     fun stop() { guard.stop(now()); link?.armed(false); releaseNow(); step0() }
     fun clearLock(): String? = guard.clearLock(now(), input(now())).also { message = it; step0() }
     fun refreshFailSafe() = link?.refreshFailSafe()
+
+    /** Adds one line to the run log (a mission's takeoff decision, for example). */
+    fun record(line: String) {
+        trace.addLast("${clock.format(Date())}  $line")
+        while (trace.size > TRACE_LINES) trace.removeFirst()
+        Log.i(TAG, line)
+        step0()
+    }
     fun setFailSafe(value: FailSafe, done: Done) {
         val l = link ?: run { done("No drone connected."); return }
         failSafeAsked = value

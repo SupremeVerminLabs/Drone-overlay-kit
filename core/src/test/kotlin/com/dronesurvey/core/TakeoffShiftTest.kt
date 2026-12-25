@@ -96,6 +96,9 @@ class TakeoffShiftTest {
         assertEquals(0.0, TakeoffCheck.offsetM(st, s), 0.0)
         assertTrue(TakeoffCheck.overrideWarning(s).contains("33 ft (10 m)"))
         assertTrue(TakeoffCheck.logLine(st, s).contains("overridden"))
+        for (lock in listOf("only the takeoff check", "off by default", "arming hold", "5-second warning", "stick-touch stop", "weak-link lockout",
+            "Land first", "16 ft floor", "400 ft ceiling", "7 mph", "1 m/s", "30°/s", "328 ft (100 m)", "never sent, on a real drone"))
+            assertTrue(lock, TakeoffCheck.OVERRIDE_SCOPE.contains(lock))
     }
 
     @Test fun overrideNeverLiftsALegLock() {

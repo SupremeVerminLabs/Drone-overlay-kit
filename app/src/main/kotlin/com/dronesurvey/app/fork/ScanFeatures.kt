@@ -211,6 +211,14 @@ class ScanFeatures(
         return s.id
     }
 
+    /**
+     * Moves every spot of the running route [id] up (or down) by [byM]: a mission's heights after the pilot's takeoff decision
+     * (core/TakeoffShift.kt). Any reviewed leg is cancelled by the change, as with any plan change.
+     */
+    fun shiftRoute(id: String, byM: Double) = edit { s ->
+        if (s.id != id || byM == 0.0) s else s.copy(plan = s.plan.copy(spots = s.plan.spots.map { it.copy(heightM = it.heightM + byM) }))
+    }
+
     /** Marks one spot done without a photo (a mission waypoint that asks for none, once the drone has been there). */
     fun markDone(index: Int) = edit { it.markDone(index, System.currentTimeMillis()) }
 

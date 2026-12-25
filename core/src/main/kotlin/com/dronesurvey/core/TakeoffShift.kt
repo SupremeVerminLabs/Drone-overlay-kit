@@ -109,6 +109,12 @@ object TakeoffCheck {
         if (s.groundDiffM == null) "Heights may be off by an unknown amount: the ground height difference isn't known."
         else "Heights may be off by ${Units.ft(abs(s.groundDiffM))} (${String.format(java.util.Locale.US, "%.0f", abs(s.groundDiffM))} m)."
 
+    /** Said beside the override: what it does not change. */
+    val OVERRIDE_SCOPE: String = "This overrides only the takeoff check. Every automated-sticks lock stays exactly as it is: off by default, " +
+        "the arming hold, the 5-second warning, the stick-touch stop, the weak-link lockout, Land first, the 16 ft floor and 400 ft ceiling, " +
+        "${Units.mph(StickCommand.MAX_HORIZONTAL_MS)} (3 m/s) across, 1 m/s up and down, ${StickCommand.MAX_YAW_DEG_S.toInt()}°/s turns, " +
+        "${Units.ft(LegSupervisor.MAX_LEG_M)} (100 m) per leg, and legs only shown, never sent, on a real drone in this build."
+
     /** The pilot's choice, recorded against the point it was made for. */
     fun decide(choice: TakeoffChoice, s: TakeoffShift): TakeoffState =
         TakeoffState(choice, s.at, confirmed = false, offsetM = if (choice == TakeoffChoice.FLY_TO_FIRST) s.offsetM else 0.0)

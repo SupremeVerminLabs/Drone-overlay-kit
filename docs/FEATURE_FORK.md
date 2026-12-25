@@ -75,11 +75,13 @@ on the bench with a real Mini 2 and Air 2. **Art** means it waits for Astra's fr
 | 24 | **Automated sticks** (Astra pack 05): 15-state supervisor, 5-second warning with a stick preview, the drone's read-backs as proof, any weak moment locks, lost link or weak 5 s means land first, lockouts survive restarts; axis checks in demo and DJI's simulator; shows and sets the drone's signal-loss setting | SDK write (virtual sticks, fail-safe setting); demo and DJI simulator first | Built (pre-alpha, never flown) |
 | 25 | **One leg to a scan spot** with automated sticks: review against the scan boundary, turn, fly, brake, wait for the photo | Builds on 24 | Demo only; shadow on a real drone |
 | 26 | **Planner missions**: open a `.dsmission` file from the Windows planner, review it, fly its waypoints as a guided route (by hand, or one reviewed automated leg each) | Builds on the guided scan and 25 | Built (pre-alpha, never flown) |
+| 27 | **Field missions**: make a mission on the phone in the planner's four modes (scan an area, orbit a pin, patrol an area, waypoint mission), save it as a `.dsmission` and review it like a planner file | Builds on 26 | Built (pre-alpha, never flown) |
+| 28 | **Takeoff shift decision**: when the drone isn't where a mission expects to take off, fly to the first spot by hand first or override (a hold, logged) | Builds on 26; adds a refusal, never lifts a lock | Built (pre-alpha, never flown) |
 
 ### Left out on purpose
 
-Waypoint missions (DJI's SDK doesn't support them on Mini 2 or Air 2), orbits, follow-me, terrain-follow, automatic
-take-off or landing, unlocking fly zones, and anything that changes a radio's settings.
+DJI's own waypoint missions (DJI's SDK doesn't support them on Mini 2 or Air 2: the app's missions are flown one reviewed leg
+at a time instead), follow-me, automatic take-off or landing, unlocking fly zones, and anything that changes a radio's settings.
 
 ## Getting the test build
 
@@ -220,7 +222,8 @@ through its own locks.
   An action the app doesn't know is skipped and listed.
 - **Review** (before anything can fly): name, drone, waypoints and photos, distance, the planner's estimated time beside the
   app's own (legs at walking pace plus about 15 s each for the hold, warning and brake), the highest waypoint, and every
-  warning: the planned takeoff more than 100 ft (30 m) from the drone's home point (or no home point yet), waypoints below
+  warning: the planned takeoff more than 100 ft (30 m) from the drone's home point (or no home point yet; see the takeoff check
+  below, which turns this into a decision), waypoints below
   16 ft or above 394 ft (120 m) above takeoff, a speed above the 6.7 mph cap, a mission planned for the other drone (or one the
   app doesn't know), legs longer than 328 ft, a return-home finish (the app always leaves the drone hovering), and the skipped
   actions. The map shows the takeoff (white disc), the route in order, the plan's shapes (dotted, drawn only) and the flight
@@ -237,7 +240,79 @@ through its own locks.
   raise a limit, skip a review or start the next leg. Code: `core/Mission.kt` (`MissionTest`), `app/fork/MissionFeatures.kt`,
   `app/fork/MissionUi.kt`; demo test `MissionDemoTest`.
 
+### Making a mission in the field (built, never tried on a real drone)
+
+**Menu › Tools › New mission**, or **Open mission › Make a new mission**. Tedious on purpose: big buttons, plain words, every
+number in ft and m. Making a mission flies nothing.
+
+1. **Pick a mode** (the Windows planner's four):
+   - **Scan an area** (mapping grid): tap the corners in order round the edge. Height above ground, front and side overlap,
+     line direction (5° steps, or **Fit to longest side**) and **tree density** 0–100: the overlap used rises toward 90 % front
+     and 85 % side, the planner's rule (base + (dense − base) × density / 100). The panel shows photo spacing, line spacing,
+     detail per pixel (GSD) and the photo count as you go. The lines are cut where the outline folds in, so a U or L shape has
+     no photos in its gap; the lines are flown in the order that keeps the empty legs shortest, from the takeoff's side.
+   - **Orbit a pin**: drop the pin with a tap, or use the drone's or phone's position. Radius, number of photos, clockwise or
+     not, and the height of what's circled. The camera aims at the pin by itself; the height stays the same above the ground
+     all the way round when ground heights are known. The first photo is on the takeoff side.
+   - **Patrol an area**: tap an **outline** (each lap comes back to the first corner) or a **path** (flown to its end and back),
+     1–20 laps, an optional photo every N metres, optional video start at the first spot and stop at the last. The drone faces
+     the way it's flying.
+   - **Waypoint mission**: tap each point. Each point's **Edit** sets its own height, facing (or follow the path), camera tilt,
+     photo and hover seconds.
+2. **Takeoff point**: the drone's home point if it has one, else the phone's position, else a tap on the map. **Drone**,
+   **Phone** and **Tap on map** change it. Every height is measured from it.
+3. **Moving a point**: a finger on a map is only good to a few metres, so instead of dragging, a point's **Edit** gives
+   **Move: tap new place** and N / S / E / W steps of 3 ft and 16 ft. **Undo** takes back the last point, **Clear** all.
+4. The route is built in core (`core/FieldMission.kt`, `FieldMissionTest`): legs longer than 95 m (312 ft) get plain spots (the
+   automated leg limit is 100 m), at most 2000 spots, speed at most 3 m/s. With the phone's ground heights (USGS 3DEP, cached)
+   for the takeoff and the spots, each spot keeps its height above the ground under it (terrain follow); without them the
+   height is above the takeoff and the panel says so. Spots over 394 ft or under 16 ft above the takeoff are kept and listed:
+   the review refuses them, never moves them.
+5. **Save mission file** opens the phone's save screen and writes an ordinary `.dsmission` (`createdBy` "DroneSurvey app
+   <version>"), which also opens the Windows planner. **Review now (not saved)** skips the file. Either way the mission opens
+   in the same review as a planner file, with every warning and every lock exactly as above.
+
+### Takeoff check (built, never tried on a real drone)
+
+Heights in a mission are measured from its planned takeoff. Whenever the drone's home point (or, on the ground before it has
+one, the drone's own position) is more than 100 ft (30 m) from the planned takeoff, or the known ground heights differ by more
+than 16 ft (5 m), the review shows a **decision** in place of a bare warning, for planner files and field missions alike:
+
+> The drone isn't where this mission expects to take off (N ft away, M ft higher/lower). Heights in the mission are measured
+> from the planned takeoff. You will need to manually fly to a known safe position first — the mission's first spot, at its
+> height — before starting, or manually override this safety check.
+
+- **Fly to the first spot by hand first**: One leg stays refused ("Fly to the mission's first spot by hand first…") until the
+  drone's own read-backs put it within 16 ft (5 m) across and 10 ft (3 m) up or down of spot 1, held for 2 seconds while
+  flying. Spot 1's height is moved by the ground difference when both ground heights are known (otherwise it's the planned
+  height above where the drone took off). A live readout shows the distance and how far to climb or descend, in the review
+  and as a banner on the flying screen. Once there, the mission's heights are fixed by that offset, so later legs stay right
+  above the ground, and it's written in the run log.
+- **Override: use heights as planned**: a 1.5-second hold, with a line saying how far the heights may be off. It's written in
+  the run log (Auto sticks › Run log). It overrides only this takeoff check: every automated-sticks lock stays exactly as it
+  is (off by default, the arming hold, the 5-second warning, the stick-touch stop, the weak-link lockout, Land first, the
+  16 ft floor and 400 ft ceiling, 6.7 mph across, 1 m/s up and down, 30°/s turns, 328 ft per leg, shadow only on a real drone).
+  The panel says so.
+- If the compared point moves more than 33 ft (10 m) before spot 1 is confirmed, the choice is asked again. With no home point
+  and no position yet, legs wait. The decision only ever adds a refusal at the supervisor (`StickInput.routeBlock`); code:
+  `core/TakeoffShift.kt` (`TakeoffShiftTest`), `app/fork/MissionFeatures.kt`, `app/fork/MissionUi.kt`.
+
 ### Emulator / demo test steps
+
+Field missions (`FieldMissionDemoTest`):
+
+1. Demo mode on. Menu › Tools (test build) › New mission › Waypoint mission. The panel steps aside and the bar says "Tap to
+   add points". Tap three points near the demo drone, then Done: the route says "3 spots · 3 photos".
+2. Try the other modes: Scan an area (four corners; move the tree density slider and watch the spacing and photo count),
+   Orbit a pin (tap the pin), Patrol an area (outline, 3 laps).
+3. Review now: the mission opens in the review with "DroneSurvey app" as its maker and no takeoff decision (it was planned at
+   the demo drone).
+4. Start over, Waypoint mission, Tap on map for the takeoff about 200 ft from the demo drone, two points, Review now: the
+   takeoff decision shows. "Fly to the first spot by hand first" puts up the live readout; Use as guided route; take off in
+   demo and fly to spot 1 with the demo sticks: once there for 2 s it says the drone is at the first spot, and One leg is
+   allowed for the next spot. Or hold the override instead and read the run log.
+
+Planner files (`MissionDemoTest`):
 
 1. Demo mode on. Menu › Tools (test build) › Open mission › Try the sample (demo).
 2. The review shows "Demo sample mission", 5 waypoints, 4 photos and 3 warnings: waypoint 5 above 394 ft, up to 11 mph, and a
