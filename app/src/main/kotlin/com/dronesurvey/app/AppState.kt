@@ -78,7 +78,15 @@ class AppState(private val context: Context) {
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
         // the drone's file name for each capture, matched to its survey record
-        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting()) } }
+        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor()) } }
+        // survey samples for video clips: watches the camera's recording state a few times a second (never commands it)
+        scope.launch {
+            while (isActive) {
+                survey.clips.tick(telemetry.value, telemetryAgeMs(), settings.settings.value.surveySave,
+                    com.dronesurvey.core.ClipRecorder.Meta(_source.value is DemoDrone, BuildConfig.VERSION_NAME, cameraSetting(), survey.ground, zoomFactor()))
+                delay(250)
+            }
+        }
         scope.launch { flyZones.collect { v -> val now = v.notices.map { it.key }.toSet(); if (!now.containsAll(_acked.value)) _acked.value = _acked.value.intersect(now) } }
         // read the fly zones round the drone, or round the phone before a drone is linked; again when it moves far or the list is old
         scope.launch {
@@ -91,6 +99,8 @@ class AppState(private val context: Context) {
     }
 
     fun setDemo(on: Boolean) {
+        // a clip being logged belongs to the drone shown until now
+        survey.clips.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
         if (on) {
@@ -103,9 +113,26 @@ class AppState(private val context: Context) {
 
     fun clearTrack() { _track.value = emptyList() }
 
-    /** Logs a photo, or a video start or stop, that just went through, with the telemetry of this moment. */
-    fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord =
-        survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting())
+    /** Logs a photo, or a video start or stop, that just went through, with the telemetry of this moment. Null when survey saving is off. */
+    fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord? =
+        if (!settings.settings.value.surveySave) null else survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting(), zoomFactor())
+
+    /**
+     * How old the drone's telemetry is, for the survey log and strip: the demo drone publishes continuously; the real one
+     * stamps each flight-controller update with the phone's clock. Null when unknown (treated as not live).
+     */
+    fun telemetryAgeMs(): Long? {
+        val t = telemetry.value
+        return when {
+            !t.connected -> null
+            _source.value is DemoDrone -> 0L
+            t.timestampMs > 0 -> (System.currentTimeMillis() - t.timestampMs).coerceAtLeast(0)
+            else -> null
+        }
+    }
+
+    /** The digital zoom the camera confirmed (1.0 = none), or null while it is uncertain: saved with each survey record and sample. */
+    private fun zoomFactor(): Double? = com.dronesurvey.core.ZoomFlow.factor(_source.value.camera.value)
 
     /** The photo or video mode the drone's camera is set to (PHOTO_SINGLE, VIDEO_NORMAL...), when known. */
     private fun cameraSetting(): String? {
