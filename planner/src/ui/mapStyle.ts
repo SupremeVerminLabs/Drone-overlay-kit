@@ -1,14 +1,35 @@
-// The map's style: the four raster basemaps (no keys needed) and the empty layers the planner draws into.
+// The map's style: the raster basemaps (no keys needed) and the empty layers the planner draws into.
 // Kept apart from map.ts (no MapLibre runtime import) so the style can be validated in tests.
 import type { StyleSpecification } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import type { LatLon } from "../core/types";
 
-export interface Basemap { id: string; label: string; tiles: string; maxzoom: number; attribution: string }
+export interface Basemap {
+  id: string;
+  label: string;
+  tiles: string;
+  /** Deepest zoom the source serves; MapLibre stretches (overzooms) its tiles beyond this. */
+  maxzoom: number;
+  attribution: string;
+}
 
+/** Shown in the picker in this order. The first one is the default. */
 export const BASEMAPS: Basemap[] = [
   {
-    id: "usgsImagery", label: "USGS Imagery", maxzoom: 16, attribution: "USGS The National Map",
+    // Cached worldwide imagery, sharp to zoom 19 in most of the US and quick to load. The default since Dec 25: the
+    // NAIP service below is drawn on the fly and timed out (HTTP 502/504) in CI's first real-internet test.
+    id: "esri", label: "Aerial, sharp (Esri World Imagery)", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  },
+  {
+    // USDA/USGS NAIP orthoimagery (public domain, about 0.3-1 m per pixel, US only), drawn on the fly by an ArcGIS
+    // ImageServer. Each 256-px tile asks for a 512x512 picture, so it stays sharp on high-DPI screens and at deep zoom.
+    id: "naip", label: "Aerial, USGS NAIP (US only, can load slowly)", maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery",
+    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image",
+  },
+  {
+    // Cached tiles stop at zoom 16; deeper than that they're stretched.
+    id: "usgsImagery", label: "USGS Imagery (fast, lower detail)", maxzoom: 16, attribution: "USGS The National Map",
     tiles: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
   },
   {
@@ -19,11 +40,9 @@ export const BASEMAPS: Basemap[] = [
     id: "osm", label: "OpenStreetMap", maxzoom: 19, attribution: "© OpenStreetMap contributors",
     tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   },
-  {
-    id: "esri", label: "Esri World Imagery", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
-    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  },
 ];
+
+export const DEFAULT_BASEMAP = BASEMAPS[0].id;
 
 export const GEORGETOWN: LatLon = { lat: 38.906, lon: -120.838 };
 
@@ -34,9 +53,9 @@ export function style(): StyleSpecification {
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
-    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === "usgsImagery" ? "visible" : "none" } });
+    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
-  for (const id of ["airspace", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
+  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing", "edit", "sim"]) sources[id] = { type: "geojson", data: empty() };
 
   layers.push(
     {
@@ -49,6 +68,28 @@ export function style(): StyleSpecification {
     {
       id: "airspace-line", type: "line", source: "airspace",
       paint: { "line-color": ["case", ["==", ["get", "kind"], "security"], "#ff5252", "#ffb74d"], "line-width": 0.8, "line-opacity": 0.7 },
+    },
+    {
+      id: "obstacle-fill", type: "fill", source: "obstacles", filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": ["case", ["get", "hit"], "#ff1744", "#ff8a65"], "fill-opacity": ["case", ["get", "hit"], 0.45, 0.25] },
+    },
+    {
+      id: "obstacle-line", type: "line", source: "obstacles", filter: ["==", ["geometry-type"], "LineString"],
+      layout: { "line-cap": "round" },
+      paint: {
+        "line-color": ["case", ["get", "hit"], "#ff1744", "#ffab40"],
+        "line-width": ["case", ["get", "hit"], 3.5, 2],
+        "line-dasharray": [2, 1.5],
+      },
+    },
+    {
+      id: "obstacle-point", type: "circle", source: "obstacles", filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-radius": ["case", ["get", "hit"], 7, 5],
+        "circle-color": ["case", ["get", "hit"], "#ff1744", "#ff6d00"],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1.5,
+      },
     },
     {
       id: "plan-fill", type: "fill", source: "plan", filter: ["==", ["geometry-type"], "Polygon"],
@@ -66,6 +107,16 @@ export function style(): StyleSpecification {
       id: "plan-wall", type: "line", source: "plan", filter: ["==", ["get", "kind"], "wall"],
       layout: { "line-cap": "round" },
       paint: { "line-color": ["case", ["get", "sel"], "#ffab91", "#ff7043"], "line-width": ["case", ["get", "sel"], 8, 6] },
+    },
+    {
+      id: "plan-patrol", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      // Wide and under the route line, so the flown route stays visible on top with a purple edge either side.
+      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8 },
+    },
+    {
+      id: "plan-patrol-close", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol-close"],
+      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8, "line-dasharray": [1.2, 1] },
     },
     {
       id: "route-takeoff", type: "line", source: "route", filter: ["==", ["get", "kind"], "takeoff"],
@@ -92,6 +143,55 @@ export function style(): StyleSpecification {
     {
       id: "draw-line", type: "line", source: "drawing",
       paint: { "line-color": "#ffee58", "line-width": 2, "line-dasharray": [2, 1] },
+    },
+    {
+      id: "conflict-ring", type: "circle", source: "conflicts",
+      paint: {
+        "circle-radius": 14,
+        "circle-color": "rgba(0,0,0,0)",
+        "circle-stroke-color": ["case", ["get", "overridden"], "#bdbdbd", "#ff1744"],
+        "circle-stroke-width": 3,
+      },
+    },
+    // Playback: the camera's ground footprint at the current moment (ui/playback.ts).
+    {
+      id: "sim-footprint-fill", type: "fill", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
+      paint: { "fill-color": "#4dd0e1", "fill-opacity": 0.18 },
+    },
+    {
+      id: "sim-footprint-line", type: "line", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
+      paint: { "line-color": "#4dd0e1", "line-width": 1.5, "line-dasharray": ["case", ["get", "clipped"], ["literal", [2, 2]], ["literal", [1, 0]]] },
+    },
+    // Edit previews (before Apply): aim lines to a camera target, where moved points would go, and the target itself.
+    {
+      id: "edit-aim", type: "line", source: "edit", filter: ["==", ["get", "kind"], "aim"],
+      paint: { "line-color": ["case", ["get", "clamped"], "#ffab40", "#f48fb1"], "line-width": 1.5, "line-dasharray": [3, 2] },
+    },
+    {
+      id: "edit-ghost", type: "circle", source: "edit", filter: ["==", ["get", "kind"], "ghost"],
+      paint: { "circle-radius": 9, "circle-color": "rgba(244,143,177,0.25)", "circle-stroke-color": "#f48fb1", "circle-stroke-width": 2 },
+    },
+    {
+      id: "edit-target", type: "circle", source: "edit", filter: ["==", ["get", "kind"], "target"],
+      paint: { "circle-radius": 8, "circle-color": "#ec407a", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 },
+    },
+  );
+  // Review boundary (ui/heightsCard.ts): the circle, its centre, and red stretches of route outside it.
+  sources.boundary = { type: "geojson", data: empty() };
+  sources["boundary-out"] = { type: "geojson", data: empty() };
+  layers.push(
+    {
+      id: "boundary-ring", type: "line", source: "boundary", filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": ["case", ["get", "out"], "#ff5252", "#b2ff59"], "line-width": 2, "line-dasharray": [3, 2], "line-opacity": 0.9 },
+    },
+    {
+      id: "boundary-center", type: "circle", source: "boundary", filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 4, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#b2ff59", "circle-stroke-width": 2 },
+    },
+    {
+      id: "boundary-out", type: "line", source: "boundary-out",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ff1744", "line-width": 5, "line-opacity": 0.9 },
     },
   );
   return { version: 8, sources, layers };

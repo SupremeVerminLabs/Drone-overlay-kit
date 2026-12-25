@@ -1,0 +1,32 @@
+/* Save review dialog and the Heights & review boundary card. */
+.review-overlay { position: absolute; inset: 0; z-index: 40; background: rgba(8, 10, 13, 0.62); display: flex; align-items: center; justify-content: center; }
+.review-overlay[hidden] { display: none; }
+.review-dialog { background: var(--card); border: 1px solid var(--line); border-radius: 9px; width: min(720px, 92%); max-height: 86%; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.review-dialog h2 { margin: 0; padding: 12px 16px 6px; font-size: 16px; }
+.review-dialog h3 { font-size: 13px; margin: 10px 0 4px; }
+.review-body { padding: 0 16px; overflow: auto; }
+.review-buttons { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px 14px; border-top: 1px solid var(--line); margin-top: 8px; }
+.review-lines, .review-diff { list-style: none; margin: 6px 0; padding: 0; }
+.review-lines li, .review-diff li { padding: 4px 8px; margin: 3px 0; border-left: 4px solid var(--info); background: var(--card2); border-radius: 4px; }
+.review-lines li.caution { border-color: var(--caution); }
+.review-lines li.danger { border-color: var(--danger); background: rgba(239, 83, 80, 0.12); }
+.review-diff li { border-color: var(--caution); font-size: 12px; }
+.review-lost { color: var(--caution); font-size: 12px; }
+.review-block { border: 1px solid var(--danger); background: rgba(239, 83, 80, 0.12); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.review-block ul { margin: 6px 0; padding-left: 18px; }
+.review-block p { margin: 4px 0; color: var(--muted); }
+
+.hc-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.hc-state { font-size: 12px; padding: 3px 6px; border-radius: 4px; border-left: 4px solid var(--ok); background: var(--card2); margin: 4px 0; }
+.hc-state.loading, .hc-state.stale { border-color: var(--info); }
+.hc-state.incomplete, .hc-state.unavailable { border-color: var(--caution); }
+.hc-state.blocked { border-color: var(--danger); background: rgba(239, 83, 80, 0.12); }
+.hc-missing { margin: 2px 0 4px; padding-left: 18px; font-size: 12px; color: #ffcdd2; }
+.hc-row input[type="number"] { width: 70px; }
+.hc-boundary-out { color: #ffcdd2; }
+.hc-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; }
+.hc-table th, .hc-table td { text-align: right; padding: 1px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.hc-table th:first-child, .hc-table td:first-child { text-align: left; }
+.hc-table td.missing { color: var(--caution); }
+.hc-table-wrap { max-height: 220px; overflow: auto; }
+.hc-sep { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }

@@ -14,9 +14,21 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   the ground; a height profile shows where the route passes close to the ground.
 - **Estimates:** distance, photos, time as the drone app flies it today (one reviewed leg per spot) and as a smooth
   flight, batteries needed (keeping a 30% reserve).
+- **Mission modes:** start from Scan an area, Orbit a pin (constant height above the ground), Patrol an area (loops or
+  out-and-back, several laps) or Waypoint mission, then adjust.
+- **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
+  drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
+  overridden; overrides are saved in the mission file.
+- **Sharp maps:** USGS NAIP aerial photos (about 1 ft per pixel in much of the US) as the default, zoom to 21.
 - **Airspace:** FAA LAANC grid ceilings and national-security no-fly areas from FAA public data, for awareness only.
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
+
+## 0.3 additions
+
+Altitude review with blocked saves when ground data is missing, terrain spots inside long legs, a Test pattern and
+review boundary, interchange checks before overwriting an opened mission, multi-select batch editing, aim-at-target
+camera preview, route playback, and Litchi CSV / DJI WPML KMZ import and export. See docs/RELEASE-0.3.0.md.
 
 ## Install
 

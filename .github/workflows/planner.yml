@@ -38,6 +38,24 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
           PLANNER_SMOKE="$RUNNER_TEMP/smoke" xvfb-run -a -s "-screen 0 1600x1000x24" npx electron . --no-sandbox --disable-gpu || { cat "$RUNNER_TEMP/smoke/smoke.json"; exit 1; }
           node -e "const d=require(process.env.RUNNER_TEMP+'/smoke/smoke.json'); console.log('photos open', d.photosOpen, 'dense trees', d.photosDense)"
+      - name: Show FAA obstacles and map tile loads from the smoke run
+        if: always()
+        run: |
+          node -e "
+            const d = require(process.env.RUNNER_TEMP + '/smoke/smoke.json');
+            const f = d.faaObstacles || {};
+            console.log('FAA obstacles near Georgetown:', f.count, '| file age (days):', f.ageDays, '| error:', f.error || 'none', '| note:', f.note || 'none', '| ms:', f.ms);
+            if (f.sample) console.log('FAA sample:', JSON.stringify(f.sample));
+            console.log('FAA too-big area:', JSON.stringify(d.faaTooBig));
+            console.log('OSM obstacles near Georgetown:', JSON.stringify(d.osmObstacles));
+            console.log('Obstacle lines in the warnings:', JSON.stringify(d.obstacleLines));
+            console.log('Tile/web loads per host (ok / failed, why):');
+            for (const [h, c] of Object.entries(d.tileHosts || {})) console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}));
+          " || true
+      - name: Peek at the FAA obstacle file's columns (informational)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: node scripts/dof-check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,6 +87,10 @@ jobs:
           $env:PLANNER_SMOKE = "$env:RUNNER_TEMP\smoke"
           $p = Start-Process -FilePath "release\win-unpacked\DroneSurvey Planner.exe" -PassThru -Wait
           Get-Content "$env:RUNNER_TEMP\smoke\smoke.json" | Select-Object -First 12
+          $d = Get-Content "$env:RUNNER_TEMP\smoke\smoke.json" -Raw | ConvertFrom-Json
+          Write-Output ("OSM obstacles: " + ($d.osmObstacles | ConvertTo-Json -Compress))
+          Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
+          Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash

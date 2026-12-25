@@ -56,10 +56,11 @@ describe("checkMission", () => {
 
   it("leg clearance: caution under 10 m, danger under 0, takeoff leg only for danger", () => {
     const route = [rw(destination(T, 0, 50), 60, 0), rw(destination(T, 0, 120), 60, 1), rw(destination(T, 0, 190), 60, 2)];
+    const full = { lengthM: 70, endpointsKnown: true, interiorSamples: 6, interiorMissing: 0, unsampled: [] as Array<[number, number]> };
     const c: LegClearance[] = [
-      { leg: 0, fromIndex: -1, toIndex: 0, minClearanceM: 4, at: T },
-      { leg: 1, fromIndex: 0, toIndex: 1, minClearanceM: 6, at: T },
-      { leg: 2, fromIndex: 1, toIndex: 2, minClearanceM: -12, at: T },
+      { leg: 0, fromIndex: -1, toIndex: 0, minClearanceM: 4, at: T, ...full },
+      { leg: 1, fromIndex: 0, toIndex: 1, minClearanceM: 6, at: T, ...full },
+      { leg: 2, fromIndex: 1, toIndex: 2, minClearanceM: -12, at: T, ...full },
     ];
     const w = checkMission(plan(), route, c, true);
     expect(w.filter((x) => x.level === "caution")).toHaveLength(1);

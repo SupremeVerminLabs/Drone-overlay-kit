@@ -177,3 +177,32 @@ describe("compute", () => {
     expect(c.warnings[0].level).toBe("danger");
   });
 });
+
+describe("obstacles in the computed mission", () => {
+  it("flags a power line across the route, and an override turns it into a note", async () => {
+    const { computeMission } = await import("../src/ui/compute");
+    const { defaultPlan, newItem } = await import("../src/core/missionFile");
+    const { destination } = await import("../src/core/geo");
+    const T = { lat: 38.906, lon: -120.838 };
+    const p = defaultPlan();
+    p.takeoff = T;
+    const path = newItem("waypoints", T, p.drone);
+    if (path.type !== "waypoints") throw new Error("waypoints expected");
+    path.points = [destination(T, 0, 20), destination(T, 0, 80)];
+    path.aglM = 20;
+    p.items = [path];
+    const mid = destination(T, 0, 50);
+    const line = {
+      id: "osm:way/9", source: "osm" as const, kind: "powerline" as const, name: "Power line", heightM: 25, heightKnown: false,
+      geometry: { type: "line" as const, pts: [destination(mid, 90, 200), destination(mid, 270, 200)] },
+    };
+    const flat = () => 800;
+    const c = computeMission(p, flat, [], [], [line]);
+    expect(c.conflicts.length).toBe(1);
+    expect(c.warnings.some((w) => w.level === "danger" && /power line/i.test(w.text))).toBe(true);
+    p.settings.ignoredObstacles = ["osm:way/9"];
+    const c2 = computeMission(p, flat, [], [], [line]);
+    expect(c2.warnings.some((w) => w.level === "danger" && /power line/i.test(w.text))).toBe(false);
+    expect(c2.warnings.some((w) => w.level === "info" && /override/i.test(w.text))).toBe(true);
+  });
+});

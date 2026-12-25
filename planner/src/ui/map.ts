@@ -5,6 +5,7 @@ import type { FeatureCollection } from "geojson";
 import { BASEMAPS, empty, style } from "./mapStyle";
 import type { LatLon, Plan, RouteWaypoint } from "../core/types";
 import type { Zone } from "../core/airspace";
+import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { bearingDeg, bbox, destination } from "../core/geo";
 import { parseLatLon } from "./units";
 
@@ -53,7 +54,7 @@ export class MapView {
       style: style(),
       center: ll(start),
       zoom,
-      maxZoom: 20,
+      maxZoom: 21,
       attributionControl: { compact: false },
       doubleClickZoom: true,
     });
@@ -62,6 +63,8 @@ export class MapView {
     this.map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
     this.map.addControl(new SearchControl((p) => this.flyTo(p, 16)), "top-left");
     this.map.dragRotate.disable();
+    // Shift+drag selects path points (ui/draw.ts) instead of zooming to a box.
+    this.map.boxZoom.disable();
     this.map.touchZoomRotate.disableRotation();
     this.ready = new Promise((resolve) => this.map.once("load", () => { this.loaded = true; resolve(); }));
   }
@@ -91,6 +94,12 @@ export class MapView {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "area" }, geometry: { type: "Polygon", coordinates: [ring] } });
       } else if (it.type === "orbit") {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, it.radiusM)] } });
+      } else if (it.type === "patrol" && it.path.length >= 2) {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol" }, geometry: { type: "LineString", coordinates: it.path.map(ll) } });
+        // The stretch from the last point back to the first, dashed so the loop's start and end are easy to see.
+        if (it.closed && it.path.length >= 3) {
+          fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol-close" }, geometry: { type: "LineString", coordinates: [ll(it.path[it.path.length - 1]), ll(it.path[0])] } });
+        }
       } else if (it.type === "facade") {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "wall" }, geometry: { type: "LineString", coordinates: [ll(it.start), ll(it.end)] } });
         // The line the drone flies: distanceM to the left of the wall (start → end).
@@ -153,6 +162,34 @@ export class MapView {
     this.set("airspace", fc);
   }
 
+  /** Known obstacles; the ones the route passes too close to are drawn red, with a ring at the closest spot. */
+  renderObstacles(obstacles: Obstacle[], conflicts: ObstacleConflict[]): void {
+    const hit = new Set(conflicts.filter((c) => !c.overridden).map((c) => c.obstacleId));
+    const fc = empty();
+    for (const o of obstacles) {
+      const properties = { id: o.id, name: o.name, height: o.heightM, known: o.heightKnown, source: o.source, hit: hit.has(o.id) };
+      const g = o.geometry;
+      if (g.type === "point") fc.features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: ll(g.p) } });
+      else if (g.type === "line" && g.pts.length >= 2) fc.features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: g.pts.map(ll) } });
+      else if (g.type === "polygon" && g.ring.length >= 3) {
+        const ring = g.ring.map(ll);
+        ring.push(ring[0]);
+        fc.features.push({ type: "Feature", properties, geometry: { type: "Polygon", coordinates: [ring] } });
+      }
+    }
+    this.set("obstacles", fc);
+    const rings = empty();
+    for (const c of conflicts) rings.features.push({ type: "Feature", properties: { id: c.obstacleId, overridden: c.overridden }, geometry: { type: "Point", coordinates: ll(c.at) } });
+    this.set("conflicts", rings);
+  }
+
+  setObstaclesVisible(on: boolean): void {
+    const apply = () => {
+      for (const id of ["obstacle-fill", "obstacle-line", "obstacle-point", "conflict-ring"]) this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    };
+    if (this.loaded) apply(); else void this.ready.then(apply);
+  }
+
   setAirspaceVisible(on: boolean): void {
     const apply = () => {
       for (const id of ["airspace-fill", "airspace-line"]) this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
@@ -174,6 +211,26 @@ export class MapView {
     this.set("drawing", fc);
   }
 
+  /** Edit preview: aim lines to a camera target, where moved points would go, and the target. Empty clears it. */
+  renderEdit(aimLines: { from: LatLon; to: LatLon; clamped: boolean }[], ghosts: LatLon[], target: LatLon | null): void {
+    const fc = empty();
+    for (const a of aimLines) fc.features.push({ type: "Feature", properties: { kind: "aim", clamped: a.clamped }, geometry: { type: "LineString", coordinates: [ll(a.from), ll(a.to)] } });
+    for (const g of ghosts) fc.features.push({ type: "Feature", properties: { kind: "ghost" }, geometry: { type: "Point", coordinates: ll(g) } });
+    if (target) fc.features.push({ type: "Feature", properties: { kind: "target" }, geometry: { type: "Point", coordinates: ll(target) } });
+    this.set("edit", fc);
+  }
+
+  /** Playback: the camera's ground footprint (four corners), or null to hide it. */
+  renderSim(footprint: LatLon[] | null, clipped = false): void {
+    const fc = empty();
+    if (footprint && footprint.length >= 3) {
+      const ring = footprint.map(ll);
+      ring.push(ring[0]);
+      fc.features.push({ type: "Feature", properties: { kind: "footprint", clipped }, geometry: { type: "Polygon", coordinates: [ring] } });
+    }
+    this.set("sim", fc);
+  }
+
   flyTo(p: LatLon, zoom?: number): void {
     this.map.flyTo({ center: ll(p), zoom: zoom ?? Math.max(this.map.getZoom(), 17), speed: 1.6 });
   }
@@ -186,6 +243,7 @@ export class MapView {
       if (it.type === "waypoints") pts.push(...it.points);
       else if (it.type === "grid") pts.push(...it.polygon);
       else if (it.type === "orbit") pts.push(destination(it.center, 0, it.radiusM), destination(it.center, 180, it.radiusM), destination(it.center, 90, it.radiusM), destination(it.center, 270, it.radiusM));
+      else if (it.type === "patrol") pts.push(...it.path);
       else pts.push(it.start, it.end);
     }
     const bb = bbox(pts, 30);

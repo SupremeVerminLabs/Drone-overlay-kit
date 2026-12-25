@@ -6,7 +6,7 @@ import { defineConfig } from "vite";
 const devSocketInCsp = {
   name: "dev-socket-in-csp",
   apply: "serve" as const,
-  transformIndexHtml: (html: string) => html.replace("https://services6.arcgis.com;", "https://services6.arcgis.com ws://localhost:*;"),
+  transformIndexHtml: (html: string) => html.replace(/(connect-src [^;]*);/, "$1 ws://localhost:*;"),
 };
 
 export default defineConfig({

@@ -6,6 +6,7 @@ import type { LegClearance } from "./heights";
 import { distanceM } from "./geo";
 import { gsdCmPerPx } from "./camera";
 import { estimate } from "./estimate";
+import { spotList } from "./missionFile";
 
 /** Legal height limit in the US (400 ft). */
 export const LEGAL_MAX_AGL_M = 120;
@@ -52,10 +53,16 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
   const many = tooManySpots(route);
   if (many) out.push(many);
   if (plan.settings.terrainFollow && !elevKnown && route.length > 0) {
-    const missing = route.filter((w) => w.groundM == null).length;
-    out.push({ level: "danger", text: missing > 0
-      ? `Terrain follow is on, but ground heights are missing for ${missing} of ${route.length} spots (still loading, offline, or the area is too big). Those spots would be measured from the takeoff point, not the ground, so hills could be hit. Wait for ground heights to load before saving.`
-      : "Terrain follow is on, but the ground height at the takeoff point is missing (still loading or offline), so heights can't be set against the ground. Wait for ground heights to load before saving." });
+    const missing = route.filter((w) => w.groundM == null).map((w) => w.index);
+    const takeoffMissing = !!plan.takeoff && route.every((w) => w.heightRef !== "terrain");
+    const where = [takeoffMissing && missing.length === 0 ? "the takeoff point" : "", missing.length ? `${missing.length} of ${route.length} spots (${spotList(missing)})` : ""].filter(Boolean).join(" and ");
+    out.push({
+      level: "danger",
+      action: "launchRelative",
+      text: `Terrain follow is on, but ground heights are missing for ${where || "the takeoff point"} (still loading, offline, or the area is too big). `
+        + "Until they load, every height shown is measured from the takeoff point, not the ground, and the mission can't be saved. "
+        + "Wait for ground heights, or choose to plan heights relative to launch instead.",
+    });
   }
 
   const low = route.filter((w) => w.altM < APP_MIN_ALT_M);
@@ -73,12 +80,12 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
 
   const inGround = clearances.filter((c) => c.minClearanceM != null && c.minClearanceM < 0);
   listed(out, "danger",
-    inGround.map((c) => ({ waypoint: c.toIndex, text: `The route goes into the ground on ${legName(c)} (${fmtHeight(-(c.minClearanceM as number))} below the surface at its lowest). Fly higher there or add a spot to go over.` })),
+    inGround.map((c) => ({ waypoint: c.toIndex, text: `The route goes into the ground on ${legName(c)} (${fmtHeight(-(c.minClearanceM as number))} below the surface at its lowest sampled point). Fly higher there or add a spot to go over.` })),
     (n) => `${n} more legs go into the ground.`);
   // The takeoff leg starts on the ground, so it only gets the "into the ground" check.
   const close = clearances.filter((c) => c.fromIndex !== -1 && c.minClearanceM != null && c.minClearanceM >= 0 && c.minClearanceM < MIN_CLEARANCE_M);
   listed(out, "caution",
-    close.map((c) => ({ waypoint: c.toIndex, text: `${cap(legName(c))} passes only ${fmtHeight(c.minClearanceM as number)} above the ground. Watch for trees and wires.` })),
+    close.map((c) => ({ waypoint: c.toIndex, text: `${cap(legName(c))} passes only ${fmtHeight(c.minClearanceM as number)} above the ground at its lowest sampled point. Watch for trees and wires.` })),
     (n) => `${n} more legs pass under ${fmtHeight(MIN_CLEARANCE_M)} above the ground.`);
 
   const long: { waypoint: number; text: string }[] = [];

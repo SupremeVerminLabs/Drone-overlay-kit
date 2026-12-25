@@ -41,6 +41,10 @@ export class Terrain {
   private lastKey = "";
   private timer: number | undefined;
   private onChange: (loadedNew: boolean) => void;
+  /** Bumped by every load; an answer for an older load is ignored (the plan moved on while it was out). */
+  private gen = 0;
+  /** Tiles a finished load has tried (loaded or failed). A point outside them means the data is out of date for the plan. */
+  private tried = new Set<string>();
 
   constructor(onChange: (loadedNew: boolean) => void) {
     this.onChange = onChange;
@@ -52,7 +56,32 @@ export class Terrain {
     this.timer = window.setTimeout(() => void this.load(points), 400);
   }
 
+  /** True when every point lies in a tile a finished load has tried, i.e. the data isn't waiting on a newer load. */
+  isFresh(points: LatLon[]): boolean {
+    // Too large to load: nothing newer is coming, so the data isn't "out of date"; the heights report says unavailable.
+    if (this.status === "tooBig") return true;
+    const z = this.cache.zoom;
+    for (const p of points) {
+      const t = lonLatToTile(p.lat, p.lon, z);
+      if (!this.tried.has(`${Math.floor(t.x)},${Math.floor(t.y)}`)) return false;
+    }
+    return true;
+  }
+
+  private markTried(points: LatLon[]): void {
+    const bb = bbox(points, PAD_M);
+    if (!bb) return;
+    const z = this.cache.zoom;
+    const nw = lonLatToTile(bb.north, bb.west, z);
+    const se = lonLatToTile(bb.south, bb.east, z);
+    const x0 = Math.floor(nw.x), x1 = Math.floor(se.x), y0 = Math.floor(nw.y), y1 = Math.floor(se.y);
+    // Only boxes a load could fetch are marked (a huge box would freeze the app counting tiles).
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES_PER_PREFETCH) return;
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) this.tried.add(`${x},${y}`);
+  }
+
   private async load(points: LatLon[]): Promise<void> {
+    const gen = ++this.gen;
     const k = tileKey(points, this.cache.zoom);
     if (!k) { this.setStatus("idle", false); return; }
     if (k.count > MAX_TILES_PER_PREFETCH) { this.lastKey = ""; this.setStatus("tooBig", false); return; }
@@ -61,7 +90,8 @@ export class Terrain {
     this.setStatus("loading", false);
     try {
       const r = await this.cache.prefetch(points, PAD_M);
-      if (k.key !== this.lastKey) return; // a newer request took over
+      if (gen !== this.gen) return; // a newer request took over: this answer is out of date
+      this.markTried(points);
       if (r.failed > 0) {
         this.lastKey = ""; // try again next time
         this.setStatus(r.loaded > 0 || this.anyKnown(points) ? "partial" : "offline", r.loaded > 0);
@@ -69,7 +99,9 @@ export class Terrain {
         this.setStatus("ready", r.loaded > 0);
       }
     } catch {
+      if (gen !== this.gen) return;
       this.lastKey = "";
+      this.markTried(points);
       this.setStatus("tooBig", false);
     }
   }

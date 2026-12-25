@@ -1,18 +1,38 @@
 // The only things the page can ask the Windows side to do. Kept small on purpose (contextIsolation, sandbox).
+import type { BBox } from "../src/core/geo";
+import type { Obstacle } from "../src/core/obstacleTypes";
+
 export type FileKind = "mission" | "kml" | "kmz";
+/** Every kind the Windows dialogs know, including the interchange formats (Litchi CSV). */
+export type AnyFileKind = FileKind | "csv";
 
 export interface OpenedFile { name: string; data: Uint8Array }
+
+/** FAA Digital Obstacle File points in a map area. ageDays: how old the saved national file is (null = none yet). */
+export interface FaaObstaclesResult {
+  obstacles: Obstacle[];
+  ageDays: number | null;
+  /** Plain-English reason nothing could be loaded (offline, area too big...). */
+  error?: string;
+  /** Set when a fresh download failed and an older saved copy was used instead. */
+  note?: string;
+}
 
 export interface PlannerBridge {
   version: string;
   /** Shows Windows' open dialog. Kinds pick the file filters. null when cancelled. */
-  openFile(kinds: FileKind[]): Promise<OpenedFile | null>;
+  openFile(kinds: AnyFileKind[]): Promise<OpenedFile | null>;
   /** Shows Windows' save dialog and writes the bytes. Returns the chosen file name, or null when cancelled. */
-  saveFile(defaultName: string, kind: FileKind, data: Uint8Array): Promise<string | null>;
+  saveFile(defaultName: string, kind: AnyFileKind, data: Uint8Array): Promise<string | null>;
   /** A .dsmission file the user double-clicked in Explorer (on start, or while the app is open). */
   onOpenFile(cb: (file: OpenedFile) => void): void;
   /** Opens an https link in the user's browser (allow-listed hosts only). */
   openExternal(url: string): Promise<void>;
+  /** FAA obstacles (towers, stacks, turbines...) in an area up to 2 degrees across. Downloads the national file on first
+   *  use and when it's over 7 days old; never rejects (problems come back in error). */
+  faaObstacles(bbox: BBox): Promise<FaaObstaclesResult>;
+  /** OpenStreetMap obstacles (raw Overpass JSON) for an area, fetched on the Windows side. */
+  osmObstacles(bbox: BBox): Promise<{ json?: unknown; error?: string; server?: string }>;
 }
 
 declare global {

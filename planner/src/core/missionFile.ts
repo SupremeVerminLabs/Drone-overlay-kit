@@ -1,18 +1,20 @@
 // Reading and writing .dsmission files (docs/MISSION_FORMAT.md), plus the starting plan and starting shapes.
 import type {
-  Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, Plan, PlanItem,
-  RouteWaypoint, WaypointsItem,
+  Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem,
+  PlanExtras, ReviewBoundary, RouteWaypoint, WaypointsItem,
 } from "./types";
-import { APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
+import { parseBoundary } from "./boundary";
+import { APP_MAX_WAYPOINTS, APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
 import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
 import { cameraSpec } from "./camera";
+import { PATROL_MAX_LAPS } from "./generate";
 
 export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)";
 
 /** Settings a file gets when it leaves one out. */
 export function defaultSettings(): MissionSettings {
-  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95 };
+  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95, ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15 };
 }
 
 /** A fresh, empty plan. */
@@ -34,13 +36,14 @@ function newId(type: string): string {
   return `${type}-${idCounter}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const TYPE_NAMES: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area grid", orbit: "Orbit", facade: "Facade" };
+const TYPE_NAMES: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area grid", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
 
 /** Default numbers for each shape (also used to fill gaps in older files). */
 const DEFAULTS = {
   waypoints: { aglM: 50, speedMps: 3, gimbalPitchDeg: -90 },
   grid: { aglM: 60, speedMps: 3, gimbalPitchDeg: -90, frontOverlapPct: 75, sideOverlapPct: 65, angleDeg: 0, marginM: 5, crosshatch: false, treeDensityPct: 0, photoWidthPx: 4000 },
   orbit: { aglM: 40, speedMps: 3, gimbalPitchDeg: -90, radiusM: 30, points: 12, clockwise: true, targetHeightM: 0, startAngleDeg: 0, autoGimbal: true },
+  patrol: { aglM: 40, speedMps: 3, gimbalPitchDeg: -30, closed: true, laps: 1, photoEveryM: 0, video: true },
   facade: { aglM: 5, speedMps: 3, gimbalPitchDeg: 0, distanceM: 15, minAglM: 5, maxAglM: 30, frontOverlapPct: 70, sideOverlapPct: 60 },
 } as const;
 
@@ -58,6 +61,11 @@ export function newItem(type: PlanItem["type"], at: LatLon, drone: DroneKind): P
     }
     case "orbit":
       return { id, name, type, ...DEFAULTS.orbit, center: { lat: at.lat, lon: at.lon } };
+    case "patrol": {
+      const h = 40; // 80 m square loop centred on `at`
+      const path = [{ x: -h, y: -h }, { x: h, y: -h }, { x: h, y: h }, { x: -h, y: h }].map((q) => fromLocal(at, q));
+      return { id, name, type, ...DEFAULTS.patrol, path };
+    }
     case "facade":
       // 40 m wall running west to east through `at`; the drone stands on its north side.
       return { id, name, type, ...DEFAULTS.facade, start: destination(at, 270, 20), end: destination(at, 90, 20) };
@@ -96,17 +104,86 @@ export interface MissionFileJson {
 }
 
 /**
+ * Terrain follow was asked for, but the ground heights it needs are missing. The planner never quietly saves such a
+ * route as heights above the takeoff: the pilot either waits for the ground heights or chooses "Plan heights relative
+ * to launch instead" (terrain follow off), which recomputes the whole route.
+ */
+export class HeightsIncompleteError extends Error {
+  constructor(readonly missingTakeoff: boolean, readonly missingSpots: number[]) {
+    super(heightsIncompleteText(missingTakeoff, missingSpots));
+    this.name = "HeightsIncompleteError";
+  }
+}
+
+/** Spots counted from 1, at most 8 listed: "spots 2, 5 and 9", "spots 1-8 and 12 more". */
+export function spotList(indexes: number[], max = 8): string {
+  const shown = indexes.slice(0, max).map((i) => String(i + 1));
+  const more = indexes.length - shown.length;
+  if (more > 0) return `spots ${shown.join(", ")} and ${more} more`;
+  if (shown.length === 1) return `spot ${shown[0]}`;
+  return `spots ${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
+export function heightsIncompleteText(missingTakeoff: boolean, missingSpots: number[]): string {
+  const parts: string[] = [];
+  if (missingTakeoff) parts.push("the takeoff point");
+  if (missingSpots.length) parts.push(spotList(missingSpots));
+  return `Terrain follow is on, but the ground height is missing at ${parts.join(" and ") || "some spots"}. `
+    + "The file can't be saved until the ground heights load, or until you choose to plan heights relative to launch instead.";
+}
+
+/** Throws HeightsIncompleteError when terrain follow is on but the route's heights couldn't all be set against the ground. */
+export function assertHeightsComplete(plan: Plan, route: RouteWaypoint[], takeoffGroundM: number | null): void {
+  if (!plan.settings.terrainFollow) return;
+  const missing = route.filter((w) => w.groundM == null || w.heightRef === "launch").map((w) => w.index);
+  if (takeoffGroundM == null || missing.length) throw new HeightsIncompleteError(takeoffGroundM == null, route.filter((w) => w.groundM == null).map((w) => w.index));
+}
+
+/** Why a mission with too many spots can't be saved: the drone app refuses the whole file. */
+export function tooManySpotsText(n: number): string {
+  return `This mission has ${n.toLocaleString("en-US")} spots, but the drone app opens at most ${APP_MAX_WAYPOINTS.toLocaleString("en-US")}, so it would refuse the whole file. `
+    + "Make the area smaller, fly higher, lower the overlap or tree density, or split it into several missions.";
+}
+
+/** For exporters with no takeoff ground: throws when terrain follow is on and any spot's ground height is missing. */
+export function assertRouteHeightsComplete(plan: Plan, route: RouteWaypoint[]): void {
+  if (!plan.settings.terrainFollow) return;
+  const missing = route.filter((w) => w.groundM == null || w.heightRef === "launch").map((w) => w.index);
+  if (missing.length) throw new HeightsIncompleteError(false, missing);
+}
+
+const r1m = (b: ReviewBoundary) => ({ center: { lat: r7(b.center.lat), lon: r7(b.center.lon) }, radiusM: r2(b.radiusM) });
+
+/**
  * The mission file as a JSON object, per docs/MISSION_FORMAT.md.
  * takeoffGroundM is the ground height at the takeoff point, or null when unknown.
+ * Throws HeightsIncompleteError when terrain follow is on but any ground height is missing (never a silent switch to
+ * heights above the takeoff). Fields an opened file had that the planner doesn't use (plan.extras) are written back.
  */
 export function buildMissionFile(
   plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
+  if (route.length > APP_MAX_WAYPOINTS) throw new Error(tooManySpotsText(route.length));
   const tg: number | null = takeoffGroundM;
-  // The file only claims terrain follow when every spot really was set against the ground.
-  const terrainApplied = plan.settings.terrainFollow && tg != null && route.every((w) => w.groundM != null);
-  return {
+  assertHeightsComplete(plan, route, tg);
+  const s = plan.settings;
+  const settings: MissionSettings = {
+    ...((plan.extras?.settings ?? {}) as object),
+    speedMps: r2(s.speedMps),
+    terrainFollow: s.terrainFollow,
+    elevationSource: s.elevationSource,
+    finishAction: s.finishAction,
+    maxLegM: r2(s.maxLegM),
+    ignoredObstacles: [...(s.ignoredObstacles ?? [])],
+    obstacleBufferM: s.obstacleBufferM ?? 30,
+    obstacleClearanceM: s.obstacleClearanceM ?? 15,
+  };
+  if (s.terrainSpots !== undefined) settings.terrainSpots = s.terrainSpots;
+  if (s.terrainSpotToleranceM !== undefined) settings.terrainSpotToleranceM = r2(s.terrainSpotToleranceM);
+  if (s.reviewBoundary) settings.reviewBoundary = r1m(s.reviewBoundary);
+  if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
+  const known = {
     format: MISSION_FORMAT,
     version: MISSION_VERSION,
     name: plan.name,
@@ -114,13 +191,7 @@ export function buildMissionFile(
     createdAt: nowIso,
     drone: plan.drone,
     takeoff: { lat: r7(plan.takeoff.lat), lon: r7(plan.takeoff.lon), groundM: tg == null ? null : r2(tg) },
-    settings: {
-      speedMps: r2(plan.settings.speedMps),
-      terrainFollow: terrainApplied,
-      elevationSource: plan.settings.elevationSource,
-      finishAction: plan.settings.finishAction,
-      maxLegM: r2(plan.settings.maxLegM),
-    },
+    settings,
     estimate: {
       distanceM: Math.round(est.distanceM),
       flightTimeS: Math.round(est.flightTimeS),
@@ -140,8 +211,10 @@ export function buildMissionFile(
       actions: roundDeep(w.actions),
       item: w.item,
     })),
-    plan: { items: roundDeep(plan.items) },
+    plan: { ...((plan.extras?.plan ?? {}) as object), items: roundDeep(plan.items) },
   };
+  // Unknown top-level fields first, so a known field always wins.
+  return { ...((plan.extras?.top ?? {}) as object), ...known } as MissionFileJson;
 }
 
 /** The file's text: 2-space indented JSON. */
@@ -173,14 +246,14 @@ function parseActions(v: unknown): Action[] {
   return out;
 }
 
-function parseItem(v: unknown, i: number): PlanItem {
+function parseItemKnown(v: unknown, i: number): PlanItem {
   const bad = (what: string): never => {
     throw new Error(`Shape ${i + 1} in this file is damaged (${what}).`);
   };
   if (!isObj(v)) bad("not an object");
   const o = v as Obj;
   const type = o.type;
-  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "facade") bad(`unknown type "${String(type)}"`);
+  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "patrol" && type !== "facade") bad(`unknown type "${String(type)}"`);
   const t = type as PlanItem["type"];
   const d = DEFAULTS[t];
   const base = {
@@ -200,7 +273,9 @@ function parseItem(v: unknown, i: number): PlanItem {
         else if (p.headingDeg === null) q.headingDeg = null;
         if (typeof p.gimbalPitchDeg === "number") q.gimbalPitchDeg = clampGimbal(p.gimbalPitchDeg);
         if (Array.isArray(p.actions)) q.actions = parseActions(p.actions);
-        return q;
+        if (typeof p.id === "string" && p.id) q.id = p.id.slice(0, 64);
+        if (typeof p.speedMps === "number" && Number.isFinite(p.speedMps)) q.speedMps = Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, p.speedMps));
+        return keepUnknown(q, p, KNOWN_POINT_FIELDS);
       });
       const item: WaypointsItem = { ...base, type: t, points };
       return item;
@@ -227,6 +302,19 @@ function parseItem(v: unknown, i: number): PlanItem {
       };
       return item;
     }
+    case "patrol": {
+      const g = DEFAULTS.patrol;
+      if (!Array.isArray(o.path) || o.path.length < 2 || !o.path.every(isLatLon)) bad("its patrol path needs at least 2 points");
+      const laps = num(o.laps, g.laps);
+      const every = num(o.photoEveryM, g.photoEveryM);
+      const item: PatrolItem = {
+        ...base, type: t, path: (o.path as LatLon[]).map(ll), closed: bool(o.closed, g.closed),
+        laps: Math.min(PATROL_MAX_LAPS, Math.max(1, Math.round(laps))),
+        photoEveryM: Math.min(1000, Math.max(0, every)),
+        video: bool(o.video, g.video),
+      };
+      return item;
+    }
     case "facade": {
       const g = DEFAULTS.facade;
       if (!isLatLon(o.start) || !isLatLon(o.end)) bad("its wall start or end is missing");
@@ -240,7 +328,30 @@ function parseItem(v: unknown, i: number): PlanItem {
   }
 }
 
-/** Reads a .dsmission file's text. Throws an Error with a plain reason when the file can't be used. */
+/** Shape and path point fields this planner reads or writes. Anything else is kept on the object and written back. */
+const KNOWN_BASE_FIELDS = ["type", "id", "name", "aglM", "speedMps", "gimbalPitchDeg"];
+export const KNOWN_ITEM_FIELDS: Record<PlanItem["type"], string[]> = {
+  waypoints: [...KNOWN_BASE_FIELDS, "points"],
+  grid: [...KNOWN_BASE_FIELDS, "polygon", "frontOverlapPct", "sideOverlapPct", "angleDeg", "marginM", "crosshatch", "treeDensityPct", "photoWidthPx"],
+  orbit: [...KNOWN_BASE_FIELDS, "center", "radiusM", "points", "clockwise", "targetHeightM", "startAngleDeg", "autoGimbal"],
+  patrol: [...KNOWN_BASE_FIELDS, "path", "closed", "laps", "photoEveryM", "video"],
+  facade: [...KNOWN_BASE_FIELDS, "start", "end", "distanceM", "minAglM", "maxAglM", "frontOverlapPct", "sideOverlapPct"],
+};
+export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions"];
+
+/** Copies the fields of `src` this planner doesn't know onto `out` (a known field always wins), so a save keeps them. */
+function keepUnknown<T extends object>(out: T, src: unknown, known: string[]): T {
+  const extra = unknownOf(src, known);
+  if (!extra) return out;
+  for (const [k, v] of Object.entries(extra).slice(0, 50)) if (!(k in out)) (out as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+function parseItem(v: unknown, i: number): PlanItem {
+  const item = parseItemKnown(v, i);
+  return keepUnknown(item, v, KNOWN_ITEM_FIELDS[item.type]);
+}
+
 /** Mission settings with defaults for anything missing or unusable. */
 function parseSettings(v: unknown): MissionSettings {
   const ds = defaultSettings();
@@ -252,7 +363,61 @@ function parseSettings(v: unknown): MissionSettings {
     elevationSource: str(s.elevationSource, ds.elevationSource),
     finishAction: s.finishAction === "returnHome" ? "returnHome" : "hover",
     maxLegM: maxLeg >= 20 && maxLeg <= 95 ? maxLeg : ds.maxLegM,
+    ignoredObstacles: Array.isArray(s.ignoredObstacles) ? (s.ignoredObstacles as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 500) : [],
+    obstacleBufferM: Math.min(200, Math.max(5, num(s.obstacleBufferM, 30))),
+    obstacleClearanceM: Math.min(60, Math.max(3, num(s.obstacleClearanceM, 15))),
+    terrainSpots: typeof s.terrainSpots === "boolean" ? s.terrainSpots : undefined,
+    terrainSpotToleranceM: typeof s.terrainSpotToleranceM === "number" && Number.isFinite(s.terrainSpotToleranceM)
+      ? Math.min(50, Math.max(1, s.terrainSpotToleranceM)) : undefined,
+    reviewBoundary: parseBoundary(s.reviewBoundary) ?? undefined,
+    obstacleOverrideNotes: parseNotes(s.obstacleOverrideNotes),
   };
+}
+
+function parseNotes(v: unknown): Record<string, string> | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v).slice(0, 500)) if (typeof x === "string") out[k] = x.slice(0, 200);
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Top-level, settings and plan fields this planner reads or writes. Anything else in an opened file is kept as is. */
+export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan"];
+export const KNOWN_SETTINGS_FIELDS = [
+  "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
+  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes",
+];
+export const KNOWN_PLAN_FIELDS = ["items"];
+
+const unknownOf = (o: unknown, known: string[]): Record<string, unknown> | undefined => {
+  if (!isObj(o)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (known.includes(k) || v === undefined || k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = JSON.parse(JSON.stringify(v ?? null));
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+
+/** The fields of an opened file this planner doesn't use, to write back on save. undefined when there are none. */
+export function extrasOf(file: unknown): PlanExtras | undefined {
+  if (!isObj(file)) return undefined;
+  const e: PlanExtras = {};
+  const top = unknownOf(file, KNOWN_TOP_FIELDS);
+  const settings = unknownOf(file.settings, KNOWN_SETTINGS_FIELDS);
+  const plan = unknownOf(file.plan, KNOWN_PLAN_FIELDS);
+  if (top) e.top = top;
+  if (settings) e.settings = settings;
+  if (plan) e.plan = plan;
+  return Object.keys(e).length ? e : undefined;
+}
+
+/** Plan extras from saved JSON (autosave, undo), or undefined. Only plain JSON objects are kept. */
+function parseExtras(v: unknown): PlanExtras | undefined {
+  if (!isObj(v)) return undefined;
+  const e: PlanExtras = {};
+  for (const k of ["top", "settings", "plan"] as const) if (isObj(v[k])) e[k] = JSON.parse(JSON.stringify(v[k]));
+  return Object.keys(e).length ? e : undefined;
 }
 
 /**
@@ -274,6 +439,8 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
     settings: parseSettings(v.settings),
     items,
   };
+  const extras = parseExtras(v.extras);
+  if (extras) plan.extras = extras;
   return { plan, dropped };
 }
 
@@ -282,6 +449,7 @@ function clampGimbal(v: number): number {
   return Math.min(0, Math.max(-90, v));
 }
 
+/** Reads a .dsmission file's text. Throws an Error with a plain reason when the file can't be used. */
 export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoint[] } {
   let j: unknown;
   try {
@@ -332,8 +500,8 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
     });
   }
 
-  return {
-    plan: { name: str(j.name, "") || "Opened mission", drone, takeoff: ll(j.takeoff), settings, items },
-    route,
-  };
+  const plan: Plan = { name: str(j.name, "") || "Opened mission", drone, takeoff: ll(j.takeoff), settings, items };
+  const extras = extrasOf(j);
+  if (extras) plan.extras = extras;
+  return { plan, route };
 }

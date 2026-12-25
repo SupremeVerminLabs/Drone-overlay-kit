@@ -13,9 +13,16 @@ export type Action =
 
 /** One spot in a waypoint path, as the user drew it. Missing fields take the item's defaults. */
 export interface PathPoint extends LatLon {
+  /**
+   * Stable id, so selection and actions stay with the point through moves, reorders, undo, save and reopen.
+   * Optional in files (older files have none); the planner gives one to every point that lacks it.
+   */
+  id?: string;
   aglM?: number;
   headingDeg?: number | null;
   gimbalPitchDeg?: number;
+  /** Speed of the leg arriving at this point, m/s. Missing = the shape's speed. */
+  speedMps?: number;
   actions?: Action[];
 }
 
@@ -63,6 +70,21 @@ export interface OrbitItem extends ItemBase {
   autoGimbal: boolean;
 }
 
+/** Fly around an outline (closed) or along a path and back (open), lap after lap. */
+export interface PatrolItem extends ItemBase {
+  type: "patrol";
+  /** Corners or points, at least 2. */
+  path: LatLon[];
+  /** true: around the outline and back to the first corner. false: to the end of the path and back. */
+  closed: boolean;
+  /** 1 to 20. */
+  laps: number;
+  /** A photo spot about every this many metres along the path (and at each corner). 0 = no photos. */
+  photoEveryM: number;
+  /** Start recording at the first spot and stop at the last. */
+  video: boolean;
+}
+
 export interface FacadeItem extends ItemBase {
   type: "facade";
   /** Along the wall. The wall is on the drone's right when going from start to end. */
@@ -75,16 +97,39 @@ export interface FacadeItem extends ItemBase {
   sideOverlapPct: number;
 }
 
-export type PlanItem = WaypointsItem | GridItem | OrbitItem | FacadeItem;
+export type PlanItem = WaypointsItem | GridItem | OrbitItem | PatrolItem | FacadeItem;
 
 export interface MissionSettings {
   speedMps: number;
   terrainFollow: boolean;
   elevationSource: string;
   finishAction: "hover" | "returnHome";
+  /** Obstacle ids the user chose to fly near anyway (planner only; the drone app ignores it). */
+  ignoredObstacles?: string[];
+  /** Obstacle check distances, metres. */
+  obstacleBufferM?: number;
+  obstacleClearanceM?: number;
   /** Longest straight leg; longer ones get plain spots in between. The drone app refuses legs over 100 m. */
   maxLegM: number;
+  /**
+   * Terrain spots (planner only): with terrain follow on, add plain spots inside a straight leg where the ground departs
+   * from the straight height line by more than terrainSpotToleranceM, so the drone keeps its height above the ground
+   * over humps and dips. Missing = on.
+   */
+  terrainSpots?: boolean;
+  /** Metres, default 5. */
+  terrainSpotToleranceM?: number;
+  /** A circle the pilot wants the whole route to stay inside (planning review only; it can't hold the drone in flight). */
+  reviewBoundary?: ReviewBoundary | null;
+  /**
+   * Planner only: for each obstacle override, a short note of the conflict it was set for ("leg 2-3, -4 m"), so the
+   * planner can ask the pilot to look again when the route or the obstacle data changes. The override still applies.
+   */
+  obstacleOverrideNotes?: Record<string, string>;
 }
+
+/** A horizontal review circle. */
+export interface ReviewBoundary { center: LatLon; radiusM: number }
 
 export interface Plan {
   name: string;
@@ -92,6 +137,17 @@ export interface Plan {
   takeoff: LatLon | null;
   settings: MissionSettings;
   items: PlanItem[];
+  /**
+   * Fields an opened file had that this planner doesn't use (top level, settings, plan), kept so saving the file again
+   * doesn't drop them. Never shown or edited.
+   */
+  extras?: PlanExtras;
+}
+
+export interface PlanExtras {
+  top?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
+  plan?: Record<string, unknown>;
 }
 
 /** A spot the drone flies to, before heights are fixed against the ground. */
@@ -103,6 +159,8 @@ export interface RawWaypoint extends LatLon {
   actions: Action[];
   /** Index into Plan.items. */
   item: number;
+  /** Planner only (not saved): "terrain" for a plain spot added inside a leg to follow the ground. */
+  added?: "terrain";
 }
 
 /** A route waypoint as saved in the mission file. */
@@ -110,6 +168,11 @@ export interface RouteWaypoint extends RawWaypoint {
   index: number;
   altM: number;
   groundM: number | null;
+  /**
+   * Planner only (not saved): what altM was worked out from. "terrain": ground here - ground at takeoff + aglM.
+   * "launch": altM = aglM (terrain follow off, or on but waiting for ground heights; see applyHeights).
+   */
+  heightRef?: "terrain" | "launch";
 }
 
 export interface Estimate {
@@ -124,7 +187,13 @@ export interface Estimate {
 /** Ground height lookup in metres above sea level, or null when unknown. */
 export type ElevationFn = (p: LatLon) => number | null;
 
-export interface Warning { level: "info" | "caution" | "danger"; text: string; waypoint?: number }
+export interface Warning {
+  level: "info" | "caution" | "danger";
+  text: string;
+  waypoint?: number;
+  /** A button the warning offers. "launchRelative": switch terrain follow off and recompute the whole route. */
+  action?: "launchRelative";
+}
 
 export const MISSION_FORMAT = "dronesurvey-mission";
 export const MISSION_VERSION = 1;

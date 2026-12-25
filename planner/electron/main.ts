@@ -4,11 +4,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { runSmoke } from "./smoke";
+import { faaObstacles } from "./dof";
+import { osmObstacles } from "./overpass";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
   kml: { name: "KML", extensions: ["kml"] },
   kmz: { name: "KMZ", extensions: ["kmz"] },
+  csv: { name: "Litchi CSV", extensions: ["csv"] },
 } as const;
 type Kind = keyof typeof FILTERS;
 const MAX_OPEN_BYTES = 60 * 1024 * 1024;
@@ -86,6 +89,10 @@ ipcMain.handle("planner:external", async (_e, url: string) => {
     if (u.protocol === "https:" && EXTERNAL_HOSTS.has(u.hostname)) await shell.openExternal(u.toString());
   } catch { /* ignore bad links */ }
 });
+
+// FAA obstacles: fetched here because aeronav.faa.gov sends no CORS headers. The bbox is checked in dof.ts.
+ipcMain.handle("planner:dof", (_e, bbox: unknown) => faaObstacles(bbox));
+ipcMain.handle("planner:osm", (_e, bbox: unknown) => osmObstacles(bbox));
 
 ipcMain.on("planner:ready", () => {
   rendererReady = true;

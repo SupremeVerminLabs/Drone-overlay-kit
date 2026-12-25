@@ -118,6 +118,12 @@ describe("round trip", () => {
     expect({ ...f, id: "f1" }).toEqual(facade);
   });
 
+  it("keeps a path point's own arriving speed through a round trip", () => {
+    const fast: WaypointsItem = { ...path, points: [path.points[0], { ...path.points[1], speedMps: 1.5 }, path.points[2]] };
+    const res = importKml(exportKml({ ...plan, items: [fast] }, route), parser);
+    expect((res.items[0] as WaypointsItem).points[1].speedMps).toBe(1.5);
+  });
+
   it("round-trips a KMZ too", async () => {
     const res = await importKmz(await exportKmz(plan, route), parser);
     expect(res.items.map((i) => i.type)).toEqual(["grid", "waypoints", "orbit", "facade"]);

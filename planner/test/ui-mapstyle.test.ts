@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { validateStyleMin, featureFilter, expression, latest } from "@maplibre/maplibre-gl-style-spec";
-import { BASEMAPS, style } from "../src/ui/mapStyle";
+import { BASEMAPS, DEFAULT_BASEMAP, style } from "../src/ui/mapStyle";
 
 type Spec = Record<string, Record<string, unknown>>;
 const spec = latest as unknown as Spec;
@@ -12,11 +13,22 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Polygon", properties: { kind: "laanc", ceiling: 0, name: "X", detail: "d" } },
     { type: "Polygon", properties: { kind: "security", ceiling: -1, name: "Y", detail: "d" } },
   ],
+  obstacles: [
+    { type: "Point", properties: { id: "osm:node/1", name: "Tower", height: 30, known: false, source: "osm", hit: true } },
+    { type: "LineString", properties: { id: "osm:way/2", name: "Power line", height: 25, known: false, source: "osm", hit: false } },
+    { type: "Polygon", properties: { id: "osm:way/3", name: "Building", height: 40, known: true, source: "osm", hit: false } },
+  ],
+  conflicts: [
+    { type: "Point", properties: { id: "osm:node/1", overridden: false } },
+    { type: "Point", properties: { id: "osm:way/2", overridden: true } },
+  ],
   plan: [
     { type: "Polygon", properties: { itemId: "a", sel: true, kind: "area" } },
     { type: "Polygon", properties: { itemId: "b", sel: false, kind: "orbit" } },
     { type: "LineString", properties: { itemId: "c", sel: false, kind: "wall" } },
     { type: "LineString", properties: { itemId: "c", sel: true, kind: "standoff" } },
+    { type: "LineString", properties: { itemId: "d", sel: true, kind: "patrol" } },
+    { type: "LineString", properties: { itemId: "d", sel: false, kind: "patrol-close" } },
   ],
   route: [
     { type: "LineString", properties: { kind: "takeoff" } },
@@ -27,6 +39,22 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Point", properties: { photo: false, sel: true, index: 4, item: 1 } },
   ],
   drawing: [{ type: "Polygon", properties: {} }, { type: "LineString", properties: {} }],
+  edit: [
+    { type: "LineString", properties: { kind: "aim", clamped: false } },
+    { type: "LineString", properties: { kind: "aim", clamped: true } },
+    { type: "Point", properties: { kind: "ghost" } },
+    { type: "Point", properties: { kind: "target" } },
+  ],
+  boundary: [
+    { type: "LineString", properties: { out: false } },
+    { type: "LineString", properties: { out: true } },
+    { type: "Point", properties: {} },
+  ],
+  "boundary-out": [{ type: "LineString", properties: { leg: 2 } }],
+  sim: [
+    { type: "Polygon", properties: { kind: "footprint", clipped: false } },
+    { type: "Polygon", properties: { kind: "footprint", clipped: true } },
+  ],
 };
 
 describe("map style", () => {
@@ -34,13 +62,40 @@ describe("map style", () => {
     expect(validateStyleMin(style() as never)).toEqual([]);
   });
 
-  it("has one raster layer per basemap, USGS Imagery shown first", () => {
+  it("has one raster layer per basemap, NAIP aerial shown first", () => {
     const s = style();
     const base = s.layers.filter((l) => l.id.startsWith("base-"));
     expect(base.map((l) => l.id)).toEqual(BASEMAPS.map((b) => `base-${b.id}`));
-    expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-usgsImagery"]);
+    expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-esri"]);
+    expect(DEFAULT_BASEMAP).toBe("esri");
     expect(s.glyphs).toBeUndefined();
     expect(s.layers.some((l) => l.type === "symbol")).toBe(false);
+  });
+
+  it("basemaps are sharp: NAIP asks for 512 px per 256 px tile, the cached sources overzoom past their last level", () => {
+    const s = style();
+    expect(BASEMAPS[0].id).toBe("esri");
+    const naip = BASEMAPS[1];
+    expect(naip.id).toBe("naip");
+    expect(naip.label).toMatch(/NAIP/);
+    expect(naip.tiles).toContain("{bbox-epsg-3857}");
+    expect(naip.tiles).toContain("size=512,512");
+    expect(naip.tiles).toMatch(/^https:\/\/imagery\.nationalmap\.gov\//);
+    const src = (id: string) => s.sources[id] as { tileSize: number; maxzoom: number; attribution: string };
+    expect(src("naip")).toMatchObject({ tileSize: 256, maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery" });
+    expect(src("esri")).toMatchObject({ maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics" });
+    expect(src("usgsImagery").maxzoom).toBe(16);
+    expect(BASEMAPS.find((b) => b.id === "usgsImagery")?.label).toMatch(/lower detail/);
+    // every basemap host is allowed by the page's security policy
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    const csp = /Content-Security-Policy"\s+content="([^"]+)"/.exec(html)?.[1] ?? "";
+    const dir = (name: string) => csp.split(";").map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? "";
+    for (const b of BASEMAPS) {
+      const origin = new URL(b.tiles.replace(/\{[^}]+\}/g, "0")).origin;
+      expect(dir("img-src"), b.id).toContain(origin);
+      expect(dir("connect-src"), b.id).toContain(origin);
+    }
+    expect(dir("connect-src")).toContain("https://overpass-api.de");
   });
 
   it("every filter and paint expression evaluates on the features the planner draws", () => {

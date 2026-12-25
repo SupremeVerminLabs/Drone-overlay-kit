@@ -1,5 +1,5 @@
 // Turns the shapes the user drew (paths, area grids, orbits, facades) into the list of spots the drone flies to.
-import type { DroneKind, FacadeItem, GridItem, LatLon, OrbitItem, Plan, PlanItem, RawWaypoint, WaypointsItem } from "./types";
+import type { Action, DroneKind, FacadeItem, GridItem, LatLon, OrbitItem, PatrolItem, Plan, PlanItem, RawWaypoint, WaypointsItem } from "./types";
 import { APP_SPEED_CAP_MPS } from "./types";
 import { bearingDeg, centroid, deg, destination, distanceM, fromLocal, lerp, normDeg, rotateCw, toLocal, type XY } from "./geo";
 import { footprintM, spacingM } from "./camera";
@@ -25,6 +25,8 @@ export function generateItem(item: PlanItem, drone: DroneKind, itemIndex: number
       return genGrid(item, drone, itemIndex, start);
     case "orbit":
       return genOrbit(item, itemIndex);
+    case "patrol":
+      return genPatrol(item, itemIndex);
     case "facade":
       return genFacade(item, drone, itemIndex);
   }
@@ -35,7 +37,7 @@ function genWaypoints(item: WaypointsItem, itemIndex: number): RawWaypoint[] {
     lat: p.lat,
     lon: p.lon,
     aglM: p.aglM ?? item.aglM,
-    speedMps: item.speedMps,
+    speedMps: p.speedMps ?? item.speedMps,
     headingDeg: p.headingDeg ?? null,
     gimbalPitchDeg: p.gimbalPitchDeg ?? item.gimbalPitchDeg,
     actions: p.actions ? p.actions.map((a) => ({ ...a })) : [],
@@ -192,6 +194,67 @@ function genOrbit(item: OrbitItem, itemIndex: number): RawWaypoint[] {
       headingDeg: normDeg(bearing + 180), // look back at the centre
       gimbalPitchDeg: gimbal, actions: [{ type: "photo" }], item: itemIndex,
     });
+  }
+  return out;
+}
+
+/** Laps a patrol may fly. */
+export const PATROL_MAX_LAPS = 20;
+
+/** The corners one patrol lap passes through, first corner at both ends: around and back, or out and back. */
+export function patrolLapCorners(item: Pick<PatrolItem, "path" | "closed">): LatLon[] {
+  const p = item.path;
+  if (p.length < 2) return p.slice();
+  return item.closed ? [...p, p[0]] : [...p, ...p.slice(0, -1).reverse()];
+}
+
+/** Length of one patrol lap, metres. */
+export function patrolLapM(item: Pick<PatrolItem, "path" | "closed">): number {
+  const c = patrolLapCorners(item);
+  let d = 0;
+  for (let i = 1; i < c.length; i++) d += distanceM(c[i - 1], c[i]);
+  return d;
+}
+
+/** Laps as a whole number from 1 to 20. */
+export function patrolLaps(laps: number): number {
+  return Math.min(PATROL_MAX_LAPS, Math.max(1, Math.round(Number.isFinite(laps) ? laps : 1)));
+}
+
+/**
+ * Patrol: corner to corner, lap after lap (closed: back to the first corner each lap; open: to the end and back).
+ * With photoEveryM > 0 each stretch gets evenly spaced photo spots no further apart than that, plus a photo at every
+ * corner. Each spot faces the way the drone arrives there (the first spot faces the way it leaves), so the camera looks
+ * along the path. With video on, recording starts at the first spot and stops at the last.
+ */
+function genPatrol(item: PatrolItem, itemIndex: number): RawWaypoint[] {
+  if (item.path.length < 2) return [];
+  const lap = patrolLapCorners(item);
+  const laps = patrolLaps(item.laps);
+  const every = Number.isFinite(item.photoEveryM) && item.photoEveryM > 0 ? Math.max(1, item.photoEveryM) : 0;
+  const pts: LatLon[] = [lap[0]];
+  for (let l = 0; l < laps; l++) {
+    for (let i = 1; i < lap.length; i++) {
+      const a = lap[i - 1], b = lap[i];
+      const len = distanceM(a, b);
+      if (len < 0.05) continue; // a repeated corner adds nothing
+      const k = every ? Math.max(1, Math.ceil(len / every - 1e-9)) : 1;
+      if (pts.length + k > MAX_WAYPOINTS) tooMany();
+      for (let j = 1; j <= k; j++) pts.push(j === k ? { lat: b.lat, lon: b.lon } : lerp(a, b, j / k));
+    }
+  }
+  if (pts.length < 2) return [];
+  const out: RawWaypoint[] = pts.map((p, i) => {
+    const heading = i === 0 ? bearingDeg(pts[0], pts[1]) : bearingDeg(pts[i - 1], p);
+    const actions: Action[] = every ? [{ type: "photo" }] : [];
+    return {
+      lat: p.lat, lon: p.lon, aglM: item.aglM, speedMps: item.speedMps, headingDeg: normDeg(heading),
+      gimbalPitchDeg: item.gimbalPitchDeg, actions, item: itemIndex,
+    };
+  });
+  if (item.video) {
+    out[0].actions.unshift({ type: "videoStart" });
+    out[out.length - 1].actions.push({ type: "videoStop" });
   }
   return out;
 }

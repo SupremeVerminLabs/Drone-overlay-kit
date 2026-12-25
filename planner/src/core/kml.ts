@@ -8,6 +8,11 @@
 // window.DOMParser, the tests pass @xmldom/xmldom's. That keeps it testable in plain Node.
 import JSZip from "jszip";
 import { destination, centroid, distanceM } from "./geo";
+import {
+  child, children, findFirst, localName, newGridItem, newItemId, parseXmlDocument, text,
+  type ImportResult, type XmlParser, type XNode,
+} from "./importCommon";
+import { importWpml, isWpmlEntry } from "./wpml";
 import type {
   Action,
   FacadeItem,
@@ -15,24 +20,15 @@ import type {
   LatLon,
   OrbitItem,
   PathPoint,
+  PatrolItem,
   Plan,
   PlanItem,
   RouteWaypoint,
   WaypointsItem,
 } from "./types";
 
-/** What an import produced: the new plan items, plus plain-English notes about anything skipped or changed. */
-export interface ImportResult {
-  items: PlanItem[];
-  notes: string[];
-  /** The takeoff point, when the file is one this planner exported. */
-  takeoff?: LatLon;
-}
-
-/** Anything with parseFromString: window.DOMParser in the app, @xmldom/xmldom's DOMParser in tests. */
-export interface XmlParser {
-  parseFromString(source: string, mimeType: string): unknown;
-}
+export type { ImportResult, XmlParser } from "./importCommon";
+export { newItemId } from "./importCommon";
 
 const M_TO_FT = 3.28084;
 const ORBIT_SEGMENTS = 72;
@@ -120,6 +116,12 @@ function planPlacemark(it: PlanItem): string {
       const line = [it.start, it.end].map((p) => coord(p, it.minAglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
     }
+    case "patrol": {
+      // A closed loop repeats its first corner at the end, as KML rings do.
+      const pts = it.closed ? [...it.path, it.path[0]] : it.path;
+      const line = pts.map((p) => coord(p, it.aglM)).join(" ");
+      return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
+    }
     case "waypoints": {
       const line = it.points.map((p) => coord(p, p.aglM ?? it.aglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
@@ -131,6 +133,7 @@ function planPlacemark(it: PlanItem): string {
 function exportable(it: PlanItem): boolean {
   if (it.type === "grid") return it.polygon.length >= 3;
   if (it.type === "waypoints") return it.points.length >= 2;
+  if (it.type === "patrol") return it.path.length >= 2;
   return true;
 }
 
@@ -189,44 +192,6 @@ export async function exportKmz(plan: Plan, route: RouteWaypoint[]): Promise<Uin
 // Import
 // ---------------------------------------------------------------------------------------------------------------
 
-// Just enough of the DOM's shape to walk a parsed document, so browser and xmldom documents both fit.
-interface XNode {
-  nodeType: number;
-  nodeName: string;
-  localName?: string | null;
-  textContent: string | null;
-  childNodes: ArrayLike<XNode>;
-}
-const ELEMENT = 1;
-
-const localName = (n: XNode) => (n.localName || n.nodeName.replace(/^.*:/, ""));
-function children(n: XNode, name?: string): XNode[] {
-  const out: XNode[] = [];
-  for (let i = 0; i < n.childNodes.length; i++) {
-    const c = n.childNodes[i];
-    if (c.nodeType === ELEMENT && (name === undefined || localName(c) === name)) out.push(c);
-  }
-  return out;
-}
-const child = (n: XNode, name: string): XNode | undefined => children(n, name)[0];
-const text = (n: XNode | undefined) => (n?.textContent ?? "").trim();
-
-function findFirst(n: XNode, name: string): XNode | undefined {
-  for (const c of children(n)) {
-    if (localName(c) === name) return c;
-    const f = findFirst(c, name);
-    if (f) return f;
-  }
-  return undefined;
-}
-
-let idCounter = 0;
-/** A fresh item id: a counter plus a random suffix, so ids from two imports never clash. */
-export function newItemId(prefix = "kml"): string {
-  idCounter += 1;
-  return `${prefix}-${idCounter}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
 interface Pt extends LatLon { alt: number | null }
 
 /** Reads a KML coordinates string: "lon,lat[,alt]" tuples split by any whitespace. Bad tuples are dropped. */
@@ -265,14 +230,7 @@ const aglFrom = (p: Pt, mode: string) => (mode === "relativeToGround" && p.alt !
 
 const DEFAULT_PATH_AGL = 50;
 
-function gridItem(name: string, polygon: LatLon[]): GridItem {
-  return {
-    id: newItemId(), type: "grid", name, polygon,
-    aglM: 60, speedMps: 3, gimbalPitchDeg: -90,
-    frontOverlapPct: 75, sideOverlapPct: 65, angleDeg: 0, marginM: 5, crosshatch: false,
-    treeDensityPct: 0, photoWidthPx: 4000,
-  };
-}
+const gridItem = newGridItem;
 
 function waypointsItem(name: string, pts: { p: LatLon; agl: number | null }[]): WaypointsItem {
   const itemAgl = pts.find((q) => q.agl !== null)?.agl ?? DEFAULT_PATH_AGL;
@@ -335,6 +293,7 @@ function restoreWaypoints(it: WaypointsItem, s: Rec) {
       if (src.headingDeg === null) pp.headingDeg = null;
       else if (typeof src.headingDeg === "number") pp.headingDeg = num(src.headingDeg, 0, 0, 360);
       if (typeof src.gimbalPitchDeg === "number") pp.gimbalPitchDeg = num(src.gimbalPitchDeg, -90, -90, 0);
+      if (typeof src.speedMps === "number") pp.speedMps = num(src.speedMps, it.speedMps, 0.1, 20);
       const acts = cleanActions(src.actions);
       if (acts) pp.actions = acts;
       return pp;
@@ -356,6 +315,18 @@ function orbitFrom(name: string, ring: LatLon[], s: Rec): OrbitItem {
   it.targetHeightM = num(s.targetHeightM, it.targetHeightM, 0, 1000);
   it.startAngleDeg = num(s.startAngleDeg, it.startAngleDeg, 0, 360);
   it.autoGimbal = bool(s.autoGimbal, it.autoGimbal);
+  return it;
+}
+
+function patrolFrom(name: string, pts: LatLon[], closed: boolean, s: Rec): PatrolItem {
+  const it: PatrolItem = {
+    id: newItemId(), type: "patrol", name, path: pts, closed,
+    aglM: 40, speedMps: 3, gimbalPitchDeg: -30, laps: 1, photoEveryM: 0, video: true,
+  };
+  applyBase(it, s);
+  it.laps = Math.round(num(s.laps, it.laps, 1, 20));
+  it.photoEveryM = num(s.photoEveryM, it.photoEveryM, 0, 1000);
+  it.video = bool(s.video, it.video);
   return it;
 }
 
@@ -409,20 +380,7 @@ function geometries(n: XNode, out: Geom[], unsupported: Set<string>): Geom[] {
 
 /** Throws a plain-English error if the text can't be a safe KML file. */
 function parseKmlDocument(textIn: string, parser: XmlParser): XNode {
-  const src = textIn.replace(/^\uFEFF/, "");
-  // A DOCTYPE can declare entities that expand to huge text or pull in other files. Real KML never needs one.
-  if (/<!DOCTYPE/i.test(src)) throw new Error("This KML file has a DOCTYPE, which isn't allowed");
-  let doc: unknown;
-  try {
-    doc = parser.parseFromString(src, "text/xml");
-  } catch (e) {
-    throw new Error(`This file isn't valid KML: ${(e as Error).message.split("\n")[0]}`);
-  }
-  const root = (doc as { documentElement?: XNode | null } | null)?.documentElement;
-  if (!root) throw new Error("This file isn't valid KML: it is empty.");
-  // Browsers don't throw on bad XML; they return a document containing a <parsererror> element.
-  if (localName(root) === "parsererror" || findFirst(root, "parsererror")) throw new Error("This file isn't valid KML: the XML is broken.");
-  return root;
+  return parseXmlDocument(textIn, parser, "KML");
 }
 
 /**
@@ -484,6 +442,12 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
         if (ring.length >= 3) { items.push(orbitFrom(name, ring, settings)); return; }
       }
       const line = dedupe(pts);
+      if (kind === "patrol") {
+        const ends = line.length > 2 && line[0].lat === line[line.length - 1].lat && line[0].lon === line[line.length - 1].lon;
+        const closed = bool(settings.closed, ends);
+        const path = (closed ? cleanRing(pts) : line).map((p) => ({ lat: p.lat, lon: p.lon }));
+        if (path.length >= 2) { items.push(patrolFrom(name, path, closed, settings)); return; }
+      }
       if (kind === "facade" && line.length >= 2) {
         const a = line[0], b = line[line.length - 1];
         items.push(facadeFrom(name, { lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }, settings));
@@ -586,6 +550,15 @@ export async function importKmz(bytes: Uint8Array | ArrayBuffer, parser: XmlPars
   let declared = 0;
   for (const f of entries) declared += (f as unknown as ZipEntryWithSize)._data?.uncompressedSize ?? 0;
   if (declared > KMZ_MAX_UNCOMPRESSED) throw new Error("This KMZ file unpacks to more than 50 MB, which is too big to open.");
+
+  // A DJI WPML mission (wpmz/template.kml + wpmz/waylines.wpml) has its own reader, so its heights, headings, gimbal
+  // angles and actions come through instead of flat 50 m points.
+  const wpml = entries.filter((f) => !f.dir && isWpmlEntry(f.name));
+  if (wpml.length) {
+    const pick = (re: RegExp) => wpml.find((f) => re.test(f.name) && /^(wpmz\/)?[^/]+$/i.test(f.name)) ?? wpml.find((f) => re.test(f.name));
+    const t = pick(/template\.kml$/i), w = pick(/waylines\.wpml$/i);
+    return importWpml(t ? await readCapped(t, KMZ_MAX_UNCOMPRESSED) : null, w ? await readCapped(w, KMZ_MAX_UNCOMPRESSED) : null, parser);
+  }
 
   const kmls = entries.filter((f) => !f.dir && /\.kml$/i.test(f.name) && !/(^|\/)__MACOSX\//.test(f.name));
   const chosen = kmls.find((f) => f.name.toLowerCase() === "doc.kml") ?? kmls.find((f) => !f.name.includes("/")) ?? kmls[0];
