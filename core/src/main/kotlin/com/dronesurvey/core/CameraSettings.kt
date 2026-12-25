@@ -473,6 +473,8 @@ object ZoomFlow {
         if (s.zoom.pending != null) return null
         val confirmed = s[CamKey.ZOOM]?.takeIf { CamKey.ZOOM in s.confirmed }?.toDoubleOrNull()?.coerceIn(1.0, 8.0)
         if (confirmed != null) return confirmed
+        // a request that got no answer leaves the drone's zoom unknown until it reports it
+        if (s.zoom.refused != null) return null
         return if (s.zoom.supported == true && !s.zoom.nativeRefused) null else 1.0
     }
 
