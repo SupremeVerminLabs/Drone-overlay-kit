@@ -1,15 +1,41 @@
 // Turns the plan into everything the screen shows: route, heights, clearances, estimate and warnings.
 // Pure (no DOM), so it is tested in Node.
-import type { DroneKind, ElevationFn, GridItem, Plan, RawWaypoint, RouteWaypoint, Warning } from "../core/types";
+import type { DroneKind, ElevationFn, GridItem, LatLon, Plan, RawWaypoint, RouteWaypoint, Warning } from "../core/types";
 import { generateItem, generateRoute } from "../core/generate";
-import { applyHeights, legClearances, type LegClearance } from "../core/heights";
+import { addTerrainSpots, applyHeights, legClearances, terrainGaps, type LegClearance, type TerrainGaps, type TerrainSpotResult } from "../core/heights";
 import { estimate, type MissionEstimate } from "../core/estimate";
-import { checkMission } from "../core/warnings";
+import { checkMission, fmtHeight } from "../core/warnings";
 import { checkRoute, type Zone } from "../core/airspace";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { effectiveOverlap, gsdCmPerPx, spacingM } from "../core/camera";
 import { areaM2 } from "../core/geo";
+import { checkBoundary, type BoundaryResult } from "../core/boundary";
+import { spotList } from "../core/missionFile";
+import { retargetOrbitGimbals } from "../core/targeting";
+
+/** What the ground-height loader is doing (ui/terrain.ts). */
+export type TerrainLoaderStatus = "idle" | "loading" | "ready" | "partial" | "offline" | "tooBig";
+
+export interface TerrainLoaderInfo {
+  status: TerrainLoaderStatus;
+  /** False when some of these points lie in tiles the loader hasn't tried yet (the plan changed since the last load). */
+  isFresh?: (points: LatLon[]) => boolean;
+}
+
+export type HeightsState = "none" | "loading" | "stale" | "unavailable" | "incomplete" | "ready";
+
+export interface HeightsReport {
+  terrainFollow: boolean;
+  state: HeightsState;
+  /** One line for the status area, e.g. "Ground heights: incomplete (12 of 340 points have no data)". */
+  text: string;
+  gaps: TerrainGaps;
+  /** True when a flight file can't be saved: terrain follow is on and the heights can't all be set against the ground. */
+  blocked: boolean;
+  /** Exactly what is missing or why it waits, one line each. */
+  blockLines: string[];
+}
 
 export interface Computed {
   raw: RawWaypoint[];
@@ -24,11 +50,72 @@ export interface Computed {
   takeoffGroundM: number | null;
   /** Where the route passes too close to a known obstacle (one per obstacle). */
   conflicts: ObstacleConflict[];
+  heights: HeightsReport;
+  /** Terrain spots added inside legs (null when terrain follow or terrain spots are off). */
+  terrainSpots: TerrainSpotResult | null;
+  /** The review boundary check (null when no boundary is set). */
+  boundary: BoundaryResult | null;
+  /** Obstacle ids whose override was set for a different conflict than the one there now. */
+  overridesToReview: string[];
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
+/** The drone app skips a hover action longer than this (core Mission.kt, waypoint parsing). */
+export const APP_MAX_HOVER_S = 600;
+const MAX_LISTED = 5;
 
-export function computeMission(plan: Plan, elev: ElevationFn | null, zones: Zone[], extra: Warning[] = [], obstacles: Obstacle[] = []): Computed {
+const spotName = (i: number, n: number) => (i < 0 ? "takeoff" : i >= n ? "takeoff (return home)" : `spot ${i + 1}`);
+
+/** The short note an override remembers: which leg and how far above (+) or below (-) the obstacle's top, to 1 m. */
+export function overrideNote(c: Pick<ObstacleConflict, "fromIndex" | "toIndex" | "marginM">): string {
+  const from = c.fromIndex < 0 ? "takeoff" : String(c.fromIndex + 1);
+  const to = c.toIndex < 0 ? "takeoff" : String(c.toIndex + 1);
+  const m = Math.round(c.marginM) || 0;
+  return `leg ${from}-${to}, ${m > 0 ? "+" : ""}${m} m`;
+}
+
+/** The state of the ground heights for this plan, and whether a terrain-follow file is blocked. */
+export function heightsReport(plan: Plan, route: RouteWaypoint[], gaps: TerrainGaps, loader: TerrainLoaderInfo | undefined, fresh: boolean): HeightsReport {
+  const tf = plan.settings.terrainFollow;
+  const status = loader?.status ?? "ready";
+  const anything = !!plan.takeoff || route.length > 0;
+  const known = gaps.samples - gaps.missing;
+  let state: HeightsState;
+  if (!anything) state = "none";
+  else if (status === "loading") state = "loading";
+  else if (!fresh) state = "stale";
+  else if (gaps.missing === 0) state = "ready";
+  else if (known === 0 || status === "tooBig") state = "unavailable";
+  else state = "incomplete";
+
+  const pts = `${gaps.samples.toLocaleString("en-US")} points`;
+  const text = {
+    none: "Ground heights: waiting for a takeoff point and a route",
+    loading: "Ground heights: loading…",
+    stale: "Ground heights: out of date (the plan changed; loading for the new area)",
+    unavailable: status === "tooBig"
+      ? "Ground heights: unavailable (the area is too large to load at once)"
+      : `Ground heights: unavailable (offline?): none of ${pts} could be looked up`,
+    incomplete: `Ground heights: incomplete (${gaps.missing.toLocaleString("en-US")} of ${pts} have no data)`,
+    ready: `Ground heights: complete for the takeoff, ${route.length.toLocaleString("en-US")} spot${route.length === 1 ? "" : "s"} and the legs between them`,
+  }[state];
+
+  const lines: string[] = [];
+  const heightsMissing = !gaps.takeoffKnown || gaps.missingSpots.length > 0;
+  if (tf && route.length > 0) {
+    if (state === "loading") lines.push("Ground heights are still loading.");
+    if (state === "stale") lines.push("The plan changed since the ground heights were loaded; they are being loaded for the new area.");
+    if (!plan.takeoff) lines.push("No takeoff point is set.");
+    else if (!gaps.takeoffKnown) lines.push("No ground height at the takeoff point, so no height can be measured against the ground.");
+    if (gaps.missingSpots.length) lines.push(`No ground height at ${gaps.missingSpots.length} of ${route.length} spots: ${spotList(gaps.missingSpots)}.`);
+  }
+  const blocked = tf && route.length > 0 && (heightsMissing || state === "loading" || state === "stale");
+  return { terrainFollow: tf, state, text, gaps, blocked, blockLines: blocked ? lines : [] };
+}
+
+export function computeMission(
+  plan: Plan, elev: ElevationFn | null, zones: Zone[], extra: Warning[] = [], obstacles: Obstacle[] = [], loader?: TerrainLoaderInfo,
+): Computed {
   let raw: RawWaypoint[] = [];
   let error: string | null = null;
   try {
@@ -36,27 +123,98 @@ export function computeMission(plan: Plan, elev: ElevationFn | null, zones: Zone
   } catch (e) {
     error = (e as Error).message || String(e);
   }
-  const takeoffGroundM = plan.takeoff && elev ? elev(plan.takeoff) : null;
-  const route = applyHeights(raw, plan.takeoff, elev, plan.settings.terrainFollow);
+  const tgRaw = plan.takeoff && elev ? elev(plan.takeoff) : null;
+  const takeoffGroundM = tgRaw != null && Number.isFinite(tgRaw) ? tgRaw : null;
+  const s = plan.settings;
+  let terrainSpots: TerrainSpotResult | null = null;
+  let flown = raw;
+  if (s.terrainFollow && s.terrainSpots !== false && raw.length > 1) {
+    terrainSpots = addTerrainSpots(raw, plan.takeoff, elev, { toleranceM: s.terrainSpotToleranceM });
+    flown = terrainSpots.route;
+  }
+  const heighted = applyHeights(flown, plan.takeoff, elev, s.terrainFollow);
+  // Orbit auto-aim with real ground heights, only when every spot was set against the ground.
+  const route = s.terrainFollow && heighted.length && heighted.every((w) => w.groundM != null) ? retargetOrbitGimbals(heighted, plan, elev) : heighted;
   const clearances = legClearances(route, plan.takeoff, elev);
-  const est = estimate(route, plan.takeoff, plan.drone, plan.settings.speedMps);
+  const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
   const elevKnown = takeoffGroundM != null && (route.length === 0 || route.every((w) => w.groundM != null));
+  const gaps = terrainGaps(route, plan.takeoff, elev, clearances);
+  const pts: LatLon[] = plan.takeoff ? [plan.takeoff, ...route] : route.slice();
+  const fresh = loader?.isFresh ? loader.isFresh(pts) : true;
+  const heights = heightsReport(plan, route, gaps, loader, fresh);
+
   const warnings: Warning[] = [];
   if (error) warnings.push({ level: "danger", text: error });
   warnings.push(...extra);
   warnings.push(...checkMission(plan, route, clearances, elevKnown));
+
+  // Legs whose ground was looked up only in part: their clearance on the missing stretch is unknown.
+  const partial = gaps.partialLegs.filter((l) => l.unsampledM >= 1);
+  partial.slice(0, MAX_LISTED).forEach((l) => warnings.push({
+    level: "caution", waypoint: l.toIndex >= 0 ? l.toIndex : undefined,
+    text: `No ground data under ${Math.round(l.unsampledM)} of ${Math.round(l.lengthM)} m of the leg from ${spotName(l.fromIndex, route.length)} to ${spotName(l.toIndex, route.length)}, so a ridge or gully there wouldn't show. Look at that stretch yourself.`,
+  }));
+  if (partial.length > MAX_LISTED) warnings.push({ level: "caution", text: `${partial.length - MAX_LISTED} more legs have stretches with no ground data.` });
+
+  if (terrainSpots?.added) {
+    warnings.push({ level: "info", text: `Added ${terrainSpots.added} terrain spot${terrainSpots.added === 1 ? "" : "s"} inside legs where the ground bends more than ${Math.round(terrainSpots.toleranceM)} m from a straight line, so the drone keeps closer to its height above the ground.` });
+  }
+  if (terrainSpots?.note && heights.state !== "loading" && (terrainSpots.added || /limit|left without/.test(terrainSpots.note))) {
+    warnings.push({ level: "caution", text: terrainSpots.note });
+  }
+
+  // The drone app skips a hover longer than 10 minutes (Mission.kt), so say so before the file goes over.
+  const longHover = route.filter((w) => w.actions.some((a) => a.type === "hover" && a.seconds > APP_MAX_HOVER_S));
+  if (longHover.length) warnings.push({ level: "caution", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
+
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
   let conflicts: ObstacleConflict[] = [];
+  const overridesToReview: string[] = [];
   if (obstacles.length && route.length) {
     conflicts = checkObstacles(route, plan.takeoff, elev, takeoffGroundM, obstacles, {
-      horizontalBufferM: plan.settings.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
-      verticalClearanceM: plan.settings.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
-      overrides: plan.settings.ignoredObstacles ?? [],
+      horizontalBufferM: s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
+      verticalClearanceM: s.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
+      overrides: s.ignoredObstacles ?? [],
     });
     warnings.push(...obstacleWarnings(conflicts, obstacles, route, takeoffGroundM != null));
+    // An override still applies, but if the conflict it was set for has changed, ask the pilot to look again.
+    const names = new Map(obstacles.map((o) => [o.id, o.name]));
+    for (const c of conflicts) {
+      if (!c.overridden) continue;
+      const was = s.obstacleOverrideNotes?.[c.obstacleId];
+      const now = overrideNote(c);
+      if (was === now) continue;
+      overridesToReview.push(c.obstacleId);
+      const raw0 = names.get(c.obstacleId) ?? "an obstacle";
+      const name = raw0.charAt(0).toLowerCase() + raw0.slice(1);
+      warnings.push({
+        level: "caution", waypoint: c.toIndex >= 0 ? c.toIndex : undefined,
+        text: was
+          ? `Your override for the ${name} needs review: it was set for ${was}, and the route or the obstacle data has changed (now ${now}). The override still applies; look at it again.`
+          : `Your override for the ${name} needs review: it was set before the planner kept a note of the conflict (now ${now}). The override still applies; look at it again.`,
+      });
+    }
   }
+
+  let boundary: BoundaryResult | null = null;
+  if (s.reviewBoundary && (route.length || plan.takeoff)) {
+    boundary = checkBoundary(route, plan.takeoff, plan, s.reviewBoundary);
+    const r = fmtHeight(boundary.radiusM);
+    if (boundary.outsideLegs.length || boundary.spotsOutside.length || boundary.takeoffOutside) {
+      const legs = boundary.outsideLegs;
+      legs.slice(0, MAX_LISTED).forEach((l) => warnings.push({
+        level: "danger", waypoint: l.toIndex >= 0 && l.toIndex < route.length ? l.toIndex : undefined,
+        text: `${l.kind === "arc" ? "The orbit's circle" : "The leg"} from ${spotName(l.fromIndex, route.length)} to ${spotName(l.toIndex, route.length)} goes ${l.maxM.toFixed(1)} m (${Math.round(l.maxM * 3.28084)} ft) from the review centre, past the ${r} review boundary${l.kind === "arc" ? " (the drone app flies the straight chord, but the circle drawn for the orbit leaves the boundary)" : ""}.`,
+      }));
+      if (legs.length > MAX_LISTED) warnings.push({ level: "danger", text: `${legs.length - MAX_LISTED} more legs leave the review boundary.` });
+      if (boundary.takeoffOutside) warnings.push({ level: "danger", text: `The takeoff point is outside the ${r} review boundary.` });
+    } else {
+      warnings.push({ level: "info", text: `Furthest planned point is ${boundary.maxM.toFixed(1)} m (${Math.round(boundary.maxM * 3.28084)} ft) from the review centre, inside the ${r} review boundary. A planning boundary can't keep the drone inside in flight.` });
+    }
+  }
+
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview };
 }
 
 export interface GridStats {
@@ -73,7 +231,7 @@ export interface GridStats {
 /** Live numbers for one area grid, shown under its sliders. */
 export function gridStats(item: GridItem, drone: DroneKind, index = 0): GridStats {
   const o = effectiveOverlap(item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
-  const s = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
+  const sp = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
   let photos: number | null = null;
   let error: string | null = null;
   try {
@@ -82,7 +240,7 @@ export function gridStats(item: GridItem, drone: DroneKind, index = 0): GridStat
     error = (e as Error).message;
   }
   return {
-    front: o.front, side: o.side, photoSpacingM: s.photoSpacingM, lineSpacingM: s.lineSpacingM,
+    front: o.front, side: o.side, photoSpacingM: sp.photoSpacingM, lineSpacingM: sp.lineSpacingM,
     gsdCm: gsdCmPerPx(item.aglM, drone, item.photoWidthPx), areaM2: areaM2(item.polygon), photos, error,
   };
 }

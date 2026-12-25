@@ -20,6 +20,8 @@ export class Summary {
   onWarningClick: (w: Warning) => void = () => {};
   /** Turn an obstacle override on (fly near it anyway) or off. */
   onObstacleOverride: (obstacleId: string, on: boolean) => void = () => {};
+  /** A warning's own button (see Warning.action). */
+  onWarningAction: (action: NonNullable<Warning["action"]>) => void = () => {};
   /** Raise a shape so it clears an obstacle. */
   onRaiseItem: (itemIndex: number, aglM: number) => void = () => {};
   private obstacleEl = h("div", { class: "status-line small" });
@@ -79,16 +81,26 @@ export class Summary {
       ? `${c.est.batteries} batter${c.est.batteries === 1 ? "y" : "ies"} · ${Math.round(frac * 100)}% of one battery`
       : "Batteries: –";
 
+    this.terrainEl.textContent = c.heights.text;
+    this.terrainEl.classList.toggle("bad", c.heights.state === "unavailable" || c.heights.state === "incomplete");
+
     const danger = c.warnings.filter((w) => w.level === "danger").length;
     const caution = c.warnings.filter((w) => w.level === "caution").length;
-    this.warnBadge.textContent = danger ? `⚠ ${danger} problem${danger === 1 ? "" : "s"}` : caution ? `${caution} to check` : "✓ No problems";
+    this.warnBadge.textContent = danger ? `⚠ ${danger} problem${danger === 1 ? "" : "s"}` : caution ? `${caution} to check` : "✓ No problems found";
     this.warnBadge.className = `warn-badge ${danger ? "danger" : caution ? "caution" : "ok"}`;
 
     this.list.replaceChildren();
-    if (c.warnings.length === 0) this.list.append(h("li", { class: "ok" }, "No warnings."));
+    if (c.warnings.length === 0) this.list.append(h("li", { class: "ok" }, "No warnings found. This is a planning check, not a guarantee: look over the site yourself."));
     for (const w of c.warnings) {
       const li = h("li", { class: `${w.level}${w.waypoint !== undefined ? " clickable" : ""}`, title: w.waypoint !== undefined ? "Click to show it on the map" : "" }, w.text);
       if (w.waypoint !== undefined) li.addEventListener("click", () => this.onWarningClick(w));
+      if (w.action === "launchRelative") {
+        const row = h("div", { class: "warn-actions" });
+        row.append(btn("Plan heights relative to launch instead", () => this.onWarningAction("launchRelative"), "small",
+          "Turns terrain follow off and recomputes the whole route: every height is then measured from the takeoff point, not the ground. Hills between spots are not allowed for."));
+        row.addEventListener("click", (e) => e.stopPropagation());
+        li.append(row);
+      }
       const ow = w as Warning & { obstacleId?: string; neededAglM?: number | null; itemIndex?: number };
       if (ow.obstacleId) {
         const row = h("div", { class: "warn-actions" });

@@ -1,6 +1,6 @@
 // The side panel: plan name and drone, mission settings, the list of shapes, and the selected shape's settings.
 // Controls read their value through a getter, so a change made elsewhere (map drag, undo) just refreshes them.
-import type { Action, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
+import type { Action, ElevationFn, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
 import { APP_SPEED_CAP_MPS } from "../core/types";
 import { cameraSpec } from "../core/camera";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
@@ -8,6 +8,17 @@ import { fitPhotoSizes, longestSideAngle, moveItem, removeItem, type Store } fro
 import { gridStats } from "./compute";
 import { fmtArea, fmtGsd, fmtHeight, fmtLength, fmtSpeed, treeDensityLabel } from "./units";
 import { btn, h, tip } from "./dom";
+import {
+  applyBatch, BATCH_LIMITS, deleteSelected, diffPoints, duplicateSelected, effective, insertMidpoints, isEmptyEdit, moveSelected,
+  offsetSelected, reverseSelected, type BatchEdit,
+} from "../core/batch";
+import { aimPoints, type PointAim } from "../core/targeting";
+
+/** Batch edit fields as typed (blank = leave unchanged). */
+interface BatchDraft { setAgl: string; offsetAgl: string; headingMode: "" | "set" | "follow"; heading: string; gimbal: string; speed: string; photo: "" | "add" | "remove"; hover: string }
+const EMPTY_DRAFT: BatchDraft = { setAgl: "", offsetAgl: "", headingMode: "", heading: "", gimbal: "", speed: "", photo: "", hover: "" };
+/** Longest preview table; the rest is counted. */
+const PREVIEW_ROWS = 40;
 
 const TREE_TIP = "Thicker trees: photos and lines move closer together, so the 3D model gets more views of each tree and more ground through the gaps.";
 const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area map", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
@@ -32,6 +43,15 @@ export class Panel {
   private signature = "";
   /** Asks main to start a drawing tool (e.g. "Add points" on a path). */
   onAddPoints: (itemId: string) => void = () => {};
+  /** Ground height lookup (set by main), for terrain-correct camera aiming. */
+  elevation: () => ElevationFn | null = () => null;
+  /** Drafts of the multi-point tools, kept across panel rebuilds. */
+  private draft: BatchDraft = { ...EMPTY_DRAFT };
+  private offsetDraft = { n: "", e: "" };
+  /** Which tool's preview the map shows. */
+  private active: "batch" | "offset" | "aim" | null = null;
+  /** Filled in by the multi-point tools when the panel is built; updatePreview writes into them. */
+  private pv: { batch?: HTMLElement; batchApply?: HTMLButtonElement; offset?: HTMLElement; offsetApply?: HTMLButtonElement; aim?: HTMLElement; aimApply?: HTMLButtonElement } = {};
 
   constructor(private readonly root: HTMLElement, private readonly store: Store) {}
 
@@ -45,12 +65,13 @@ export class Panel {
   private structure(): string {
     const s = this.store;
     const items = s.plan.items.map((it) => `${it.id}|${it.name}|${it.type}|${s.hidden.has(it.id)}|${it.type === "waypoints" ? it.points.length : ""}|${it.type === "orbit" ? it.autoGimbal : ""}`);
-    return JSON.stringify([s.selection, items, s.plan.drone]);
+    return JSON.stringify([s.selection, s.pointIds, !!s.target, items, s.plan.drone]);
   }
 
   /** Puts current values into every control (except the one being typed in). */
   refresh(): void {
     for (const f of this.syncers) f();
+    this.updatePreview();
   }
 
   private change(fn: (p: Plan) => void, key: string): void {
@@ -62,6 +83,7 @@ export class Panel {
     const scroller = this.root.parentElement ?? this.root;
     const scroll = scroller.scrollTop;
     this.syncers = [];
+    this.pv = {};
     this.root.replaceChildren(this.planSection(), this.settingsSection(), this.itemsSection(), this.selectedSection());
     scroller.scrollTop = scroll;
     this.refresh();
@@ -273,10 +295,16 @@ export class Panel {
       btn("Add points on the map", () => this.onAddPoints(it.id), "primary small"),
       h("span", { class: "note" }, `${it.points.length} point${it.points.length === 1 ? "" : "s"}`),
     ));
+    out.push(this.pointsList(it));
+    const nSel = this.store.pointIds.length;
+    if (nSel >= 2) out.push(this.batchCard(it));
+    if (nSel >= 1) out.push(this.orderCard(it));
+    out.push(this.aimCard(it));
     const idx = this.store.selection.point;
     const pt = idx !== null ? it.points[idx] : undefined;
+    if (nSel > 1) return out;
     if (idx === null || !pt) {
-      out.push(h("p", { class: "note" }, "Click a numbered point on the map to set its own height, direction, camera tilt and actions. Right-click a point to delete it."));
+      out.push(h("p", { class: "note" }, "Click a numbered point (on the map or in the list) to set its own height, direction, camera tilt and actions. Right-click a point on the map to delete it."));
       return out;
     }
     const P = (): PathPoint | undefined => L().points[idx];
@@ -308,8 +336,347 @@ export class Panel {
         btn("Delete this point", () => this.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(idx, 1); }, `del:${Math.random()}`), "small danger"),
       ),
     );
-    out.push(box);
+    out.splice(out.indexOf(this.pointsListEl as HTMLElement) + 1, 0, box);
     return out;
+  }
+
+  // ---------------------------------------------------------------- path points: list, batch edit, order, aim
+
+  private pointsListEl: HTMLElement | null = null;
+
+  /** Table of the path's points; click, Shift+click and Ctrl+click select, like on the map. */
+  private pointsList(it: WaypointsItem): HTMLElement {
+    const s = this.store;
+    const sel = new Set(s.pointIds);
+    const body = h("tbody");
+    const rows: HTMLTableRowElement[] = [];
+    it.points.forEach((p, i) => {
+      const row = h("tr", { class: sel.has(p.id ?? "") ? "sel" : "", "data-id": p.id ?? "", title: "Click to select. Ctrl+click adds or removes, Shift+click selects a range." });
+      row.addEventListener("click", (ev) => {
+        if (!p.id) return;
+        s.clickPoint(it.id, p.id, { shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey });
+      });
+      row.addEventListener("mousedown", (ev) => { if (ev.shiftKey) ev.preventDefault(); }); // no text selection on Shift+click
+      rows.push(row);
+      body.append(row);
+      void i;
+    });
+    const fill = () => {
+      const x = this.live(it);
+      const pvIds = new Set(this.store.preview?.ids ?? []);
+      x.points.forEach((p, i) => {
+        const row = rows[i];
+        if (!row) return;
+        const e = effective(p, x);
+        const own = (v: unknown) => (v === undefined ? "dflt" : "");
+        const acts: string[] = [];
+        if (e.photo) acts.push("📷");
+        if (e.hoverS > 0) acts.push(`${Math.round(e.hoverS)}s`);
+        if (e.video) acts.push(e.video === "start" ? "●rec" : e.video === "stop" ? "■rec" : "●■");
+        row.replaceChildren(
+          h("td", { class: "n" }, String(i + 1)),
+          h("td", { class: own(p.aglM) }, `${Math.round(e.aglM)} m`),
+          h("td", { class: p.headingDeg == null ? "dflt" : "" }, e.headingDeg == null ? "path" : `${Math.round(e.headingDeg)}°`),
+          h("td", { class: own(p.gimbalPitchDeg) }, `${Math.round(e.gimbalPitchDeg)}°`),
+          h("td", { class: "acts" }, acts.join(" ") || "–"),
+        );
+        row.classList.toggle("pv", pvIds.has(p.id ?? ""));
+      });
+    };
+    this.syncers.push(fill);
+    const n = s.pointIds.length;
+    const box = h("div", { class: "subcard points" },
+      h("div", { class: "row gap" },
+        h("h4", {}, "Points"),
+        h("span", { class: "note", id: "points-selected" }, n ? `${n} selected` : "none selected"),
+        h("span", { class: "spacer" }),
+        btn("All", () => s.selectAllPoints(), "small", "Select every point (Ctrl+A)"),
+        btn("None", () => s.clearPoints(), "small", "Clear the selection (Esc)"),
+      ),
+      h("div", { class: "points-scroll" },
+        h("table", { class: "points-table" },
+          h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Height"), h("th", {}, "Facing"), h("th", {}, "Tilt"), h("th", {}, "On arrival"))),
+          body,
+        ),
+      ),
+      h("p", { class: "note" }, "Grey values come from the shape. Select several points with Shift+click, Ctrl+click, Ctrl+A or Shift+drag on the map; then change them together below."),
+    );
+    this.pointsListEl = box;
+    return box;
+  }
+
+  /** Reads the batch draft. Returns the edit, or a plain reason when a field can't be used. */
+  private parseDraft(): { edit: BatchEdit; error: string | null } {
+    const d = this.draft;
+    const edit: BatchEdit = {};
+    const errors: string[] = [];
+    const num = (raw: string, label: string): number | undefined => {
+      const t = raw.trim();
+      if (t === "") return undefined;
+      const v = Number(t);
+      if (!Number.isFinite(v)) { errors.push(`${label} isn't a number`); return undefined; }
+      return v;
+    };
+    edit.setAglM = num(d.setAgl, "Height");
+    edit.offsetAglM = num(d.offsetAgl, "Raise / lower");
+    if (edit.offsetAglM === 0) edit.offsetAglM = undefined;
+    if (d.headingMode === "follow") edit.heading = "follow";
+    else if (d.headingMode === "set") { const v = num(d.heading, "Facing"); if (v === undefined && !errors.length) errors.push("type a facing in degrees"); else edit.heading = v; }
+    edit.gimbalPitchDeg = num(d.gimbal, "Camera tilt");
+    edit.speedMps = num(d.speed, "Speed");
+    if (d.photo) edit.photo = d.photo;
+    edit.hoverS = num(d.hover, "Hover");
+    return { edit, error: errors.length ? `Can't preview: ${errors.join("; ")}.` : null };
+  }
+
+  private batchCard(it: WaypointsItem): HTMLElement {
+    const d = this.draft;
+    const field = (key: keyof BatchDraft, label: string, placeholder: string, hint: string, opts: { min?: number; max?: number; step?: number } = {}) => {
+      const input = h("input", { type: "number", class: "num wide", id: `batch-${key}`, placeholder, min: opts.min, max: opts.max, step: opts.step ?? 1, value: String(d[key]) });
+      input.addEventListener("input", () => { (d as unknown as Record<string, string>)[key] = input.value; this.active = "batch"; this.updatePreview(); });
+      return h("div", { class: "field" }, h("label", {}, label, tip(hint)), input);
+    };
+    const choice = <K extends "headingMode" | "photo">(key: K, label: string, options: [BatchDraft[K], string][]) => {
+      const sel = h("select", { id: `batch-${key}` });
+      for (const [v, t] of options) sel.append(h("option", { value: v }, t));
+      sel.value = d[key];
+      sel.addEventListener("change", () => { d[key] = sel.value as BatchDraft[K]; this.active = "batch"; this.updatePreview(); });
+      return h("div", { class: "field" }, h("label", {}, label), sel);
+    };
+    const preview = h("div", { class: "preview", id: "batch-preview" });
+    const apply = btn("Apply to selected points", () => this.applyBatchDraft(it), "primary small");
+    apply.id = "batch-apply";
+    const clear = btn("Clear fields", () => { this.draft = { ...EMPTY_DRAFT }; this.active = null; this.update(true); }, "small");
+    this.pv.batch = preview;
+    this.pv.batchApply = apply;
+    return h("div", { class: "subcard batch" },
+      h("h4", {}, `Change ${this.store.pointIds.length} selected points`),
+      h("p", { class: "note" }, "Leave a field blank to keep each point's own value. Nothing changes until you press Apply; Ctrl+Z undoes it in one step."),
+      h("div", { class: "grid2" },
+        field("setAgl", "Height above ground (m)", "unchanged", `Sets every selected point to this height (${BATCH_LIMITS.aglM[0]}–${BATCH_LIMITS.aglM[1]} m).`, { min: BATCH_LIMITS.aglM[0], max: BATCH_LIMITS.aglM[1] }),
+        field("offsetAgl", "Raise / lower (m)", "unchanged", "Adds this to each point's height: +10 raises by 10 m, -5 lowers by 5 m. Applied after Height when both are filled in."),
+        choice("headingMode", "Facing", [["", "unchanged"], ["set", "set to…"], ["follow", "follow the path"]]),
+        field("heading", "Facing (degrees from north)", d.headingMode === "set" ? "0–359" : "pick 'set to…'", "0 north, 90 east. Used when Facing is 'set to…'.", { min: 0, max: 359 }),
+        field("gimbal", "Camera tilt (°)", "unchanged", "0 level, -90 straight down.", { min: -90, max: 0 }),
+        field("speed", "Speed (m/s)", "unchanged", "Speed of the leg flown into each selected point (0.5–3 m/s, the drone app's cap).", { min: 0.5, max: 3, step: 0.1 }),
+        choice("photo", "Photo", [["", "unchanged"], ["add", "take a photo"], ["remove", "no photo"]]),
+        field("hover", "Hover (s)", "unchanged", "Seconds to hover on arrival; 0 removes the hover.", { min: 0, max: 60 }),
+      ),
+      preview,
+      h("div", { class: "row gap" }, apply, clear),
+    );
+  }
+
+  private applyBatchDraft(it: WaypointsItem): void {
+    const { edit, error } = this.parseDraft();
+    if (error || isEmptyEdit(edit)) return;
+    const ids = [...this.store.pointIds];
+    this.store.change((p) => {
+      const x = p.items.find((y) => y.id === it.id);
+      if (x?.type === "waypoints") x.points = applyBatch(x.points, ids, edit, x).points;
+    }, "panel");
+    this.draft = { ...EMPTY_DRAFT };
+    this.active = null;
+    this.update(true);
+  }
+
+  private orderCard(it: WaypointsItem): HTMLElement {
+    const s = this.store;
+    const n = s.pointIds.length;
+    const L = () => this.live(it);
+    /** Runs a sequence operation on the live path as one undo step, then selects `select` (or keeps the selection). */
+    const run = (op: (pts: PathPoint[], ids: string[]) => { points: PathPoint[]; select?: string[] }) => {
+      const ids = [...s.pointIds];
+      let select: string[] | undefined;
+      s.change((p) => {
+        const x = p.items.find((y) => y.id === it.id);
+        if (x?.type !== "waypoints") return;
+        const r = op(x.points, ids);
+        x.points = r.points;
+        select = r.select;
+      }, "panel");
+      if (select) s.setPoints(it.id, select);
+      this.update(true);
+    };
+    const offN = h("input", { type: "number", class: "num", id: "offset-n", placeholder: "0", step: 1, value: this.offsetDraft.n });
+    const offE = h("input", { type: "number", class: "num", id: "offset-e", placeholder: "0", step: 1, value: this.offsetDraft.e });
+    const onOff = () => { this.offsetDraft = { n: offN.value, e: offE.value }; this.active = "offset"; this.updatePreview(); };
+    offN.addEventListener("input", onOff);
+    offE.addEventListener("input", onOff);
+    const offPreview = h("div", { class: "preview", id: "offset-preview" });
+    const offApply = btn("Move", () => {
+      const nM = Number(this.offsetDraft.n || 0), eM = Number(this.offsetDraft.e || 0);
+      if (!Number.isFinite(nM) || !Number.isFinite(eM) || (nM === 0 && eM === 0)) return;
+      run((pts, ids) => ({ points: offsetSelected(pts, ids, nM, eM) }));
+      this.offsetDraft = { n: "", e: "" };
+      this.active = null;
+      this.update(true);
+    }, "primary small", "Move the selected points by this much");
+    offApply.id = "offset-apply";
+    this.pv.offset = offPreview;
+    this.pv.offsetApply = offApply;
+    const lastSelected = () => { const x = L(); const last = s.pointIds[s.pointIds.length - 1]; return x.points.findIndex((q) => q.id === last) === x.points.length - 1; };
+    const del = btn(`Delete ${n === 1 ? "point" : `${n} points`}`, () => run((pts, ids) => ({ points: deleteSelected(pts, ids), select: [] })), "small danger", "Delete the selected points (Delete key). Ctrl+Z brings them back.");
+    del.id = "order-delete";
+    return h("div", { class: "subcard order" },
+      h("h4", {}, n === 1 ? "Order and position (1 point)" : `Order and position (${n} points)`),
+      h("div", { class: "row gap wrap" },
+        btn("↑ Earlier", () => run((pts, ids) => ({ points: moveSelected(pts, ids, -1) })), "small", "Fly the selected points one place earlier"),
+        btn("↓ Later", () => run((pts, ids) => ({ points: moveSelected(pts, ids, 1) })), "small", "Fly the selected points one place later"),
+        n >= 2 ? btn("Reverse", () => run((pts, ids) => ({ points: reverseSelected(pts, ids) })), "small", "Reverse the order of the selected points (unselected points keep their places). Select all to reverse the whole path.") : null,
+        btn("Duplicate", () => run((pts, ids) => { const r = duplicateSelected(pts, ids); return { points: r.points, select: r.newIds }; }), "small", "Copy the selected points (with their settings and actions) 5 m north-east, right after the last selected point"),
+        btn("Insert midpoint", () => run((pts, ids) => { const r = insertMidpoints(pts, ids, L()); return { points: r.points, select: r.newIds.length ? r.newIds : ids }; }), "small", lastSelected() && n === 1 ? "The last point has no next point to put a midpoint before" : "Add a point half way to the next point after each selected point"),
+        del,
+      ),
+      h("div", { class: "row gap" },
+        h("span", { class: "note", title: "Negative numbers move south or west" }, "Move"), offN, h("span", { class: "note" }, "m N"), offE, h("span", { class: "note" }, "m E"), offApply,
+      ),
+      offPreview,
+    );
+  }
+
+  private aimCard(it: WaypointsItem): HTMLElement {
+    const s = this.store;
+    const t = s.target;
+    const height = h("input", { type: "number", class: "num", id: "aim-height", min: 0, max: 300, step: 1, value: String(t?.heightM ?? 0) });
+    height.addEventListener("input", () => {
+      const v = Number(height.value);
+      if (s.target && Number.isFinite(v)) { s.target = { ...s.target, heightM: Math.min(300, Math.max(0, v)) }; this.active = "aim"; this.updatePreview(); }
+    });
+    const pick = btn(t ? "Pick again" : "Pick target on the map", () => { this.active = "aim"; s.setTool({ kind: "target" }); }, t ? "small" : "small primary", "Click the thing the camera should look at");
+    pick.id = "aim-pick";
+    const preview = h("div", { class: "preview", id: "aim-preview" });
+    const apply = btn("Apply facing and tilt", () => this.applyAim(it), "primary small");
+    apply.id = "aim-apply";
+    this.pv.aim = preview;
+    this.pv.aimApply = apply;
+    if (t && this.active === null) this.active = "aim";
+    const body = h("details", { class: "subcard aim", open: !!t },
+      h("summary", {}, "Aim the camera at a target"),
+      h("p", { class: "note" }, "Points the drone and tilts the camera at one spot (a building, a tree, a pin) from the selected points, or from every point when none is selected. Uses the ground height under each point and the target when it's loaded."),
+      h("div", { class: "row gap" }, pick, t ? btn("Clear", () => { s.target = null; this.active = null; s.setPreview(null); this.update(true); }, "small") : null),
+    );
+    if (t) {
+      body.append(
+        h("div", { class: "row gap" }, h("span", { class: "note" }, "Aim"), height, h("span", { class: "note" }, "m above the target's ground")),
+        preview,
+        h("div", { class: "row gap" }, apply),
+      );
+    }
+    return body;
+  }
+
+  private aims(it: WaypointsItem): PointAim[] {
+    const s = this.store;
+    if (!s.target) return [];
+    const x = this.live(it);
+    const ids = s.pointIds.length ? new Set(s.pointIds) : null;
+    return aimPoints(x.points, ids, x.aglM, s.target, this.elevation(), s.plan.takeoff, s.plan.settings.terrainFollow);
+  }
+
+  private applyAim(it: WaypointsItem): void {
+    const aims = this.aims(it);
+    if (!aims.length) return;
+    const by = new Map(aims.map((a) => [a.id, a]));
+    this.store.change((p) => {
+      const x = p.items.find((y) => y.id === it.id);
+      if (x?.type !== "waypoints") return;
+      for (const q of x.points) {
+        const a = q.id ? by.get(q.id) : undefined;
+        if (!a) continue;
+        if (a.headingDeg !== null) q.headingDeg = a.headingDeg;
+        q.gimbalPitchDeg = a.pitchDeg;
+      }
+    }, "panel");
+    this.update(true);
+  }
+
+  /** Recomputes the multi-point previews (e.g. once ground heights have loaded). */
+  refreshPreview(): void { this.updatePreview(); }
+
+  /** Works out what the active multi-point tool would change, shows it in the panel and highlights it on the map. */
+  private updatePreview(): void {
+    const s = this.store;
+    const it = s.selectedPath;
+    const setText = (el: HTMLElement | undefined, ...kids: (Node | string)[]) => { if (el) el.replaceChildren(...kids); };
+    if (!it) { s.setPreview(null); return; }
+    const x = this.live(it);
+    const ids = s.pointIds;
+    const num = (i: number) => `#${i + 1}`;
+
+    // Batch fields
+    let batchIds: string[] = [];
+    if (this.pv.batch) {
+      const { edit, error } = this.parseDraft();
+      let ok = false;
+      if (error) setText(this.pv.batch, h("span", { class: "bad" }, error));
+      else if (isEmptyEdit(edit)) setText(this.pv.batch, "Fill in a field to see what would change.");
+      else {
+        const r = applyBatch(x.points, ids, edit, x);
+        const changes = diffPoints(x.points, r.points, x);
+        batchIds = changes.map((c) => c.id);
+        ok = changes.length > 0;
+        const list = h("ul", { class: "changes" });
+        for (const c of changes.slice(0, PREVIEW_ROWS)) {
+          list.append(h("li", {}, h("b", {}, num(c.index)), " ", Object.entries(c.fields).map(([k, [a, b]]) => `${k} ${a} → ${b}`).join(" · ")));
+        }
+        setText(this.pv.batch,
+          h("div", {}, h("b", { id: "batch-count" }, `${changes.length} of ${ids.length} selected points change`), changes.length < ids.length ? ` (${ids.length - changes.length} already match)` : ""),
+          list,
+          changes.length > PREVIEW_ROWS ? h("div", { class: "note" }, `…and ${changes.length - PREVIEW_ROWS} more`) : "",
+          r.clamped.length ? h("div", { class: "warn" }, `${r.clamped.length} point${r.clamped.length === 1 ? "" : "s"} held inside the drone app's limits (height ${BATCH_LIMITS.aglM[0]}–${BATCH_LIMITS.aglM[1]} m, tilt -90–0°, speed 0.5–3 m/s, hover up to 60 s).`) : "",
+        );
+      }
+      if (this.pv.batchApply) this.pv.batchApply.disabled = !ok;
+    }
+
+    // Offset
+    let offIds: string[] = [];
+    let ghosts: { lat: number; lon: number }[] = [];
+    if (this.pv.offset) {
+      const nM = Number(this.offsetDraft.n || 0), eM = Number(this.offsetDraft.e || 0);
+      const valid = Number.isFinite(nM) && Number.isFinite(eM) && (nM !== 0 || eM !== 0);
+      if (valid) {
+        const moved = offsetSelected(x.points, ids, nM, eM);
+        const set = new Set(ids);
+        ghosts = moved.filter((q) => q.id && set.has(q.id));
+        offIds = [...ids];
+        setText(this.pv.offset, `${ids.length} point${ids.length === 1 ? "" : "s"} would move ${Math.round(Math.hypot(nM, eM) * 10) / 10} m (pink rings on the map).`);
+      } else setText(this.pv.offset, "");
+      if (this.pv.offsetApply) this.pv.offsetApply.disabled = !valid;
+    }
+
+    // Aim
+    let aimIds: string[] = [];
+    let aimLines: { from: { lat: number; lon: number }; to: { lat: number; lon: number }; clamped: boolean }[] = [];
+    if (this.pv.aim && s.target) {
+      const aims = this.aims(it);
+      aimIds = aims.map((a) => a.id);
+      aimLines = aims.map((a) => ({ from: x.points[a.index], to: s.target!.at, clamped: a.clamped }));
+      const approx = aims.some((a) => a.approximate);
+      const clamped = aims.filter((a) => a.clamped).length;
+      const list = h("ul", { class: "changes" });
+      for (const a of aims.slice(0, PREVIEW_ROWS)) {
+        const q = x.points[a.index];
+        const e = effective(q, x);
+        const was = `${e.headingDeg == null ? "path" : `${Math.round(e.headingDeg)}°`} / ${Math.round(e.gimbalPitchDeg)}°`;
+        const now = `${a.headingDeg == null ? "unchanged" : `${Math.round(a.headingDeg)}°`} / ${Math.round(a.pitchDeg)}°`;
+        list.append(h("li", { class: a.clamped ? "warn" : "" }, h("b", {}, num(a.index)), ` ${was} → ${now} · ${Math.round(a.horizontalM)} m away`, a.clamped ? " (held level)" : ""));
+      }
+      setText(this.pv.aim,
+        h("div", {}, h("b", { id: "aim-count" }, `${aims.length} point${aims.length === 1 ? "" : "s"}`), ids.length ? " (selected)" : " (the whole path; select points to aim only some)", h("span", { class: "note" }, " · facing / tilt now → after")),
+        approx ? h("div", { class: "warn" }, "Ground heights at the takeoff or the target aren't loaded, so the tilt is approximate: heights are measured from the takeoff point and the target is assumed level with it.") : "",
+        clamped ? h("div", { class: "warn" }, `The target is above the drone at ${clamped} point${clamped === 1 ? "" : "s"}: the camera can't look up, so the tilt is held level (0°).`) : "",
+        list,
+        aims.length > PREVIEW_ROWS ? h("div", { class: "note" }, `…and ${aims.length - PREVIEW_ROWS} more`) : "",
+      );
+      if (this.pv.aimApply) this.pv.aimApply.disabled = aims.length === 0;
+    }
+
+    if (this.active === "batch" && batchIds.length) s.setPreview({ ids: batchIds });
+    else if (this.active === "offset" && offIds.length) s.setPreview({ ids: offIds, ghosts });
+    else if (this.active === "aim" && aimIds.length) s.setPreview({ ids: aimIds, aimLines });
+    else s.setPreview(null);
   }
 
   private gridControls(it: GridItem): HTMLElement[] {

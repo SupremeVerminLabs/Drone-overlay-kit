@@ -16,9 +16,15 @@ import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
 import { computeMission, type Computed } from "./ui/compute";
-import { appVersion, pickFile, readOpened, saveKml, saveKmz, saveMission } from "./ui/files";
+import { appVersion, baseName, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
+import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
+import { Playback } from "./ui/playback";
+import { HeightsCard } from "./ui/heightsCard";
+import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
+import { overrideNote } from "./ui/compute";
+import { pickTestPattern } from "./ui/testPatternPick";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -36,6 +42,14 @@ const summary = new Summary($("summary"), $("warnings"));
 const profileEl = $("profile");
 const profileStrip = new ProfileStrip(profileEl);
 const chooser = new ModeChooser($("map-wrap"));
+const playback = new Playback($("playback"), view);
+
+const heightsHost = document.createElement("div");
+$("side-scroll").insertBefore(heightsHost, $("warnings"));
+const heightsCard = new HeightsCard(heightsHost, store, view);
+const saveReview = new SaveReview($("map-wrap"));
+/** The .dsmission file as it was opened, to compare with before saving over it (null for a new or imported plan). */
+let openedOriginal: OpenedOriginal | null = null;
 
 let computed: Computed = computeMission(store.plan, null, []);
 
@@ -87,11 +101,15 @@ function runCompute(): void {
   const zones = airspace.enabled ? airspace.zones : [];
   if (obstacles.status === "tooBig") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) aren't checked: the plan covers too much ground to load them at once. Make the mission smaller or split it." });
   if (obstacles.status === "failed") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) couldn't be loaded, so only the ground is checked. Look over the area yourself." });
-  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : []);
+  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
+    { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts) });
+  heightsCard.update(computed);
   view.renderObstacles(obstacles.enabled ? obstacles.obstacles : [], computed.conflicts);
   view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
   summary.update(computed);
   profileStrip.update(computed.route, store.plan.takeoff, terrain.cache.lookupFn());
+  playback.update(computed.route, store.plan.takeoff, store.plan.drone, terrain.cache.lookupFn());
+  panel.refreshPreview(); // aim previews use the ground heights that just loaded
   if (fetchPending) {
     fetchPending = false;
     const pts = planPoints();
@@ -151,11 +169,27 @@ store.on((kind, source) => {
 
 panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
 
+/** The explicit choice when terrain follow can't be applied: terrain follow off, whole route recomputed. */
+function planLaunchRelative(): void {
+  store.change((p) => { p.settings.terrainFollow = false; }, "panel");
+  runCompute();
+  toast("Terrain follow is off: every height is now measured from the takeoff point, for the whole route. Hills between spots are not allowed for.", 8000);
+}
+summary.onWarningAction = (a) => { if (a === "launchRelative") planLaunchRelative(); };
+heightsCard.onLaunchRelative = planLaunchRelative;
+heightsCard.toast = (t) => toast(t);
+panel.elevation = () => terrain.cache.lookupFn();
+
 summary.onObstacleOverride = (id, on) => {
   store.change((p) => {
     const list = new Set(p.settings.ignoredObstacles ?? []);
     if (on) list.add(id); else list.delete(id);
     p.settings.ignoredObstacles = [...list];
+    // Remember the conflict the override was set for, so a later change asks for another look.
+    const notes = { ...(p.settings.obstacleOverrideNotes ?? {}) };
+    const c = computed.conflicts.find((x) => x.obstacleId === id);
+    if (on && c) notes[id] = overrideNote(c); else delete notes[id];
+    p.settings.obstacleOverrideNotes = notes;
   }, "panel");
   toast(on ? "Override set: this obstacle no longer counts as a problem. It's saved in the mission file." : "Override removed.");
 };
@@ -258,7 +292,7 @@ $("version").textContent = `v${appVersion()}`;
 // ------------------------------------------------------------------ mission modes
 
 /** What each "Start a mission" choice does: the tool it starts, the settings its shape gets, and the hint's next step. */
-const MODES: Record<MissionMode, { tool: () => Tool; preset: Preset | null; next: string }> = {
+const MODES: Record<Exclude<MissionMode, "test">, { tool: () => Tool; preset: Preset | null; next: string }> = {
   scan: {
     tool: TOOLS.area,
     next: "click the corners of the area to map",
@@ -285,6 +319,7 @@ const MODES: Record<MissionMode, { tool: () => Tool; preset: Preset | null; next
 };
 
 chooser.onPick = (mode) => {
+  if (mode === "test") { draw.cancel(); pickTestPattern(view, store, toast); return; }
   const m = MODES[mode];
   draw.startMode(m.tool(), m.preset, m.next);
 };
@@ -301,6 +336,7 @@ function newMission(): void {
   const p = defaultPlan();
   p.drone = store.plan.drone;
   store.replace(p, null, false);
+  openedOriginal = null;
   chooser.show();
 }
 
@@ -315,6 +351,7 @@ function addImported(result: ImportResult, fileName: string): void {
   }, "file");
   if (result.items[0]) store.select(result.items[0].id);
   view.fitPlan(store.plan);
+  result.notes.push(...interopHeightAdvice(result, store.plan.settings.terrainFollow));
   const msg = `Added ${result.items.length} shape${result.items.length === 1 ? "" : "s"} from ${fileName}.`;
   if (result.notes.length) window.alert([msg, "", ...result.notes].join("\n"));
   else toast(msg);
@@ -322,11 +359,13 @@ function addImported(result: ImportResult, fileName: string): void {
 
 async function handleOpened(file: OpenedFile, importOnly = false): Promise<void> {
   try {
-    const opened = await readOpened(file);
+    const opened = readInteropFile(file) ?? await readOpened(file);
     if (opened.kind === "mission") {
       if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
       if (!confirmDiscard()) return;
       store.replace(opened.plan, file.name, false);
+      const o = opened as { json?: unknown; route?: OpenedOriginal["route"] };
+      openedOriginal = o.json !== undefined ? { fileName: file.name, json: o.json, route: o.route ?? [] } : null;
       view.fitPlan(store.plan);
       toast(`Opened ${file.name}.`);
     } else {
@@ -343,7 +382,7 @@ async function openFile(): Promise<void> {
 }
 
 async function importFile(): Promise<void> {
-  const f = await pickFile(["kml", "kmz"]);
+  const f = await pickImportFile();
   if (f) await handleOpened(f, true);
 }
 
@@ -352,12 +391,8 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
   if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
   try {
     if (kind === "mission") {
-      if (store.plan.settings.terrainFollow && terrain.status === "loading") { window.alert("Ground heights are still loading. Save again in a moment, once the Warnings list says ground heights are ready."); return; }
       if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
-      const problems = computed.warnings.filter((w) => w.level === "danger").length;
-      if (problems && !window.confirm(`This mission has ${problems} problem${problems === 1 ? "" : "s"} (red in the Warnings list). The drone app may refuse parts of it.\n\nSave anyway?`)) return;
-      const name = await saveMission(store.plan, computed);
-      if (name) { store.markSaved(name); toast(`Saved ${name}. Copy it to the phone and open it in the drone app.`); }
+      openSaveReview();
     } else {
       const name = kind === "kml" ? await saveKml(store.plan, computed) : await saveKmz(store.plan, computed);
       if (name) toast(`Exported ${name}.`);
@@ -367,12 +402,41 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
   }
 }
 
+/**
+ * The save review: drone, heights, ground data, boundary, problems and (for an opened file) every difference from it.
+ * Blocked while terrain follow can't be applied; the only way on then is the explicit "relative to launch" choice.
+ */
+function openSaveReview(): void {
+  runCompute();
+  const m = reviewModel(store.plan, computed, openedOriginal, baseName(store.plan), () => missionJson(store.plan, computed));
+  saveReview.show(m, {
+    onLaunchRelative: () => { planLaunchRelative(); openSaveReview(); },
+    onSave: (file, name) => void (async () => {
+      try {
+        const saved = await writeMission(file, name);
+        if (!saved) return;
+        store.markSaved(saved);
+        openedOriginal = { fileName: saved, json: JSON.parse(JSON.stringify(file)), route: computed.route };
+        toast(`Saved ${saved}. Copy it to the phone and open it in the drone app.`);
+      } catch (e) {
+        window.alert((e as Error).message);
+      }
+    })(),
+  });
+}
+
 $("btn-new").addEventListener("click", newMission);
 $("btn-open").addEventListener("click", () => void openFile());
 $("btn-import").addEventListener("click", () => void importFile());
 $("btn-save").addEventListener("click", () => void save("mission"));
 $("btn-kml").addEventListener("click", () => void save("kml"));
 $("btn-kmz").addEventListener("click", () => void save("kmz"));
+$("btn-export").addEventListener("click", () => openExportDialog({
+  plan: () => store.plan,
+  computed: () => { runCompute(); return computed; },
+  saveNative: (kind) => save(kind),
+  toast,
+}));
 window.planner?.onOpenFile((f) => void handleOpened(f));
 
 // ------------------------------------------------------------------ keyboard
@@ -391,7 +455,9 @@ window.addEventListener("keydown", (e) => {
     if (!it) return;
     e.preventDefault();
     const pt = store.selection.point;
-    if (it.type === "waypoints" && pt !== null) {
+    if (it.type === "waypoints" && store.pointIds.length > 0) {
+      store.deleteSelectedPoints(); // every selected point, one undo step
+    } else if (it.type === "waypoints" && pt !== null) {
       store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(pt, 1); }, "other");
     } else {
       panel.deleteItem(it);

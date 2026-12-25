@@ -24,6 +24,12 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
 
+## 0.3 additions
+
+Altitude review with blocked saves when ground data is missing, terrain spots inside long legs, a Test pattern and
+review boundary, interchange checks before overwriting an opened mission, multi-select batch editing, aim-at-target
+camera preview, route playback, and Litchi CSV / DJI WPML KMZ import and export. See docs/RELEASE-0.3.0.md.
+
 ## Install
 
 Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.

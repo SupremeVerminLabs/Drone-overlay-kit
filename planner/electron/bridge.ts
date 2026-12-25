@@ -3,6 +3,8 @@ import type { BBox } from "../src/core/geo";
 import type { Obstacle } from "../src/core/obstacleTypes";
 
 export type FileKind = "mission" | "kml" | "kmz";
+/** Every kind the Windows dialogs know, including the interchange formats (Litchi CSV). */
+export type AnyFileKind = FileKind | "csv";
 
 export interface OpenedFile { name: string; data: Uint8Array }
 
@@ -19,9 +21,9 @@ export interface FaaObstaclesResult {
 export interface PlannerBridge {
   version: string;
   /** Shows Windows' open dialog. Kinds pick the file filters. null when cancelled. */
-  openFile(kinds: FileKind[]): Promise<OpenedFile | null>;
+  openFile(kinds: AnyFileKind[]): Promise<OpenedFile | null>;
   /** Shows Windows' save dialog and writes the bytes. Returns the chosen file name, or null when cancelled. */
-  saveFile(defaultName: string, kind: FileKind, data: Uint8Array): Promise<string | null>;
+  saveFile(defaultName: string, kind: AnyFileKind, data: Uint8Array): Promise<string | null>;
   /** A .dsmission file the user double-clicked in Explorer (on start, or while the app is open). */
   onOpenFile(cb: (file: OpenedFile) => void): void;
   /** Opens an https link in the user's browser (allow-listed hosts only). */

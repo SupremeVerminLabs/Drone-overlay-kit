@@ -39,6 +39,22 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Point", properties: { photo: false, sel: true, index: 4, item: 1 } },
   ],
   drawing: [{ type: "Polygon", properties: {} }, { type: "LineString", properties: {} }],
+  edit: [
+    { type: "LineString", properties: { kind: "aim", clamped: false } },
+    { type: "LineString", properties: { kind: "aim", clamped: true } },
+    { type: "Point", properties: { kind: "ghost" } },
+    { type: "Point", properties: { kind: "target" } },
+  ],
+  boundary: [
+    { type: "LineString", properties: { out: false } },
+    { type: "LineString", properties: { out: true } },
+    { type: "Point", properties: {} },
+  ],
+  "boundary-out": [{ type: "LineString", properties: { leg: 2 } }],
+  sim: [
+    { type: "Polygon", properties: { kind: "footprint", clipped: false } },
+    { type: "Polygon", properties: { kind: "footprint", clipped: true } },
+  ],
 };
 
 describe("map style", () => {

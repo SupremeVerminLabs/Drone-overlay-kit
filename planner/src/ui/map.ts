@@ -63,6 +63,8 @@ export class MapView {
     this.map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
     this.map.addControl(new SearchControl((p) => this.flyTo(p, 16)), "top-left");
     this.map.dragRotate.disable();
+    // Shift+drag selects path points (ui/draw.ts) instead of zooming to a box.
+    this.map.boxZoom.disable();
     this.map.touchZoomRotate.disableRotation();
     this.ready = new Promise((resolve) => this.map.once("load", () => { this.loaded = true; resolve(); }));
   }
@@ -207,6 +209,26 @@ export class MapView {
       }
     }
     this.set("drawing", fc);
+  }
+
+  /** Edit preview: aim lines to a camera target, where moved points would go, and the target. Empty clears it. */
+  renderEdit(aimLines: { from: LatLon; to: LatLon; clamped: boolean }[], ghosts: LatLon[], target: LatLon | null): void {
+    const fc = empty();
+    for (const a of aimLines) fc.features.push({ type: "Feature", properties: { kind: "aim", clamped: a.clamped }, geometry: { type: "LineString", coordinates: [ll(a.from), ll(a.to)] } });
+    for (const g of ghosts) fc.features.push({ type: "Feature", properties: { kind: "ghost" }, geometry: { type: "Point", coordinates: ll(g) } });
+    if (target) fc.features.push({ type: "Feature", properties: { kind: "target" }, geometry: { type: "Point", coordinates: ll(target) } });
+    this.set("edit", fc);
+  }
+
+  /** Playback: the camera's ground footprint (four corners), or null to hide it. */
+  renderSim(footprint: LatLon[] | null, clipped = false): void {
+    const fc = empty();
+    if (footprint && footprint.length >= 3) {
+      const ring = footprint.map(ll);
+      ring.push(ring[0]);
+      fc.features.push({ type: "Feature", properties: { kind: "footprint", clipped }, geometry: { type: "Polygon", coordinates: [ring] } });
+    }
+    this.set("sim", fc);
   }
 
   flyTo(p: LatLon, zoom?: number): void {

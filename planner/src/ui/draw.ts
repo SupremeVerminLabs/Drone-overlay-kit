@@ -7,6 +7,7 @@ import { newItem } from "../core/missionFile";
 import { bearingDeg, centroid, destination, distanceM } from "../core/geo";
 import { edgeMidpoints, insertCorner, minPatrolPoints, pathMidpoints, removeCorner, removePathPoint, type Store, type Tool } from "./state";
 import type { MapView } from "./map";
+import { typingInField } from "./dom";
 
 interface Handle {
   key: string;
@@ -17,7 +18,7 @@ interface Handle {
   draggable: boolean;
   onDragStart?: () => void;
   onDrag: (p: LatLon) => void;
-  onClick?: () => void;
+  onClick?: (ev: MouseEvent) => void;
   onRightClick?: () => void;
 }
 
@@ -37,6 +38,10 @@ export class Draw {
   private preset: Preset | null = null;
   /** The mode's tool, waiting for the takeoff point to be set first. */
   private pending: { tool: Tool; label: string } | null = null;
+  /** Shift+drag box selection in progress (screen pixels in the map's container). */
+  private box: { x0: number; y0: number; el: HTMLElement } | null = null;
+  /** Group drag: where each selected point started, by id, and where the dragged one started. */
+  private group: { start: Map<string, LatLon>; from: LatLon } | null = null;
 
   constructor(private readonly view: MapView, private readonly store: Store, hintEl: HTMLElement) {
     this.hintEl = hintEl;
@@ -44,9 +49,85 @@ export class Draw {
     map.on("click", (e) => this.onMapClick(e));
     map.on("dblclick", (e) => this.onDoubleClick(e));
     map.on("mousemove", (e) => this.onMove(e));
+    map.on("mousedown", (e) => this.onBoxStart(e));
+    window.addEventListener("mousemove", (e) => this.onBoxMove(e));
+    window.addEventListener("mouseup", (e) => this.onBoxEnd(e));
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && this.store.tool.kind !== "none") { e.preventDefault(); this.cancel(); }
+      if (e.key === "Escape" && this.store.tool.kind !== "none") { e.preventDefault(); this.cancel(); return; }
+      if (this.store.tool.kind !== "none" || typingInField()) return;
+      if (e.key === "Escape") { if (this.store.clearPoints()) e.preventDefault(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && this.store.selectedPath) {
+        e.preventDefault();
+        this.store.selectAllPoints();
+      }
     });
+    store.on((kind) => { if (kind === "preview") { this.sync(); this.renderEdit(); } });
+  }
+
+  // ------------------------------------------------------------------ box selection (Shift+drag)
+
+  private onBoxStart(e: MapMouseEvent): void {
+    const ev = e.originalEvent;
+    if (!ev.shiftKey || ev.button !== 0 || this.store.tool.kind !== "none" || this.isMarkerEvent(e)) return;
+    if (!this.store.plan.items.some((it) => it.type === "waypoints" && !this.store.hidden.has(it.id))) return;
+    ev.preventDefault();
+    this.view.map.dragPan.disable();
+    const el = document.createElement("div");
+    el.className = "select-box";
+    el.style.left = `${e.point.x}px`;
+    el.style.top = `${e.point.y}px`;
+    this.view.map.getCanvasContainer().append(el);
+    this.box = { x0: e.point.x, y0: e.point.y, el };
+  }
+
+  private boxPoint(ev: MouseEvent): { x: number; y: number } {
+    const r = this.view.map.getCanvasContainer().getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  }
+
+  private onBoxMove(ev: MouseEvent): void {
+    if (!this.box) return;
+    const p = this.boxPoint(ev);
+    const b = this.box;
+    b.el.style.left = `${Math.min(b.x0, p.x)}px`;
+    b.el.style.top = `${Math.min(b.y0, p.y)}px`;
+    b.el.style.width = `${Math.abs(p.x - b.x0)}px`;
+    b.el.style.height = `${Math.abs(p.y - b.y0)}px`;
+  }
+
+  private onBoxEnd(ev: MouseEvent): void {
+    if (!this.box) return;
+    const b = this.box;
+    this.box = null;
+    b.el.remove();
+    this.view.map.dragPan.enable();
+    const p = this.boxPoint(ev);
+    const [x1, x2] = [Math.min(b.x0, p.x), Math.max(b.x0, p.x)];
+    const [y1, y2] = [Math.min(b.y0, p.y), Math.max(b.y0, p.y)];
+    if (x2 - x1 < 3 && y2 - y1 < 3) return;
+    const inside = (q: LatLon) => {
+      const s = this.view.map.project([q.lon, q.lat]);
+      return s.x >= x1 && s.x <= x2 && s.y >= y1 && s.y <= y2;
+    };
+    // The selected path first; otherwise the path with the most points in the box.
+    const paths = this.store.plan.items.filter((it) => it.type === "waypoints" && !this.store.hidden.has(it.id));
+    const sel = this.store.selectedPath;
+    let best: { id: string; ids: string[] } | null = null;
+    for (const it of paths) {
+      if (it.type !== "waypoints") continue;
+      const ids = it.points.filter(inside).map((q) => q.id as string);
+      if (sel && it.id === sel.id && ids.length) { best = { id: it.id, ids }; break; }
+      if (ids.length && (!best || ids.length > best.ids.length)) best = { id: it.id, ids };
+    }
+    if (!best) return;
+    const add = (ev.ctrlKey || ev.metaKey) && sel?.id === best.id ? this.store.pointIds : [];
+    this.store.setPoints(best.id, [...add, ...best.ids]);
+  }
+
+  /** Draws the edit preview overlay (aim lines, ghost positions) and the camera target. */
+  renderEdit(): void {
+    const pv = this.store.preview;
+    this.view.renderEdit(pv?.aimLines ?? [], pv?.ghosts ?? [], this.store.target?.at ?? null);
   }
 
   // ------------------------------------------------------------------ tools
@@ -159,6 +240,7 @@ export class Draw {
         break;
       }
       case "facade": text = t.start ? "Now click the other end of the wall. The drone flies on the left side (start → end); swap later if needed." : "Click one end of the wall (the facade start)."; break;
+      case "target": text = "Click the thing the camera should look at (the target). Esc cancels."; break;
       case "takeoff":
         text = this.pending
           ? `Step 1 of 2: click where you'll launch from (every height is measured from here). Next: ${this.pending.label}.`
@@ -229,6 +311,12 @@ export class Draw {
           this.addItem("facade", start, (it) => { if (it.type === "facade") { it.start = start; it.end = p; } });
         }
         this.store.setTool({ kind: "none" });
+        return;
+      case "target":
+        this.store.target = { at: p, heightM: this.store.target?.heightM ?? 0 };
+        this.store.setTool({ kind: "none" });
+        this.store.emit("view", "map");
+        this.renderEdit();
         return;
       case "takeoff": {
         this.store.change((plan) => { plan.takeoff = p; }, "map");
@@ -369,8 +457,8 @@ export class Draw {
     this.live.set(h.key, live);
     marker.on("dragstart", () => { this.dragging = true; live.h.onDragStart?.(); });
     marker.on("drag", () => live.h.onDrag(toLL(marker.getLngLat())));
-    marker.on("dragend", () => { this.dragging = false; this.sync(); });
-    el.addEventListener("click", (ev) => { ev.stopPropagation(); if (this.store.tool.kind === "none" || this.store.tool.kind === "waypoints") live.h.onClick?.(); });
+    marker.on("dragend", () => { this.dragging = false; this.group = null; this.sync(); });
+    el.addEventListener("click", (ev) => { ev.stopPropagation(); if (this.store.tool.kind === "none" || this.store.tool.kind === "waypoints") live.h.onClick?.(ev); });
     el.addEventListener("contextmenu", (ev) => { ev.preventDefault(); ev.stopPropagation(); live.h.onRightClick?.(); });
   }
 
@@ -390,18 +478,52 @@ export class Draw {
       const id = it.id;
       const selectMe = () => s.select(id);
       switch (it.type) {
-        case "waypoints":
+        case "waypoints": {
+          const multi = isSel ? new Set(s.pointIds) : new Set<string>();
+          const pv = isSel && s.preview ? new Set(s.preview.ids) : new Set<string>();
           it.points.forEach((pt, i) => {
+            const pid = pt.id ?? `i${i}`;
+            const at = (pl: Plan) => { const x = find(pl, id); return x?.type === "waypoints" ? x.points.find((q) => q.id === pid) : undefined; };
             out.push({
-              key: `wp:${id}:${i}`, at: pt, label: String(i + 1),
-              cls: `h-wp${isSel ? " sel-item" : ""}${isSel && sel.point === i ? " sel" : ""}`,
-              title: `${it.name}, point ${i + 1}. Drag to move, right-click to delete.`, draggable: true,
-              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "waypoints" && x.points[i]) { x.points[i].lat = p.lat; x.points[i].lon = p.lon; } }, "drag", `wp:${id}:${i}`),
-              onClick: () => s.select(id, i),
-              onRightClick: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "waypoints") x.points.splice(i, 1); }, "map"),
+              key: `wp:${id}:${pid}`, at: pt, label: String(i + 1),
+              cls: `h-wp${isSel ? " sel-item" : ""}${isSel && sel.point === i ? " sel" : ""}${multi.has(pid) ? " msel" : ""}${pv.has(pid) ? " pv" : ""}`,
+              title: `${it.name}, point ${i + 1}. Click to select (Ctrl+click adds, Shift+click selects a range). Drag to move (moves every selected point), right-click to delete.`,
+              draggable: true,
+              onDragStart: () => {
+                // Dragging one of several selected points moves them all.
+                const sp = s.selection.itemId === id && s.pointIds.length > 1 && s.pointIds.includes(pid) ? s.pointIds : null;
+                const x = find(s.plan, id);
+                this.group = sp && x?.type === "waypoints"
+                  ? { start: new Map(x.points.filter((q) => sp.includes(q.id as string)).map((q) => [q.id as string, { lat: q.lat, lon: q.lon }])), from: { lat: pt.lat, lon: pt.lon } }
+                  : null;
+              },
+              onDrag: (p) => {
+                const g = this.group;
+                s.change((pl) => {
+                  if (g) {
+                    const x = find(pl, id);
+                    if (x?.type !== "waypoints") return;
+                    const dLat = p.lat - g.from.lat, dLon = p.lon - g.from.lon;
+                    for (const q of x.points) {
+                      const st = q.id ? g.start.get(q.id) : undefined;
+                      if (st) { q.lat = st.lat + dLat; q.lon = st.lon + dLon; }
+                    }
+                  } else {
+                    const q = at(pl);
+                    if (q) { q.lat = p.lat; q.lon = p.lon; }
+                  }
+                }, "drag", `wp:${id}:${pid}`);
+                if (g) for (const [qid, st] of g.start) if (qid !== pid) this.live.get(`wp:${id}:${qid}`)?.marker.setLngLat([st.lon + p.lon - g.from.lon, st.lat + p.lat - g.from.lat]);
+              },
+              onClick: (ev) => {
+                if (!pt.id) { s.select(id, i); return; }
+                s.clickPoint(id, pt.id, { shift: ev.shiftKey, ctrl: ev.ctrlKey || ev.metaKey });
+              },
+              onRightClick: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "waypoints") { const k = x.points.findIndex((q) => q.id === pid); if (k >= 0) x.points.splice(k, 1); } }, "map"),
             });
           });
           break;
+        }
         case "grid":
           if (!isSel) break;
           it.polygon.forEach((pt, i) => {

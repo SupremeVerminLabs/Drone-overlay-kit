@@ -55,7 +55,7 @@ export function style(): StyleSpecification {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
-  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
+  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing", "edit", "sim"]) sources[id] = { type: "geojson", data: empty() };
 
   layers.push(
     {
@@ -152,6 +152,46 @@ export function style(): StyleSpecification {
         "circle-stroke-color": ["case", ["get", "overridden"], "#bdbdbd", "#ff1744"],
         "circle-stroke-width": 3,
       },
+    },
+    // Playback: the camera's ground footprint at the current moment (ui/playback.ts).
+    {
+      id: "sim-footprint-fill", type: "fill", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
+      paint: { "fill-color": "#4dd0e1", "fill-opacity": 0.18 },
+    },
+    {
+      id: "sim-footprint-line", type: "line", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
+      paint: { "line-color": "#4dd0e1", "line-width": 1.5, "line-dasharray": ["case", ["get", "clipped"], ["literal", [2, 2]], ["literal", [1, 0]]] },
+    },
+    // Edit previews (before Apply): aim lines to a camera target, where moved points would go, and the target itself.
+    {
+      id: "edit-aim", type: "line", source: "edit", filter: ["==", ["get", "kind"], "aim"],
+      paint: { "line-color": ["case", ["get", "clamped"], "#ffab40", "#f48fb1"], "line-width": 1.5, "line-dasharray": [3, 2] },
+    },
+    {
+      id: "edit-ghost", type: "circle", source: "edit", filter: ["==", ["get", "kind"], "ghost"],
+      paint: { "circle-radius": 9, "circle-color": "rgba(244,143,177,0.25)", "circle-stroke-color": "#f48fb1", "circle-stroke-width": 2 },
+    },
+    {
+      id: "edit-target", type: "circle", source: "edit", filter: ["==", ["get", "kind"], "target"],
+      paint: { "circle-radius": 8, "circle-color": "#ec407a", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 },
+    },
+  );
+  // Review boundary (ui/heightsCard.ts): the circle, its centre, and red stretches of route outside it.
+  sources.boundary = { type: "geojson", data: empty() };
+  sources["boundary-out"] = { type: "geojson", data: empty() };
+  layers.push(
+    {
+      id: "boundary-ring", type: "line", source: "boundary", filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": ["case", ["get", "out"], "#ff5252", "#b2ff59"], "line-width": 2, "line-dasharray": [3, 2], "line-opacity": 0.9 },
+    },
+    {
+      id: "boundary-center", type: "circle", source: "boundary", filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 4, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#b2ff59", "circle-stroke-width": 2 },
+    },
+    {
+      id: "boundary-out", type: "line", source: "boundary-out",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ff1744", "line-width": 5, "line-opacity": 0.9 },
     },
   );
   return { version: 8, sources, layers };

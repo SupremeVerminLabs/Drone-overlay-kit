@@ -41,6 +41,10 @@ export class Terrain {
   private lastKey = "";
   private timer: number | undefined;
   private onChange: (loadedNew: boolean) => void;
+  /** Bumped by every load; an answer for an older load is ignored (the plan moved on while it was out). */
+  private gen = 0;
+  /** Tiles a finished load has tried (loaded or failed). A point outside them means the data is out of date for the plan. */
+  private tried = new Set<string>();
 
   constructor(onChange: (loadedNew: boolean) => void) {
     this.onChange = onChange;
@@ -52,16 +56,37 @@ export class Terrain {
     this.timer = window.setTimeout(() => void this.load(points), 400);
   }
 
+  /** True when every point lies in a tile a finished load has tried, i.e. the data isn't waiting on a newer load. */
+  isFresh(points: LatLon[]): boolean {
+    const z = this.cache.zoom;
+    for (const p of points) {
+      const t = lonLatToTile(p.lat, p.lon, z);
+      if (!this.tried.has(`${Math.floor(t.x)},${Math.floor(t.y)}`)) return false;
+    }
+    return true;
+  }
+
+  private markTried(points: LatLon[]): void {
+    const bb = bbox(points, PAD_M);
+    if (!bb) return;
+    const z = this.cache.zoom;
+    const nw = lonLatToTile(bb.north, bb.west, z);
+    const se = lonLatToTile(bb.south, bb.east, z);
+    for (let x = Math.floor(nw.x); x <= Math.floor(se.x); x++) for (let y = Math.floor(nw.y); y <= Math.floor(se.y); y++) this.tried.add(`${x},${y}`);
+  }
+
   private async load(points: LatLon[]): Promise<void> {
+    const gen = ++this.gen;
     const k = tileKey(points, this.cache.zoom);
     if (!k) { this.setStatus("idle", false); return; }
-    if (k.count > MAX_TILES_PER_PREFETCH) { this.lastKey = ""; this.setStatus("tooBig", false); return; }
+    if (k.count > MAX_TILES_PER_PREFETCH) { this.lastKey = ""; this.markTried(points); this.setStatus("tooBig", false); return; }
     if (k.key === this.lastKey && this.status === "ready") return;
     this.lastKey = k.key;
     this.setStatus("loading", false);
     try {
       const r = await this.cache.prefetch(points, PAD_M);
-      if (k.key !== this.lastKey) return; // a newer request took over
+      if (gen !== this.gen) return; // a newer request took over: this answer is out of date
+      this.markTried(points);
       if (r.failed > 0) {
         this.lastKey = ""; // try again next time
         this.setStatus(r.loaded > 0 || this.anyKnown(points) ? "partial" : "offline", r.loaded > 0);
@@ -69,7 +94,9 @@ export class Terrain {
         this.setStatus("ready", r.loaded > 0);
       }
     } catch {
+      if (gen !== this.gen) return;
       this.lastKey = "";
+      this.markTried(points);
       this.setStatus("tooBig", false);
     }
   }

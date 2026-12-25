@@ -1,9 +1,11 @@
 // The plan being edited, what is selected, the drawing tool in use, undo/redo and change events.
 // The pure helpers at the top (undo stack and plan edits) have no DOM, so they are unit tested in Node.
-import type { LatLon, Plan, PlanItem } from "../core/types";
+import type { LatLon, PathPoint, Plan, PlanItem } from "../core/types";
 import { APP_SPEED_CAP_MPS } from "../core/types";
 import { defaultPlan, normalizePlan } from "../core/missionFile";
 import { bearingDeg, distanceM } from "../core/geo";
+import { clickSelect, deleteSelected, ensurePointIds, type ClickMods } from "../core/batch";
+import type { AimTarget } from "../core/targeting";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pure helpers
@@ -109,7 +111,10 @@ export function longestSideAngle(polygon: LatLon[]): number {
 export function capSpeeds(plan: Plan): void {
   const cap = (v: number) => Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, Number.isFinite(v) ? v : APP_SPEED_CAP_MPS));
   plan.settings.speedMps = cap(plan.settings.speedMps);
-  for (const it of plan.items) it.speedMps = cap(it.speedMps);
+  for (const it of plan.items) {
+    it.speedMps = cap(it.speedMps);
+    if (it.type === "waypoints") for (const p of it.points) if (p.speedMps !== undefined) p.speedMps = cap(p.speedMps);
+  }
 }
 
 /** After a drone change: grids keep only photo sizes that drone has. */
@@ -117,13 +122,39 @@ export function fitPhotoSizes(plan: Plan, allowed: number[]): void {
   for (const it of plan.items) if (it.type === "grid" && !allowed.includes(it.photoWidthPx)) it.photoWidthPx = allowed[0];
 }
 
-/** Plan from saved JSON, with damaged shapes dropped, or null when it doesn't look like a plan. */
+/**
+ * Plan from saved JSON, with damaged shapes dropped, or null when it doesn't look like a plan. Path points keep their
+ * ids (and their own speeds) from the JSON, then any point still without an id gets one.
+ */
 export function planFromJson(text: string | null): Plan | null {
   if (!text) return null;
   try {
-    return normalizePlan(JSON.parse(text))?.plan ?? null;
+    const raw = JSON.parse(text);
+    const plan = normalizePlan(raw)?.plan ?? null;
+    if (plan) { keepPointExtras(plan, raw); ensurePointIds(plan); }
+    return plan;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Copies point ids and per-point speeds from raw saved JSON onto a parsed plan (matched by shape id and position:
+ * parsing keeps a path's points in order or drops the whole shape). Harmless once the file reader keeps them itself.
+ */
+export function keepPointExtras(plan: Plan, raw: unknown): void {
+  const items = (raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)) ? (raw as { items: unknown[] }).items : [];
+  for (const it of plan.items) {
+    if (it.type !== "waypoints") continue;
+    const r = items.find((x) => !!x && typeof x === "object" && (x as { id?: unknown }).id === it.id) as { points?: unknown } | undefined;
+    const pts = r && Array.isArray(r.points) ? (r.points as Partial<PathPoint>[]) : null;
+    if (!pts || pts.length !== it.points.length) continue;
+    it.points.forEach((p, i) => {
+      const q = pts[i];
+      if (!q || typeof q !== "object") return;
+      if (p.id === undefined && typeof q.id === "string" && q.id) p.id = q.id.slice(0, 64);
+      if (p.speedMps === undefined && typeof q.speedMps === "number" && Number.isFinite(q.speedMps)) p.speedMps = Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, q.speedMps));
+    });
   }
 }
 
@@ -138,12 +169,27 @@ export type Tool =
   | { kind: "orbit" }
   | { kind: "patrol"; points: LatLon[] }
   | { kind: "facade"; start: LatLon | null }
-  | { kind: "takeoff" };
+  | { kind: "takeoff" }
+  /** Pick a camera target (point of interest) on the map, for the selected path. */
+  | { kind: "target" };
 
 export interface Selection { itemId: string | null; point: number | null }
 
-/** What changed. "plan" carries where it came from, so the side panel doesn't rebuild under the user's cursor. */
-export type ChangeKind = "plan" | "selection" | "tool" | "view" | "saved";
+/**
+ * What changed. "plan" carries where it came from, so the side panel doesn't rebuild under the user's cursor.
+ * "preview" is only the map highlight of what a batch edit, offset or aim would change (nothing in the plan changed).
+ */
+export type ChangeKind = "plan" | "selection" | "tool" | "view" | "saved" | "preview";
+
+/** What the map shows for an edit that is being previewed (before Apply). */
+export interface EditPreview {
+  /** Points the edit would change, by id. */
+  ids: string[];
+  /** Where moved points would end up. */
+  ghosts?: LatLon[];
+  /** Aim lines from points to a target; clamped = the target is above the drone (tilt held level). */
+  aimLines?: { from: LatLon; to: LatLon; clamped: boolean }[];
+}
 export type ChangeSource = "panel" | "map" | "drag" | "undo" | "file" | "other";
 export type Listener = (kind: ChangeKind, source: ChangeSource) => void;
 
@@ -161,6 +207,17 @@ export class Store {
   fileName: string | null = null;
   /** Items hidden on the map (still flown). Not saved in the file. */
   hidden = new Set<string>();
+  /** Selected points of the selected path, by id, in flying order. selection.point is the last one clicked. */
+  pointIds: string[] = [];
+  /** Where a Shift+click range starts. */
+  private anchor: string | null = null;
+  /** The point the single-point editor shows (the last one clicked). */
+  private primaryId: string | null = null;
+  /** Camera target picked on the map (not saved). */
+  target: AimTarget | null = null;
+  /** The edit being previewed, for the map highlight. */
+  preview: EditPreview | null = null;
+  private previewSig = "";
   readonly undoStack = new UndoStack(50);
   private listeners: Listener[] = [];
   private lastKey: string | null = null;
@@ -186,6 +243,7 @@ export class Store {
     this.lastTime = now;
     mutate(this.plan);
     capSpeeds(this.plan);
+    ensurePointIds(this.plan);
     this.dirty = true;
     this.fixSelection();
     this.emit("plan", source);
@@ -195,12 +253,18 @@ export class Store {
   replace(plan: Plan, fileName: string | null, dirty: boolean): void {
     this.plan = plan;
     capSpeeds(this.plan);
+    ensurePointIds(this.plan);
     this.fileName = fileName;
     this.dirty = dirty;
     this.savedSnapshot = dirty ? "" : JSON.stringify(planFromJson(JSON.stringify(this.plan)));
     this.undoStack.clear();
     this.lastKey = null;
     this.hidden.clear();
+    this.pointIds = [];
+    this.anchor = null;
+    this.primaryId = null;
+    this.target = null;
+    this.setPreview(null);
     this.selection = { itemId: plan.items[0]?.id ?? null, point: null };
     this.tool = { kind: "none" };
     this.emit("plan", "file");
@@ -222,9 +286,84 @@ export class Store {
   }
 
   select(itemId: string | null, point: number | null = null): void {
-    if (this.selection.itemId === itemId && this.selection.point === point) return;
+    const it = this.item(itemId);
+    const id = point !== null && it?.type === "waypoints" ? it.points[point]?.id : undefined;
+    const ids = id ? [id] : [];
+    if (this.selection.itemId === itemId && this.selection.point === point && sameIds(ids, this.pointIds)) return;
+    if (itemId !== this.selection.itemId) this.target = null;
     this.selection = { itemId, point };
+    this.pointIds = ids;
+    this.anchor = id ?? null;
+    this.primaryId = id ?? null;
     this.emit("selection", "other");
+  }
+
+  /** The selected path, when the selection is a waypoint path. */
+  get selectedPath(): Extract<PlanItem, { type: "waypoints" }> | undefined {
+    const it = this.selectedItem;
+    return it?.type === "waypoints" ? it : undefined;
+  }
+
+  /** A click on a path point: plain selects it, Ctrl adds or removes it, Shift selects a range (flying order). */
+  clickPoint(itemId: string, pointId: string, mods: ClickMods = {}): void {
+    const it = this.item(itemId);
+    if (it?.type !== "waypoints") return;
+    const order = it.points.map((p) => p.id ?? "");
+    const cur = this.selection.itemId === itemId ? { ids: this.pointIds, anchor: this.anchor } : { ids: [], anchor: null };
+    const next = clickSelect(cur, order, pointId, mods);
+    this.setPoints(itemId, next.ids, pointId, next.anchor);
+  }
+
+  /** Selects these points of a path (by id). primary is the one the single-point editor shows. */
+  setPoints(itemId: string, ids: string[], primary: string | null = ids[ids.length - 1] ?? null, anchor: string | null = primary): void {
+    const it = this.item(itemId);
+    if (it?.type !== "waypoints") return;
+    const want = new Set(ids);
+    const inOrder = it.points.map((p) => p.id as string).filter((id) => want.has(id));
+    let idx = primary && want.has(primary) ? it.points.findIndex((p) => p.id === primary) : -1;
+    if (idx < 0 && inOrder.length) idx = it.points.findIndex((p) => p.id === inOrder[inOrder.length - 1]);
+    if (itemId !== this.selection.itemId) this.target = null;
+    this.selection = { itemId, point: idx >= 0 ? idx : null };
+    this.pointIds = inOrder;
+    this.anchor = anchor;
+    this.primaryId = idx >= 0 ? (it.points[idx].id ?? null) : null;
+    this.emit("selection", "other");
+  }
+
+  /** Every point of the selected path (Ctrl+A). */
+  selectAllPoints(): boolean {
+    const it = this.selectedPath;
+    if (!it || it.points.length === 0) return false;
+    this.setPoints(it.id, it.points.map((p) => p.id as string), this.pointIds[0] ?? it.points[0].id ?? null, this.anchor ?? it.points[0].id ?? null);
+    return true;
+  }
+
+  /** Clears the point selection, keeping the path selected (Esc). True when something was cleared. */
+  clearPoints(): boolean {
+    if (this.pointIds.length === 0 && this.selection.point === null) return false;
+    this.selection = { itemId: this.selection.itemId, point: null };
+    this.pointIds = [];
+    this.anchor = null;
+    this.primaryId = null;
+    this.emit("selection", "other");
+    return true;
+  }
+
+  /** Deletes the selected points of the selected path as one undo step. */
+  deleteSelectedPoints(): void {
+    const it = this.selectedPath;
+    if (!it || this.pointIds.length === 0) return;
+    const ids = this.pointIds;
+    this.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points = deleteSelected(x.points, ids); }, "panel");
+  }
+
+  /** Shows (or with null, clears) the map highlight of an edit being previewed. Changes nothing in the plan. */
+  setPreview(p: EditPreview | null): void {
+    const sig = p ? JSON.stringify(p) : "";
+    if (sig === this.previewSig) return;
+    this.previewSig = sig;
+    this.preview = p;
+    this.emit("preview", "panel");
   }
 
   setTool(tool: Tool): void {
@@ -241,10 +380,20 @@ export class Store {
 
   private fixSelection(): void {
     const it = this.selectedItem;
-    if (!it) { this.selection = { itemId: null, point: null }; return; }
-    if (this.selection.point !== null && (it.type !== "waypoints" || this.selection.point >= it.points.length)) {
-      this.selection = { itemId: it.id, point: null };
+    if (!it || it.type !== "waypoints") {
+      this.selection = { itemId: it?.id ?? null, point: null };
+      this.pointIds = []; this.anchor = null; this.primaryId = null; this.target = null;
+      return;
     }
+    // Points are kept by id, so a reorder or undo keeps the same points selected wherever they moved to.
+    const have = new Set(it.points.map((p) => p.id));
+    const before = new Set(this.pointIds);
+    this.pointIds = it.points.map((p) => p.id as string).filter((id) => before.has(id));
+    if (this.anchor && !have.has(this.anchor)) this.anchor = null;
+    if (this.primaryId && !this.pointIds.includes(this.primaryId)) this.primaryId = null;
+    if (!this.primaryId && this.pointIds.length) this.primaryId = this.pointIds[this.pointIds.length - 1];
+    const idx = this.primaryId ? it.points.findIndex((p) => p.id === this.primaryId) : -1;
+    this.selection = { itemId: it.id, point: idx >= 0 ? idx : null };
   }
 
   // ----- autosave -----
@@ -270,4 +419,8 @@ export class Store {
       return false;
     }
   }
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }

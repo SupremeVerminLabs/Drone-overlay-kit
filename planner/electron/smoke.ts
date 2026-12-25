@@ -123,7 +123,10 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await js("document.getElementById('mode-patrol').click(); true");
     await wait(300);
     await click(cx - sx(150), cy + sy(150));
-    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) await click(cx + sx(dx), cy + sy(dy));
+    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) { await click(cx + sx(dx), cy + sy(dy)); await wait(250); }
+    // On a small screen a click can land on a handle or the hint bar; add more points until there are at least 3.
+    const patrolCount = async () => Number(((await js<string>("document.getElementById('hint')?.innerText ?? ''")).match(/(\d+) points?/) ?? [])[1] ?? 0);
+    for (const [dx, dy] of [[0, sy(60)], [-sx(60), 0], [sx(40), sy(30)]]) { if ((await patrolCount()) >= 3) break; await click(cx + dx, cy + dy); await wait(300); }
     result.patrolHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
     await shot("05-patrol-drawing.png");
     await js("document.getElementById('hint-finish-loop')?.click(); true");
@@ -131,6 +134,164 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.patrolWaypoints = await waypoints();
     result.patrolPanel = await js<string>("(document.querySelector('#panel section:last-of-type')?.innerText ?? '').slice(0, 600)");
     await shot("06-patrol.png");
+    // New, then "Waypoint mission": takeoff, four points, Done. Then Ctrl+click two markers, batch-raise them 10 m,
+    // check only those two changed, aim at a target (preview only), and play the route for about 2 s.
+    try {
+      await js("document.getElementById('btn-new').click(); true");
+      await wait(400);
+      await js("document.getElementById('mode-waypoints').click(); true");
+      await wait(300);
+      await click(cx - sx(150), cy + sy(150));
+      for (const [dx, dy] of [[-100, -60], [0, -90], [100, -40], [60, 60]]) await click(cx + sx(dx), cy + sy(dy));
+      await js("[...document.querySelectorAll('#hint button')].find(b => b.textContent === 'Done')?.click(); true");
+      await wait(1200);
+      const heights = () => js<string[]>("[...document.querySelectorAll('.points-table tbody tr')].map(r => r.children[1]?.textContent ?? '')");
+      result.wpPoints = await js<number>("document.querySelectorAll('.h-wp').length");
+      // Clear the selection the drawing left, then Ctrl+click markers 2 and 3.
+      await js("document.querySelector('.points-table') && [...document.querySelectorAll('#panel button')].find(b => b.textContent === 'None')?.click(); true");
+      await wait(200);
+      const marks = await js<{ x: number; y: number }[]>("[...document.querySelectorAll('.h-wp')].map(e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })");
+      for (const m of marks.slice(1, 3)) {
+        win.webContents.sendInputEvent({ type: "mouseMove", x: m.x, y: m.y });
+        win.webContents.sendInputEvent({ type: "mouseDown", x: m.x, y: m.y, button: "left", clickCount: 1, modifiers: ["control"] });
+        win.webContents.sendInputEvent({ type: "mouseUp", x: m.x, y: m.y, button: "left", clickCount: 1, modifiers: ["control"] });
+        await wait(300);
+      }
+      result.wpSelectedMarkers = await js<number>("document.querySelectorAll('.h-wp.msel').length");
+      result.wpSelectedText = await js<string>("document.getElementById('points-selected')?.textContent ?? ''");
+      const before = await heights();
+      result.wpHeightsBefore = before;
+      await js("(() => { const i = document.getElementById('batch-offsetAgl'); if (!i) return false; i.value = '10'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      await wait(300);
+      result.wpBatchPreview = await js<string>("document.getElementById('batch-preview')?.innerText ?? ''");
+      result.wpPreviewMarkers = await js<number>("document.querySelectorAll('.h-wp.pv').length");
+      await js("document.getElementById('batch-apply')?.scrollIntoView({ block: 'end' }); true");
+      await wait(400);
+      await shot("07-batch-preview.png");
+      await js("document.getElementById('batch-apply')?.click(); true");
+      await wait(600);
+      const after = await heights();
+      result.wpHeightsAfter = after;
+      const changed = before.map((b, i) => (b !== after[i] ? i : -1)).filter((i) => i >= 0);
+      result.wpChangedRows = changed;
+      result.wpBatchOk = changed.length === 2 && changed[0] === 1 && changed[1] === 2
+        && after[1] === `${parseInt(before[1], 10) + 10} m` && after[2] === `${parseInt(before[2], 10) + 10} m`;
+      await shot("08-batch-applied.png");
+      // Aim at a target: pick it on the map; the preview lists the selected points (nothing is applied).
+      await js("(() => { const d = document.querySelector('details.aim'); if (d) d.open = true; document.getElementById('aim-pick')?.click(); return true; })()");
+      await wait(200);
+      await click(cx + sx(10), cy + sy(10));
+      await wait(500);
+      result.aimPreview = (await js<string>("document.getElementById('aim-preview')?.innerText ?? ''")).slice(0, 400);
+      result.aimLayout = await js<unknown>("(() => { const e = document.getElementById('aim-preview'); const d = document.querySelector('details.aim'); e?.scrollIntoView({ block: 'center' }); return { open: d?.open, rect: e?.getBoundingClientRect().toJSON(), scroll: document.getElementById('side-scroll').scrollTop, sh: document.getElementById('side-scroll').scrollHeight }; })()");
+      await wait(400);
+      await shot("09-aim-preview.png");
+      // Playback: ×10 for about 2 s; the drone marker must move.
+      await js("(() => { const s = document.getElementById('pb-speed'); s.value = '10'; s.dispatchEvent(new Event('change')); return true; })()");
+      const pos = () => js<{ t: string; lat: string; lon: string }>("(() => { const d = document.getElementById('playback').dataset; return { t: d.t ?? '', lat: d.lat ?? '', lon: d.lon ?? '' }; })()");
+      const p0 = await pos();
+      await js("document.getElementById('pb-play')?.click(); true");
+      await wait(2000);
+      const p1 = await pos();
+      result.playback = { before: p0, after: p1, marker: await js<boolean>("!!document.querySelector('.sim-drone')"), readout: await js<string>("document.getElementById('pb-readout')?.innerText ?? ''") };
+      result.playbackMoved = p0.lat !== p1.lat || p0.lon !== p1.lon;
+      await shot("10-playback.png");
+      await js("document.getElementById('pb-play')?.click(); true"); // pause
+      // Shift+drag a box around every path marker: all of them become selected.
+      const all = await js<{ x: number; y: number }[]>("[...document.querySelectorAll('.h-wp')].map(e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })");
+      if (all.length) {
+        const x0 = Math.min(...all.map((m) => m.x)) - 30, y0 = Math.min(...all.map((m) => m.y)) - 30;
+        const x1 = Math.max(...all.map((m) => m.x)) + 30, y1 = Math.max(...all.map((m) => m.y)) + 30;
+        win.webContents.sendInputEvent({ type: "mouseMove", x: x0, y: y0, modifiers: ["shift"] });
+        win.webContents.sendInputEvent({ type: "mouseDown", x: x0, y: y0, button: "left", clickCount: 1, modifiers: ["shift"] });
+        for (let k = 1; k <= 5; k++) {
+          win.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(x0 + ((x1 - x0) * k) / 5), y: Math.round(y0 + ((y1 - y0) * k) / 5), modifiers: ["shift", "leftbuttondown"] });
+          await wait(40);
+        }
+        win.webContents.sendInputEvent({ type: "mouseUp", x: x1, y: y1, button: "left", clickCount: 1, modifiers: ["shift"] });
+        await wait(400);
+      }
+      result.boxSelected = await js<number>("document.querySelectorAll('.h-wp.msel').length");
+      await shot("11-box-select.png");
+    } catch (e) {
+      errors.push(`waypoint batch/playback smoke: ${(e as Error).message}`);
+    }
+    // Export…: five labelled formats; Litchi and DJI WPML open a preview with the loss report (nothing is saved here).
+    try {
+      await js("document.getElementById('btn-export')?.click(); true");
+      await wait(300);
+      result.exportFormats = await js<string[]>("[...document.querySelectorAll('#interop-dialog .interop-format')].map(l => l.querySelector('b')?.textContent + ' | ' + l.querySelector('.interop-tag')?.textContent)");
+      await js("(() => { const r = document.getElementById('interop-fmt-litchi'); r.checked = true; r.dispatchEvent(new Event('change')); [...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Next')?.click(); return true; })()");
+      await wait(500);
+      result.litchiBanner = await js<string>("document.querySelector('#interop-dialog .interop-banner')?.textContent ?? ''");
+      result.litchiSampleHead = (await js<string>("document.querySelector('#interop-dialog .interop-sample')?.textContent ?? ''")).split("\n")[0].slice(0, 60);
+      result.litchiReportLines = await js<number>("document.querySelectorAll('#interop-dialog .interop-report li').length");
+      await shot("11-litchi-preview.png");
+      await js("[...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Back')?.click(); true");
+      await wait(300);
+      await js("(() => { const r = document.getElementById('interop-fmt-wpml'); r.checked = true; r.dispatchEvent(new Event('change')); [...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Next')?.click(); return true; })()");
+      await wait(800);
+      result.wpmlBanner = await js<string>("document.querySelector('#interop-dialog .interop-banner')?.textContent ?? ''");
+      await shot("12-wpml-preview.png");
+      await js("[...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Cancel')?.click(); true");
+      await wait(200);
+      result.exportDialogClosed = await js<boolean>("!document.getElementById('interop-dialog')");
+    } catch (e) {
+      errors.push(`export dialog smoke: ${(e as Error).message}`);
+    }
+    // Test pattern from the chooser (takeoff, then the pattern's centre), its review boundary, the Heights card and the
+    // save review: blocked while terrain follow has no ground heights (offline here), then the explicit launch choice.
+    // Done at a made-up spot (40.0000, -105.0000) with ground-height tiles refused, so it runs the offline case.
+    let blockTerrain = true;
+    wr.onBeforeRequest({ urls: ["https://s3.amazonaws.com/elevation-tiles-prod/*"] }, (_d, cb) => cb({ cancel: blockTerrain }));
+    try {
+      await js("document.getElementById('btn-new').click(); true");
+      await wait(400);
+      await js("(() => { const i = document.querySelector('.search-ctrl input'); i.value = '40.0000, -105.0000'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()");
+      await wait(7000); // the map flies there
+      await js("document.getElementById('mode-test').click(); true");
+      await wait(300);
+      result.testToast = await js<string>("document.getElementById('toast').innerText");
+      await click(cx + sx(20), cy - sy(20)); // the centre; with no takeoff yet it is the takeoff too
+      await wait(1800);
+      result.testWaypoints = await waypoints();
+      result.testBoundary = await js<string>("document.getElementById('boundary-result')?.innerText ?? ''");
+      const mb = /Furthest planned point: ([\d.]+) m/.exec(String(result.testBoundary));
+      result.testBoundaryMaxM = mb ? Number(mb[1]) : null;
+      result.testHeightsState = await js<string>("document.querySelector('#heights-card .hc-state')?.innerText ?? ''");
+      result.testWarnings = (await js<string>("document.getElementById('warnings').innerText")).split("\n").filter((l) => /boundary|Terrain follow|ground/i.test(l)).slice(0, 6);
+      await js("(() => { const d = document.querySelector('#heights-card details'); if (d) d.open = true; document.getElementById('heights-card')?.scrollIntoView({ block: 'start' }); return true; })()");
+      for (let i = 0; i < 2; i++) { await js("document.querySelector('.maplibregl-ctrl-zoom-in')?.click(); true"); await wait(700); }
+      await shot("10-test-pattern.png");
+      await js("document.getElementById('btn-save').click(); true");
+      await wait(700);
+      result.reviewShown = await js<boolean>("!!document.getElementById('save-review') && !document.getElementById('save-review').hidden");
+      result.reviewBlocked = await js<boolean>("!!document.querySelector('#save-review .review-block')");
+      result.reviewText = (await js<string>("document.getElementById('save-review')?.innerText ?? ''")).slice(0, 1600);
+      await shot("11-save-review-blocked.png");
+      await js("[...document.querySelectorAll('#save-review button')].find(b => /relative to launch/.test(b.textContent))?.click(); true");
+      await wait(900);
+      result.reviewAfterLaunch = (await js<string>("document.getElementById('save-review')?.innerText ?? ''")).slice(0, 1200);
+      result.reviewButtonsAfterLaunch = await js<string[]>("[...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent)");
+      await shot("12-save-review-launch.png");
+      await js("[...document.querySelectorAll('#save-review button')].find(b => b.textContent === 'Cancel')?.click(); true");
+      await wait(300);
+      result.reviewClosed = await js<boolean>("document.getElementById('save-review').hidden");
+      result.testHeightsAfterLaunch = await js<string>("document.querySelector('#heights-card .note')?.innerText ?? ''");
+      await shot("13-heights-launch-relative.png");
+      // leave an empty plan behind, so the next local run doesn't open at this made-up spot
+      await js("document.getElementById('btn-new').click(); true");
+      await wait(300);
+      await js("document.getElementById('mode-blank')?.click(); true");
+    } catch (e) {
+      errors.push(`test pattern smoke: ${(e as Error).message}`);
+    }
+    blockTerrain = false;
+    if (result.testWaypoints !== 5) errors.push(`the test pattern made ${String(result.testWaypoints)} spots (expected 5)`);
+    if (typeof result.testBoundaryMaxM !== "number" || Math.abs(result.testBoundaryMaxM - 12.19) > 0.06) errors.push(`test pattern boundary max ${String(result.testBoundaryMaxM)} m (expected about 12.19)`);
+    if (result.reviewShown !== true) errors.push("the save review didn't open");
+    if (result.reviewBlocked !== true) errors.push("the save review wasn't blocked with terrain follow on and no ground heights");
+    if (!(result.reviewButtonsAfterLaunch as string[] | undefined)?.some((b) => /^Save/.test(b))) errors.push("after 'relative to launch' the save review offered no Save");
     // FAA obstacles around Georgetown CA, through the Windows side. Offline is fine; it must answer cleanly.
     const t0 = Date.now();
     const faa = await js<{ count: number; ageDays: number | null; error?: string; note?: string; sample?: unknown; threw?: string }>(`(async () => {
@@ -167,6 +328,10 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   if (esri.ok === 0 && othersOkEsri && !esriProxyBlocked) {
     errors.push(`The default aerial map never loaded (${esri.failed} failed: ${JSON.stringify(esri.why)}) while other hosts did`);
   }
+  if (result.wpSelectedMarkers !== 2) errors.push(`Ctrl+click on two path markers selected ${String(result.wpSelectedMarkers)} points`);
+  if (result.wpBatchOk !== true) errors.push(`batch raise +10 m changed rows ${JSON.stringify(result.wpChangedRows)} (expected only 2nd and 3rd)`);
+  if (result.playbackMoved !== true) errors.push("the playback marker didn't move after pressing Play");
+  if (result.boxSelected !== result.wpPoints) errors.push(`Shift+drag box selected ${String(result.boxSelected)} of ${String(result.wpPoints)} path points`);
   result.errors = errors;
   result.logs = logs.slice(-80);
   await fs.writeFile(path.join(outDir, "smoke.json"), JSON.stringify(result, null, 2));

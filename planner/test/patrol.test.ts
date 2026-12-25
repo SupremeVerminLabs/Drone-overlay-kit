@@ -159,7 +159,7 @@ describe("patrol in the mission file", () => {
     const raw = JSON.parse(JSON.stringify(p.items[0])) as Record<string, unknown>;
     raw.path = [O];
     expect(normalizePlan({ items: [raw] })).toMatchObject({ dropped: 1 });
-    const file = JSON.parse(serializeMission(buildMissionFile(p, [], estimate([], p.takeoff, p.drone, 3), "0.1.0", "now", null)));
+    const file = JSON.parse(serializeMission(buildMissionFile(p, [], estimate([], p.takeoff, p.drone, 3), "0.1.0", "now", 800)));
     file.plan.items[0].path = [O];
     expect(() => parseMissionFile(JSON.stringify(file))).toThrow(/at least 2 points/);
   });

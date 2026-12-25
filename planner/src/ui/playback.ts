@@ -1,0 +1,192 @@
+// Playback bar under the map: plays the route as the drone app would fly it (or at the planned speed), with a drone
+// marker, the camera's ground footprint and live numbers. Purely visual: it never talks to a drone.
+import maplibregl from "maplibre-gl";
+import type { DroneKind, ElevationFn, LatLon, RouteWaypoint } from "../core/types";
+import { buildTimeline, cameraFootprint, stateAt, type Pace, type SimState, type Timeline } from "../core/simulate";
+import { fromLocal } from "../core/geo";
+import type { MapView } from "./map";
+import { btn, h } from "./dom";
+import { M_TO_FT } from "./units";
+
+const SPEEDS = [1, 2, 5, 10, 30, 60];
+
+function clock(s: number): string {
+  const t = Math.max(0, Math.round(s));
+  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
+}
+const both = (m: number) => `${Math.round(m)} m (${Math.round(m * M_TO_FT)} ft)`;
+
+export class Playback {
+  private route: RouteWaypoint[] = [];
+  private takeoff: LatLon | null = null;
+  private drone: DroneKind = "MAVIC_AIR_2";
+  private elev: ElevationFn | null = null;
+  private pace: Pace = "app";
+  private tl: Timeline = buildTimeline([], null, "MAVIC_AIR_2", "app");
+  private t = 0;
+  private speed = 10;
+  private playing = false;
+  /** The marker and footprint show once the user has played or scrubbed, until Stop. */
+  private shown = false;
+  private lastFrame = 0;
+  private raf = 0;
+  private marker: maplibregl.Marker | null = null;
+  private arrow: HTMLElement | null = null;
+
+  private playBtn: HTMLButtonElement;
+  private scrub: HTMLInputElement;
+  private readout: HTMLElement;
+  private paceSel: HTMLSelectElement;
+
+  constructor(private readonly root: HTMLElement, private readonly view: MapView) {
+    this.playBtn = btn("▶ Play", () => this.toggle(), "primary small", "Play the route on the map (a preview only: nothing is sent to a drone)");
+    this.playBtn.id = "pb-play";
+    const stop = btn("■", () => this.stop(), "small", "Stop and hide the preview");
+    stop.id = "pb-stop";
+    this.scrub = h("input", { type: "range", min: 0, max: 1000, step: 1, value: 0, id: "pb-scrub", "aria-label": "Playback position" });
+    this.scrub.addEventListener("input", () => {
+      this.shown = true;
+      this.t = (Number(this.scrub.value) / 1000) * this.tl.totalS;
+      this.render();
+    });
+    const speedSel = h("select", { id: "pb-speed", title: "Playback speed" });
+    for (const s of SPEEDS) speedSel.append(h("option", { value: s }, `×${s}`));
+    speedSel.value = String(this.speed);
+    speedSel.addEventListener("change", () => { this.speed = Number(speedSel.value) || 1; });
+    this.paceSel = h("select", { id: "pb-pace", title: "How the timing is worked out" });
+    this.paceSel.append(h("option", { value: "app" }, "Drone app pace"), h("option", { value: "planned" }, "Planned speed"));
+    this.paceSel.addEventListener("change", () => {
+      const frac = this.tl.totalS > 0 ? this.t / this.tl.totalS : 0;
+      this.pace = this.paceSel.value === "planned" ? "planned" : "app";
+      this.rebuild();
+      this.t = frac * this.tl.totalS;
+      this.render();
+    });
+    this.paceSel.title = "Drone app pace: each leg at 2 m/s across or 1 m/s up and down, then 15 s per spot plus hovers (the app's own estimate). Planned speed: each leg at its planned speed, 2 s per photo plus hovers; stops at the last spot.";
+    this.readout = h("span", { class: "pb-readout", id: "pb-readout" });
+    root.replaceChildren(
+      h("div", { class: "pb-row" }, this.playBtn, stop, this.scrub, speedSel, this.paceSel),
+      this.readout,
+    );
+    this.render();
+  }
+
+  /** New route (after any change). Keeps the playback position where it can. */
+  update(route: RouteWaypoint[], takeoff: LatLon | null, drone: DroneKind, elev: ElevationFn | null): void {
+    this.route = route;
+    this.takeoff = takeoff;
+    this.drone = drone;
+    this.elev = elev;
+    this.rebuild();
+    this.render();
+  }
+
+  private rebuild(): void {
+    this.tl = buildTimeline(this.route, this.takeoff, this.drone, this.pace);
+    this.t = Math.min(this.t, this.tl.totalS);
+  }
+
+  private toggle(): void {
+    if (this.tl.totalS <= 0) return;
+    if (this.playing) { this.pause(); return; }
+    if (this.t >= this.tl.totalS) this.t = 0;
+    this.playing = true;
+    this.shown = true;
+    this.lastFrame = performance.now();
+    this.raf = requestAnimationFrame((now) => this.frame(now));
+    this.render();
+  }
+
+  private pause(): void {
+    this.playing = false;
+    cancelAnimationFrame(this.raf);
+    this.render();
+  }
+
+  private stop(): void {
+    this.playing = false;
+    cancelAnimationFrame(this.raf);
+    this.t = 0;
+    this.shown = false;
+    this.render();
+  }
+
+  private frame(now: number): void {
+    if (!this.playing) return;
+    const dt = Math.min(0.25, (now - this.lastFrame) / 1000); // a stalled frame doesn't jump far
+    this.lastFrame = now;
+    this.t += dt * this.speed;
+    if (this.t >= this.tl.totalS) { this.t = this.tl.totalS; this.playing = false; }
+    this.render();
+    if (this.playing) this.raf = requestAnimationFrame((n) => this.frame(n));
+  }
+
+  private render(): void {
+    const tl = this.tl;
+    const empty = tl.totalS <= 0;
+    this.playBtn.disabled = empty;
+    this.scrub.disabled = empty;
+    this.playBtn.textContent = this.playing ? "❚❚ Pause" : "▶ Play";
+    if (document.activeElement !== this.scrub) this.scrub.value = String(empty ? 0 : Math.round((this.t / tl.totalS) * 1000));
+    if (empty) {
+      this.readout.textContent = "Playback: add a shape to preview the flight.";
+      this.hideMap();
+      return;
+    }
+    const s = stateAt(tl, this.t);
+    this.root.dataset.t = s.t.toFixed(2);
+    this.root.dataset.lat = s.pos.lat.toFixed(7);
+    this.root.dataset.lon = s.pos.lon.toFixed(7);
+    this.readout.replaceChildren(...this.readoutParts(s));
+    if (this.shown) this.showMap(s); else this.hideMap();
+  }
+
+  private ground(p: LatLon): number | null {
+    const g = this.elev ? this.elev(p) : null;
+    return g != null && Number.isFinite(g) ? g : null;
+  }
+
+  /** Height above the ground under the drone, or null when the ground isn't known. */
+  private agl(s: SimState): number | null {
+    const tg = this.takeoff ? this.ground(this.takeoff) : null;
+    const g = this.ground(s.pos);
+    return tg != null && g != null ? tg + s.altM - g : null;
+  }
+
+  private readoutParts(s: SimState): (string | Node)[] {
+    const total = this.tl.spots;
+    const where = s.phase === "done" ? `Finished at spot ${total}` : s.phase === "spot" ? `At spot ${s.spot + 1} of ${total}` : `Flying to spot ${s.spot + 1} of ${total}`;
+    const agl = this.agl(s);
+    const batt = s.batteryUsed * 100;
+    const parts: (string | Node)[] = [
+      h("b", {}, where), " · ",
+      `${clock(s.t)} / ${clock(s.totalS)} (${clock(s.remainingS)} left)`, " · ",
+      agl != null ? `${both(agl)} above ground` : "ground not loaded", " · ",
+      `${both(s.altM)} above launch`, " · ",
+      h("span", { class: batt > 100 ? "bad" : "" }, `battery ${Math.round(batt)}% used`),
+    ];
+    if (s.hoverLeftS > 0) parts.push(" · ", `hovering ${Math.ceil(s.hoverLeftS)} s`);
+    parts.push(" · ", h("span", { class: "note" }, "preview only"));
+    return parts;
+  }
+
+  private showMap(s: SimState): void {
+    if (!this.marker) {
+      const el = h("div", { class: "sim-drone", title: "Playback position (preview only)" });
+      this.arrow = h("div", { class: "sim-arrow" });
+      el.append(this.arrow);
+      this.marker = new maplibregl.Marker({ element: el, rotationAlignment: "map" }).setLngLat([s.pos.lon, s.pos.lat]).addTo(this.view.map);
+    }
+    this.marker.setLngLat([s.pos.lon, s.pos.lat]);
+    this.marker.setRotation(s.headingDeg);
+    const agl = this.agl(s) ?? s.altM;
+    const fp = cameraFootprint(agl, s.gimbalPitchDeg, s.headingDeg, this.drone, Math.max(100, agl * 6));
+    this.view.renderSim(fp.corners.map((c) => fromLocal(s.pos, c)), fp.clipped);
+  }
+
+  private hideMap(): void {
+    if (this.marker) { this.marker.remove(); this.marker = null; this.arrow = null; }
+    this.view.renderSim(null);
+  }
+}

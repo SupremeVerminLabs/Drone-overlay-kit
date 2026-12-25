@@ -1,8 +1,8 @@
 // Opening, saving, exporting and importing files. Uses Windows' dialogs through window.planner in the app, and an
 // <input type=file> / download link when the page runs in a plain browser (npm run dev).
 import type { OpenedFile, FileKind } from "../../electron/bridge";
-import type { Plan } from "../core/types";
-import { buildMissionFile, parseMissionFile, serializeMission } from "../core/missionFile";
+import type { Plan, RouteWaypoint } from "../core/types";
+import { buildMissionFile, parseMissionFile, serializeMission, type MissionFileJson } from "../core/missionFile";
 import { exportKml, exportKmz, importKml, importKmz, type ImportResult } from "../core/kml";
 import type { Computed } from "./compute";
 
@@ -58,13 +58,17 @@ export function kindOf(name: string): FileKind | null {
 }
 
 export type Opened =
-  | { kind: "mission"; plan: Plan }
+  | { kind: "mission"; plan: Plan; route: RouteWaypoint[]; json: unknown }
   | { kind: "import"; result: ImportResult };
 
 /** Reads a mission, KML or KMZ file. Throws an Error with a plain reason when it can't. */
 export async function readOpened(file: OpenedFile): Promise<Opened> {
   const kind = kindOf(file.name);
-  if (kind === "mission") return { kind: "mission", plan: parseMissionFile(dec.decode(file.data)).plan };
+  if (kind === "mission") {
+    const text = dec.decode(file.data);
+    const r = parseMissionFile(text);
+    return { kind: "mission", plan: r.plan, route: r.route, json: JSON.parse(text) };
+  }
   if (kind === "kml") return { kind: "import", result: importKml(dec.decode(file.data), new DOMParser()) };
   if (kind === "kmz") return { kind: "import", result: await importKmz(file.data, new DOMParser()) };
   throw new Error(`"${file.name}" isn't a .dsmission, .kml or .kmz file.`);
@@ -75,9 +79,18 @@ export function baseName(plan: Plan): string {
   return (plan.name.trim() || "mission").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 100);
 }
 
+/** The mission file a save would write right now. Throws HeightsIncompleteError when terrain follow can't be applied. */
+export function missionJson(plan: Plan, c: Computed): MissionFileJson {
+  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
+}
+
+/** Writes a mission file through the save dialog, suggesting defaultName. Returns the saved name, or null when cancelled. */
+export async function writeMission(file: MissionFileJson, defaultName: string): Promise<string | null> {
+  return writeFile(defaultName, "mission", enc.encode(serializeMission(file)));
+}
+
 export async function saveMission(plan: Plan, c: Computed): Promise<string | null> {
-  const file = buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
-  return writeFile(baseName(plan), "mission", enc.encode(serializeMission(file)));
+  return writeMission(missionJson(plan, c), baseName(plan));
 }
 
 export async function saveKml(plan: Plan, c: Computed): Promise<string | null> {

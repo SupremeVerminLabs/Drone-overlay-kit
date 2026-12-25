@@ -1,0 +1,202 @@
+{
+  "format": "dronesurvey-mission",
+  "version": 1,
+  "name": "Basic test pattern (synthetic)",
+  "createdBy": "DroneSurvey Planner 0.3.0",
+  "createdAt": "2026-12-25T00:00:00Z",
+  "drone": "MAVIC_AIR_2",
+  "takeoff": {
+    "lat": 40,
+    "lon": -105,
+    "groundM": 1600
+  },
+  "settings": {
+    "speedMps": 1,
+    "terrainFollow": true,
+    "elevationSource": "AWS Terrain Tiles (USGS 3DEP in the US)",
+    "finishAction": "hover",
+    "maxLegM": 95,
+    "ignoredObstacles": [],
+    "obstacleBufferM": 30,
+    "obstacleClearanceM": 15,
+    "reviewBoundary": {
+      "center": {
+        "lat": 40,
+        "lon": -105
+      },
+      "radiusM": 30.48
+    }
+  },
+  "estimate": {
+    "distanceM": 49,
+    "flightTimeS": 170,
+    "photos": 0,
+    "batteries": 1
+  },
+  "route": [
+    {
+      "index": 0,
+      "lat": 40,
+      "lon": -105,
+      "altM": 45.72,
+      "aglM": 45.72,
+      "groundM": 1600,
+      "speedMps": 1,
+      "headingDeg": 0,
+      "gimbalPitchDeg": 0,
+      "actions": [
+        {
+          "type": "hover",
+          "seconds": 5
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 1,
+      "lat": 40.0001096,
+      "lon": -105,
+      "altM": 46.94,
+      "aglM": 45.72,
+      "groundM": 1601.22,
+      "speedMps": 1,
+      "headingDeg": 0,
+      "gimbalPitchDeg": 0,
+      "actions": [
+        {
+          "type": "hover",
+          "seconds": 5
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 2,
+      "lat": 40,
+      "lon": -105,
+      "altM": 45.72,
+      "aglM": 45.72,
+      "groundM": 1600,
+      "speedMps": 1,
+      "headingDeg": 0,
+      "gimbalPitchDeg": 0,
+      "actions": [
+        {
+          "type": "hover",
+          "seconds": 5
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 3,
+      "lat": 40,
+      "lon": -104.9998569,
+      "altM": 45.72,
+      "aglM": 45.72,
+      "groundM": 1600,
+      "speedMps": 1,
+      "headingDeg": 0,
+      "gimbalPitchDeg": 0,
+      "actions": [
+        {
+          "type": "hover",
+          "seconds": 5
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 4,
+      "lat": 40,
+      "lon": -105,
+      "altM": 45.72,
+      "aglM": 45.72,
+      "groundM": 1600,
+      "speedMps": 1,
+      "headingDeg": 0,
+      "gimbalPitchDeg": 0,
+      "actions": [
+        {
+          "type": "hover",
+          "seconds": 5
+        }
+      ],
+      "item": 0
+    }
+  ],
+  "plan": {
+    "items": [
+      {
+        "id": "test-pattern-1",
+        "name": "Test pattern",
+        "type": "waypoints",
+        "aglM": 45.72,
+        "speedMps": 1,
+        "gimbalPitchDeg": 0,
+        "points": [
+          {
+            "lat": 40,
+            "lon": -105,
+            "headingDeg": 0,
+            "gimbalPitchDeg": 0,
+            "actions": [
+              {
+                "type": "hover",
+                "seconds": 5
+              }
+            ]
+          },
+          {
+            "lat": 40.0001096,
+            "lon": -105,
+            "headingDeg": 0,
+            "gimbalPitchDeg": 0,
+            "actions": [
+              {
+                "type": "hover",
+                "seconds": 5
+              }
+            ]
+          },
+          {
+            "lat": 40,
+            "lon": -105,
+            "headingDeg": 0,
+            "gimbalPitchDeg": 0,
+            "actions": [
+              {
+                "type": "hover",
+                "seconds": 5
+              }
+            ]
+          },
+          {
+            "lat": 40,
+            "lon": -104.9998569,
+            "headingDeg": 0,
+            "gimbalPitchDeg": 0,
+            "actions": [
+              {
+                "type": "hover",
+                "seconds": 5
+              }
+            ]
+          },
+          {
+            "lat": 40,
+            "lon": -105,
+            "headingDeg": 0,
+            "gimbalPitchDeg": 0,
+            "actions": [
+              {
+                "type": "hover",
+                "seconds": 5
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -21,9 +21,10 @@
           <button type="button" id="btn-new" title="Start a new mission: pick Scan, Orbit, Patrol, Waypoints or Blank (Ctrl+N)">New</button>
           <button type="button" id="btn-open" title="Open a .dsmission, .kml or .kmz file (Ctrl+O)">Open</button>
           <button type="button" id="btn-save" class="primary" title="Save the mission for the drone app (.dsmission, Ctrl+S)">Save mission</button>
-          <button type="button" id="btn-kml" title="Export the route and shapes for Google Earth (.kml)">Export KML</button>
-          <button type="button" id="btn-kmz" title="Export the route and shapes as a zipped KML (.kmz)">Export KMZ</button>
-          <button type="button" id="btn-import" title="Add shapes from a KML or KMZ file to this mission">Import KML/KMZ</button>
+          <button type="button" id="btn-export" title="Export the mission: DroneSurvey mission (flight file), KML/KMZ overlay, Litchi CSV or DJI WPML KMZ (interchange)">Export…</button>
+          <button type="button" id="btn-kml" hidden title="Export the route and shapes for Google Earth (.kml)">Export KML</button>
+          <button type="button" id="btn-kmz" hidden title="Export the route and shapes as a zipped KML (.kmz)">Export KMZ</button>
+          <button type="button" id="btn-import" title="Add shapes from a KML, KMZ, DJI WPML KMZ or Litchi CSV file to this mission">Import…</button>
         </div>
 
         <div class="tgroup" aria-label="Add">
@@ -70,6 +71,7 @@
           <div id="map"></div>
           <div id="hint" class="hint"></div>
           <div id="toast" class="toast" role="status" aria-live="polite"></div>
+          <div id="playback" class="playback" aria-label="Flight playback (preview only)"></div>
           <div id="profile" class="profile">
             <div class="profile-head">
               <button type="button" id="profile-toggle" class="link">Height profile ▾</button>

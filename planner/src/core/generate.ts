@@ -37,7 +37,7 @@ function genWaypoints(item: WaypointsItem, itemIndex: number): RawWaypoint[] {
     lat: p.lat,
     lon: p.lon,
     aglM: p.aglM ?? item.aglM,
-    speedMps: item.speedMps,
+    speedMps: p.speedMps ?? item.speedMps,
     headingDeg: p.headingDeg ?? null,
     gimbalPitchDeg: p.gimbalPitchDeg ?? item.gimbalPitchDeg,
     actions: p.actions ? p.actions.map((a) => ({ ...a })) : [],

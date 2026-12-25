@@ -1,4 +1,5 @@
-// Height profile strip under the map: ground (brown), the drone's path, and red marks where it passes within 10 m.
+// Height profile strip under the map: ground (brown), the drone's path, red marks where it passes within 10 m of the
+// sampled ground, and grey hatching where no ground data was found (so a gap never reads as clear ground).
 import type { ElevationFn, LatLon, RouteWaypoint } from "../core/types";
 import { profile, type ProfileSample } from "../core/heights";
 import { MIN_CLEARANCE_M } from "../core/warnings";
@@ -9,6 +10,7 @@ export class ProfileStrip {
   private canvas: HTMLCanvasElement;
   private note: HTMLElement;
   private groundKnown = false;
+  private step = 10;
 
   constructor(private readonly root: HTMLElement) {
     this.canvas = root.querySelector("canvas") as HTMLCanvasElement;
@@ -21,6 +23,7 @@ export class ProfileStrip {
     let total = 0;
     for (let i = 1; i < route.length; i++) total += Math.hypot(route[i].lat - route[i - 1].lat, (route[i].lon - route[i - 1].lon) * Math.cos((route[i].lat * Math.PI) / 180)) * 111320;
     const step = Math.max(10, total / 3000);
+    this.step = step;
     this.samples = route.length ? profile(route, takeoff, elev, step) : [];
     this.groundKnown = this.samples.some((s) => s.groundM != null) && !!takeoff && !!elev && elev(takeoff) != null;
     this.draw();
@@ -43,9 +46,10 @@ export class ProfileStrip {
       this.note.textContent = "The height profile appears once the route has two or more spots.";
       return;
     }
+    const gaps = s.filter((p) => p.groundM == null).length;
     this.note.textContent = this.groundKnown
-      ? "Brown: ground. Yellow: drone. Red: passes within 10 m (33 ft) of the ground."
-      : "Ground heights aren't loaded yet, so only the drone's height above takeoff is shown.";
+      ? `Brown: ground (sampled every ${Math.round(this.step)} m). Yellow: drone. Dots: route spots. Red: within 10 m (33 ft) of the sampled ground.${gaps ? " Grey hatching: no ground data (unknown, not clear)." : ""} Trees, wires and buildings aren't in the ground data.`
+      : "Ground heights aren't loaded, so only the drone's height above takeoff is shown. Nothing about the ground is checked here.";
 
     const padL = 56, padR = 46, padT = 8, padB = 18;
     const maxD = s[s.length - 1].distM || 1;
@@ -104,6 +108,36 @@ export class ProfileStrip {
     ctx.strokeStyle = "#fdd835";
     ctx.lineWidth = 2;
     ctx.stroke();
+
+    // No ground data: grey hatching from the bottom up to the drone line, so it can't be mistaken for clear ground.
+    if (this.groundKnown) {
+      const gap = (i: number) => s[i].groundM == null;
+      ctx.save();
+      ctx.fillStyle = "rgba(160,160,160,0.22)";
+      ctx.strokeStyle = "rgba(200,200,200,0.45)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < s.length; i++) {
+        if (!gap(i)) continue;
+        let j = i;
+        while (j + 1 < s.length && gap(j + 1)) j++;
+        const x0 = X(s[Math.max(0, i - 1)].distM + (i > 0 ? (s[i].distM - s[i - 1].distM) / 2 : 0));
+        const x1 = X(j + 1 < s.length ? s[j].distM + (s[j + 1].distM - s[j].distM) / 2 : s[j].distM);
+        const w0 = Math.max(2, x1 - x0);
+        ctx.fillRect(x0, padT, w0, hgt - padT - padB);
+        ctx.beginPath();
+        for (let x = x0 - (hgt - padT - padB); x < x0 + w0; x += 7) {
+          const a = Math.max(x, x0), b = Math.min(x + (hgt - padT - padB), x0 + w0);
+          ctx.moveTo(a, hgt - padB - (a - x)); ctx.lineTo(b, hgt - padB - (b - x));
+        }
+        ctx.stroke();
+        i = j;
+      }
+      ctx.restore();
+    }
+
+    // Route spots (the ends of legs) on the drone line.
+    ctx.fillStyle = "#fff8c4";
+    for (const p of s) if (p.endpoint) ctx.fillRect(X(p.distM) - 1.5, Y(p.droneM) - 1.5, 3, 3);
 
     // Close to the ground (skip the takeoff climb at the very start).
     if (this.groundKnown) {

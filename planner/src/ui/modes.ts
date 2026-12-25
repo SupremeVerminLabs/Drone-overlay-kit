@@ -3,7 +3,7 @@
 // the toolbar's Add buttons work the same with or without it.
 import { h } from "./dom";
 
-export type MissionMode = "scan" | "orbit" | "patrol" | "waypoints";
+export type MissionMode = "scan" | "orbit" | "patrol" | "waypoints" | "test";
 
 interface ModeInfo { id: MissionMode; title: string; text: string; glyph: string }
 
@@ -31,6 +31,11 @@ export const MODES: ModeInfo[] = [
     id: "waypoints", title: "Waypoint mission",
     text: "Fly to spots you pick, with height, facing and photo/hover at each.",
     glyph: SVG('<path d="M9 38l12-16 8 8 10-18"/><circle cx="9" cy="38" r="3.5" fill="currentColor"/><circle cx="21" cy="22" r="3.5" fill="currentColor"/><circle cx="29" cy="30" r="3.5" fill="currentColor"/><circle cx="39" cy="12" r="3.5" fill="currentColor"/>'),
+  },
+  {
+    id: "test", title: "Test pattern",
+    text: "A small check flight: centre, 40 ft north, centre, 40 ft east, centre, 150 ft up, slow, with a 100 ft review boundary.",
+    glyph: SVG('<circle cx="24" cy="24" r="18" stroke-dasharray="4 3"/><path d="M24 24V11M24 24h13"/><circle cx="24" cy="24" r="3.5" fill="currentColor"/><circle cx="24" cy="11" r="2.5" fill="currentColor"/><circle cx="37" cy="24" r="2.5" fill="currentColor"/>'),
   },
 ];
 
