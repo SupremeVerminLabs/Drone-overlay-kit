@@ -117,7 +117,15 @@ class FieldMissionDemoTest {
         val missing = listOf("4 · 3 photos", "DroneSurvey app").filterNot { has(it) }
         assertTrue("The review is missing: $missing", missing.isEmpty())
         // planned at the demo drone's home: no takeoff decision
-        assertTrue("unexpected takeoff decision", !hasTag("takeoff-decision"))
+        if (hasTag("takeoff-decision")) {
+            val app = Ds.app()
+            val t = app.telemetry.value
+            val m = app.missions.open.value?.mission
+            val msg = compose.onAllNodesWithTag("takeoff-message", useUnmergedTree = true).fetchSemanticsNodes()
+                .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }
+            throw AssertionError("unexpected takeoff decision: $msg; choice ${app.missions.takeoff.value}; shift ${app.missions.shift.value}; " +
+                "home ${t.home} set ${t.homeSet}; flying ${t.flying}; planned takeoff ${m?.takeoff}; draft takeoff ${f.draft.value.takeoff}")
+        }
 
         compose.runOnUiThread { Ds.app().missions.close(); Ds.app().fieldMissions.reset() }
         idle(800)
