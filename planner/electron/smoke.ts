@@ -66,13 +66,18 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     const r = await js<{ x: number; y: number; w: number; h: number }>(
       "(() => { const b = document.getElementById('map').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()");
     const cx = Math.round(r.x + r.w / 2), cy = Math.round(r.y + r.h / 2);
+    // Offsets scale with the map's size: CI's Windows screen is small, and fixed offsets hit the hint bar or panels.
+    const ox = Math.round(Math.min(120, r.w * 0.14)), oy = Math.round(Math.min(100, r.h * 0.14));
+    const sx = (k: number) => Math.round(k * ox / 120), sy = (k: number) => Math.round(k * oy / 100);
+    result.mapRect = r;
     // zoom in two steps so the area is a realistic few hundred metres across
     for (let i = 0; i < 2; i++) { await js("document.querySelector('.maplibregl-ctrl-zoom-in')?.click(); true"); await wait(700); }
     // takeoff, then a 4-corner area
     await js("document.getElementById('tool-takeoff').click(); true");
-    await click(cx - 150, cy + 150);
+    await click(cx - sx(150), cy + sy(150));
     await js("document.getElementById('tool-area').click(); true");
-    for (const [dx, dy] of [[-120, -100], [120, -100], [120, 100], [-120, 100]]) await click(cx + dx, cy + dy);
+    for (const [dx, dy] of [[-120, -100], [120, -100], [120, 100], [-120, 100]]) await click(cx + sx(dx), cy + sy(dy));
+    result.areaHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
     await js("[...document.querySelectorAll('#hint button')].find(b => b.textContent === 'Finish')?.click(); true");
     await wait(1500);
     const photos = () => js<number>("Number((document.querySelectorAll('#summary .summary-grid dd')[1]?.textContent ?? '').replace(/,/g, ''))");
@@ -105,7 +110,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await js("document.getElementById('mode-orbit').click(); true");
     await wait(300);
     result.orbitHintTakeoff = await js<string>("document.getElementById('hint').innerText");
-    await click(cx - 150, cy + 150);
+    await click(cx - sx(150), cy + sy(150));
     result.orbitHintPin = await js<string>("document.getElementById('hint').innerText");
     await click(cx + 20, cy - 20);
     await wait(1500);
@@ -117,8 +122,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await wait(400);
     await js("document.getElementById('mode-patrol').click(); true");
     await wait(300);
-    await click(cx - 150, cy + 150);
-    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) await click(cx + dx, cy + dy);
+    await click(cx - sx(150), cy + sy(150));
+    for (const [dx, dy] of [[-100, -80], [110, -90], [130, 70], [-90, 90]]) await click(cx + sx(dx), cy + sy(dy));
+    result.patrolHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
     await shot("05-patrol-drawing.png");
     await js("document.getElementById('hint-finish-loop')?.click(); true");
     await wait(1500);
