@@ -244,6 +244,20 @@ fun FieldBuilderPanel(modifier: Modifier, f: FieldMissionFeatures, onSave: () ->
                 onMinus = { f.update { x -> x.copy(speedMps = (x.speedMps - 0.5).coerceAtLeast(0.5)) } },
                 onPlus = { f.update { x -> x.copy(speedMps = (x.speedMps + 0.5).coerceAtMost(FieldPlanner.SPEED_CAP_MS)) } }) })
         Gap(8.dp)
+        // Safe start: climb straight up over the takeoff before moving toward the first spot (clear the trees first).
+        Box(Modifier.testTag("field-safe-start")) {
+            FSwitchRow("Climb straight up first (safe start)", d.safeStartM != null) { on ->
+                f.update { x -> x.copy(safeStartM = if (on) FieldPlanner.DEFAULT_SAFE_START_M else null) }
+            }
+        }
+        d.safeStartM?.let { safe ->
+            Gap(6.dp)
+            FTwo({ FStep("Safe start height", ftm(safe), it, tag = "field-safe-height", canMinus = safe > FieldPlanner.MIN_SAFE_START_M, canPlus = safe < FieldPlanner.MAX_AGL_M,
+                    onMinus = { f.update { x -> x.copy(safeStartM = ((x.safeStartM ?: safe) - 5).coerceAtLeast(FieldPlanner.MIN_SAFE_START_M)) } },
+                    onPlus = { f.update { x -> x.copy(safeStartM = ((x.safeStartM ?: safe) + 5).coerceAtMost(FieldPlanner.MAX_AGL_M)) } }) }, null)
+            Text("Above the takeoff. Pick it above the tallest trees around you.", color = pal.secondary, fontSize = 12.sp)
+        }
+        Gap(8.dp)
         when (d.mode) {
             FieldMode.SCAN -> FieldScanSettings(d, f)
             FieldMode.ORBIT -> OrbitSettings(d, f, res)

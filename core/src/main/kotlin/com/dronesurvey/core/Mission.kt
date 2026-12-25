@@ -40,6 +40,10 @@ data class MissionSettings(
     val finishAction: String = "hover",
     /** Longest straight leg the planner allowed (longer legs were split), or null when the file doesn't say. */
     val maxLegM: Double? = null,
+    /** Safe start height above the takeoff, metres: spot 1 is a climb straight above the takeoff. Null: off or not said. */
+    val safeStartM: Double? = null,
+    /** True when the file (or the field builder) said what the safe start is, so null means off and is written as null. */
+    val safeStartSaid: Boolean = false,
 )
 
 /** The planner's own estimate, for display only. */
@@ -100,7 +104,12 @@ data class Mission(
     val appTimeS: Double get() {
         val pts = listOf(takeoff.position to 0.0) + route.map { it.position to it.altM }
         var s = 0.0
-        for ((a, b) in pts.zipWithNext()) s += maxOf(Geo.distanceM(a.first, b.first) / LegSupervisor.SPEED_MS, abs(b.second - a.second) / LegSupervisor.CLIMB_MS)
+        for ((a, b) in pts.zipWithNext()) {
+            val across = Geo.distanceM(a.first, b.first) / LegSupervisor.SPEED_MS
+            val dh = abs(b.second - a.second)
+            // A leg climbs first and comes down last (LegSupervisor), so a real height change adds its own time.
+            s += if (dh > LegSupervisor.ARRIVE_HEIGHT_M) across + dh / LegSupervisor.CLIMB_MS else maxOf(across, dh / LegSupervisor.CLIMB_MS)
+        }
         return s + route.size * MissionCheck.SECONDS_PER_LEG + route.sumOf { it.hoverSeconds }
     }
 
@@ -144,7 +153,8 @@ object MissionFormat {
         if (defSpeed <= 0) throw MissionException("The mission's default speed isn't valid.")
         val maxLeg = st?.let { num(it, "maxLegM", "The longest leg setting") }?.takeIf { it > 0 }
         val settings = MissionSettings(defSpeed, st?.get("terrainFollow") == true, st?.get("elevationSource") as? String,
-            (st?.get("finishAction") as? String)?.takeIf { it == "returnHome" } ?: "hover", maxLeg)
+            (st?.get("finishAction") as? String)?.takeIf { it == "returnHome" } ?: "hover", maxLeg,
+            (st?.get("safeStartM") as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0 }, st?.containsKey("safeStartM") == true)
 
         val est = (o["estimate"] as? Map<*, *>)?.let { e ->
             MissionEstimate((e["distanceM"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }, (e["flightTimeS"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
@@ -223,7 +233,7 @@ object MissionFormat {
         root["drone"] = m.droneName
         root["takeoff"] = ll(m.takeoff.position).apply { put("groundM", m.takeoff.groundM) }
         root["settings"] = linkedMapOf<String, Any?>("speedMps" to m.settings.speedMps, "terrainFollow" to m.settings.terrainFollow,
-            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction).apply { m.settings.maxLegM?.let { put("maxLegM", it) } }
+            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction).apply { m.settings.maxLegM?.let { put("maxLegM", it) }; if (m.settings.safeStartM != null || m.settings.safeStartSaid) put("safeStartM", m.settings.safeStartM) }
         m.estimate?.let { e -> root["estimate"] = linkedMapOf<String, Any?>("distanceM" to e.distanceM, "flightTimeS" to e.flightTimeS, "photos" to e.photos, "batteries" to e.batteries) }
         root["route"] = m.route.map { w ->
             linkedMapOf<String, Any?>("index" to w.index, "lat" to w.position.lat, "lon" to w.position.lon, "altM" to w.altM, "aglM" to w.aglM, "groundM" to w.groundM,

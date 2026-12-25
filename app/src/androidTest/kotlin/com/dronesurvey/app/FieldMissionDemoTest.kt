@@ -94,9 +94,10 @@ class FieldMissionDemoTest {
         // the builder steps aside for the map; its bar says what a tap does
         compose.onNodeWithTag("field-tap-bar", useUnmergedTree = true).assertExists()
         val f = Ds.app().fieldMissions
-        // the takeoff exactly at the demo drone's home (the default may be the phone's position)
-        compose.runOnUiThread { f.startTapping(FieldTap.TAKEOFF) }
-        tapMap(home)
+        // the takeoff exactly at the demo drone's home (the default may be the phone's position): the builder's own
+        // "use the drone's home" button, since a map tap can land a few metres off and the takeoff check is strict
+        compose.runOnUiThread { f.useDrone(forPin = false); f.startTapping(FieldTap.POINTS) }
+        idle(500)
         assertEquals(FieldTap.POINTS, f.tap.value)
         tapMap(Geo.fromEastNorth(home, 0.0, 20.0), Geo.fromEastNorth(home, 20.0, 20.0), Geo.fromEastNorth(home, 20.0, 40.0))
         compose.waitUntil(5_000) { has("3 points") }
@@ -104,17 +105,27 @@ class FieldMissionDemoTest {
         compose.onNodeWithTag("field-tap-done", useUnmergedTree = true).performClick(); idle(1500)
         compose.onNodeWithTag("field-panel").assertExists()
         compose.waitUntil(5_000) { hasTag("field-summary") }
-        assertTrue("the route summary should count 3 spots and 3 photos", has("3 spots · 3 photos"))
+        // three tapped points plus the safe start climb straight above the takeoff (on by default)
+        assertTrue("the route summary should count 4 spots and 3 photos", has("4 spots · 3 photos"))
+        assertTrue("the safe start note should show", has("Safe start: the drone climbs straight up"))
         shot("f3_builder_route")
 
         compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") }
         idle(800)
         shot("f4_field_review")
-        val missing = listOf("3 · 3 photos", "DroneSurvey app").filterNot { has(it) }
+        val missing = listOf("4 · 3 photos", "DroneSurvey app").filterNot { has(it) }
         assertTrue("The review is missing: $missing", missing.isEmpty())
         // planned at the demo drone's home: no takeoff decision
-        assertTrue("unexpected takeoff decision", !hasTag("takeoff-decision"))
+        if (hasTag("takeoff-decision")) {
+            val app = Ds.app()
+            val t = app.telemetry.value
+            val m = app.missions.open.value?.mission
+            val msg = compose.onAllNodesWithTag("takeoff-message", useUnmergedTree = true).fetchSemanticsNodes()
+                .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }
+            throw AssertionError("unexpected takeoff decision: $msg; choice ${app.missions.takeoff.value}; shift ${app.missions.shift.value}; " +
+                "home ${t.home} set ${t.homeSet}; flying ${t.flying}; planned takeoff ${m?.takeoff}; draft takeoff ${f.draft.value.takeoff}")
+        }
 
         compose.runOnUiThread { Ds.app().missions.close(); Ds.app().fieldMissions.reset() }
         idle(800)

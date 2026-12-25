@@ -10,7 +10,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * One supervised leg to one reviewed scan spot (Astra pack 05): turn to face the spot, fly to it at walking pace, brake
+ * One supervised leg to one reviewed scan spot (Astra pack 05): climb straight up first if the spot is higher, turn to face
+ * the spot, fly to it at walking pace holding the height if the spot is lower, brake, come straight down, settle (brake
  * before it, settle. Pure maths; it only proposes a command for the current tick, and [AutoStickGuard] decides whether
  * anything may be sent. Never a queue of timed pulses, never more than one spot per authorisation.
  *
@@ -160,18 +161,34 @@ object LegSupervisor {
         val err = Geo.norm180(brg - yaw) // short way round, also across north (C03)
         val up = (0.5 * dh).coerceIn(-CLIMB_MS, CLIMB_MS).let { if (abs(dh) <= ARRIVE_HEIGHT_M / 2) 0.0 else it }
         val yawRate = (1.0 * err).coerceIn(-TURN_DEG_S, TURN_DEG_S)
-        if (d > ARRIVE_M && abs(err) > FACE_DEG) {
+        // Height changes are flown on their own: climb straight up before moving across (a launch from a clearing among
+        // trees must clear them first), and come straight down only once over the spot (stay high as long as possible).
+        if (dh > ARRIVE_HEIGHT_M && d > ARRIVE_M) {
             progress.reset(nowMs, d)
-            return LegStep(StickCommand(upMs = up, yawDegS = yawRate).clamped(), d, dh, phase = "Turning to face the spot")
+            if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not climbing.")
+            return LegStep(StickCommand(upMs = up, yawDegS = yawRate).clamped(), d, dh, phase = "Climbing straight up before moving")
+        }
+        if (d <= ARRIVE_M) {
+            // Over the spot: only the height is left. Straight up or down, no turning (the bearing means nothing here).
+            progress.reset(nowMs, d)
+            if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting to the spot's height.")
+            return LegStep(StickCommand(upMs = up).clamped(), d, dh, phase = if (dh > 0) "Climbing at the spot" else "Coming down at the spot")
+        }
+        progress.heightReset()
+        // Going down later: hold the height while moving across.
+        val level = if (dh < -ARRIVE_HEIGHT_M) 0.0 else up
+        if (abs(err) > FACE_DEG) {
+            progress.reset(nowMs, d)
+            return LegStep(StickCommand(upMs = level, yawDegS = yawRate).clamped(), d, dh, phase = "Turning to face the spot")
         }
         // brake early: the speed that can still stop by the arrival radius
         val stopping = sqrt(2 * DECEL_MS2 * max(0.0, d - ARRIVE_M))
-        val fwdSpeed = min(SPEED_MS, min(stopping, 0.6 * d)).coerceAtLeast(if (d > ARRIVE_M) 0.2 else 0.0)
+        val fwdSpeed = min(SPEED_MS, min(stopping, 0.6 * d)).coerceAtLeast(0.2)
         val r = Geo.rad(err)
         val forward = fwdSpeed * cos(r)
         val right = (fwdSpeed * sin(r)).coerceIn(-0.5, 0.5)
         if (!progress.ok(nowMs, d)) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting closer to the spot.")
-        return LegStep(StickCommand(forward, right, up, yawRate).clamped(), d, dh, phase = "Flying to the spot")
+        return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = "Flying to the spot")
     }
 
     /** Distance of [p] from the straight line through [a] and [b] (as a segment), metres. */
@@ -183,11 +200,19 @@ object LegSupervisor {
         return hypot(px - t * bx, py - t * by)
     }
 
-    /** Watches that the drone keeps getting closer while flying forward. */
+    /** Watches that the drone keeps getting closer while flying forward, and nearer the spot's height while climbing or coming down. */
     class Progress {
         private var since = 0L
         private var bestM = Double.MAX_VALUE
+        private var hSince = 0L
+        private var bestH = Double.MAX_VALUE
         fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d }
+        fun heightReset() { bestH = Double.MAX_VALUE }
+        /** [dh] = height still to go, metres. Fails after [PROGRESS_WINDOW_MS] without getting [PROGRESS_M] nearer. */
+        fun heightOk(nowMs: Long, dh: Double): Boolean {
+            if (bestH == Double.MAX_VALUE || dh < bestH - PROGRESS_M) { hSince = nowMs; bestH = dh; return true }
+            return nowMs - hSince < PROGRESS_WINDOW_MS
+        }
         fun ok(nowMs: Long, d: Double): Boolean {
             if (bestM == Double.MAX_VALUE) { reset(nowMs, d); return true }
             if (d < bestM - PROGRESS_M) { reset(nowMs, d); return true }
