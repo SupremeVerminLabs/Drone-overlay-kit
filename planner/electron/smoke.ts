@@ -55,7 +55,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.mapCanvas = await js<boolean>("!!document.querySelector('#map canvas')");
     // the default basemap is NAIP; pick it explicitly in case an earlier run saved another choice
     result.basemapOptions = await js<string[]>("[...document.querySelectorAll('#sel-basemap option')].map(o => o.value)");
-    await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'naip'; s.dispatchEvent(new Event('change')); return true; })()");
+    await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'esri'; s.dispatchEvent(new Event('change')); return true; })()");
     await js("window.confirm = (m) => { console.log('confirm: ' + m); return true; }; window.alert = (m) => console.log('alert: ' + m); localStorage.clear(); document.getElementById('btn-new')?.click(); true");
     await wait(500);
     // New opens the "Start a mission" chooser; Blank closes it and leaves the toolbar tools to do the rest.
@@ -150,11 +150,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");
   result.tileHosts = hosts;
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
-  const othersOk = Object.entries(hosts).some(([k, c]) => k !== "naip" && c.ok > 0);
   const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;
   result.naipProxyBlocked = naipProxyBlocked;
-  if (naip.ok === 0 && othersOk && !naipProxyBlocked) {
-    errors.push(`NAIP imagery never loaded (${naip.failed} failed: ${JSON.stringify(naip.why)}) while other hosts did`);
+  // NAIP is an option that can be slow (recorded only). The default map (Esri) must load when the network works.
+  const esri = hosts["server.arcgisonline.com"] ?? { ok: 0, failed: 0, proxy: 0, why: {} };
+  const esriProxyBlocked = esri.failed > 0 && esri.proxy === esri.failed;
+  const othersOkEsri = Object.entries(hosts).some(([k, c]) => k !== "server.arcgisonline.com" && c.ok > 0);
+  if (esri.ok === 0 && othersOkEsri && !esriProxyBlocked) {
+    errors.push(`The default aerial map never loaded (${esri.failed} failed: ${JSON.stringify(esri.why)}) while other hosts did`);
   }
   result.errors = errors;
   result.logs = logs.slice(-80);

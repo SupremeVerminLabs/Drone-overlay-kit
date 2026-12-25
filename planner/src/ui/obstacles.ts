@@ -22,6 +22,12 @@ function snap(bb: BBox): BBox {
 }
 
 async function loadOsm(bb: BBox): Promise<Obstacle[]> {
+  // In the Windows app the request goes out from the Windows side with the app's own name (see electron/overpass.ts).
+  if (window.planner?.osmObstacles) {
+    const r = await window.planner.osmObstacles(bb);
+    if (r.error || r.json === undefined) throw new Error(r.error ?? "No answer from OpenStreetMap.");
+    return parseOverpass(r.json);
+  }
   const res = await fetch(OVERPASS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

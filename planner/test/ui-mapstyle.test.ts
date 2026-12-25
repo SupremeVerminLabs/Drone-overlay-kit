@@ -50,17 +50,18 @@ describe("map style", () => {
     const s = style();
     const base = s.layers.filter((l) => l.id.startsWith("base-"));
     expect(base.map((l) => l.id)).toEqual(BASEMAPS.map((b) => `base-${b.id}`));
-    expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-naip"]);
-    expect(DEFAULT_BASEMAP).toBe("naip");
+    expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-esri"]);
+    expect(DEFAULT_BASEMAP).toBe("esri");
     expect(s.glyphs).toBeUndefined();
     expect(s.layers.some((l) => l.type === "symbol")).toBe(false);
   });
 
   it("basemaps are sharp: NAIP asks for 512 px per 256 px tile, the cached sources overzoom past their last level", () => {
     const s = style();
-    const naip = BASEMAPS[0];
+    expect(BASEMAPS[0].id).toBe("esri");
+    const naip = BASEMAPS[1];
     expect(naip.id).toBe("naip");
-    expect(naip.label).toMatch(/sharpest/i);
+    expect(naip.label).toMatch(/NAIP/);
     expect(naip.tiles).toContain("{bbox-epsg-3857}");
     expect(naip.tiles).toContain("size=512,512");
     expect(naip.tiles).toMatch(/^https:\/\/imagery\.nationalmap\.gov\//);

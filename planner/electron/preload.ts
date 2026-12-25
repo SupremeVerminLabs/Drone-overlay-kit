@@ -12,6 +12,7 @@ const bridge: PlannerBridge = {
   },
   openExternal: (url: string) => ipcRenderer.invoke("planner:external", url),
   faaObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:dof", bbox),
+  osmObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:osm", bbox),
 };
 
 contextBridge.exposeInMainWorld("planner", bridge);

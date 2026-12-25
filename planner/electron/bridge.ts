@@ -29,6 +29,8 @@ export interface PlannerBridge {
   /** FAA obstacles (towers, stacks, turbines...) in an area up to 2 degrees across. Downloads the national file on first
    *  use and when it's over 7 days old; never rejects (problems come back in error). */
   faaObstacles(bbox: BBox): Promise<FaaObstaclesResult>;
+  /** OpenStreetMap obstacles (raw Overpass JSON) for an area, fetched on the Windows side. */
+  osmObstacles(bbox: BBox): Promise<{ json?: unknown; error?: string; server?: string }>;
 }
 
 declare global {
