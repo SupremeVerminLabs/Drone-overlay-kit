@@ -53,7 +53,7 @@ fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) ->
     val pending = z.pending
     val line = when {
         pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, pending)} with the drone · map view and AR paused"
-        z.refused != null -> z.refused
+        z.refused != null -> z.refused!!
         shown == null -> "Zoom — · checking with the drone"
         ZoomFlow.cropping(cam) -> "View crop ${ZoomFlow.label(cam)} · the recording isn't zoomed"
         else -> null
@@ -61,11 +61,12 @@ fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) ->
     var showWhy by remember { mutableStateOf(false) }
     LaunchedEffect(z.crop, z.note) { showWhy = false }
     Column(modifier.testTag("zoom-bar"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (line != null) Text(if (showWhy && z.note != null) z.note else line,
+        val note = z.note
+        if (line != null) Text(if (showWhy && note != null) note else line,
             color = if (pending != null || shown == null) p.caution else if (z.refused != null) p.danger else Color.White,
             fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
-                .clickable(enabled = z.note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
+                .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
         Row(Modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
             ZoomFlow.FACTORS.forEach { f ->
