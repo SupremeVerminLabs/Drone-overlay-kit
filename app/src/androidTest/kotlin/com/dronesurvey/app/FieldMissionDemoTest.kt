@@ -70,6 +70,9 @@ class FieldMissionDemoTest {
     }
 
     private fun openBuilder() {
+        // the app (and so the builder) lives as long as the test process: start from the four modes, with no mission open
+        compose.runOnUiThread { Ds.app().fieldMissions.reset(); runCatching { Ds.app().scan.end() }; Ds.app().missions.close() }
+        idle(400)
         compose.onNodeWithText("Menu").performClick(); idle(400)
         compose.onNodeWithText("Tools (test build)").performClick(); idle()
         compose.onNodeWithTag("tool-new-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
@@ -104,7 +107,7 @@ class FieldMissionDemoTest {
         assertTrue("the route summary should count 3 spots and 3 photos", has("3 spots · 3 photos"))
         shot("f3_builder_route")
 
-        compose.onNodeWithTag("field-review", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") }
         idle(800)
         shot("f4_field_review")
@@ -130,7 +133,7 @@ class FieldMissionDemoTest {
         tapMap(Geo.fromEastNorth(home, 60.0, 20.0), Geo.fromEastNorth(home, 40.0, 30.0))
         compose.onNodeWithTag("field-tap-done", useUnmergedTree = true).performClick(); idle(1500)
         compose.waitUntil(5_000) { hasTag("field-summary") }
-        compose.onNodeWithTag("field-review", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { hasTag("mission-panel") && hasTag("takeoff-decision") }
         idle(800)
         shot("f5_takeoff_decision")
