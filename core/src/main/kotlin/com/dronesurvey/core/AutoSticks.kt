@@ -166,6 +166,11 @@ data class StickInput(
     val spot: ScanSpot? = null,
     val envelope: FlightEnvelope? = null,
     val spotsDone: Set<Int> = emptySet(),
+    /**
+     * A reason the route itself refuses legs right now (a mission's takeoff check, core/TakeoffShift.kt), or null. It can only
+     * add a refusal: it never lifts any other check.
+     */
+    val routeBlock: String? = null,
 )
 
 /** What the controller should do after a tick. */
@@ -543,6 +548,7 @@ class AutoStickGuard(
         is Motion.AxisCheck -> if (i.real && !i.t.simulatorActive) "Axis checks only run in demo mode or DJI's simulator." else null
         is Motion.Leg -> when {
             i.real -> "Legs only fly the demo drone in this build. On a real drone the leg runs in shadow: worked out and shown, never sent."
+            i.routeBlock != null -> i.routeBlock
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
             else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
         }

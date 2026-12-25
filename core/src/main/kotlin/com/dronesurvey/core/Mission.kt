@@ -38,6 +38,8 @@ data class MissionSettings(
     val elevationSource: String? = null,
     /** "hover" (default) or "returnHome". The app always leaves the drone hovering for the pilot. */
     val finishAction: String = "hover",
+    /** Longest straight leg the planner allowed (longer legs were split), or null when the file doesn't say. */
+    val maxLegM: Double? = null,
 )
 
 /** The planner's own estimate, for display only. */
@@ -140,8 +142,9 @@ object MissionFormat {
         val st = o["settings"] as? Map<*, *>
         val defSpeed = st?.let { num(it, "speedMps", "The default speed") } ?: 3.0
         if (defSpeed <= 0) throw MissionException("The mission's default speed isn't valid.")
+        val maxLeg = st?.let { num(it, "maxLegM", "The longest leg setting") }?.takeIf { it > 0 }
         val settings = MissionSettings(defSpeed, st?.get("terrainFollow") == true, st?.get("elevationSource") as? String,
-            (st?.get("finishAction") as? String)?.takeIf { it == "returnHome" } ?: "hover")
+            (st?.get("finishAction") as? String)?.takeIf { it == "returnHome" } ?: "hover", maxLeg)
 
         val est = (o["estimate"] as? Map<*, *>)?.let { e ->
             MissionEstimate((e["distanceM"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }, (e["flightTimeS"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
@@ -220,7 +223,7 @@ object MissionFormat {
         root["drone"] = m.droneName
         root["takeoff"] = ll(m.takeoff.position).apply { put("groundM", m.takeoff.groundM) }
         root["settings"] = linkedMapOf<String, Any?>("speedMps" to m.settings.speedMps, "terrainFollow" to m.settings.terrainFollow,
-            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction)
+            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction).apply { m.settings.maxLegM?.let { put("maxLegM", it) } }
         m.estimate?.let { e -> root["estimate"] = linkedMapOf<String, Any?>("distanceM" to e.distanceM, "flightTimeS" to e.flightTimeS, "photos" to e.photos, "batteries" to e.batteries) }
         root["route"] = m.route.map { w ->
             linkedMapOf<String, Any?>("index" to w.index, "lat" to w.position.lat, "lon" to w.position.lon, "altM" to w.altM, "aglM" to w.aglM, "groundM" to w.groundM,
@@ -244,6 +247,14 @@ object MissionFormat {
                 val c = pt(r["center"]) ?: return null
                 val rad = (r["radiusM"] as? Number)?.toDouble()?.takeIf { d -> d.isFinite() && d > 0 && d < 5000 } ?: return null
                 MissionShape.Area(it.name, (0 until 48).map { k -> Geo.destination(c, k * 7.5, rad) })
+            }
+            "patrol" -> {
+                val p = pts(r["path"])
+                when {
+                    p.size < 2 -> null
+                    r["closed"] == true && p.size >= 3 -> MissionShape.Area(it.name, p)
+                    else -> MissionShape.Line(it.name, p)
+                }
             }
             "facade" -> {
                 val a = pt(r["start"]) ?: return null
@@ -322,8 +333,12 @@ object MissionRoute {
         return hull(pts).map { (e, n) -> Geo.fromEastNorth(origin, e, n) }
     }
 
-    /** One guided-route spot per waypoint: height above takeoff, heading (travel direction when the file has none), tilt. */
-    fun spots(m: Mission): List<ScanSpot> = m.route.mapIndexed { i, w ->
+    /**
+     * One guided-route spot per waypoint: height above takeoff, heading (travel direction when the file has none), tilt.
+     * [heightOffsetM] is added to every height: the difference between the planned takeoff's ground and the ground where the
+     * drone really took off (core/TakeoffShift.kt), 0 when they're the same or unknown.
+     */
+    fun spots(m: Mission, heightOffsetM: Double = 0.0): List<ScanSpot> = m.route.mapIndexed { i, w ->
         val from = if (i == 0) m.takeoff.position else m.route[i - 1].position
         val travel = when {
             Geo.distanceM(from, w.position) >= 1.0 -> Geo.bearingDeg(from, w.position)
@@ -334,17 +349,20 @@ object MissionRoute {
             index = i,
             // straight down, the heading only turns the picture, as in a scan's straight-down pass
             pass = if (w.gimbalPitchDeg <= -85.0) ScanPass.NADIR else ScanPass.WAYPOINT,
-            line = w.item ?: 0, position = w.position, heightM = w.altM, aboveGroundM = w.aglM ?: w.altM,
+            line = w.item ?: 0, position = w.position, heightM = w.altM + heightOffsetM, aboveGroundM = w.aglM ?: w.altM,
             yawDeg = Geo.norm360(w.headingDeg ?: travel), pitchDeg = w.gimbalPitchDeg,
             groundKnown = w.groundM != null && m.takeoff.groundM != null,
         )
     }
 
-    /** The mission as a guided-route plan. Heights are never re-measured: the planner already measured them from takeoff. */
-    fun plan(m: Mission): ScanPlan = ScanPlan(
+    /**
+     * The mission as a guided-route plan. Heights are never re-measured by the scan: the planner already measured them from its
+     * takeoff. [heightOffsetM] moves them all only when the pilot's takeoff decision says so (core/TakeoffShift.kt).
+     */
+    fun plan(m: Mission, heightOffsetM: Double = 0.0): ScanPlan = ScanPlan(
         area = boundary(m),
         settings = ScanSettings(pattern = ScanPattern.MAP, model = m.drone ?: DroneModel.MAVIC_AIR_2),
-        spots = spots(m),
+        spots = spots(m, heightOffsetM),
         lineBearingDeg = 0.0,
         warnings = MissionCheck.warnings(m, null, null).drop(1),
         refGroundM = null,

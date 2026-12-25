@@ -34,7 +34,8 @@ hover fallback. Nothing in a mission file can switch a lock off, raise a limit o
     "speedMps": 3.0,
     "terrainFollow": true,
     "elevationSource": "AWS Terrain Tiles (USGS 3DEP in the US)",
-    "finishAction": "hover"
+    "finishAction": "hover",
+    "maxLegM": 95
   },
   "estimate": { "distanceM": 1840, "flightTimeS": 1250, "photos": 96, "batteries": 2 },
   "route": [ /* waypoints, below */ ],
@@ -49,10 +50,11 @@ hover fallback. Nothing in a mission file can switch a lock off, raise a limit o
 | `drone` | `"MAVIC_AIR_2"` or `"MINI_2"`: the camera the overlap and photo spacing were worked out for. |
 | `takeoff` | Where the planner assumed the drone takes off. Every `altM` is relative to it. |
 | `settings.speedMps` | The default speed between spots. |
-| `settings.terrainFollow` | True when `aglM` was kept above the ground at every spot using elevation data. |
+| `settings.terrainFollow` | True only when every spot's height was set against the ground using elevation data (the takeoff and every spot have a `groundM`). |
 | `settings.finishAction` | What the plan asks for at the end: `"hover"` (default) or `"returnHome"`. The drone app may always choose to hover. |
 | `estimate` | The planner's estimate, for display only. The drone app works out its own. |
-| `route` | The spots to fly to, in order. This is what the drone app uses. |
+| `route` | The spots to fly to, in order. This is what the drone app uses. At most 2000 spots: the drone app refuses a longer route. |
+| `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, under the drone app's 100 m leg limit. |
 | `plan.items` | The shapes (path, area grid, orbit, facade) the route came from, so the planner can open the file for editing. The drone app may draw them, but never flies from them. |
 
 ## Route waypoints
@@ -93,15 +95,24 @@ A reader ignores an action type it doesn't know and tells the pilot it skipped i
 
 ## Plan items
 
-Each item has `type`, `name` and its own fields. All share `aglM`, `speedMps` and `gimbalPitchDeg` defaults.
+Each item has `id`, `type`, `name` and its own fields. All share `aglM`, `speedMps` and `gimbalPitchDeg` defaults.
 
 - `waypoints`: `points` (array of `{lat, lon, aglM?, headingDeg?, gimbalPitchDeg?, actions?}`).
 - `grid` (area mapping): `polygon` (array of `{lat, lon}`), `frontOverlapPct`, `sideOverlapPct`, `angleDeg` (line
-  direction), `marginM`, `crosshatch` (true adds a second pass at 90°), `photoWidthPx`.
+  direction), `marginM`, `crosshatch` (true adds a second pass at 90°), `photoWidthPx`, `treeDensityPct` (0 open ground to 100
+  very dense trees: raises the overlap actually used, so photos and lines sit closer for a better 3D model and more ground
+  seen through gaps).
 - `orbit`: `center {lat, lon}`, `radiusM`, `points`, `clockwise`, `targetHeightM` (height of the thing being circled,
-  for the gimbal angle), `startAngleDeg`.
+  for the gimbal angle), `startAngleDeg`, `autoGimbal` (true aims the gimbal at the centre).
+- `patrol`: `path` (array of `{lat, lon}`, at least 2), `closed` (true flies around the outline and back to its first
+  corner; false flies the path to its end and back), `laps` (1 to 20), `photoEveryM` (0 = no photos, else a photo spot
+  about every that many metres along the path), `video` (true starts recording at the first spot and stops at the last).
+  Heading follows the path.
 - `facade`: `start {lat, lon}`, `end {lat, lon}` (along the wall, wall on the right when walking from start to end),
   `distanceM` from the wall, `minAglM`, `maxAglM`, `frontOverlapPct`, `sideOverlapPct`.
+
+Missions made in the drone app use the same format, with `createdBy` naming the app. A reader that meets a plan item
+type it doesn't know draws nothing for it but still uses the route.
 
 ## What the drone app does with it (feature fork)
 
