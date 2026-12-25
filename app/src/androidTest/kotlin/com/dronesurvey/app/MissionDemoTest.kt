@@ -68,7 +68,7 @@ class MissionDemoTest {
         idle(800)
         shot("m2_mission_review")
         compose.onNodeWithTag("mission-warnings", useUnmergedTree = true).assertExists()
-        val missing = listOf("5 · 4 photos", "3 warnings", "Waypoint 5 is above 394 ft", "up to 11 mph", "\"panorama\"", "Planner's time")
+        val missing = listOf("5 · 4 photos", "3 warnings", "Waypoint 5 is above 394 ft", "up to 11 mph", "\"panorama\"", "PLANNER'S TIME")
             .filterNot { has(it) }
         assertTrue("The mission review is missing: $missing", missing.isEmpty())
         // the takeoff is the demo drone's home, so there's no takeoff warning
