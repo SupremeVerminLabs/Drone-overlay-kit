@@ -111,7 +111,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
     /** Pack 03 Q: open the repeater estimates. */
     onRepeater: () -> Unit = {},
     /** Pack 03 O/P: open the mesh nodes panel. */
-    onMesh: () -> Unit = {}) {
+    onMesh: () -> Unit = {},
+    /** Planner missions (.dsmission): open the mission panel; [missionOpen] marks one as open. */
+    onMission: () -> Unit = {}, missionOpen: Boolean = false) {
     val pal = LocalPalette.current
     val a = pal.accent
     CenterPanel("Tools", onClose, modifier.testTag("tools-panel"), tag = "FEATURE FORK") {
@@ -153,7 +155,9 @@ fun ToolsPanel(modifier: Modifier, p: ForkPrefs, onChange: (ForkPrefs) -> Unit, 
             { ToolCell(ForkIcons.Coverage, "Overlap prompt", it.testTag("tool-overlap"), p.overlap) { onChange(p.copy(overlap = !p.overlap)) } })
         Gap(6.dp)
         // later frames O and P: nodes from the pilot's Meshtastic radio (listen only; one position on Send)
-        Pair2({ ToolCell(ForkIcons.Pilot, "Mesh nodes", it.testTag("tool-mesh"), onClick = onMesh) }, null)
+        Pair2({ ToolCell(ForkIcons.Pilot, "Mesh nodes", it.testTag("tool-mesh"), onClick = onMesh) },
+            // planner missions: open a .dsmission file, review it, use it as a guided route (opening flies nothing)
+            { ToolCell(ForkIcons.Boundary, if (missionOpen) "Mission · open" else "Open mission", it.testTag("tool-mission"), onClick = onMission) })
         Gap(10.dp)
         Text("Tap the terrain badge to inspect the ridge profile.", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Gap(4.dp)

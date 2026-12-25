@@ -84,7 +84,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER, MESH }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, TOOLS, LOGS, SIGHT, VOICE, EXPORT, DELETE, MARK, CHECKLIST, STICKS, SCAN, MODELS, RETURN, REPEATER, MESH, MISSION }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -173,6 +173,11 @@ private fun FlyScreenBody(app: AppState) {
     val modelsMessage by app.scan.models.message.collectAsState()
     val upd by app.updater.state.collectAsState()
     val sticksView by app.sticks.view.collectAsState()
+    // feature fork: a planner mission (.dsmission) being reviewed or flown as a guided route
+    val missionOpen by app.missions.open.collectAsState()
+    val missionMessage by app.missions.message.collectAsState()
+    val missionSessionId by app.missions.sessionId.collectAsState()
+    val missionRunning = missionOpen != null && missionSessionId != null && scanSession?.id == missionSessionId
     val cam by source.camera.collectAsState()
     val histogram by source.histogram.collectAsState()
     val phoneFix by app.phoneGps.fix.collectAsState()
@@ -207,6 +212,7 @@ private fun FlyScreenBody(app: AppState) {
     // feature fork: one save-as screen per file type, for exporting a flight log
     var pendingExport by remember { mutableStateOf<Pair<String, com.dronesurvey.app.fork.ExportFormat>?>(null) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.scan.models.import(uri) }
+    val missionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.missions.openFile(uri) }
     // which scan the save-as screen is for: "" = the scan in progress
     var pendingScan by remember { mutableStateOf<String?>(null) }
     val scanSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -284,11 +290,15 @@ private fun FlyScreenBody(app: AppState) {
     LaunchedEffect(t.flying, recording) { if (replay != null && (t.flying || recording)) { replay = null; toast("A flight is live, so the replay closed.") } }
     // pack 04: the dashed aim line runs from the drone to the next spot while the guide is on
     val scanAimFrom = if (scanGuiding) t.position?.takeIf { it.valid } else null
-    val scanMap = remember(scanSession, scanDraft, scanDrawing, scanPreview, scanAimFrom) {
+    val scanMap = remember(scanSession, scanDraft, scanDrawing, scanPreview, scanAimFrom, missionOpen, missionRunning) {
         val ses = scanSession
+        // a planner mission adds its takeoff, its route in order and the shapes it came from (drawn only)
+        val mis = missionOpen?.mission
+        fun withMission(d: com.dronesurvey.app.fork.ScanMapData) = if (mis == null) d else d.copy(takeoff = mis.takeoff.position, route = mis.route.map { it.position }, shapes = mis.shapes())
         when {
-            ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, scanAimFrom)
+            ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, scanAimFrom).let { if (missionRunning) withMission(it) else it }
             scanDraft.isNotEmpty() -> com.dronesurvey.app.fork.ScanMapData(scanDraft, closed = !scanDrawing, spots = if (scanDrawing) emptyList() else scanPreview?.spots.orEmpty())
+            mis != null -> com.dronesurvey.core.MissionRoute.plan(mis).let { pl -> withMission(com.dronesurvey.app.fork.ScanMapData(pl.area, true, pl.spots)) }
             else -> null
         }
     }
@@ -366,6 +376,7 @@ private fun FlyScreenBody(app: AppState) {
             sheet == Sheet.RETURN -> sheet = Sheet.NONE
             sheet == Sheet.REPEATER -> sheet = Sheet.TOOLS
             sheet == Sheet.MESH -> sheet = Sheet.TOOLS
+            sheet == Sheet.MISSION -> { app.missions.clearMessage(); sheet = Sheet.TOOLS }
             measuring && sheet == Sheet.NONE -> measuring = false
             // fork panels step back one level (Voice and Logs to Tools, Export and Delete to Logs)
             sheet == Sheet.VOICE || sheet == Sheet.LOGS || sheet == Sheet.STICKS -> sheet = Sheet.TOOLS
@@ -737,7 +748,8 @@ private fun FlyScreenBody(app: AppState) {
                             if (settings.demo && meshView.nodes.isEmpty()) (t.home ?: t.position)?.let { c -> app.mesh.demoNodes(com.dronesurvey.app.fork.demoMeshNodes(c)) }
                             meshNow = System.currentTimeMillis(); sheet = Sheet.MESH
                         },
-                        onScan = { app.scan.clearMessage(); sheet = Sheet.SCAN }, onModels = { app.scan.models.clearMessage(); sheet = Sheet.MODELS }, scanning = scanSession != null)
+                        onScan = { app.scan.clearMessage(); sheet = Sheet.SCAN }, onModels = { app.scan.models.clearMessage(); sheet = Sheet.MODELS }, scanning = scanSession != null,
+                        onMission = { app.missions.clearMessage(); sheet = Sheet.MISSION }, missionOpen = missionOpen != null)
                     Sheet.VOICE -> com.dronesurvey.app.fork.VoicePanel(panel, forkPrefs, speechProblem, onChange = { n -> app.fork.prefs.update { n } },
                         onTest = { app.fork.testVoice() }, onClose = { sheet = Sheet.TOOLS })
                     Sheet.LOGS -> com.dronesurvey.app.fork.LogsPanel(panel, flightLogs, recording, forkMessage,
@@ -824,6 +836,16 @@ private fun FlyScreenBody(app: AppState) {
                         onExport = { id -> pendingScan = id ?: ""; com.dronesurvey.app.MainActivity.ownScreenOpen = true; scanSaver.launch(app.scan.exportName(id)) },
                         onEnd = { app.scan.end() }, onDeletePast = { app.scan.deletePast(it) }, onClose = { app.scan.clearMessage(); sheet = Sheet.NONE },
                         receipt = scanReceipt, onReceiptDone = { app.scan.clearMessage() })
+                    Sheet.MISSION -> com.dronesurvey.app.fork.MissionPanel(panel, missionOpen, missionMessage,
+                        home = t.home?.takeIf { t.homeSet && t.connected && it.valid }, connected = t.model.takeIf { t.connected },
+                        running = missionRunning, session = scanSession, demo = settings.demo,
+                        onPick = { app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) },
+                        onSample = { (t.home ?: t.position)?.let { app.missions.openSample(it) } ?: toast("The demo drone has no position yet.") },
+                        onStart = { if (app.missions.start()) { mapMain = true; sheet = Sheet.NONE } },
+                        onLead = { app.scan.setGuiding(true); sheet = Sheet.NONE },
+                        onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS },
+                        onCloseMission = { app.missions.close() },
+                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE })
                     Sheet.MODELS -> com.dronesurvey.app.fork.ModelsPanel(panel, models, modelsMessage,
                         onImport = { app.scan.models.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; modelPicker.launch(arrayOf("*/*")) },
                         onOpen = { e -> if (t.flying || real.flying) toast("Land first: the 3D viewer covers the flying screen.") else { app.scan.models.clearMessage(); app.scan.openModel.value = e } },

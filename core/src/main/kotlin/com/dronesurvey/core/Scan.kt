@@ -26,6 +26,8 @@ enum class ScanPass(val label: String, val short: String, val pitchDeg: Double) 
     NADIR("Straight down", "Down", -90.0),
     ANGLED_A("Angled 45°, first way", "45° A", -45.0),
     ANGLED_B("Angled 45°, crossing", "45° B", -45.0),
+    /** A waypoint from a planner mission file (core/Mission.kt) whose camera isn't straight down. Never planned by a scan. */
+    WAYPOINT("Mission waypoint", "WP", -45.0),
 }
 
 enum class ScanPattern(val label: String) {
@@ -207,7 +209,7 @@ object ScanPlanner {
         val bearing = if (area.size >= 2) longestEdgeBearing(area) else 0.0
         if (problem(area) != null) return ScanPlan(area, s, emptyList(), bearing, listOfNotNull(problem(area)))
         val origin = centroid(area)
-        val passes = if (s.pattern == ScanPattern.MAP) listOf(ScanPass.NADIR) else ScanPass.entries
+        val passes = if (s.pattern == ScanPattern.MAP) listOf(ScanPass.NADIR) else listOf(ScanPass.NADIR, ScanPass.ANGLED_A, ScanPass.ANGLED_B)
         val raw = ArrayList<RawSpot>()
         for (pass in passes) {
             val (lineBearing, sp, shift) = when (pass) {
@@ -215,6 +217,7 @@ object ScanPlanner {
                 // spec step 5: the 45° camera looks D ahead to the treetops, so the spots move back by D
                 ScanPass.ANGLED_A -> Triple(bearing, spacing(s, s.angledFront, s.angledSide), s.aboveTreesM)
                 ScanPass.ANGLED_B -> Triple(Geo.norm360(bearing + 90), spacing(s, s.angledFront, s.angledSide), s.aboveTreesM)
+                ScanPass.WAYPOINT -> continue
             }
             raw += passSpots(area, origin, pass, lineBearing, sp, shift)
             if (raw.size > MAX_SPOTS) break

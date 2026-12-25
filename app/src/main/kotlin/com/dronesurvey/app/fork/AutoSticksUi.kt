@@ -195,7 +195,7 @@ fun SticksPanel(
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
         if (!v.on) {
-            Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's next spot. " +
+            Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's (or mission's) next spot. " +
                 "This build runs them on the demo drone; axis checks also in DJI's simulator. On a real drone in the air a leg is only shown, never sent.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
@@ -373,7 +373,8 @@ private fun LegReviewCard(v: AutoSticksView) {
             color = p.secondary, fontSize = 12.sp)
         Text("Turns to face the spot, flies at walking pace, brakes before it, then releases virtual sticks. One leg per authorisation.",
             color = p.secondary, fontSize = 12.sp)
-        if (leg.problems.isEmpty()) Text("Path stays inside the scan boundary with braking room.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        leg.note?.let { Text(it, color = p.text, fontSize = 12.sp, modifier = Modifier.testTag("leg-arrival")) }
+        if (leg.problems.isEmpty()) Text("Path stays inside the flight boundary with braking room.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         else leg.problems.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         v.shadow?.let { s ->
             Gap(4.dp)

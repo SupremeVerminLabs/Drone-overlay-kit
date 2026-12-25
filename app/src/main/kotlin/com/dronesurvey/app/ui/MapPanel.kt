@@ -383,6 +383,12 @@ private fun styleJson(): String {
     layers.put(layer("scan-fill", "fill", "scan", JSONObject().put("fill-color", sc.AREA).put("fill-opacity", 0.10), kind("area")))
     layers.put(layer("scan-edge", "line", "scan", JSONObject().put("line-color", sc.AREA).put("line-width", 2.5).put("line-dasharray", JSONArray().put(3).put(1.5)),
         JSONArray().put("any").put(kind("area")).put(kind("draft-edge"))))
+    // a planner mission (core/Mission.kt): the shapes it was built from (dotted, drawn only), the route in order over a dark
+    // casing, and the planned takeoff as a white disc
+    layers.put(layer("scan-shape", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 1.5).put("line-dasharray", JSONArray().put(1).put(1.5)), kind("shape")))
+    layers.put(layer("scan-route-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), kind("route")))
+    layers.put(layer("scan-route", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 2), kind("route")))
+    layers.put(layer("scan-takeoff", "circle", "scan", JSONObject().put("circle-color", "#FFFFFF").put("circle-radius", 6).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("takeoff")))
     // pack 04: to-do spots hollow (dark with a light ring), done spots filled teal, the next spot a yellow bullseye drawn last,
     // so the state reads by shape as well as colour; corners being drawn are numbered
     layers.put(layer("scan-todo", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 4.5).put("circle-stroke-color", sc.TODO).put("circle-stroke-width", 1.5), kind("todo")))

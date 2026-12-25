@@ -74,6 +74,7 @@ on the bench with a real Mini 2 and Air 2. **Art** means it waits for Astra's fr
 |---|---|---|---|
 | 24 | **Automated sticks** (Astra pack 05): 15-state supervisor, 5-second warning with a stick preview, the drone's read-backs as proof, any weak moment locks, lost link or weak 5 s means land first, lockouts survive restarts; axis checks in demo and DJI's simulator; shows and sets the drone's signal-loss setting | SDK write (virtual sticks, fail-safe setting); demo and DJI simulator first | Built (pre-alpha, never flown) |
 | 25 | **One leg to a scan spot** with automated sticks: review against the scan boundary, turn, fly, brake, wait for the photo | Builds on 24 | Demo only; shadow on a real drone |
+| 26 | **Planner missions**: open a `.dsmission` file from the Windows planner, review it, fly its waypoints as a guided route (by hand, or one reviewed automated leg each) | Builds on the guided scan and 25 | Built (pre-alpha, never flown) |
 
 ### Left out on purpose
 
@@ -204,3 +205,46 @@ Release 2, built separately).
 - **Menu › Tools › 3D results**: import what WebODM or Meshroom made (OBJ zip with textures, PLY or LAS) and look round it:
   one finger orbits, two pan, pinch zooms, double-tap resets. Only on the ground (it closes if the drone takes off). GLB and
   LAZ don't open yet: WebODM's Textured model zip or a PLY/LAS point cloud do.
+
+## Planner missions (built, never tried on a real drone)
+
+The Windows planner (`planner/`) saves missions as `.dsmission` files; the format is the contract in
+[MISSION_FORMAT.md](MISSION_FORMAT.md), shared by both sides. The app only ever flies a mission one reviewed leg at a time
+through its own locks.
+
+- **Menu › Tools › Open mission › Open a mission file**: the phone's file picker (the same one KML files use). Copy the file
+  to the phone first (USB, Drive, email). In demo mode, **Try the sample (demo)** opens a small sample mission around the demo
+  drone's home instead.
+- A bad file is refused with the reason and changes nothing: not a DroneSurvey mission, a newer version, no takeoff point, an
+  empty route, a waypoint with no position, height, or with a value out of range (heading 0–360, tilt −90–0, speed above 0).
+  An action the app doesn't know is skipped and listed.
+- **Review** (before anything can fly): name, drone, waypoints and photos, distance, the planner's estimated time beside the
+  app's own (legs at walking pace plus about 15 s each for the hold, warning and brake), the highest waypoint, and every
+  warning: the planned takeoff more than 100 ft (30 m) from the drone's home point (or no home point yet), waypoints below
+  16 ft or above 394 ft (120 m) above takeoff, a speed above the 6.7 mph cap, a mission planned for the other drone (or one the
+  app doesn't know), legs longer than 328 ft, a return-home finish (the app always leaves the drone hovering), and the skipped
+  actions. The map shows the takeoff (white disc), the route in order, the plan's shapes (dotted, drawn only) and the flight
+  boundary.
+- **Use as guided route** hands the waypoints to Scan an area as its spots: each keeps its height above takeoff, heading
+  (the direction of travel when the file has none) and camera tilt. Heights are never re-measured from the drone's home
+  ground: the planner already measured them from its takeoff point, which is why the takeoff warning matters. Refused while a
+  scan is running. The route then shows on the map and with the Lead me card like any scan, and is ended under Scan an area.
+- A waypoint with a photo counts when the photo is taken there with the app's shutter; one without counts once the drone has
+  held it (within about 8 ft, steady) for its hover time. The app shows each waypoint's actions ("On arrival: hover 3 s,
+  take a photo") and never presses the shutter or record itself.
+- **Flying it**: by hand with Lead me, or from **Auto sticks › One leg**, which reviews the route's next waypoint exactly as it
+  reviews a scan spot (see [AUTO_STICKS.md](AUTO_STICKS.md), "Planner missions"). Nothing in the file can switch a lock off,
+  raise a limit, skip a review or start the next leg. Code: `core/Mission.kt` (`MissionTest`), `app/fork/MissionFeatures.kt`,
+  `app/fork/MissionUi.kt`; demo test `MissionDemoTest`.
+
+### Emulator / demo test steps
+
+1. Demo mode on. Menu › Tools (test build) › Open mission › Try the sample (demo).
+2. The review shows "Demo sample mission", 5 waypoints, 4 photos and 3 warnings: waypoint 5 above 394 ft, up to 11 mph, and a
+   skipped "panorama" action. The map shows the white takeoff disc at home, the route and the dotted square.
+3. Use as guided route: the panel closes and the Lead me card points at waypoint 1.
+4. Take off in demo, Auto sticks › hold to turn on, hold to arm, One leg: the card says "spot 1 of 5" with "On arrival: take a
+   photo". Hold to start: the 5-second warning, the leg, the release. Take the photo: "Spot saved". Arm again for the next one.
+5. Waypoint 4 has no photo: after its leg it counts on its own once the demo drone has held it. Waypoint 5 (above 400 ft) is
+   refused at review: "The spot is above 400 ft." It is never lowered.
+6. Scan an area › End scan, then Open mission › Close mission.

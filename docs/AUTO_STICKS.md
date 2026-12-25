@@ -90,6 +90,22 @@ time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the
 spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
 On a real drone the card shows what the leg would send right now ("Shadow"), and nothing is sent.
 
+## Planner missions (demo only)
+
+A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so
+the **One leg** card reviews its next waypoint exactly like a scan spot: spot n of N, distance and climb, plus what the plan
+asks for on arrival. Each waypoint is one leg, one review, one hold. Every rule above is unchanged: off by default, arming and
+starting holds, the 5-second warning and preview, stick-touch stop, the weak-link lockout, hover fallback, Land first, and
+shadow only on a real drone in this build.
+
+- The leg flies at the leg's own walking pace (at most 4.5 mph), whatever speed the file asks for; the 6.7 mph cap,
+  2.2 mph vertical and 30°/s turn limits can't be raised by a file.
+- A waypoint below 16 ft or above 400 ft above takeoff is **refused at review**, never moved to fit.
+- The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
+  braking room must stay inside it, and the drone must start inside it. A leg longer than 328 ft is refused.
+- The next leg never starts by itself: a photo waypoint completes when its photo is saved; one without a photo completes once
+  the drone has held it for its hover time. Then arm and review again.
+
 ## Demo mode test (no drone)
 
 Menu › Tools (test build) › Auto sticks. **Demo tests** row: Weak link, Lose link (the demo drone stops reporting, then after
