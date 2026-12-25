@@ -1,0 +1,118 @@
+# DroneSurvey mission file, version 1
+
+The Windows planner (`planner/`) saves missions as `.dsmission` files. The Android drone app (DroneSurvey, feature fork)
+opens them. A `.dsmission` file is UTF-8 JSON. This page is the contract between the two; change both sides together.
+
+The planner only plans. It never connects to a drone. The drone app decides whether and how a mission is flown, and it
+flies one leg at a time through its own automated-sticks safety locks (`docs/AUTO_STICKS.md`): preview, warnings, holds,
+hover fallback. Nothing in a mission file can switch a lock off, raise a limit or skip a review.
+
+## Units and conventions
+
+- Distances and heights: metres. Speeds: metres per second. Angles: degrees. Times: seconds.
+- `lat`, `lon`: WGS84 decimal degrees.
+- Headings: true north, clockwise, 0 to 360. `null` means "face the direction of travel".
+- Gimbal pitch: 0 is level, -90 is straight down. Range -90 to 0.
+- Heights:
+  - `groundM`: ground height above mean sea level at that spot, from the planner's elevation data. `null` when unknown.
+  - `aglM`: planned height above the ground under that spot.
+  - `altM`: planned height above the **planned takeoff point**. This is what the drone measures, so it is what the drone
+    app flies. `altM = groundM(spot) - takeoff.groundM + aglM` when both ground heights are known, otherwise `altM = aglM`.
+
+## Top level
+
+```json
+{
+  "format": "dronesurvey-mission",
+  "version": 1,
+  "name": "Bottle Hill north slope",
+  "createdBy": "DroneSurvey Planner 0.1.0",
+  "createdAt": "2026-12-25T01:00:00Z",
+  "drone": "MAVIC_AIR_2",
+  "takeoff": { "lat": 38.9, "lon": -120.84, "groundM": 812.4 },
+  "settings": {
+    "speedMps": 3.0,
+    "terrainFollow": true,
+    "elevationSource": "AWS Terrain Tiles (USGS 3DEP in the US)",
+    "finishAction": "hover"
+  },
+  "estimate": { "distanceM": 1840, "flightTimeS": 1250, "photos": 96, "batteries": 2 },
+  "route": [ /* waypoints, below */ ],
+  "plan": { "items": [ /* the shapes the route was built from, below */ ] }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `format` | Always `"dronesurvey-mission"`. A reader refuses anything else. |
+| `version` | `1`. A reader refuses a higher major version it doesn't know. |
+| `drone` | `"MAVIC_AIR_2"` or `"MINI_2"`: the camera the overlap and photo spacing were worked out for. |
+| `takeoff` | Where the planner assumed the drone takes off. Every `altM` is relative to it. |
+| `settings.speedMps` | The default speed between spots. |
+| `settings.terrainFollow` | True when `aglM` was kept above the ground at every spot using elevation data. |
+| `settings.finishAction` | What the plan asks for at the end: `"hover"` (default) or `"returnHome"`. The drone app may always choose to hover. |
+| `estimate` | The planner's estimate, for display only. The drone app works out its own. |
+| `route` | The spots to fly to, in order. This is what the drone app uses. |
+| `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, under the drone app's 100 m leg limit. |
+| `plan.items` | The shapes (path, area grid, orbit, facade) the route came from, so the planner can open the file for editing. The drone app may draw them, but never flies from them. |
+
+## Route waypoints
+
+```json
+{
+  "index": 0,
+  "lat": 38.9012, "lon": -120.8401,
+  "altM": 61.2, "aglM": 60.0, "groundM": 813.6,
+  "speedMps": 3.0,
+  "headingDeg": 90.0,
+  "gimbalPitchDeg": -90.0,
+  "actions": [ { "type": "photo" } ],
+  "item": 0
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `index` | 0-based position in the route. |
+| `altM`, `aglM`, `groundM` | See Heights above. |
+| `speedMps` | Speed for the leg that **arrives** at this waypoint. |
+| `headingDeg` | Which way the drone faces at this waypoint, or `null`. |
+| `gimbalPitchDeg` | Gimbal tilt at this waypoint. |
+| `actions` | Done in order on arrival. |
+| `item` | Index into `plan.items` of the shape this waypoint belongs to. |
+
+### Actions
+
+| `type` | Extra fields | Meaning |
+|---|---|---|
+| `photo` | none | Take one photo. |
+| `hover` | `seconds` | Hold position for that long. |
+| `videoStart` | none | Start recording. |
+| `videoStop` | none | Stop recording. |
+
+A reader ignores an action type it doesn't know and tells the pilot it skipped it.
+
+## Plan items
+
+Each item has `type`, `name` and its own fields. All share `aglM`, `speedMps` and `gimbalPitchDeg` defaults.
+
+- `waypoints`: `points` (array of `{lat, lon, aglM?, headingDeg?, gimbalPitchDeg?, actions?}`).
+- `grid` (area mapping): `polygon` (array of `{lat, lon}`), `frontOverlapPct`, `sideOverlapPct`, `angleDeg` (line
+  direction), `marginM`, `crosshatch` (true adds a second pass at 90°), `photoWidthPx`, `treeDensityPct` (0 open ground to 100
+  very dense trees: raises the overlap actually used, so photos and lines sit closer for a better 3D model and more ground
+  seen through gaps).
+- `orbit`: `center {lat, lon}`, `radiusM`, `points`, `clockwise`, `targetHeightM` (height of the thing being circled,
+  for the gimbal angle), `startAngleDeg`.
+- `facade`: `start {lat, lon}`, `end {lat, lon}` (along the wall, wall on the right when walking from start to end),
+  `distanceM` from the wall, `minAglM`, `maxAglM`, `frontOverlapPct`, `sideOverlapPct`.
+
+## What the drone app does with it (feature fork)
+
+1. Refuses files that aren't valid, have no route, or have a waypoint with no position.
+2. Shows the route and the plan shapes on its map, with the planner's estimate beside its own.
+3. Warns, before anything can fly: the takeoff point is more than 30 m from the drone's home point (heights would be off);
+   a waypoint is below 5 m (16 ft) or above 120 m (400 ft) above takeoff (the app's own limits clamp or refuse it); a speed
+   above the app's automated-sticks cap (3 m/s) is slowed to the cap; a mission planned for one drone is opened with the other.
+4. Flies nothing by itself. Each waypoint becomes one reviewed leg through the auto-sticks supervisor, with the same holds,
+   5-second warning, stick-touch stop, weak-link lockout and hover fallback as any other leg. Where the app only shows a leg
+   in shadow (real drone, this pre-alpha build), a mission leg is shown in shadow too.
