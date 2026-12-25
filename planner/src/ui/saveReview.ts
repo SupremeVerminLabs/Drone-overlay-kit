@@ -71,6 +71,8 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
     }
   }
   lines.push({ level: c.heights.state === "ready" ? "info" : c.heights.state === "none" ? "info" : "caution", text: c.heights.text + "." });
+  if (c.safeStart?.climbM != null) lines.push({ level: "info", text: `Safe start: spot 1 is straight above the takeoff at ${fmtHeight(c.safeStart.climbM)}. The drone climbs straight up to it before moving toward the next spot.` });
+  else if (plan.settings.safeStartM == null && r.length && plan.takeoff) lines.push({ level: "caution", text: "Safe start is off: the drone heads for the first spot from wherever it is when the mission starts. Make sure it's above the trees first." });
   if (c.terrainSpots?.added) lines.push({ level: "info", text: `${c.terrainSpots.added} terrain spot${c.terrainSpots.added === 1 ? "" : "s"} added inside legs (tolerance ${Math.round(c.terrainSpots.toleranceM)} m).` });
   const partial = c.heights.gaps.partialLegs.length;
   if (partial) lines.push({ level: "caution", text: `${partial} leg${partial === 1 ? " has a stretch" : "s have stretches"} with no ground data between ${partial === 1 ? "its" : "their"} ends; the clearance there is unknown.` });

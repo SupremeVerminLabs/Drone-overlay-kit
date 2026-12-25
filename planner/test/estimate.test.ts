@@ -13,10 +13,10 @@ describe("estimate", () => {
   const b = destination(a, 90, 40);
   const route = [rw(a, 60, 0), rw(b, 70, 1, [{ type: "photo" }, { type: "hover", seconds: 10 }])];
 
-  it("app time: max(horizontal / 2, climb / 1) per leg + 15 s per spot + hovers", () => {
+  it("app time: climb first, then across (or across, then down) per leg + 15 s per spot + hovers", () => {
     const e = estimate(route, T, "MAVIC_AIR_2", 3);
-    // leg 1: 80 m / 2 = 40 s vs 60 m climb / 1 = 60 s -> 60. leg 2: 40 / 2 = 20 vs 10 -> 20.
-    expect(e.appTimeS).toBeCloseTo(60 + 20 + 15 * 2 + 10, 3);
+    // leg 1: 60 m climb / 1 = 60 s, then 80 m / 2 = 40 s. leg 2: 40 / 2 = 20 s, then 10 m down / 1 = 10 s.
+    expect(e.appTimeS).toBeCloseTo(60 + 40 + 20 + 10 + 15 * 2 + 10, 3);
     expect(e.flightTimeS).toBe(e.appTimeS);
     expect(e.distanceM).toBeCloseTo(120, 1);
     expect(e.photos).toBe(2);
@@ -44,7 +44,7 @@ describe("estimate", () => {
 
   it("no takeoff: starts at the first spot", () => {
     const e = estimate(route, null, "MAVIC_AIR_2", 3);
-    expect(e.appTimeS).toBeCloseTo(20 + 30 + 10, 3);
+    expect(e.appTimeS).toBeCloseTo(20 + 10 + 30 + 10, 3); // 40 m across, then 10 m down
     expect(e.distanceM).toBeCloseTo(40, 1);
   });
 });

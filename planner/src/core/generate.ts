@@ -316,7 +316,7 @@ export function splitLongLegs(points: RawWaypoint[], maxLegM: number, start?: La
           lat: q.lat, lon: q.lon,
           aglM: prevAgl === null ? p.aglM : prevAgl + (p.aglM - prevAgl) * t,
           speedMps: p.speedMps, headingDeg: p.headingDeg, gimbalPitchDeg: p.gimbalPitchDeg,
-          actions: [], item: p.item,
+          actions: [], item: p.item, added: "split",
         });
         if (out.length > MAX_WAYPOINTS * 4) tooMany();
       }

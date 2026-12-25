@@ -6,6 +6,7 @@ import { addTerrainSpots, applyHeights, legClearances, terrainGaps, type LegClea
 import { estimate, type MissionEstimate } from "../core/estimate";
 import { checkMission, fmtHeight } from "../core/warnings";
 import { checkRoute, type Zone } from "../core/airspace";
+import { addSafeStart, type SafeStartResult } from "../core/safeStart";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { effectiveOverlap, gsdCmPerPx, spacingM } from "../core/camera";
@@ -57,6 +58,8 @@ export interface Computed {
   boundary: BoundaryResult | null;
   /** Obstacle ids whose override was set for a different conflict than the one there now. */
   overridesToReview: string[];
+  /** The safe start climb added before the first leg (climbM null when none). */
+  safeStart: SafeStartResult;
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
@@ -149,7 +152,10 @@ export function computeMission(
   }
   const heighted = applyHeights(flown, plan.takeoff, elev, s.terrainFollow);
   // Orbit auto-aim with real ground heights, only when every spot was set against the ground.
-  const route = s.terrainFollow && heighted.length && heighted.every((w) => w.groundM != null) ? retargetOrbitGimbals(heighted, plan, elev) : heighted;
+  const aimed = s.terrainFollow && heighted.length && heighted.every((w) => w.groundM != null) ? retargetOrbitGimbals(heighted, plan, elev) : heighted;
+  // Safe start: climb straight up over the takeoff before the first leg (missing setting = off here; new plans set it).
+  const safeStart = addSafeStart(aimed, plan.takeoff, takeoffGroundM, s.safeStartM ?? null);
+  const route = safeStart.route;
   const clearances = legClearances(route, plan.takeoff, elev);
   const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
   const elevKnown = takeoffGroundM != null && (route.length === 0 || route.every((w) => w.groundM != null));
@@ -229,7 +235,7 @@ export function computeMission(
   }
 
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart };
 }
 
 export interface GridStats {

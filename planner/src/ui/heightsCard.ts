@@ -151,7 +151,7 @@ export class HeightsCard {
       h("th", { title: "Ground height above sea level from the elevation tiles" }, "Ground MSL"),
       h("th", { title: "What 'above launch' was worked out from" }, "From"));
     const rows = r.slice(0, MAX_ROWS).map((w) => h("tr", {},
-      h("td", {}, `${w.index + 1}${w.added === "terrain" ? " ⛰" : ""}`),
+      h("td", {}, `${w.index + 1}${w.added === "terrain" ? " ⛰" : w.added === "climb" ? " ⇡" : ""}`),
       h("td", {}, `${w.aglM.toFixed(1)} m`),
       h("td", {}, `${w.altM.toFixed(1)} m`),
       h("td", { class: w.groundM == null ? "missing" : "" }, w.groundM == null ? "missing" : `${w.groundM.toFixed(1)} m`),

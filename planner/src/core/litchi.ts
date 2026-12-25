@@ -127,6 +127,7 @@ function litchiLossReport(plan: Plan, route: RouteWaypoint[], x: { tooManyAction
   r.push({ kind: "changed", text: "Heights are written above the takeoff point (altitudemode 0). Launch from the planned takeoff spot: launching anywhere else shifts every height by the difference in ground height." });
   const groundKnown = route.every((w) => w.groundM !== null && w.heightRef !== "launch");
   if (plan.settings.terrainFollow && groundKnown) r.push({ kind: "changed", text: "Terrain follow is baked in: each waypoint keeps the height the planner worked out from its ground data. Litchi won't follow the ground between waypoints, and its own \"above ground\" option should stay off." });
+  if (route[0]?.added === "climb") r.push({ kind: "changed", text: "The safe start climb is waypoint 1, straight above the takeoff. Litchi flies to it like any waypoint; check that it climbs before moving." });
   const terrainSpots = route.filter((w) => w.added === "terrain").length;
   if (terrainSpots) r.push({ kind: "changed", text: `${terrainSpots} plain spot${terrainSpots === 1 ? "" : "s"} the planner added inside legs to follow the ground ${terrainSpots === 1 ? "is" : "are"} written as ordinary waypoints.` });
   if (route.length > LITCHI_WAYPOINT_LIMIT_UNCONFIRMED) r.push({ kind: "check", text: `${route.length} waypoints. Litchi is often said to allow at most ${LITCHI_WAYPOINT_LIMIT_UNCONFIRMED} per mission (unconfirmed); if Mission Hub refuses the file, split the mission.` });

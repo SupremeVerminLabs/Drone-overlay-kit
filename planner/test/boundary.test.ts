@@ -79,6 +79,7 @@ describe("test pattern", () => {
 
 function onePoint(dist: number, bearing = 0, boundaryRadius = DEFAULT_REVIEW_RADIUS_M): Plan {
   const p = defaultPlan();
+  p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
   p.takeoff = { ...C };
   p.settings.terrainFollow = false;
   p.settings.reviewBoundary = { center: { ...C }, radiusM: boundaryRadius };
@@ -127,6 +128,7 @@ describe("review boundary", () => {
     // An orbit of 25 m radius centred 10 m east of the review centre, 4 spots at 45/135/225/315 degrees: the spots
     // and the straight chords stay within 33 m, but the circle itself reaches 35 m due east.
     const p = defaultPlan();
+    p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
     p.takeoff = { ...C };
     p.settings.terrainFollow = false;
     const oc = destination(C, 90, 10);
@@ -150,6 +152,7 @@ describe("review boundary", () => {
 
   it("includes split spots on long legs and the flight home when the plan returns home", () => {
     const p = defaultPlan();
+    p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
     p.takeoff = destination(C, 270, 20);
     p.settings.terrainFollow = false;
     p.settings.reviewBoundary = { center: { ...C }, radiusM: 30 };

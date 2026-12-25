@@ -14,6 +14,8 @@ export interface MissionEstimate extends Estimate {
 export const APP_HORIZONTAL_MPS = 2.0;
 export const APP_VERTICAL_MPS = 1.0;
 export const APP_SECONDS_PER_WAYPOINT = 15;
+/** A height change up to this is flown together with the move across; more is flown on its own (climb first, descend last). */
+export const APP_LEVEL_M = 1.5;
 /** Smooth-flight assumptions. */
 export const CLIMB_MPS = 3;
 export const SECONDS_PER_PHOTO = 2;
@@ -36,7 +38,8 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
     const h = distanceM(path[i - 1].p, path[i].p);
     const climb = Math.abs(path[i].altM - path[i - 1].altM);
     dist += h;
-    appTime += Math.max(h / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
+    // The app climbs before it moves across and moves across before it comes down, so a real height change adds its time.
+    appTime += climb > APP_LEVEL_M ? h / APP_HORIZONTAL_MPS + climb / APP_VERTICAL_MPS : Math.max(h / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
     if (takeoff && i === 1) smooth += climb / CLIMB_MPS + h / speed; // straight up first, then across
     else smooth += Math.max(h / speed, climb / CLIMB_MPS);
   }

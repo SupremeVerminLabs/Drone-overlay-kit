@@ -1,7 +1,11 @@
 // The side panel: plan name and drone, mission settings, the list of shapes, and the selected shape's settings.
 // Controls read their value through a getter, so a change made elsewhere (map drag, undo) just refreshes them.
 import type { Action, ElevationFn, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
-import { APP_SPEED_CAP_MPS } from "../core/types";
+import { APP_MAX_ALT_M, APP_SPEED_CAP_MPS } from "../core/types";
+import { DEFAULT_SAFE_START_M, MIN_SAFE_START_M } from "../core/safeStart";
+
+/** The last safe start height, so turning it off and on again keeps the pilot's choice. */
+let lastSafeStart: number | null = null;
 import { cameraSpec } from "../core/camera";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
 import { fitPhotoSizes, longestSideAngle, moveItem, removeItem, type Store } from "./state";
@@ -175,6 +179,7 @@ export class Panel {
   }
 
   private settingsSection(): HTMLElement {
+    if (this.store.plan.settings.safeStartM != null) lastSafeStart = this.store.plan.settings.safeStartM;
     const s = this.store;
     const st = () => s.plan.settings;
     const applyAll = btn("Use this speed for every shape", () => this.change((p) => { for (const it of p.items) it.speedMps = p.settings.speedMps; }, "speed-all"), "small");
@@ -184,6 +189,9 @@ export class Panel {
       h("p", { class: "note" }, "The drone app flies automated legs at up to 3 m/s (6.7 mph)."),
       applyAll,
       this.check("Terrain follow", () => st().terrainFollow, (v) => { st().terrainFollow = v; }, "Keeps each spot the set height above the ground under it, using elevation data, instead of above the takeoff point."),
+      this.check("Climb straight up first (safe start)", () => st().safeStartM != null, (v) => { st().safeStartM = v ? (lastSafeStart ?? DEFAULT_SAFE_START_M) : null; },
+        "Before the first leg the drone climbs straight up over the takeoff to the safe start height (or the first spot's height if that's higher), then moves toward the first spot. Keeps it clear of trees around a small clearing."),
+      this.slider({ label: "Safe start height", min: MIN_SAFE_START_M, max: APP_MAX_ALT_M, step: 1, key: "set:safestart", get: () => st().safeStartM ?? lastSafeStart ?? DEFAULT_SAFE_START_M, set: (v) => { st().safeStartM = v; lastSafeStart = v; }, show: fmtHeight, hint: "Height above the takeoff point to climb to before moving. Pick it above the tallest trees or buildings around the takeoff. Moving this turns the safe start on." }),
       this.select<"hover" | "returnHome">("When finished", [["hover", "Hover in place"], ["returnHome", "Return home"]], () => st().finishAction, (v) => { st().finishAction = v; }, "What the plan asks the drone to do after the last spot. The drone app may always choose to hover."),
       this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, show: fmtLength, hint: "Longer legs get plain in-between spots. The drone app refuses legs over 100 m." }),
       this.slider({ label: "Obstacle distance", min: 5, max: 200, step: 1, key: "set:obsbuf", get: () => st().obstacleBufferM ?? 30, set: (v) => { st().obstacleBufferM = v; }, show: fmtLength, hint: "Power lines, towers and buildings closer to the route than this count as in the way." }),

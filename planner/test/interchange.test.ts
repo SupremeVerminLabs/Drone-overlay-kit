@@ -14,6 +14,7 @@ const slope: ElevationFn = (q) => 1500 + toLocal(C, q).y * 0.1;
 
 function plan(): Plan {
   const p = defaultPlan();
+  p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
   p.name = "Round trip";
   p.takeoff = { ...C };
   const it = newItem("waypoints", C, p.drone) as WaypointsItem;
@@ -194,6 +195,7 @@ describe("obstacle override review", () => {
   const flat: ElevationFn = () => 1500;
   function p0(): Plan {
     const p = defaultPlan();
+    p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
     p.takeoff = { ...C };
     const it = newItem("waypoints", C, p.drone) as WaypointsItem;
     it.aglM = 25;
