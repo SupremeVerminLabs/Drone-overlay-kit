@@ -5,7 +5,11 @@ import { app, net } from "electron";
 import { overpassQuery } from "../src/core/osmObstacles";
 import type { BBox } from "../src/core/geo";
 
-const SERVERS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const SERVERS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
 const MAX_SPAN_DEG = 0.3;
 const TIMEOUT_MS = 40_000;
 const MAX_BYTES = 40 * 1024 * 1024;
@@ -52,12 +56,17 @@ export async function osmObstacles(bbox: unknown): Promise<OsmResult> {
   if (!bb) return { error: "That area is too big or not valid for OpenStreetMap obstacles. Make the mission smaller." };
   const query = overpassQuery(bb);
   const why: string[] = [];
-  for (const server of SERVERS) {
+  // Public Overpass servers are shared and say "busy" (429/504) at times: try each, then the first again after a pause.
+  for (const [i, server] of [...SERVERS, SERVERS[0]].entries()) {
+    if (i === SERVERS.length) await new Promise((r) => setTimeout(r, 6000));
     try {
       return { json: await ask(server, query), server: new URL(server).hostname };
     } catch (e) {
       why.push(`${new URL(server).hostname}: ${(e as Error).message}`);
     }
   }
-  return { error: `OpenStreetMap obstacles couldn't be loaded (${why.join("; ")}).` };
+  const busy = why.some((w) => /HTTP (429|50[234])/.test(w));
+  return { error: busy
+    ? "The OpenStreetMap obstacle servers are busy right now, so power lines and buildings from OpenStreetMap aren't checked. Change the plan or try again in a minute."
+    : `OpenStreetMap obstacles couldn't be loaded (${why.join("; ")}).` };
 }

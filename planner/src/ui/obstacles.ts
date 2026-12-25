@@ -85,7 +85,7 @@ export class Obstacles {
     const list: Obstacle[] = [];
     let ok = 0;
     if (osm.status === "fulfilled") { list.push(...osm.value); this.osmNote = ""; ok++; }
-    else this.osmNote = "OpenStreetMap obstacles couldn't be loaded (offline?).";
+    else this.osmNote = (osm.reason as Error)?.message && /busy|OpenStreetMap/.test((osm.reason as Error).message) ? (osm.reason as Error).message : "OpenStreetMap obstacles couldn't be loaded (offline?).";
     if (faa.status === "fulfilled" && !faa.value.error) {
       list.push(...faa.value.obstacles);
       ok++;
