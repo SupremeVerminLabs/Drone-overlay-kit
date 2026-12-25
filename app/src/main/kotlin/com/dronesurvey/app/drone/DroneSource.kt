@@ -52,6 +52,13 @@ interface DroneSource {
     fun back() {}
     /** The remote is plugged in but another app (almost always DJI Fly) still holds it, so the screen offers to close it. */
     val remoteBusy: StateFlow<Boolean> get() = NOT_BUSY
+    /**
+     * The remote is plugged in but Android hasn't let this app use it yet (another app, usually DJI Fly, was picked in
+     * Android's "Open with" prompt). [requestRemote] asks Android for it: one Allow tap, no replugging.
+     */
+    val remoteNeedsPermission: StateFlow<Boolean> get() = NOT_BUSY
+    /** Asks Android to let this app use the plugged-in remote. Sends nothing to the drone. */
+    fun requestRemote() {}
 
     // ---- DJI fly zones (GEO). Shown and acknowledged, never hidden or switched off. ----
     /** Zones nearby, DJI's fly-zone messages and the pilot's DJI account. */
