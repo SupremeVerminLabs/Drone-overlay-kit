@@ -19,24 +19,32 @@ import java.util.zip.GZIPInputStream
 
 /**
  * The airport list bundled with the app (OurAirports, public domain; see tools/airports). Works offline, never downloads.
- * Loaded once in the background the first time it's needed; [nearby] follows the drone (or the phone) as it moves.
+ * Only the airports within [REGION_M] of the drone (or phone) are kept in memory; the file is read again when it moves
+ * more than [RELOAD_M] from where that region was read. [nearby] follows the drone as it moves.
  */
 class AirportData(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
     private val _dataset = MutableStateFlow<AirportDataset?>(null)
-    /** Null until loaded; empty if the bundled file couldn't be read. */
+    /** Null until first read; empty (total 0) if the bundled file couldn't be read. */
     val dataset: StateFlow<AirportDataset?> = _dataset
     private val _nearby = MutableStateFlow<List<NearbyAirport>>(emptyList())
     val nearby: StateFlow<List<NearbyAirport>> = _nearby
-    private var lastOrigin: LatLon? = null
+    @Volatile private var lastOrigin: LatLon? = null
+    private var regionCenter: LatLon? = null
 
-    private suspend fun load(): AirportDataset = lock.withLock {
-        _dataset.value ?: runCatching {
-            context.assets.open(ASSET).use { raw -> GZIPInputStream(raw).bufferedReader().useLines { Airports.parse(it) } }
-        }.onFailure { Log.w("AirportData", "couldn't read $ASSET", it) }
-            .getOrDefault(AirportDataset("", "", emptyList()))
-            .also { _dataset.value = it }
+    private suspend fun region(origin: LatLon): AirportDataset = lock.withLock {
+        val c = regionCenter
+        val cur = _dataset.value
+        if (cur != null && c != null && cur.total > 0 && Geo.distanceM(c, origin) < RELOAD_M) return cur
+        val d = runCatching {
+            context.assets.open(ASSET).use { raw -> GZIPInputStream(raw).bufferedReader().useLines { Airports.parse(it, origin, REGION_M) } }
+        }.onFailure { Log.w(TAG, "couldn't read the airport list $ASSET", it) }
+            .getOrDefault(AirportDataset("", "", emptyList(), 0))
+        Log.i(TAG, "airport list: ${d.airports.size} of ${d.total} kept round the drone (${d.date})")
+        regionCenter = origin
+        _dataset.value = d
+        d
     }
 
     /** Recomputes the airports round [origin] when it has moved more than [MOVE_M] since last time. Null clears the list. */
@@ -45,11 +53,15 @@ class AirportData(private val context: Context) {
         val last = lastOrigin
         if (last != null && Geo.distanceM(last, origin) < MOVE_M && _dataset.value != null) return
         lastOrigin = origin
-        scope.launch { _nearby.value = Airports.nearby(load().airports, origin) }
+        scope.launch { _nearby.value = Airports.nearby(region(origin).airports, origin) }
     }
 
     companion object {
         const val ASSET = "airports.tsv.gz"
+        // logged under the app's own tag so CI's log filter keeps it
+        private const val TAG = "DroneSurvey/Airports"
         const val MOVE_M = 300.0
+        const val REGION_M = 150_000.0
+        const val RELOAD_M = 80_000.0
     }
 }

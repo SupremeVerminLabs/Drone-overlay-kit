@@ -19,8 +19,11 @@ data class Airport(val ident: String, val name: String, val kind: AirportKind, v
     val id: String get() = "apt:$ident:${kind.code}"
 }
 
-/** The bundled list, with where it came from and when it was made. */
-data class AirportDataset(val source: String, val date: String, val airports: List<Airport>) {
+/**
+ * The bundled list, with where it came from and when it was made. [airports] may be only the part of the list round one
+ * place (see [Airports.parse] with a region); [total] counts every usable line in the file.
+ */
+data class AirportDataset(val source: String, val date: String, val airports: List<Airport>, val total: Int = airports.size) {
     val empty: Boolean get() = airports.isEmpty()
 }
 
@@ -32,10 +35,17 @@ object Airports {
     const val AR_COLOR = "#81CDFF"
     const val ID_PREFIX = "apt:"
 
-    /** Reads the bundled tab-separated list (see tools/airports/build_airports.py). Bad lines are skipped. */
-    fun parse(lines: Sequence<String>): AirportDataset {
+    /**
+     * Reads the bundled tab-separated list (see tools/airports/build_airports.py). Bad lines are skipped. With [near] and
+     * [radiusM], only airports in a box that size round [near] are kept, so the phone never holds the whole world list.
+     */
+    fun parse(lines: Sequence<String>, near: LatLon? = null, radiusM: Double = 0.0): AirportDataset {
         var source = ""; var date = ""
-        val out = ArrayList<Airport>(80_000)
+        var total = 0
+        val box = near?.takeIf { it.valid && radiusM > 0 }
+        val dLat = radiusM / 111_000.0
+        val dLon = box?.let { radiusM / (111_000.0 * kotlin.math.cos(Geo.rad(it.lat)).coerceAtLeast(0.01)) } ?: 0.0
+        val out = ArrayList<Airport>(if (box == null) 80_000 else 512)
         for (line in lines) {
             if (line.startsWith("#source=")) { source = line.removePrefix("#source="); continue }
             if (line.startsWith("#date=")) { date = line.removePrefix("#date="); continue }
@@ -47,9 +57,11 @@ object Airports {
             val lon = f[3].toDoubleOrNull() ?: continue
             val pos = LatLon(lat, lon)
             if (!pos.valid) continue
+            total++
+            if (box != null && (kotlin.math.abs(lat - box.lat) > dLat || kotlin.math.abs(Geo.norm180(lon - box.lon)) > dLon)) continue
             out += Airport(f[0], f[6], kind, pos, f[4].toDoubleOrNull()?.times(FT), f[5])
         }
-        return AirportDataset(source, date, out)
+        return AirportDataset(source, date, out, total)
     }
 
     /**

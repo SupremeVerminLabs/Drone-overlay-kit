@@ -1,6 +1,7 @@
 package com.dronesurvey.app
 
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -27,6 +28,7 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         openOverlays()
         Ds.shot("ar1_overlays_panel")
         val app = Ds.app()
+        try {
         check(app.settings.settings.value.arAirports && app.settings.settings.value.arZones) { "airports and DJI zones should start on" }
         compose.onNodeWithTag("ar-airports").performClick(); compose.waitForIdle()
         check(!app.settings.settings.value.arAirports) { "the Airports switch didn't turn airports off" }
@@ -35,12 +37,15 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         check(!app.settings.settings.value.arZones) { "the DJI fly zones switch didn't turn the zone drawing off" }
         check(app.settings.settings.value.arPins) { "turning zone drawing off changed the AR pins switch" }
         // with the zone drawing off, a DJI notice still comes up (frame 38): the switch only affects the drawing
-        button("Close").performClick(); compose.waitForIdle()
+        // the panel's X is an icon whose description is "Close"
+        compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
         Ds.demoDrone().sampleZoneWarning()
         compose.waitUntil(5_000) { tagged("zone-notice").isNotEmpty() || has("Take-off blocked", substring = true) }
         Ds.shot("ar2_notice_with_zone_drawing_off")
-        // put both back
-        app.settings.update { it.copy(arAirports = true, arZones = true) }
+        } finally {
+            // put both back for the other tests
+            app.settings.update { it.copy(arAirports = true, arZones = true) }
+        }
     }
 
     @Test fun nearbyAirportListOpens() {
@@ -50,5 +55,8 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         compose.waitUntil(5_000) { tagged("airport-list").isNotEmpty() }
         compose.waitForIdle()
         Ds.shot("ar3_airport_list")
+        // the bundled list must have been read (the overlays panel says so when it couldn't be)
+        val d = Ds.app().airports.dataset.value
+        check(d != null && d.total > 70_000) { "the bundled airport list wasn't read: ${d?.total} airports" }
     }
 }

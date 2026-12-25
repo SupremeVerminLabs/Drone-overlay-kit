@@ -26,6 +26,18 @@ class AirportsTest {
         assertNull(data.airports[2].elevationM)          // blank elevation stays unknown, not 0
     }
 
+    @Test fun regionKeepsOnlyNearbyButCountsAll() {
+        val lines = sequenceOf(
+            "#date=2026-12-25",
+            "KSMF\tL\t38.69540\t-121.59100\t27\tUS\tSacramento International Airport",
+            "KPVF\tS\t38.72420\t-120.75330\t2253\tUS\tPlacerville Airport",
+            "EGLL\tL\t51.47060\t-0.46194\t83\tGB\tLondon Heathrow Airport",
+        )
+        val d = Airports.parse(lines, LatLon(38.9, -120.8), 150_000.0)
+        assertEquals(3, d.total)
+        assertEquals(listOf("KSMF", "KPVF"), d.airports.map { it.ident })
+    }
+
     @Test fun nearbyUsesEachKindsRangeNearestFirst() {
         val n = Airports.nearby(data.airports, georgetown)
         // the heliport is 3.3 km away (inside 5 km), Placerville about 21 km (outside a small airport's 15 km),

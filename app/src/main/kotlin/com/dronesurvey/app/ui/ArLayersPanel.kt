@@ -35,7 +35,7 @@ fun ArLayersPanel(
         Gap(6.dp)
         PanelRow(DsIcons.Airport, "Airports", when {
             dataset == null -> "Loading the airport list…"
-            dataset.empty -> "The airport list couldn't be read"
+            dataset.total == 0 -> "The airport list couldn't be read"
             else -> "Reference points, not zones · list from ${dataset.date}"
         }, modifier = Modifier.testTag("ar-airports"), checked = airportsOn, onClick = onToggleAirports)
         Gap(6.dp)
