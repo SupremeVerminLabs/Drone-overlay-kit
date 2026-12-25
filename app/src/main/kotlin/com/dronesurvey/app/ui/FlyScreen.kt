@@ -92,7 +92,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, ZONE_DETAIL }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -151,6 +151,8 @@ private fun FlyScreenBody(app: AppState) {
     var mapMain by remember { mutableStateOf(false) }
     // a fly zone tapped on the map (its ID and the tapped part), and a one-off move of the map for "View on map"
     var zoneSel by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
+    // the airport whose details are open (its id)
+    var airportSel by remember { mutableStateOf<String?>(null) }
     var mapFocus by remember { mutableStateOf<Pair<Long, LatLon>?>(null) }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
@@ -196,6 +198,18 @@ private fun FlyScreenBody(app: AppState) {
     // AR pins are placed relative to the take-off ground, so the AR view keeps height above take-off
     val pose = t.cameraPose()
     val groundPose = t.heightM?.let { h -> t.cameraPose(com.dronesurvey.core.GroundHeight.groundOffsetM(h, settings.map.takeoffAboveGroundM, homeGround, groundBelow)) }
+    // AR is drawn only from fresh drone state (pack 06 frame 14): a stale pose would put pins and zone lines in the wrong place
+    val arPose = pose?.takeIf { t.stateFresh }
+    // airports round the drone, or the phone before a drone is linked (bundled list, works offline)
+    val airportsNear by app.airports.nearby.collectAsState()
+    val airportData by app.airports.dataset.collectAsState()
+    val airportOrigin = t.position ?: phoneFix?.position
+    val airportKey = airportOrigin?.let { "%.3f,%.3f".format(java.util.Locale.ROOT, it.lat, it.lon) }
+    LaunchedEffect(airportKey, settings.arAirports) { if (settings.arAirports) app.airports.update(airportOrigin) }
+    val airportPins = if (settings.arAirports && arPose != null && zoomNow != null) com.dronesurvey.core.Airports.arPins(airportsNear, homeGround, t.heightM) else emptyList()
+    // DJI fly-zone boundaries on the video: read-only drawing; needs a reported gimbal tilt and a settled zoom
+    val zoneLines = if (settings.arZones && arPose != null && t.gimbalPitchDeg != null && zoomNow != null)
+        com.dronesurvey.core.ZoneAr.project(arPose, fov, zv.zones) else emptyList()
     // no footprint while the gimbal's tilt is unknown: guessing level would draw the biggest possible area
     val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
     // the survey log works out each capture's ground point with these same ground values
@@ -300,13 +314,17 @@ private fun FlyScreenBody(app: AppState) {
                     zones = zv.zones, onZoneTapped = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
                     selectedZone = zoneSel, focus = mapFocus,
                     phone = phoneFix?.position, phoneAccuracyM = phoneFix?.accuracyM,
-                    onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") })
+                    onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") },
+                    airports = if (settings.arAirports) airportsNear else emptyList(),
+                    onAirportTapped = { id -> if (confirm == null) { airportSel = id; sheet = Sheet.AIRPORT } })
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, if (zoomNow != null) pins else emptyList(),
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
-                    grid = settings.cameraGrid)
+                    grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
+                    onPinTap = { pin -> if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT } },
+                    onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } })
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -520,6 +538,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
                         onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                         onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
+                        onArLayers = { sheet = Sheet.AR_LAYERS },
                         onToggleDemo = {
                             // never swap the screen to (or away from) the pretend drone while a real one is in the air
                             if (DjiDrone.telemetry.value.flying) toast("Demo mode can't be switched while the real drone is flying.")
@@ -558,6 +577,25 @@ private fun FlyScreenBody(app: AppState) {
                         onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
                         offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
+                    Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
+                        onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
+                        onToggleAirports = { app.settings.update { it.copy(arAirports = !it.arAirports) } },
+                        onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
+                        onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE })
+                    Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
+                        onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
+                    Sheet.AIRPORT -> {
+                        val n = airportsNear.firstOrNull { it.airport.id == airportSel }
+                        AirportDetailPanel(panel, n, airportData, if (t.position == null && airportOrigin != null) "from you" else "away", homeGround != null,
+                            onShowOnMap = {
+                                val pos = n?.airport?.position
+                                mapMain = true
+                                if (pos != null) { app.settings.update { it.copy(map = it.map.copy(follow = false)) }; mapFocus = System.currentTimeMillis() to pos }
+                                sheet = Sheet.NONE
+                            },
+                            onHide = { app.settings.update { it.copy(arAirports = false) }; airportSel = null; sheet = Sheet.NONE },
+                            onClose = { airportSel = null; sheet = Sheet.NONE })
+                    }
                     Sheet.ZONE_DETAIL -> {
                         val sel = zoneSel
                         val z = sel?.let { (id, _) -> zv.zones.firstOrNull { it.id == id } }
@@ -631,12 +669,16 @@ private fun VideoArea(
     t: Telemetry, status: String, live: Boolean, aspect: Float, onSize: (Int, Int) -> Unit,
     pose: com.dronesurvey.core.CameraPose?, fov: com.dronesurvey.core.Fov, pins: List<com.dronesurvey.core.ArPin>, arOn: Boolean, arRange: Double, demo: Boolean,
     switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: String = "NONE",
+    airportPins: List<com.dronesurvey.core.ArPin> = emptyList(), zoneLines: List<com.dronesurvey.core.ZoneArLine> = emptyList(),
+    onPinTap: ((com.dronesurvey.core.ArPin) -> Unit)? = null, onZoneTap: ((Int, Int) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true, target = target)
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true, target = target,
+                    extraPins = if (arOn) airportPins else emptyList(), zoneLines = if (arOn) zoneLines else emptyList(),
+                    onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap)
                 if (!small) GridOverlay(grid, Modifier.fillMaxSize())
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
@@ -649,7 +691,9 @@ private fun VideoArea(
                 if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
                 }
-                if (arOn) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target)
+                // nothing is projected over "Waiting for video" (pack 06 frame 26): AR needs a decoded picture to sit on
+                if (arOn && videoSeen) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target,
+                    extraPins = airportPins, zoneLines = zoneLines, onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap)
                 if (!small && videoSeen) GridOverlay(grid, Modifier.fillMaxSize())
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {

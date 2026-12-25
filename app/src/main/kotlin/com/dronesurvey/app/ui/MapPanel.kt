@@ -81,6 +81,9 @@ fun MapPanel(
     phoneAccuracyM: Float? = null,
     /** A long press on the full-screen map: drop a pin there. */
     onLongPress: (LatLon) -> Unit = {},
+    /** Airport reference points to show (blue), and what to do when one is tapped (its id). Points only, never a zone. */
+    airports: List<com.dronesurvey.core.NearbyAirport> = emptyList(),
+    onAirportTapped: (String) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -94,6 +97,7 @@ fun MapPanel(
     val zoneTapCb by rememberUpdatedState(onZoneTapped)
     val canTap by rememberUpdatedState(interactive)
     val longCb by rememberUpdatedState(onLongPress)
+    val airportCb by rememberUpdatedState(onAirportTapped)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -123,6 +127,9 @@ fun MapPanel(
                 val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
                 val g = f?.geometry() as? org.maplibre.geojson.Point
                 if (f == null || g == null) {
+                    // an airport point opens its details (checked before zones: an airport sits inside its zone)
+                    val a = runCatching { m.queryRenderedFeatures(pt, "airport-dot", "airport-label") }.getOrNull()?.firstOrNull()
+                    a?.getStringProperty("id")?.let { airportCb(it); return@addOnMapClickListener true }
                     // not a pin: a fly zone opens its details
                     val z = runCatching { m.queryRenderedFeatures(pt, "zone-fill") }.getOrNull()?.firstOrNull()
                     val id = z?.let { runCatching { it.getNumberProperty("id")?.toInt() }.getOrNull() } ?: return@addOnMapClickListener false
@@ -207,6 +214,13 @@ fun MapPanel(
         val st = style ?: return@LaunchedEffect
         val k = lastKnown
         setData(st, "stale", if (k != null && telemetry.position == null) point(k, JSONObject().put("yaw", lastKnownYaw ?: 0.0)) else empty())
+    }
+    LaunchedEffect(style, airports) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "airports", fc(airports.map { n ->
+            feature(JSONObject().put("type", "Point").put("coordinates", coord(n.airport.position)),
+                JSONObject().put("id", n.airport.id).put("name", n.airport.ident))
+        }))
     }
     LaunchedEffect(style, phone, phoneAccuracyM) {
         val st = style ?: return@LaunchedEffect
@@ -303,7 +317,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     sources.put("zone-sel", JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
@@ -336,6 +350,11 @@ private fun styleJson(): String {
         JSONArray().put("==").put(JSONArray().put("geometry-type")).put("LineString")))
     layers.put(layer("target-ring", "circle", "target", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 13)
         .put("circle-stroke-color", "#70F2DF").put("circle-stroke-width", 3), JSONArray().put("==").put(JSONArray().put("geometry-type")).put("Point")))
+    // airport reference points (pack 06 frame 34): light blue dots with the airport's code, separate from DJI's zones
+    layers.put(layer("airport-dot", "circle", "airports", JSONObject().put("circle-color", "#81CDFF").put("circle-radius", 6).put("circle-stroke-color", "#081522").put("circle-stroke-width", 2)))
+    layers.put(layer("airport-label", "symbol", "airports", JSONObject().put("text-color", "#81CDFF").put("text-halo-color", "#081522").put("text-halo-width", 2),
+        layout = JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
     // the phone: a blue dot with a faint accuracy circle (under the home point and the drone)
     layers.put(layer("phone-acc", "fill", "phone", JSONObject().put("fill-color", "#2F80ED").put("fill-opacity", 0.15), eq("kind", "acc")))
     layers.put(layer("phone-dot", "circle", "phone", JSONObject().put("circle-color", "#2F80ED").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), eq("kind", "dot")))

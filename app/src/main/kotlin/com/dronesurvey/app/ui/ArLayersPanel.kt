@@ -1,0 +1,104 @@
+package com.dronesurvey.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.core.AirportDataset
+import com.dronesurvey.core.NearbyAirport
+import com.dronesurvey.core.Units
+import java.util.Locale
+
+private val COMPASS = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+private fun compass(deg: Double): String = COMPASS[(((deg % 360) + 360) % 360 / 45.0 + 0.5).toInt() % 8]
+private fun bearingText(deg: Double) = String.format(Locale.US, "%03.0f° %s", deg, compass(deg))
+
+/**
+ * Camera overlays (pack 06 frame 08): each switch changes only its own drawing over the video. None of them sends anything to
+ * the drone, and DJI's fly-zone warnings show whichever are on.
+ */
+@Composable
+fun ArLayersPanel(
+    modifier: Modifier, kmlOn: Boolean, airportsOn: Boolean, zonesOn: Boolean, dataset: AirportDataset?, nearbyCount: Int,
+    onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
+) {
+    CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
+        Caption("Drawn on the phone only · nothing is sent to the drone")
+        Gap(6.dp)
+        PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins; off hides every overlay below too",
+            modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)
+        Gap(6.dp)
+        PanelRow(DsIcons.Airport, "Airports", when {
+            dataset == null -> "Loading the airport list…"
+            dataset.empty -> "The airport list couldn't be read"
+            else -> "Reference points, not zones · list from ${dataset.date}"
+        }, modifier = Modifier.testTag("ar-airports"), checked = airportsOn, onClick = onToggleAirports)
+        Gap(6.dp)
+        PanelRow(DsIcons.Warn, "DJI fly zones", "Approximate boundary lines · DJI's warnings show either way",
+            modifier = Modifier.testTag("ar-zones"), checked = zonesOn, onClick = onToggleZones)
+        Gap(6.dp)
+        PanelRow(DsIcons.Airport, "Nearby airports", if (nearbyCount == 0) "None in range" else "$nearbyCount in range",
+            modifier = Modifier.testTag("ar-airport-list"), onClick = onAirportList)
+    }
+}
+
+/** Nearby airports (frame 31), nearest first, in large rows; a row opens its details. */
+@Composable
+fun AirportListPanel(modifier: Modifier, nearby: List<NearbyAirport>, fromLabel: String, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Nearby airports (${nearby.size})", onClose, modifier.testTag("airport-list")) {
+        if (nearby.isEmpty()) {
+            Text("No airports in range of the drone or the phone. Large airports show out to 25 mi, small ones 9 mi, heliports 3 mi.",
+                color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            return@CenterPanel
+        }
+        for (n in nearby) {
+            PanelRow(DsIcons.Airport, "${n.airport.ident} · ${n.airport.name}",
+                "${n.airport.kind.label} · ${Units.distance(n.distanceM)} $fromLabel · ${bearingText(n.bearingDeg)}",
+                modifier = Modifier.testTag("airport-row-${n.airport.ident}")) { onPick(n.airport.id) }
+            Gap(6.dp)
+        }
+    }
+}
+
+/**
+ * One airport (frame 10): range and bearing from the drone, elevation and where the list came from. A reference point only:
+ * nothing here says whether flying is allowed; DJI's fly zones decide that.
+ */
+@Composable
+fun AirportDetailPanel(
+    modifier: Modifier, n: NearbyAirport?, dataset: AirportDataset?, fromLabel: String, homeGroundKnown: Boolean,
+    onShowOnMap: () -> Unit, onHide: () -> Unit, onClose: () -> Unit,
+) {
+    val p = LocalPalette.current
+    CenterPanel(n?.airport?.ident ?: "Airport", onClose, modifier.testTag("airport-detail"), footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (n != null) DsButton("Show on map", DsIcons.Center, Modifier.weight(1f).testTag("airport-map"), style = BtnStyle.ACCENT, width = null, onClick = onShowOnMap)
+            DsButton("Hide airports", DsIcons.Close, Modifier.weight(1f).testTag("airport-hide"), style = BtnStyle.QUIET, width = null, onClick = onHide)
+        }
+    }) {
+        Caption("Reference point · not a fly zone")
+        Gap(6.dp)
+        if (n == null) {
+            Text("This airport is no longer in range.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            return@CenterPanel
+        }
+        val a = n.airport
+        DetailRow("Name", a.name)
+        DetailRow("Kind", a.kind.label)
+        DetailRow("Distance", "${Units.distance(n.distanceM)} $fromLabel")
+        DetailRow("Bearing", bearingText(n.bearingDeg))
+        DetailRow("Elevation", a.elevationM?.let { Units.ft(it) + " above sea level" } ?: "Not in the list")
+        if (a.elevationM == null || !homeGroundKnown)
+            DetailRow("On the video", "Direction only: shown on the horizon", p.caution)
+        DetailRow("List", (dataset?.source?.substringBefore(",") ?: "Bundled list") + (dataset?.date?.let { " · $it" } ?: ""))
+        Gap(6.dp)
+        Text("Whether you may fly here comes from DJI's fly zones and local rules, not from this point.",
+            color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
