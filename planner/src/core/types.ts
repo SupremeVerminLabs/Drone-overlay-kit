@@ -126,6 +126,11 @@ export interface MissionSettings {
    * planner can ask the pilot to look again when the route or the obstacle data changes. The override still applies.
    */
   obstacleOverrideNotes?: Record<string, string>;
+  /**
+   * Safe start: climb straight up over the takeoff to this height above it (metres) before moving toward the first spot.
+   * null = off. Missing = the default (50 m).
+   */
+  safeStartM?: number | null;
 }
 
 /** A horizontal review circle. */
@@ -159,8 +164,11 @@ export interface RawWaypoint extends LatLon {
   actions: Action[];
   /** Index into Plan.items. */
   item: number;
-  /** Planner only (not saved): "terrain" for a plain spot added inside a leg to follow the ground. */
-  added?: "terrain";
+  /**
+   * Planner only (not saved): why a plain spot was added. "terrain": inside a leg to follow the ground. "split": to keep
+   * legs under the drone app's limit. "climb": the safe start, straight above the takeoff.
+   */
+  added?: "terrain" | "split" | "climb";
 }
 
 /** A route waypoint as saved in the mission file. */

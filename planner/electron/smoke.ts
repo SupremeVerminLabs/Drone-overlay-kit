@@ -192,15 +192,15 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.aimLayout = await js<unknown>("(() => { const e = document.getElementById('aim-preview'); const d = document.querySelector('details.aim'); e?.scrollIntoView({ block: 'center' }); return { open: d?.open, rect: e?.getBoundingClientRect().toJSON(), scroll: document.getElementById('side-scroll').scrollTop, sh: document.getElementById('side-scroll').scrollHeight }; })()");
       await wait(400);
       await shot("09-aim-preview.png");
-      // Playback: ×10 for about 2 s; the drone marker must move.
+      // Playback: ×10 for about 2 s; the drone must move (with the safe start it first climbs straight up, so height counts).
       await js("(() => { const s = document.getElementById('pb-speed'); s.value = '10'; s.dispatchEvent(new Event('change')); return true; })()");
-      const pos = () => js<{ t: string; lat: string; lon: string }>("(() => { const d = document.getElementById('playback').dataset; return { t: d.t ?? '', lat: d.lat ?? '', lon: d.lon ?? '' }; })()");
+      const pos = () => js<{ t: string; lat: string; lon: string; alt: string }>("(() => { const d = document.getElementById('playback').dataset; return { t: d.t ?? '', lat: d.lat ?? '', lon: d.lon ?? '', alt: d.alt ?? '' }; })()");
       const p0 = await pos();
       await js("document.getElementById('pb-play')?.click(); true");
       await wait(2000);
       const p1 = await pos();
       result.playback = { before: p0, after: p1, marker: await js<boolean>("!!document.querySelector('.sim-drone')"), readout: await js<string>("document.getElementById('pb-readout')?.innerText ?? ''") };
-      result.playbackMoved = p0.lat !== p1.lat || p0.lon !== p1.lon;
+      result.playbackMoved = p0.lat !== p1.lat || p0.lon !== p1.lon || p0.alt !== p1.alt;
       await shot("10-playback.png");
       await js("document.getElementById('pb-play')?.click(); true"); // pause
       // Shift+drag a box around every path marker: all of them become selected.

@@ -56,13 +56,18 @@ hover fallback. Nothing in a mission file can switch a lock off, raise a limit o
 | `route` | The spots to fly to, in order. This is what the drone app uses. At most 2000 spots: the drone app refuses a longer route. |
 | `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, under the drone app's 100 m leg limit. |
 | `settings.ignoredObstacles`, `settings.obstacleBufferM`, `settings.obstacleClearanceM` | Planner only: obstacles the pilot chose to fly near anyway (ids like `osm:way/123`, `faa:06-012345`) and the distances the obstacle check used. The drone app ignores them. |
-| `settings.obstacleOverrideNotes` | Optional, planner only: `{ "<obstacle id>": "leg 2-3, -4 m" }`, the conflict each override was set for, so the planner can ask for another look when it changes. The drone app ignores it. |
+| `settings.safeStartM` | Optional: safe start height above the takeoff, metres (5 to 120), or `null` for off. Missing means the default, 50 m. When on and the first spot isn't straight above the takeoff, the route's spot 1 is a climb spot straight above the takeoff (no actions) at this height or the next spot's height if that is higher, and plain spots on the way out stay at least that high. |
+| `settings.obstacleOverrideNotes` | Optional, planner only: `{ "<obstacle id>": "Path 1, 12 m away, -4 m" }`, the conflict each override was set for, so the planner can ask for another look when it changes. The drone app ignores it. |
 | `settings.terrainSpots`, `settings.terrainSpotToleranceM` | Optional, planner only: whether plain spots were added inside legs where the ground bends more than the tolerance (metres, default 5) from a straight line. Missing = on, 5 m. The added spots are ordinary route spots with no actions. The drone app ignores both fields. |
 | `settings.reviewBoundary` | Optional, planner only: `{ "center": {lat, lon}, "radiusM": 30.48 }`, a circle the pilot reviewed the route against. A planning check: nothing in the file keeps the drone inside it. The drone app ignores it. |
 | Other fields | A reader ignores top-level, settings and plan fields it doesn't know. The planner keeps them as they were when it saves an opened file again (the drone app's own rewrite does not; see `docs/INTERCHANGE.md`). |
 | `plan.items` | The shapes (path, area grid, orbit, facade) the route came from, so the planner can open the file for editing. The drone app may draw them, but never flies from them. |
 
 ## Route waypoints
+
+Each leg is flown by the drone app as: climb straight up first when the next spot is higher, then across, then straight
+down when the next spot is lower (height changes of 1.5 m or less are flown together with the move across). With the safe
+start on, spot 1 is straight above the takeoff, so the mission begins with a vertical climb.
 
 ```json
 {

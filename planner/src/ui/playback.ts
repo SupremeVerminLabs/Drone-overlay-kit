@@ -138,6 +138,7 @@ export class Playback {
     this.root.dataset.t = s.t.toFixed(2);
     this.root.dataset.lat = s.pos.lat.toFixed(7);
     this.root.dataset.lon = s.pos.lon.toFixed(7);
+    this.root.dataset.alt = s.altM.toFixed(2);
     this.readout.replaceChildren(...this.readoutParts(s));
     if (this.shown) this.showMap(s); else this.hideMap();
   }

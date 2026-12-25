@@ -25,7 +25,8 @@
         "lon": -105
       },
       "radiusM": 30.48
-    }
+    },
+    "safeStartM": 50
   },
   "estimate": {
     "distanceM": 49,

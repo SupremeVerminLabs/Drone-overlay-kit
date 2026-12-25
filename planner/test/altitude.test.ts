@@ -16,6 +16,7 @@ const raw = (p: LatLon, aglM: number, actions: RawWaypoint["actions"] = []): Raw
 
 function pathPlan(points: LatLon[], aglM: number, terrainFollow = true): Plan {
   const p = defaultPlan();
+  p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
   p.takeoff = { ...C };
   p.settings.terrainFollow = terrainFollow;
   const it = newItem("waypoints", C, p.drone) as WaypointsItem;
@@ -152,6 +153,7 @@ describe("missing terrain", () => {
 
   it("heightsReport with no plan at all is 'none' and blocks nothing", () => {
     const p = defaultPlan();
+    p.settings.safeStartM = null; // tested on its own in safe-start.test.ts
     const r = heightsReport(p, [], { takeoffKnown: false, missingSpots: [], partialLegs: [], samples: 0, missing: 0 }, undefined, true);
     expect(r).toMatchObject({ state: "none", blocked: false });
   });

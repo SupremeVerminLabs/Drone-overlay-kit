@@ -4,6 +4,7 @@ import type {
   PlanExtras, ReviewBoundary, RouteWaypoint, WaypointsItem,
 } from "./types";
 import { parseBoundary } from "./boundary";
+import { DEFAULT_SAFE_START_M, parseSafeStart } from "./safeStart";
 import { APP_MAX_WAYPOINTS, APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
 import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
@@ -14,7 +15,7 @@ export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)
 
 /** Settings a file gets when it leaves one out. */
 export function defaultSettings(): MissionSettings {
-  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95, ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15 };
+  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95, ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15, safeStartM: DEFAULT_SAFE_START_M };
 }
 
 /** A fresh, empty plan. */
@@ -183,6 +184,7 @@ export function buildMissionFile(
   if (s.terrainSpotToleranceM !== undefined) settings.terrainSpotToleranceM = r2(s.terrainSpotToleranceM);
   if (s.reviewBoundary) settings.reviewBoundary = r1m(s.reviewBoundary);
   if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
+  if (s.safeStartM !== undefined) settings.safeStartM = s.safeStartM === null ? null : r2(s.safeStartM);
   const known = {
     format: MISSION_FORMAT,
     version: MISSION_VERSION,
@@ -371,6 +373,8 @@ function parseSettings(v: unknown): MissionSettings {
       ? Math.min(50, Math.max(1, s.terrainSpotToleranceM)) : undefined,
     reviewBoundary: parseBoundary(s.reviewBoundary) ?? undefined,
     obstacleOverrideNotes: parseNotes(s.obstacleOverrideNotes),
+    // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
+    safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
   };
 }
 
@@ -385,7 +389,7 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
-  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes",
+  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM",
 ];
 export const KNOWN_PLAN_FIELDS = ["items"];
 
