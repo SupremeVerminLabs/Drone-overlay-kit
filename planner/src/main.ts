@@ -14,6 +14,7 @@ import { Summary } from "./ui/summary";
 import { ProfileStrip } from "./ui/profile";
 import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
+import { Obstacles } from "./ui/obstacles";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, pickFile, readOpened, saveKml, saveKmz, saveMission } from "./ui/files";
 import { typingInField } from "./ui/dom";
@@ -48,6 +49,11 @@ const airspace = new Airspace(() => {
   scheduleCompute(0, false);
 });
 
+const obstacles = new Obstacles(() => {
+  summary.setObstacleStatus(obstacles.statusText(), obstacles.status === "failed" || obstacles.status === "tooBig");
+  scheduleCompute(0, false);
+});
+
 // ------------------------------------------------------------------ recompute
 
 let computeTimer: number | undefined;
@@ -79,7 +85,10 @@ function runCompute(): void {
   const extra: Warning[] = [];
   if (terrain.status === "tooBig") extra.push({ level: "caution", text: "Area too large for terrain data at once: ground heights aren't loaded, so hills aren't accounted for. Make the area smaller or split it into several missions." });
   const zones = airspace.enabled ? airspace.zones : [];
-  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra);
+  if (obstacles.status === "tooBig") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) aren't checked: the plan covers too much ground to load them at once. Make the mission smaller or split it." });
+  if (obstacles.status === "failed") extra.push({ level: "caution", text: "Known obstacles (power lines, towers, buildings) couldn't be loaded, so only the ground is checked. Look over the area yourself." });
+  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : []);
+  view.renderObstacles(obstacles.enabled ? obstacles.obstacles : [], computed.conflicts);
   view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
   summary.update(computed);
   profileStrip.update(computed.route, store.plan.takeoff, terrain.cache.lookupFn());
@@ -88,6 +97,7 @@ function runCompute(): void {
     const pts = planPoints();
     terrain.request(pts);
     airspace.request(pts);
+    obstacles.request(pts);
   }
 }
 
@@ -141,6 +151,23 @@ store.on((kind, source) => {
 
 panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
 
+summary.onObstacleOverride = (id, on) => {
+  store.change((p) => {
+    const list = new Set(p.settings.ignoredObstacles ?? []);
+    if (on) list.add(id); else list.delete(id);
+    p.settings.ignoredObstacles = [...list];
+  }, "panel");
+  toast(on ? "Override set: this obstacle no longer counts as a problem. It's saved in the mission file." : "Override removed.");
+};
+summary.onRaiseItem = (itemIndex, aglM) => {
+  store.change((p) => {
+    const it = p.items[itemIndex];
+    if (!it) return;
+    it.aglM = Math.max(it.aglM, aglM);
+    if (it.type === "waypoints") for (const pt of it.points) if (pt.aglM !== undefined && pt.aglM < aglM) pt.aglM = aglM;
+    if (it.type === "facade") { it.minAglM = Math.max(it.minAglM, aglM); it.maxAglM = Math.max(it.maxAglM, it.minAglM); }
+  }, "panel");
+};
 summary.onWarningClick = (w) => {
   if (w.waypoint === undefined) return;
   const wp = computed.route[w.waypoint];
@@ -206,6 +233,13 @@ const airToggle = $<HTMLInputElement>("tog-airspace");
 airToggle.addEventListener("change", () => {
   view.setAirspaceVisible(airToggle.checked);
   airspace.setEnabled(airToggle.checked, planPoints());
+  scheduleCompute(0, false);
+});
+
+const obsToggle = $<HTMLInputElement>("tog-obstacles");
+obsToggle.addEventListener("change", () => {
+  view.setObstaclesVisible(obsToggle.checked);
+  obstacles.setEnabled(obsToggle.checked, planPoints());
   scheduleCompute(0, false);
 });
 

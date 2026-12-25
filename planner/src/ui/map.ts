@@ -5,6 +5,7 @@ import type { FeatureCollection } from "geojson";
 import { BASEMAPS, empty, style } from "./mapStyle";
 import type { LatLon, Plan, RouteWaypoint } from "../core/types";
 import type { Zone } from "../core/airspace";
+import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { bearingDeg, bbox, destination } from "../core/geo";
 import { parseLatLon } from "./units";
 
@@ -157,6 +158,34 @@ export class MapView {
       }
     }
     this.set("airspace", fc);
+  }
+
+  /** Known obstacles; the ones the route passes too close to are drawn red, with a ring at the closest spot. */
+  renderObstacles(obstacles: Obstacle[], conflicts: ObstacleConflict[]): void {
+    const hit = new Set(conflicts.filter((c) => !c.overridden).map((c) => c.obstacleId));
+    const fc = empty();
+    for (const o of obstacles) {
+      const properties = { id: o.id, name: o.name, height: o.heightM, known: o.heightKnown, source: o.source, hit: hit.has(o.id) };
+      const g = o.geometry;
+      if (g.type === "point") fc.features.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: ll(g.p) } });
+      else if (g.type === "line" && g.pts.length >= 2) fc.features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: g.pts.map(ll) } });
+      else if (g.type === "polygon" && g.ring.length >= 3) {
+        const ring = g.ring.map(ll);
+        ring.push(ring[0]);
+        fc.features.push({ type: "Feature", properties, geometry: { type: "Polygon", coordinates: [ring] } });
+      }
+    }
+    this.set("obstacles", fc);
+    const rings = empty();
+    for (const c of conflicts) rings.features.push({ type: "Feature", properties: { id: c.obstacleId, overridden: c.overridden }, geometry: { type: "Point", coordinates: ll(c.at) } });
+    this.set("conflicts", rings);
+  }
+
+  setObstaclesVisible(on: boolean): void {
+    const apply = () => {
+      for (const id of ["obstacle-fill", "obstacle-line", "obstacle-point", "conflict-ring"]) this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    };
+    if (this.loaded) apply(); else void this.ready.then(apply);
   }
 
   setAirspaceVisible(on: boolean): void {

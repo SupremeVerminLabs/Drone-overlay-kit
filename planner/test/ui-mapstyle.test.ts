@@ -13,6 +13,15 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Polygon", properties: { kind: "laanc", ceiling: 0, name: "X", detail: "d" } },
     { type: "Polygon", properties: { kind: "security", ceiling: -1, name: "Y", detail: "d" } },
   ],
+  obstacles: [
+    { type: "Point", properties: { id: "osm:node/1", name: "Tower", height: 30, known: false, source: "osm", hit: true } },
+    { type: "LineString", properties: { id: "osm:way/2", name: "Power line", height: 25, known: false, source: "osm", hit: false } },
+    { type: "Polygon", properties: { id: "osm:way/3", name: "Building", height: 40, known: true, source: "osm", hit: false } },
+  ],
+  conflicts: [
+    { type: "Point", properties: { id: "osm:node/1", overridden: false } },
+    { type: "Point", properties: { id: "osm:way/2", overridden: true } },
+  ],
   plan: [
     { type: "Polygon", properties: { itemId: "a", sel: true, kind: "area" } },
     { type: "Polygon", properties: { itemId: "b", sel: false, kind: "orbit" } },

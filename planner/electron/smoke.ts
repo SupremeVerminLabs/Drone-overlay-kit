@@ -90,6 +90,13 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.summaryDense = await summaryText();
     await shot("03-dense-trees.png");
     result.warnings = await js<string>("document.getElementById('warnings').innerText");
+    // Known obstacles: wait up to 60 s for OpenStreetMap and the FAA file (only loads with internet).
+    for (let i = 0; i < 60; i++) {
+      const t = await js<string>("document.getElementById('warnings').innerText");
+      if (!/Loading known obstacles/.test(t) && /obstacle/i.test(t)) break;
+      await wait(1000);
+    }
+    result.obstacleLines = (await js<string>("document.getElementById('warnings').innerText")).split("\n").filter((l) => /obstacle|power line|tower|building/i.test(l)).slice(0, 12);
     const waypoints = () => js<number>("(() => { const dt = [...document.querySelectorAll('#summary dt')].find(d => d.textContent.trim().startsWith('Waypoints')); return Number((dt?.nextElementSibling?.textContent ?? '').replace(/,/g, '')); })()");
     // New, then "Orbit a pin": the hint asks for the takeoff first, then the pin.
     await js("document.getElementById('btn-new').click(); true");

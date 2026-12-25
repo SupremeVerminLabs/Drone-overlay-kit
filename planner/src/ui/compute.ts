@@ -6,6 +6,8 @@ import { applyHeights, legClearances, type LegClearance } from "../core/heights"
 import { estimate, type MissionEstimate } from "../core/estimate";
 import { checkMission } from "../core/warnings";
 import { checkRoute, type Zone } from "../core/airspace";
+import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
+import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { effectiveOverlap, gsdCmPerPx, spacingM } from "../core/camera";
 import { areaM2 } from "../core/geo";
 
@@ -20,11 +22,13 @@ export interface Computed {
   /** True when ground heights were known for the takeoff and the route. */
   elevKnown: boolean;
   takeoffGroundM: number | null;
+  /** Where the route passes too close to a known obstacle (one per obstacle). */
+  conflicts: ObstacleConflict[];
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
 
-export function computeMission(plan: Plan, elev: ElevationFn | null, zones: Zone[], extra: Warning[] = []): Computed {
+export function computeMission(plan: Plan, elev: ElevationFn | null, zones: Zone[], extra: Warning[] = [], obstacles: Obstacle[] = []): Computed {
   let raw: RawWaypoint[] = [];
   let error: string | null = null;
   try {
@@ -42,8 +46,17 @@ export function computeMission(plan: Plan, elev: ElevationFn | null, zones: Zone
   warnings.push(...extra);
   warnings.push(...checkMission(plan, route, clearances, elevKnown));
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
+  let conflicts: ObstacleConflict[] = [];
+  if (obstacles.length && route.length) {
+    conflicts = checkObstacles(route, plan.takeoff, elev, takeoffGroundM, obstacles, {
+      horizontalBufferM: plan.settings.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
+      verticalClearanceM: plan.settings.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
+      overrides: plan.settings.ignoredObstacles ?? [],
+    });
+    warnings.push(...obstacleWarnings(conflicts, obstacles, route, takeoffGroundM != null));
+  }
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts };
 }
 
 export interface GridStats {

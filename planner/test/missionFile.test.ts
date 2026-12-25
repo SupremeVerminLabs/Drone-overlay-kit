@@ -27,7 +27,7 @@ describe("defaults", () => {
   it("defaultPlan", () => {
     const p = defaultPlan();
     expect(p).toMatchObject({ name: "New mission", drone: "MAVIC_AIR_2", takeoff: null, items: [] });
-    expect(p.settings).toEqual({ speedMps: 3, terrainFollow: true, finishAction: "hover", maxLegM: 95, elevationSource: "AWS Terrain Tiles (USGS 3DEP in the US)" });
+    expect(p.settings).toEqual({ speedMps: 3, terrainFollow: true, finishAction: "hover", maxLegM: 95, elevationSource: "AWS Terrain Tiles (USGS 3DEP in the US)", ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15 });
   });
 
   it("newItem makes sensible shapes with unique ids", () => {
@@ -95,7 +95,7 @@ describe("parseMissionFile", () => {
   it("fills defaults for missing settings and item fields", () => {
     const oldGrid = { type: "grid", polygon: [{ lat: 1, lon: 2 }, { lat: 1.001, lon: 2 }, { lat: 1.001, lon: 2.001 }] };
     const r = parseMissionFile(minimal({ plan: { items: [oldGrid] }, route: [{ lat: 1, lon: 2, altM: 30 }] }));
-    expect(r.plan.settings).toEqual({ speedMps: 3, terrainFollow: true, finishAction: "hover", maxLegM: 95, elevationSource: "" });
+    expect(r.plan.settings).toEqual({ speedMps: 3, terrainFollow: true, finishAction: "hover", maxLegM: 95, elevationSource: "", ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15 });
     expect(r.plan.items[0]).toMatchObject({ treeDensityPct: 0, frontOverlapPct: 75, sideOverlapPct: 65, aglM: 60, crosshatch: false, photoWidthPx: 4000 });
     expect(r.plan.items[0].id).toBeTruthy();
     expect(r.route[0]).toMatchObject({ index: 0, altM: 30, aglM: 30, groundM: null, headingDeg: null, actions: [] });

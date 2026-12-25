@@ -55,6 +55,7 @@ hover fallback. Nothing in a mission file can switch a lock off, raise a limit o
 | `estimate` | The planner's estimate, for display only. The drone app works out its own. |
 | `route` | The spots to fly to, in order. This is what the drone app uses. At most 2000 spots: the drone app refuses a longer route. |
 | `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, under the drone app's 100 m leg limit. |
+| `settings.ignoredObstacles`, `settings.obstacleBufferM`, `settings.obstacleClearanceM` | Planner only: obstacles the pilot chose to fly near anyway (ids like `osm:way/123`, `faa:06-012345`) and the distances the obstacle check used. The drone app ignores them. |
 | `plan.items` | The shapes (path, area grid, orbit, facade) the route came from, so the planner can open the file for editing. The drone app may draw them, but never flies from them. |
 
 ## Route waypoints

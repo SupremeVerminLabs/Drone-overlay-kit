@@ -53,7 +53,7 @@ export function style(): StyleSpecification {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
-  for (const id of ["airspace", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
+  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing"]) sources[id] = { type: "geojson", data: empty() };
 
   layers.push(
     {
@@ -66,6 +66,28 @@ export function style(): StyleSpecification {
     {
       id: "airspace-line", type: "line", source: "airspace",
       paint: { "line-color": ["case", ["==", ["get", "kind"], "security"], "#ff5252", "#ffb74d"], "line-width": 0.8, "line-opacity": 0.7 },
+    },
+    {
+      id: "obstacle-fill", type: "fill", source: "obstacles", filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": ["case", ["get", "hit"], "#ff1744", "#ff8a65"], "fill-opacity": ["case", ["get", "hit"], 0.45, 0.25] },
+    },
+    {
+      id: "obstacle-line", type: "line", source: "obstacles", filter: ["==", ["geometry-type"], "LineString"],
+      layout: { "line-cap": "round" },
+      paint: {
+        "line-color": ["case", ["get", "hit"], "#ff1744", "#ffab40"],
+        "line-width": ["case", ["get", "hit"], 3.5, 2],
+        "line-dasharray": [2, 1.5],
+      },
+    },
+    {
+      id: "obstacle-point", type: "circle", source: "obstacles", filter: ["==", ["geometry-type"], "Point"],
+      paint: {
+        "circle-radius": ["case", ["get", "hit"], 7, 5],
+        "circle-color": ["case", ["get", "hit"], "#ff1744", "#ff6d00"],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1.5,
+      },
     },
     {
       id: "plan-fill", type: "fill", source: "plan", filter: ["==", ["geometry-type"], "Polygon"],
@@ -119,6 +141,15 @@ export function style(): StyleSpecification {
     {
       id: "draw-line", type: "line", source: "drawing",
       paint: { "line-color": "#ffee58", "line-width": 2, "line-dasharray": [2, 1] },
+    },
+    {
+      id: "conflict-ring", type: "circle", source: "conflicts",
+      paint: {
+        "circle-radius": 14,
+        "circle-color": "rgba(0,0,0,0)",
+        "circle-stroke-color": ["case", ["get", "overridden"], "#bdbdbd", "#ff1744"],
+        "circle-stroke-width": 3,
+      },
     },
   );
   return { version: 8, sources, layers };

@@ -31,6 +31,7 @@ button.primary:hover { background: #039be5; }
 button.active { background: #f9a825; border-color: #f9a825; color: #111; }
 button.danger { color: #ffcdd2; }
 button.small { padding: 2px 7px; font-size: 12px; }
+.warn-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 button.link { background: none; border: none; color: var(--accent); padding: 0 2px; text-decoration: underline; }
 button.icon { background: none; border: 1px solid transparent; padding: 0 5px; color: var(--muted); }
 button.icon:hover { border-color: var(--line); color: var(--text); }

@@ -246,9 +246,11 @@ export class Draw {
     const box: [maplibregl.PointLike, maplibregl.PointLike] = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]];
     let shapes: maplibregl.MapGeoJSONFeature[] = [];
     let air: maplibregl.MapGeoJSONFeature[] = [];
+    let obs: maplibregl.MapGeoJSONFeature[] = [];
     try {
       shapes = map.queryRenderedFeatures(box, { layers: ["plan-wall", "plan-patrol", "plan-patrol-close", "plan-outline", "spots", "route-line", "plan-fill"] });
       air = map.queryRenderedFeatures(e.point, { layers: ["airspace-fill"] });
+      obs = map.queryRenderedFeatures(box, { layers: ["obstacle-point", "obstacle-line", "obstacle-fill"] });
     } catch {
       return; // map style not ready yet
     }
@@ -256,6 +258,25 @@ export class Draw {
       const props = f.properties ?? {};
       if (typeof props.itemId === "string") { this.store.select(props.itemId); return; }
       if (typeof props.item === "number") { const it = this.store.plan.items[props.item]; if (it) { this.store.select(it.id); return; } }
+    }
+    if (obs.length) {
+      const div = document.createElement("div");
+      div.className = "air-popup";
+      const seen = new Set<string>();
+      for (const f of obs) {
+        const p = f.properties ?? {};
+        if (seen.has(String(p.id)) || seen.size >= 4) continue;
+        seen.add(String(p.id));
+        const title = document.createElement("b");
+        title.textContent = String(p.name);
+        const m = Number(p.height);
+        const detail = document.createElement("div");
+        const known = p.known === true || p.known === "true";
+        detail.textContent = `${known ? "" : "About "}${Math.round(m)} m (${Math.round(m * 3.28084)} ft) tall${known ? "" : " (height not in the data, assumed)"} · ${p.source === "faa" ? "FAA obstacle file" : "OpenStreetMap"}`;
+        div.append(title, detail);
+      }
+      new maplibregl.Popup({ maxWidth: "320px" }).setLngLat(e.lngLat).setDOMContent(div).addTo(map);
+      return;
     }
     if (air.length) {
       const div = document.createElement("div");

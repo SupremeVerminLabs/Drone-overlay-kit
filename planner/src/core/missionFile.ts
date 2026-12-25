@@ -13,7 +13,7 @@ export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)
 
 /** Settings a file gets when it leaves one out. */
 export function defaultSettings(): MissionSettings {
-  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95 };
+  return { speedMps: 3, terrainFollow: true, elevationSource: "", finishAction: "hover", maxLegM: 95, ignoredObstacles: [], obstacleBufferM: 30, obstacleClearanceM: 15 };
 }
 
 /** A fresh, empty plan. */
@@ -127,6 +127,9 @@ export function buildMissionFile(
       elevationSource: plan.settings.elevationSource,
       finishAction: plan.settings.finishAction,
       maxLegM: r2(plan.settings.maxLegM),
+      ignoredObstacles: [...(plan.settings.ignoredObstacles ?? [])],
+      obstacleBufferM: plan.settings.obstacleBufferM ?? 30,
+      obstacleClearanceM: plan.settings.obstacleClearanceM ?? 15,
     },
     estimate: {
       distanceM: Math.round(est.distanceM),
@@ -272,6 +275,9 @@ function parseSettings(v: unknown): MissionSettings {
     elevationSource: str(s.elevationSource, ds.elevationSource),
     finishAction: s.finishAction === "returnHome" ? "returnHome" : "hover",
     maxLegM: maxLeg >= 20 && maxLeg <= 95 ? maxLeg : ds.maxLegM,
+    ignoredObstacles: Array.isArray(s.ignoredObstacles) ? (s.ignoredObstacles as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 500) : [],
+    obstacleBufferM: Math.min(200, Math.max(5, num(s.obstacleBufferM, 30))),
+    obstacleClearanceM: Math.min(60, Math.max(3, num(s.obstacleClearanceM, 15))),
   };
 }
 

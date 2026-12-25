@@ -164,6 +164,11 @@ export class Panel {
       this.check("Terrain follow", () => st().terrainFollow, (v) => { st().terrainFollow = v; }, "Keeps each spot the set height above the ground under it, using elevation data, instead of above the takeoff point."),
       this.select<"hover" | "returnHome">("When finished", [["hover", "Hover in place"], ["returnHome", "Return home"]], () => st().finishAction, (v) => { st().finishAction = v; }, "What the plan asks the drone to do after the last spot. The drone app may always choose to hover."),
       this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, show: fmtLength, hint: "Longer legs get plain in-between spots. The drone app refuses legs over 100 m." }),
+      this.slider({ label: "Obstacle distance", min: 5, max: 200, step: 1, key: "set:obsbuf", get: () => st().obstacleBufferM ?? 30, set: (v) => { st().obstacleBufferM = v; }, show: fmtLength, hint: "Power lines, towers and buildings closer to the route than this count as in the way." }),
+      this.slider({ label: "Clearance above obstacles", min: 3, max: 60, step: 1, key: "set:obsclr", get: () => st().obstacleClearanceM ?? 15, set: (v) => { st().obstacleClearanceM = v; }, show: fmtLength, hint: "How far above an obstacle's top the drone must be when it's close." }),
+      ...((st().ignoredObstacles?.length ?? 0) > 0
+        ? [btn(`Clear ${st().ignoredObstacles!.length} obstacle override${st().ignoredObstacles!.length === 1 ? "" : "s"}`, () => this.change((p) => { p.settings.ignoredObstacles = []; }, "obs-clear"), "small")]
+        : []),
     );
   }
 
