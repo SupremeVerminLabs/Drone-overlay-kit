@@ -1,0 +1,346 @@
+// DroneSurvey Planner: boots the screen and wires the parts together.
+// The planner only plans. It never connects to a drone.
+import "./ui/styles.css";
+import type { LatLon, Warning } from "./core/types";
+import type { OpenedFile } from "../electron/bridge";
+import { defaultPlan } from "./core/missionFile";
+import { ELEVATION_SOURCE } from "./core/elevation";
+import { Store, type Tool } from "./ui/state";
+import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
+import { Draw } from "./ui/draw";
+import { Panel } from "./ui/panel";
+import { Summary } from "./ui/summary";
+import { ProfileStrip } from "./ui/profile";
+import { Terrain } from "./ui/terrain";
+import { Airspace } from "./ui/airspace";
+import { computeMission, type Computed } from "./ui/compute";
+import { appVersion, pickFile, readOpened, saveKml, saveKmz, saveMission } from "./ui/files";
+import { typingInField } from "./ui/dom";
+import type { ImportResult } from "./core/kml";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const BASEMAP_KEY = "dsplanner.basemap";
+
+// ------------------------------------------------------------------ parts
+
+const store = new Store();
+const restored = store.restoreAutosave();
+store.plan.settings.elevationSource = store.plan.settings.elevationSource || ELEVATION_SOURCE;
+
+const view = new MapView($("map"), GEORGETOWN, 14);
+const draw = new Draw(view, store, $("hint"));
+const panel = new Panel($("panel"), store);
+const summary = new Summary($("summary"), $("warnings"));
+const profileEl = $("profile");
+const profileStrip = new ProfileStrip(profileEl);
+
+let computed: Computed = computeMission(store.plan, null, []);
+
+const terrain = new Terrain((loadedNew) => {
+  summary.setTerrainStatus(terrain.statusText());
+  scheduleCompute(loadedNew ? 0 : 50, false);
+});
+const airspace = new Airspace(() => {
+  view.renderAirspace(airspace.zones);
+  summary.setAirspaceStatus(airspace.statusText(), airspace.status === "failed");
+  scheduleCompute(0, false);
+});
+
+// ------------------------------------------------------------------ recompute
+
+let computeTimer: number | undefined;
+let fetchPending = false;
+
+function scheduleCompute(delay = 150, fetchData = true): void {
+  fetchPending ||= fetchData;
+  clearTimeout(computeTimer);
+  computeTimer = window.setTimeout(runCompute, delay);
+}
+
+/** Every point the plan covers, for loading ground heights and airspace. */
+function planPoints(): LatLon[] {
+  const pts: LatLon[] = [];
+  if (store.plan.takeoff) pts.push(store.plan.takeoff);
+  for (const w of computed.raw) pts.push(w);
+  for (const it of store.plan.items) {
+    if (it.type === "grid") pts.push(...it.polygon);
+    else if (it.type === "waypoints") pts.push(...it.points);
+    else if (it.type === "orbit") pts.push(it.center);
+    else pts.push(it.start, it.end);
+  }
+  return pts;
+}
+
+function runCompute(): void {
+  clearTimeout(computeTimer);
+  const extra: Warning[] = [];
+  if (terrain.status === "tooBig") extra.push({ level: "caution", text: "Area too large for terrain data at once: ground heights aren't loaded, so hills aren't accounted for. Make the area smaller or split it into several missions." });
+  const zones = airspace.enabled ? airspace.zones : [];
+  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra);
+  view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
+  summary.update(computed);
+  profileStrip.update(computed.route, store.plan.takeoff, terrain.cache.lookupFn());
+  if (fetchPending) {
+    fetchPending = false;
+    const pts = planPoints();
+    terrain.request(pts);
+    airspace.request(pts);
+  }
+}
+
+// ------------------------------------------------------------------ store events
+
+const docTitle = $("doc-title");
+const droneSel = $<HTMLSelectElement>("sel-drone");
+let autosaveTimer: number | undefined;
+
+function updateTitle(): void {
+  const name = store.plan.name || "Untitled";
+  docTitle.textContent = `${store.dirty ? "● " : ""}${name}`;
+  docTitle.title = store.dirty ? "Unsaved changes (they are also kept automatically until you save)" : store.fileName ? `Saved as ${store.fileName}` : "";
+  document.title = `${store.dirty ? "● " : ""}${name} — DroneSurvey Planner`;
+}
+
+function autosaveSoon(): void {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = window.setTimeout(() => store.autosave(), 300);
+}
+
+store.on((kind, source) => {
+  switch (kind) {
+    case "plan":
+      view.renderPlan(store.plan, store.hidden, store.selection.itemId);
+      draw.sync();
+      if (source === "drag") panel.refresh(); else panel.update();
+      droneSel.value = store.plan.drone;
+      updateTitle();
+      autosaveSoon();
+      scheduleCompute(source === "drag" ? 150 : 100);
+      break;
+    case "selection":
+    case "view":
+      view.renderPlan(store.plan, store.hidden, store.selection.itemId);
+      view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
+      draw.sync();
+      panel.update();
+      break;
+    case "tool":
+      draw.toolChanged();
+      updateToolButtons();
+      break;
+    case "saved":
+      updateTitle();
+      autosaveSoon();
+      break;
+  }
+});
+
+panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
+
+summary.onWarningClick = (w) => {
+  if (w.waypoint === undefined) return;
+  const wp = computed.route[w.waypoint];
+  if (!wp) return;
+  view.flyTo(wp, 18);
+  const it = store.plan.items[wp.item];
+  if (it) store.select(it.id);
+};
+
+// ------------------------------------------------------------------ toast
+
+const toastEl = $("toast");
+let toastTimer: number | undefined;
+function toast(text: string, ms = 5000): void {
+  toastEl.textContent = text;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), ms);
+}
+
+// ------------------------------------------------------------------ toolbar
+
+const TOOLS: Record<string, () => Tool> = {
+  waypoints: () => ({ kind: "waypoints", itemId: null }),
+  area: () => ({ kind: "area", corners: [] }),
+  orbit: () => ({ kind: "orbit" }),
+  facade: () => ({ kind: "facade", start: null }),
+  takeoff: () => ({ kind: "takeoff" }),
+};
+const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tool]")];
+for (const b of toolButtons) {
+  b.addEventListener("click", () => {
+    const name = b.dataset.tool as string;
+    if (store.tool.kind === name) draw.cancel();
+    else draw.start(TOOLS[name]());
+  });
+}
+function updateToolButtons(): void {
+  for (const b of toolButtons) b.classList.toggle("active", b.dataset.tool === store.tool.kind);
+}
+
+droneSel.value = store.plan.drone;
+droneSel.addEventListener("change", () => {
+  const v = droneSel.value === "MINI_2" ? "MINI_2" : "MAVIC_AIR_2";
+  store.change((p) => {
+    p.drone = v;
+    for (const it of p.items) if (it.type === "grid" && v === "MINI_2") it.photoWidthPx = 4000;
+  }, "other");
+});
+
+const basemapSel = $<HTMLSelectElement>("sel-basemap");
+for (const b of BASEMAPS) basemapSel.append(new Option(b.label, b.id));
+const savedBase = localStorage.getItem(BASEMAP_KEY);
+if (savedBase && BASEMAPS.some((b) => b.id === savedBase)) { basemapSel.value = savedBase; view.setBasemap(savedBase); }
+basemapSel.addEventListener("change", () => {
+  view.setBasemap(basemapSel.value);
+  try { localStorage.setItem(BASEMAP_KEY, basemapSel.value); } catch { /* ignore */ }
+});
+
+const airToggle = $<HTMLInputElement>("tog-airspace");
+airToggle.addEventListener("change", () => {
+  view.setAirspaceVisible(airToggle.checked);
+  airspace.setEnabled(airToggle.checked, planPoints());
+  scheduleCompute(0, false);
+});
+
+const profToggle = $<HTMLInputElement>("tog-profile");
+function setProfile(open: boolean): void {
+  profileEl.classList.toggle("collapsed", !open);
+  profToggle.checked = open;
+  $("profile-toggle").textContent = open ? "Height profile ▾" : "Height profile ▴";
+  requestAnimationFrame(() => { view.map.resize(); profileStrip.draw(); });
+}
+profToggle.addEventListener("change", () => setProfile(profToggle.checked));
+$("profile-toggle").addEventListener("click", () => setProfile(profileEl.classList.contains("collapsed")));
+
+$("version").textContent = `v${appVersion()}`;
+
+// ------------------------------------------------------------------ files
+
+function confirmDiscard(): boolean {
+  return !store.dirty || window.confirm("This mission has unsaved changes. Throw them away?");
+}
+
+function newMission(): void {
+  if (!confirmDiscard()) return;
+  const p = defaultPlan();
+  p.drone = store.plan.drone;
+  store.replace(p, null, false);
+  toast("New mission. Set the takeoff point, then add a shape.");
+}
+
+function addImported(result: ImportResult, fileName: string): void {
+  if (result.items.length === 0 && !result.takeoff) {
+    window.alert([`Nothing to import from ${fileName}.`, ...result.notes].join("\n"));
+    return;
+  }
+  store.change((p) => {
+    p.items.push(...result.items);
+    if (!p.takeoff && result.takeoff) p.takeoff = result.takeoff;
+  }, "file");
+  if (result.items[0]) store.select(result.items[0].id);
+  view.fitPlan(store.plan);
+  const msg = `Added ${result.items.length} shape${result.items.length === 1 ? "" : "s"} from ${fileName}.`;
+  if (result.notes.length) window.alert([msg, "", ...result.notes].join("\n"));
+  else toast(msg);
+}
+
+async function handleOpened(file: OpenedFile, importOnly = false): Promise<void> {
+  try {
+    const opened = await readOpened(file);
+    if (opened.kind === "mission") {
+      if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
+      if (!confirmDiscard()) return;
+      store.replace(opened.plan, file.name, false);
+      view.fitPlan(store.plan);
+      toast(`Opened ${file.name}.`);
+    } else {
+      addImported(opened.result, file.name);
+    }
+  } catch (e) {
+    window.alert(`Couldn't open ${file.name}:\n${(e as Error).message}`);
+  }
+}
+
+async function openFile(): Promise<void> {
+  const f = await pickFile(["mission", "kml", "kmz"]);
+  if (f) await handleOpened(f);
+}
+
+async function importFile(): Promise<void> {
+  const f = await pickFile(["kml", "kmz"]);
+  if (f) await handleOpened(f, true);
+}
+
+async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
+  runCompute(); // make sure the route matches the plan right now
+  if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
+  try {
+    if (kind === "mission") {
+      if (store.plan.settings.terrainFollow && terrain.status === "loading") { window.alert("Ground heights are still loading. Save again in a moment, once the Warnings list says ground heights are ready."); return; }
+      if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
+      const problems = computed.warnings.filter((w) => w.level === "danger").length;
+      if (problems && !window.confirm(`This mission has ${problems} problem${problems === 1 ? "" : "s"} (red in the Warnings list). The drone app may refuse parts of it.\n\nSave anyway?`)) return;
+      const name = await saveMission(store.plan, computed);
+      if (name) { store.markSaved(name); toast(`Saved ${name}. Copy it to the phone and open it in the drone app.`); }
+    } else {
+      const name = kind === "kml" ? await saveKml(store.plan, computed) : await saveKmz(store.plan, computed);
+      if (name) toast(`Exported ${name}.`);
+    }
+  } catch (e) {
+    window.alert((e as Error).message);
+  }
+}
+
+$("btn-new").addEventListener("click", newMission);
+$("btn-open").addEventListener("click", () => void openFile());
+$("btn-import").addEventListener("click", () => void importFile());
+$("btn-save").addEventListener("click", () => void save("mission"));
+$("btn-kml").addEventListener("click", () => void save("kml"));
+$("btn-kmz").addEventListener("click", () => void save("kmz"));
+window.planner?.onOpenFile((f) => void handleOpened(f));
+
+// ------------------------------------------------------------------ keyboard
+
+window.addEventListener("keydown", (e) => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const k = e.key.toLowerCase();
+  if (ctrl && k === "s") { e.preventDefault(); void save("mission"); return; }
+  if (ctrl && k === "o") { e.preventDefault(); void openFile(); return; }
+  if (ctrl && k === "n") { e.preventDefault(); newMission(); return; }
+  if (typingInField()) return;
+  if (ctrl && k === "z" && !e.shiftKey) { e.preventDefault(); store.undo(); return; }
+  if (ctrl && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); store.redo(); return; }
+  if (e.key === "Delete" && store.tool.kind === "none") {
+    const it = store.selectedItem;
+    if (!it) return;
+    e.preventDefault();
+    const pt = store.selection.point;
+    if (it.type === "waypoints" && pt !== null) {
+      store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(pt, 1); }, "other");
+    } else {
+      panel.deleteItem(it);
+    }
+  }
+});
+
+window.addEventListener("beforeunload", () => store.autosave());
+
+// ------------------------------------------------------------------ start
+
+updateTitle();
+updateToolButtons();
+draw.toolChanged();
+panel.update(true);
+view.renderPlan(store.plan, store.hidden, store.selection.itemId);
+summary.setTerrainStatus(terrain.statusText());
+summary.setAirspaceStatus(airspace.statusText(), false);
+if (restored && (store.plan.items.length || store.plan.takeoff)) {
+  view.fitPlan(store.plan);
+  toast("Your last mission was brought back.");
+} else {
+  toast("Start with Set takeoff, then add Waypoints, an Area map, an Orbit or a Facade.", 7000);
+}
+runCompute();
+fetchPending = true;
+scheduleCompute(0, true);

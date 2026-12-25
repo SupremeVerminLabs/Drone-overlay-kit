@@ -1,0 +1,195 @@
+// The MapLibre map: basemaps, plan shapes, route, photo spots, airspace, the drawing preview and the lat/lon search box.
+import maplibregl, { type GeoJSONSource } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { FeatureCollection } from "geojson";
+import { BASEMAPS, empty, style } from "./mapStyle";
+import type { LatLon, Plan, RouteWaypoint } from "../core/types";
+import type { Zone } from "../core/airspace";
+import { bearingDeg, bbox, destination } from "../core/geo";
+import { parseLatLon } from "./units";
+
+export { BASEMAPS, GEORGETOWN } from "./mapStyle";
+
+type FC = FeatureCollection;
+const ll = (p: LatLon): [number, number] => [p.lon, p.lat];
+
+/** Ring of points around a centre, for drawing an orbit. */
+export function circleRing(center: LatLon, radiusM: number, segments = 64): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i <= segments; i++) out.push(ll(destination(center, (i * 360) / segments, radiusM)));
+  return out;
+}
+
+class SearchControl implements maplibregl.IControl {
+  private el = document.createElement("div");
+  constructor(private readonly go: (p: LatLon) => void) {}
+  onAdd(): HTMLElement {
+    this.el.className = "maplibregl-ctrl search-ctrl";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "Go to lat, lon (e.g. 38.906, -120.838)";
+    input.title = "Type a latitude and longitude, then press Enter";
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const p = parseLatLon(input.value);
+      if (p) { input.classList.remove("bad"); this.go(p); } else input.classList.add("bad");
+    });
+    input.addEventListener("input", () => input.classList.remove("bad"));
+    this.el.append(input);
+    return this.el;
+  }
+  onRemove(): void { this.el.remove(); }
+}
+
+export class MapView {
+  readonly map: maplibregl.Map;
+  readonly ready: Promise<void>;
+  private loaded = false;
+  private basemap = "usgsImagery";
+
+  constructor(container: HTMLElement, start: LatLon, zoom: number) {
+    this.map = new maplibregl.Map({
+      container,
+      style: style(),
+      center: ll(start),
+      zoom,
+      maxZoom: 20,
+      attributionControl: { compact: false },
+      doubleClickZoom: true,
+    });
+    this.map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+    this.map.addControl(new maplibregl.ScaleControl({ unit: "imperial", maxWidth: 120 }), "bottom-left");
+    this.map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
+    this.map.addControl(new SearchControl((p) => this.flyTo(p, 16)), "top-left");
+    this.map.dragRotate.disable();
+    this.map.touchZoomRotate.disableRotation();
+    this.ready = new Promise((resolve) => this.map.once("load", () => { this.loaded = true; resolve(); }));
+  }
+
+  setBasemap(id: string): void {
+    if (!BASEMAPS.some((b) => b.id === id)) return;
+    this.basemap = id;
+    const apply = () => {
+      for (const b of BASEMAPS) this.map.setLayoutProperty(`base-${b.id}`, "visibility", b.id === id ? "visible" : "none");
+    };
+    if (this.loaded) apply(); else void this.ready.then(apply);
+  }
+  get currentBasemap(): string { return this.basemap; }
+
+  private set(id: string, data: FC): void {
+    if (!this.loaded) { void this.ready.then(() => this.set(id, data)); return; }
+    (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
+  }
+
+  renderPlan(plan: Plan, hidden: Set<string>, selectedId: string | null): void {
+    const fc = empty();
+    for (const it of plan.items) {
+      if (hidden.has(it.id)) continue;
+      const props = { itemId: it.id, sel: it.id === selectedId };
+      if (it.type === "grid" && it.polygon.length >= 3) {
+        const ring = [...it.polygon.map(ll), ll(it.polygon[0])];
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "area" }, geometry: { type: "Polygon", coordinates: [ring] } });
+      } else if (it.type === "orbit") {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, it.radiusM)] } });
+      } else if (it.type === "facade") {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "wall" }, geometry: { type: "LineString", coordinates: [ll(it.start), ll(it.end)] } });
+        // The line the drone flies: distanceM to the left of the wall (start → end).
+        const b = bearingDeg(it.start, it.end);
+        const a = destination(it.start, b - 90, Math.max(0.5, it.distanceM));
+        const c = destination(it.end, b - 90, Math.max(0.5, it.distanceM));
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "standoff" }, geometry: { type: "LineString", coordinates: [ll(a), ll(c)] } });
+      }
+    }
+    this.set("plan", fc);
+  }
+
+  renderRoute(route: RouteWaypoint[], takeoff: LatLon | null, plan: Plan, hidden: Set<string>, selectedId: string | null): void {
+    const hiddenIdx = new Set(plan.items.map((it, i) => (hidden.has(it.id) ? i : -1)).filter((i) => i >= 0));
+    const selIdx = plan.items.findIndex((it) => it.id === selectedId);
+    const legs = empty();
+    const spots = empty();
+    if (takeoff && route.length > 0 && !hiddenIdx.has(route[0].item)) {
+      legs.features.push({ type: "Feature", properties: { kind: "takeoff" }, geometry: { type: "LineString", coordinates: [ll(takeoff), ll(route[0])] } });
+    }
+    // Consecutive spots of the same shape become one line; the link between shapes belongs to the next shape.
+    let run: [number, number][] = [];
+    let runItem = -2;
+    const flush = () => {
+      if (run.length >= 2 && !hiddenIdx.has(runItem)) {
+        legs.features.push({ type: "Feature", properties: { kind: "leg", item: runItem, sel: runItem === selIdx }, geometry: { type: "LineString", coordinates: run } });
+      }
+    };
+    for (let i = 0; i < route.length; i++) {
+      const w = route[i];
+      if (w.item !== runItem) {
+        flush();
+        run = i > 0 ? [ll(route[i - 1])] : [];
+        runItem = w.item;
+      }
+      run.push(ll(w));
+      if (!hiddenIdx.has(w.item)) {
+        const photo = w.actions.some((a) => a.type === "photo");
+        spots.features.push({ type: "Feature", properties: { photo, sel: w.item === selIdx, index: w.index, item: w.item }, geometry: { type: "Point", coordinates: ll(w) } });
+      }
+    }
+    flush();
+    this.set("route", legs);
+    this.set("spots", spots);
+  }
+
+  renderAirspace(zones: Zone[]): void {
+    const fc = empty();
+    for (const z of zones) {
+      for (const r of z.rings) {
+        const ring = r.map(ll);
+        if (ring.length && (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1])) ring.push(ring[0]);
+        fc.features.push({
+          type: "Feature",
+          properties: { kind: z.kind, ceiling: z.ceilingFt ?? -1, name: z.name, detail: z.detail },
+          geometry: { type: "Polygon", coordinates: [ring] },
+        });
+      }
+    }
+    this.set("airspace", fc);
+  }
+
+  setAirspaceVisible(on: boolean): void {
+    const apply = () => {
+      for (const id of ["airspace-fill", "airspace-line"]) this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    };
+    if (this.loaded) apply(); else void this.ready.then(apply);
+  }
+
+  /** The shape being drawn: a line, or a closed outline once it has 3 corners. */
+  renderDrawing(points: LatLon[], closed: boolean): void {
+    const fc = empty();
+    if (points.length >= 2) {
+      const coords = points.map(ll);
+      if (closed && points.length >= 3) {
+        fc.features.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } });
+      } else {
+        fc.features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } });
+      }
+    }
+    this.set("drawing", fc);
+  }
+
+  flyTo(p: LatLon, zoom?: number): void {
+    this.map.flyTo({ center: ll(p), zoom: zoom ?? Math.max(this.map.getZoom(), 17), speed: 1.6 });
+  }
+
+  /** Zooms to everything in the plan. */
+  fitPlan(plan: Plan): void {
+    const pts: LatLon[] = [];
+    if (plan.takeoff) pts.push(plan.takeoff);
+    for (const it of plan.items) {
+      if (it.type === "waypoints") pts.push(...it.points);
+      else if (it.type === "grid") pts.push(...it.polygon);
+      else if (it.type === "orbit") pts.push(destination(it.center, 0, it.radiusM), destination(it.center, 180, it.radiusM), destination(it.center, 90, it.radiusM), destination(it.center, 270, it.radiusM));
+      else pts.push(it.start, it.end);
+    }
+    const bb = bbox(pts, 30);
+    if (!bb) return;
+    this.map.fitBounds([[bb.west, bb.south], [bb.east, bb.north]], { padding: 60, maxZoom: 18, duration: 0 });
+  }
+}

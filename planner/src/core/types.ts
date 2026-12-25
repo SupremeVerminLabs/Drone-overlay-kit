@@ -1,0 +1,138 @@
+// Shared types for the planner. Pure data: no DOM, no Electron, so every core module can be unit tested in Node.
+// The saved file format these map onto is docs/MISSION_FORMAT.md.
+
+export interface LatLon { lat: number; lon: number }
+
+export type DroneKind = "MAVIC_AIR_2" | "MINI_2";
+
+export type Action =
+  | { type: "photo" }
+  | { type: "hover"; seconds: number }
+  | { type: "videoStart" }
+  | { type: "videoStop" };
+
+/** One spot in a waypoint path, as the user drew it. Missing fields take the item's defaults. */
+export interface PathPoint extends LatLon {
+  aglM?: number;
+  headingDeg?: number | null;
+  gimbalPitchDeg?: number;
+  actions?: Action[];
+}
+
+interface ItemBase {
+  id: string;
+  name: string;
+  /** Height above the ground under each spot. */
+  aglM: number;
+  speedMps: number;
+  gimbalPitchDeg: number;
+}
+
+export interface WaypointsItem extends ItemBase {
+  type: "waypoints";
+  points: PathPoint[];
+}
+
+export interface GridItem extends ItemBase {
+  type: "grid";
+  polygon: LatLon[];
+  frontOverlapPct: number;
+  sideOverlapPct: number;
+  /** Direction the flight lines run, degrees clockwise from north. */
+  angleDeg: number;
+  /** Extra distance flown past the polygon edge on each side, metres. */
+  marginM: number;
+  /** Adds a second pass with lines at 90 degrees (better 3D models). */
+  crosshatch: boolean;
+  /** 0 (open ground) to 100 (very dense trees). Raises overlap, so photos and lines sit closer together. */
+  treeDensityPct: number;
+  /** Photo width in pixels (4000 for 12 MP, 8000 for 48 MP on Mavic Air 2). */
+  photoWidthPx: number;
+}
+
+export interface OrbitItem extends ItemBase {
+  type: "orbit";
+  center: LatLon;
+  radiusM: number;
+  points: number;
+  clockwise: boolean;
+  /** Height of the thing being circled, for the gimbal angle. 0 = ground level. */
+  targetHeightM: number;
+  startAngleDeg: number;
+  /** When true the gimbal is aimed at the centre (overrides gimbalPitchDeg). */
+  autoGimbal: boolean;
+}
+
+export interface FacadeItem extends ItemBase {
+  type: "facade";
+  /** Along the wall. The wall is on the drone's right when going from start to end. */
+  start: LatLon;
+  end: LatLon;
+  distanceM: number;
+  minAglM: number;
+  maxAglM: number;
+  frontOverlapPct: number;
+  sideOverlapPct: number;
+}
+
+export type PlanItem = WaypointsItem | GridItem | OrbitItem | FacadeItem;
+
+export interface MissionSettings {
+  speedMps: number;
+  terrainFollow: boolean;
+  elevationSource: string;
+  finishAction: "hover" | "returnHome";
+  /** Longest straight leg; longer ones get plain spots in between. The drone app refuses legs over 100 m. */
+  maxLegM: number;
+}
+
+export interface Plan {
+  name: string;
+  drone: DroneKind;
+  takeoff: LatLon | null;
+  settings: MissionSettings;
+  items: PlanItem[];
+}
+
+/** A spot the drone flies to, before heights are fixed against the ground. */
+export interface RawWaypoint extends LatLon {
+  aglM: number;
+  speedMps: number;
+  headingDeg: number | null;
+  gimbalPitchDeg: number;
+  actions: Action[];
+  /** Index into Plan.items. */
+  item: number;
+}
+
+/** A route waypoint as saved in the mission file. */
+export interface RouteWaypoint extends RawWaypoint {
+  index: number;
+  altM: number;
+  groundM: number | null;
+}
+
+export interface Estimate {
+  distanceM: number;
+  flightTimeS: number;
+  photos: number;
+  batteries: number;
+  /** Share of one battery's planning budget the mission uses, 0..n. */
+  batteryFraction: number;
+}
+
+/** Ground height lookup in metres above sea level, or null when unknown. */
+export type ElevationFn = (p: LatLon) => number | null;
+
+export interface Warning { level: "info" | "caution" | "danger"; text: string; waypoint?: number }
+
+export const MISSION_FORMAT = "dronesurvey-mission";
+export const MISSION_VERSION = 1;
+
+/** The drone app's automated-sticks speed cap (docs/AUTO_STICKS.md). The planner keeps every speed at or under it. */
+export const APP_SPEED_CAP_MPS = 3;
+/** The drone app refuses legs below 16 ft and above 400 ft above takeoff. */
+export const APP_MIN_ALT_M = 5;
+export const APP_MAX_ALT_M = 120;
+/** The drone app refuses a mission file with more spots than this (ScanPlanner.MAX_SPOTS). */
+export const APP_MAX_WAYPOINTS = 2000;

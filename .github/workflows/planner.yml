@@ -1,0 +1,112 @@
+name: Windows planner
+
+# DroneSurvey Planner (planner/): tests and a smoke run of the real app on Linux, then the Windows installer, smoke-tested
+# on Windows. On main, a new version number in planner/package.json publishes a release tagged planner-v<version> with the
+# installer and its SHA-256. The release is never marked "latest", so the APK's rolling releases are untouched.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["planner/**", ".github/workflows/planner.yml"]
+  pull_request:
+    paths: ["planner/**", ".github/workflows/planner.yml"]
+
+defaults:
+  run:
+    working-directory: planner
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: planner/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build:web && npm run build:electron
+      - name: Smoke test the app (draw an area, move the tree density slider)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+          PLANNER_SMOKE="$RUNNER_TEMP/smoke" xvfb-run -a -s "-screen 0 1600x1000x24" npx electron . --no-sandbox --disable-gpu || { cat "$RUNNER_TEMP/smoke/smoke.json"; exit 1; }
+          node -e "const d=require(process.env.RUNNER_TEMP+'/smoke/smoke.json'); console.log('photos open', d.photosOpen, 'dense trees', d.photosDense)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-smoke-linux
+          path: ${{ runner.temp }}/smoke
+          retention-days: 3
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: planner/package-lock.json
+      - run: npm ci
+      - name: Build the installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run dist:win
+      - name: Smoke test the Windows build
+        shell: pwsh
+        run: |
+          $env:PLANNER_SMOKE = "$env:RUNNER_TEMP\smoke"
+          $p = Start-Process -FilePath "release\win-unpacked\DroneSurvey Planner.exe" -PassThru -Wait
+          Get-Content "$env:RUNNER_TEMP\smoke\smoke.json" | Select-Object -First 12
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
+      - name: Checksum
+        shell: bash
+        run: |
+          cd release
+          sha256sum DroneSurvey-Planner-Setup-*.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planner-windows
+          path: |
+            planner/release/DroneSurvey-Planner-Setup-*.exe
+            planner/release/SHA256SUMS.txt
+            ${{ runner.temp }}/smoke
+          retention-days: 3
+      - name: Publish a release for a new version (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="planner-v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
+            exit 0
+          fi
+          cat > notes.md <<EOF
+          DroneSurvey Planner $VERSION for Windows (64-bit).
+
+          Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
+          installer isn't signed: choose More info, then Run anyway.
+
+          The planner only plans missions. It never connects to a drone. Save a mission as a .dsmission file and open it in
+          the DroneSurvey app (feature fork), which flies it one reviewed leg at a time through its safety locks.
+
+          Airspace shown is FAA public data for awareness only. Check B4UFLY or a LAANC provider before every flight.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows)" \
+            --notes-file notes.md --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt

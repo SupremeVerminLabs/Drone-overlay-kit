@@ -1,0 +1,15 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { FileKind, OpenedFile, PlannerBridge } from "./bridge";
+
+const bridge: PlannerBridge = {
+  version: (process.argv.find((a) => a.startsWith("--planner-version=")) ?? "").split("=")[1] ?? "0.0.0",
+  openFile: (kinds: FileKind[]) => ipcRenderer.invoke("planner:open", kinds),
+  saveFile: (defaultName: string, kind: FileKind, data: Uint8Array) => ipcRenderer.invoke("planner:save", defaultName, kind, data),
+  onOpenFile: (cb: (file: OpenedFile) => void) => {
+    ipcRenderer.on("planner:opened", (_e, file: OpenedFile) => cb(file));
+    ipcRenderer.send("planner:ready");
+  },
+  openExternal: (url: string) => ipcRenderer.invoke("planner:external", url),
+};
+
+contextBridge.exposeInMainWorld("planner", bridge);

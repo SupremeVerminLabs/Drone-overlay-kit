@@ -1,0 +1,74 @@
+{
+  "name": "dronesurvey-planner",
+  "productName": "DroneSurvey Planner",
+  "version": "0.1.0",
+  "description": "Mission planner for the DroneSurvey drone app. Plans only; never connects to a drone.",
+  "author": "SupremeVerminLabs",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "build:web": "vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build": "npm run typecheck && npm run build:web && npm run build:electron",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "jszip": "^3.10.2",
+    "maplibre-gl": "^5.24.2"
+  },
+  "build": {
+    "appId": "com.supremeverminlabs.dronesurveyplanner",
+    "productName": "DroneSurvey Planner",
+    "artifactName": "DroneSurvey-Planner-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "dsmission",
+        "name": "DroneSurvey mission",
+        "description": "DroneSurvey mission plan",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DroneSurvey Planner"
+    }
+  },
+  "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^24.10.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  }
+}
