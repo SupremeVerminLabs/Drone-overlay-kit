@@ -126,6 +126,33 @@ class SurveyTest {
         assertEquals("Photo logged · heading 000° · tilt -90° · 328 ft above take-off (demo)", noGround)
     }
 
+    // ---- digital zoom
+
+    @Test fun aZoomedPhotoSavesTheZoomedFieldOfViewAndASmallerFootprint() {
+        val one = rec()
+        val two = SurveyRecords.build("z2", t0, CaptureKind.PHOTO, tel(), SurveyGround(0.0, 500.0, 500.0), false, zoomFactor = 2.0)
+        assertEquals(1.0, one.zoomFactor!!, 1e-9); assertEquals(2.0, two.zoomFactor!!, 1e-9)
+        val fov = CameraFov.of(DroneModel.MAVIC_AIR_2, CameraMode.PHOTO)
+        assertEquals(fov.zoomed(2.0).hDeg, two.hfovDeg!!, 1e-9)
+        assertTrue(two.hfovDeg!! < one.hfovDeg!!)
+        fun area(pts: List<LatLon>) = pts.zipWithNext { a, b -> a.lon * b.lat - b.lon * a.lat }.sum().let { kotlin.math.abs(it) }
+        assertTrue("2x footprint is smaller", area(two.footprint) < area(one.footprint))
+        assertFalse(two.flags.contains(SurveyRecords.FLAG_ZOOM_UNKNOWN))
+    }
+
+    @Test fun anUnconfirmedZoomClaimsNoFieldOfViewOrFootprint() {
+        val r = SurveyRecords.build("zu", t0, CaptureKind.PHOTO, tel(), SurveyGround(0.0, 500.0, 500.0), false, zoomFactor = null)
+        assertNull(r.zoomFactor); assertNull(r.hfovDeg); assertNull(r.vfovDeg); assertNull(r.groundCenter)
+        assertTrue(r.footprint.isEmpty())
+        assertTrue(r.flags.contains(SurveyRecords.FLAG_ZOOM_UNKNOWN))
+        // the rest of the reading is still there
+        assertEquals(100.0, r.heightAboveGroundM!!, 1e-9); assertEquals(-90.0, r.gimbalPitchDeg!!, 1e-9)
+        val back = SurveyRecords.fromJson(SurveyRecords.toJson(r))!!
+        assertNull(back.zoomFactor); assertNull(back.hfovDeg)
+        val csv = SurveyRecords.toCsv(listOf(r)).split("\r\n")[1].split(",")
+        assertEquals("", csv[SurveyRecords.CSV_COLUMNS.indexOf("zoom_factor")])
+    }
+
     // ---- JSON lines
 
     @Test fun jsonRoundTripsEveryField() {
@@ -140,6 +167,7 @@ class SurveyTest {
         assertEquals(-3.0, back.aircraftPitchDeg!!, 0.01); assertEquals(1.5, back.aircraftRollDeg!!, 0.01)
         assertEquals(r.footprint.size, back.footprint.size); assertEquals(r.flags, back.flags)
         assertEquals("PHOTO_SINGLE", back.cameraSetting); assertEquals("0.2.99", back.appVersion); assertEquals(17, back.satellites)
+        assertEquals(1.0, back.zoomFactor!!, 1e-9)
     }
 
     @Test fun jsonWritesNullsAsNullAndEscapesText() {

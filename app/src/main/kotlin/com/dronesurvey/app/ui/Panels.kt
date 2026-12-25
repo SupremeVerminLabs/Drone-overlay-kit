@@ -100,7 +100,7 @@ fun MenuPanel(
     offlineStatus: String? = null,
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
-    onSurvey: () -> Unit = {}, surveyCount: Int = 0,
+    onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null,
 ) {
     CenterPanel("Menu", onClose, modifier) {
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
@@ -115,8 +115,9 @@ fun MenuPanel(
         Gap(6.dp)
         PanelRow(DsIcons.Warn, "Fly zones", zoneNote ?: "DJI's zones nearby, warnings, and unlocks with your DJI account", modifier = androidx.compose.ui.Modifier.testTag("menu-flyzones"), onClick = onFlyZones)
         Gap(6.dp)
-        PanelRow(DsIcons.Camera, "Survey log", if (surveyCount == 0) "Where each photo and video was taken and which way the camera pointed"
-            else "$surveyCount capture${if (surveyCount == 1) "" else "s"} logged · export CSV, KML or GeoJSON", modifier = Modifier.testTag("menu-survey"), onClick = onSurvey)
+        GridRow({ PanelRow(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo and video was taken" else "$surveyCount logged · export",
+            modifier = it.testTag("menu-survey"), onClick = onSurvey) },
+            { PanelRow(DsIcons.File, "Survey logging", surveyLoggingNote, modifier = it.testTag("menu-survey-logging"), onClick = onSurveyLogging) })
         Gap(10.dp)
         PanelRow(DsIcons.Switch, "Free the remote for DJI Fly", "Let go of the remote when I switch to DJI Fly; take it back when I return",
             checked = freeRemote, onClick = onToggleFreeRemote)
