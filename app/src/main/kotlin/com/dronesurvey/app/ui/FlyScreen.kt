@@ -135,6 +135,7 @@ private fun FlyScreenBody(app: AppState) {
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
     val remoteBusy by source.remoteBusy.collectAsState()
+    val remoteNeedsPermission by source.remoteNeedsPermission.collectAsState()
     val real by DjiDrone.telemetry.collectAsState()
     val upd by app.updater.state.collectAsState()
     val cam by source.camera.collectAsState()
@@ -258,7 +259,9 @@ private fun FlyScreenBody(app: AppState) {
 
     val warnings = listOfNotNull(
         // the remote is plugged in but DJI Fly still has it: one warning with a Close DJI Fly button replaces the slow-switch one
-        if (remoteBusy && !t.connected) Warning(REMOTE_BUSY, Severity.CAUTION, "DJI Fly still has the remote. Tap Close DJI Fly, then Force stop; this app connects by itself. The drone keeps flying on the sticks.")
+        // Android gave the remote to DJI Fly at plug-in: one Allow tap lets this app use it, no replugging
+        if (remoteNeedsPermission && !t.connected) Warning(REMOTE_ALLOW, Severity.CAUTION, "The remote is plugged in but Android gave it to another app. Tap Use remote here, then Allow.")
+        else if (remoteBusy && !t.connected) Warning(REMOTE_BUSY, Severity.CAUTION, "DJI Fly still has the remote. Tap Close DJI Fly, then Force stop; this app connects by itself. The drone keeps flying on the sticks.")
         else handoff?.let { Warning("handoff", if (it.slow) Severity.CAUTION else Severity.INFO, it.message) },
         if (restored) Warning("restored", Severity.INFO, if (videoSeen && DjiSupport.available) "Remote connected • Live video restored." else "Remote connected.") else null,
         // demo shows a pretend drone; say so if a real one is linked at the same time
@@ -285,7 +288,7 @@ private fun FlyScreenBody(app: AppState) {
     // the list closes by itself once there is nothing left in it, so a later warning doesn't open it unasked
     LaunchedEffect(sorted.isEmpty()) { if (sorted.isEmpty()) showAllWarnings = false }
     val warningAction: (Warning) -> Pair<String, () -> Unit>? = { w ->
-        when (w.key) { REMOTE_BUSY -> "Close DJI Fly" to ::closeDjiFly; SURVEY_STORAGE_WARNING -> "Details" to { storageDismissed = null; showAllWarnings = false }; else -> null }
+        when (w.key) { REMOTE_BUSY -> "Close DJI Fly" to ::closeDjiFly; REMOTE_ALLOW -> "Use remote here" to { source.requestRemote() }; SURVEY_STORAGE_WARNING -> "Details" to { storageDismissed = null; showAllWarnings = false }; else -> null }
     }
 
     // the gimbal's own range: down to -90, up to its limit above level (+24 Air 2, +20 Mini 2) or level when it can't
@@ -743,7 +746,9 @@ private fun VideoArea(
                 Text("Waiting for video", color = p.text, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
             }
             live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
+                // a new video view for each link: after a switch back from DJI Fly (or a dropped link) DJI's video feed is
+                // new, so the old view would stay on "Waiting for video" until the app was restarted
+                androidx.compose.runtime.key(t.connected) { com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize) }
                 // linked, but no picture decoded yet: say so instead of a plain black screen
                 if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
@@ -825,6 +830,8 @@ private fun StatusBar(t: Telemetry, status: String, demo: Boolean, handoff: Hand
 const val DJI_FLY_PACKAGE = "dji.go.v5"
 /** Key of the warning shown while DJI Fly still holds the remote. */
 const val REMOTE_BUSY = "remotebusy"
+/** Key of the warning shown while Android hasn't let this app use the plugged-in remote yet. */
+const val REMOTE_ALLOW = "remoteallow"
 
 /**
  * The top warning (pack 01 frame 11, pack 06 frames 15 and 25): icon, level and the text on one 36 dp line, a summary only.

@@ -60,6 +60,17 @@ during a switch: it keeps flying on the sticks, and the remote's pause and retur
 To switch: tap **DJI Fly ⇄** in DroneSurvey's top bar. To come back: Recents (or swipe up from the bottom edge and
 sideways) and pick DroneSurvey. Double-tapping Recents jumps between the last two apps.
 
+What Android itself decides (no app can change these):
+- **"Open with" at plug-in:** with both apps installed, Android asks which one gets the remote each time the cable goes in.
+  Pick either. **Don't tick "Always"** (or "Use by default"): that hands the remote to that app every time and the other
+  app then has to ask for it. If it was ticked once, clear it in Settings › Apps › DJI Fly (or DroneSurvey) › Set as
+  default › Clear defaults.
+- **Using the remote in the other app:** Android lets an app use the remote only if it was picked at plug-in or the pilot
+  taps **Allow** when the app asks. So if DJI Fly was picked, DroneSurvey asks once when it opens: a banner says "Tap Use
+  remote here, then Allow". After that one Allow, switching back and forth needs no prompt until the cable is unplugged.
+- **One app at a time:** while DJI Fly still has the remote open, DroneSurvey can't connect; it shows Close DJI Fly.
+  DroneSurvey keeps asking every few seconds, so it connects by itself once DJI Fly lets go, and the video restarts.
+
 Try it on the bench first (propellers off, drone on, simulator off), then in a hover at 10-15 m, close, with clear space:
 
 11. **To DJI Fly:** tap DJI Fly ⇄. DJI Fly should connect and show video within a few seconds. Note how long it takes,
@@ -71,6 +82,10 @@ Try it on the bench first (propellers off, drone on, simulator off), then in a h
     DroneSurvey keeps asking for the remote every few seconds, so it should connect by itself within about 3 s, with no
     replugging. Note whether it did. If not, swipe DJI Fly away in Recents, then unplug and replug the cable, and note
     which one worked.
+13a. **Plugged in with DJI Fly picked:** plug the remote in, pick DJI Fly in "Open with" (don't tick Always), then open
+    DroneSurvey. A banner should say "Tap Use remote here, then Allow"; tap it, tap Allow, and the drone's name and video
+    should come up without replugging. Switch to DJI Fly and back twice: no more Allow prompts, and the video comes back
+    each time. Note anything that needed a replug.
 13b. **DJI Fly opened first:** open DJI Fly with the remote plugged in, then open DroneSurvey. Within about 10 s the
     Close DJI Fly button should show; Force stop DJI Fly and come back. It should connect without replugging.
 14. **Back and forth a few times** in a hover, moving the drone a little with the sticks in each app. The drone should
