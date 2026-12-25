@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -200,7 +201,6 @@ private fun FlyScreenBody(app: AppState) {
     // view wedge and the AR pins are hidden rather than drawn at a guessed size (pack 06 frames 05 and 37).
     val zoomNow = ZoomFlow.factor(cam)
     val fov = CameraFov.of(model, t.cameraMode).zoomed(zoomNow ?: 1.0)
-    var zoomOpen by remember { mutableStateOf(false) }
     // ground heights (USGS lidar, cached on the phone) at home and under the drone, so the footprint knows the height above the
     // ground below even over a valley or before take-off from a deck; looked up again every ~10 m of movement
     var homeGround by remember { mutableStateOf<Double?>(null) }
@@ -341,7 +341,8 @@ private fun FlyScreenBody(app: AppState) {
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
                     onPinTap = { pin -> if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT } },
-                    onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } })
+                    onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
+                    viewCrop = cam.zoom.crop)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
             }
         }
@@ -493,19 +494,16 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
-            // ---- digital zoom: where it stands, and the quick 1x / 2x / 4x row (pack 06 frames 01-07) ----
-            val zoomShown = !mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
-                CameraBook.setting(cam, CamKey.ZOOM).unavailable == null
-            LaunchedEffect(zoomShown) { if (!zoomShown) zoomOpen = false }
-            if (zoomShown) {
-                val at = Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)
-                if (zoomOpen) ZoomRow(cam, t.recording, at.padding(end = RIGHT_RAIL_END + 130.dp).widthIn(max = 460.dp),
-                    onPick = { z -> source.setCameraSetting(CamKey.ZOOM, z, toast) }, onClose = { zoomOpen = false })
-                else ZoomChip(cam, zoomOpen, at) { zoomOpen = true }
+            // ---- digital zoom: 1x / 2x / 4x always on screen over the picture (pack 06 frames 01-07), not in a menu; only an open
+            // panel or a confirmation covers it. Where the drone can't zoom itself, the app crops the view instead ----
+            if (!mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+                ZoomBar(cam, Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)) { z ->
+                    source.setCameraSetting(CamKey.ZOOM, z, toast)
+                }
             }
 
             // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----
-            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings && !zoomOpen) {
+            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
                 Text(CameraBook.readout(cam), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
@@ -708,6 +706,8 @@ private fun VideoArea(
     switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: String = "NONE",
     airportPins: List<com.dronesurvey.core.ArPin> = emptyList(), zoneLines: List<com.dronesurvey.core.ZoneArLine> = emptyList(),
     onPinTap: ((com.dronesurvey.core.ArPin) -> Unit)? = null, onZoneTap: ((Int, Int) -> Unit)? = null,
+    /** The app's own crop of the live picture (1.0 = none), where the drone can't zoom itself; [fov] already includes it. */
+    viewCrop: Double = 1.0,
 ) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -722,8 +722,9 @@ private fun VideoArea(
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text("Waiting for video", color = p.text, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
             }
-            live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize(), onSize)
+            live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true).clipToBounds()) {
+                // a view crop enlarges the picture about its centre; the AR drawing over it uses the cropped field of view, so it isn't scaled
+                com.dronesurvey.app.video.DjiVideoView(Modifier.fillMaxSize().graphicsLayer { val k = viewCrop.toFloat().coerceIn(1f, 8f); scaleX = k; scaleY = k }, onSize)
                 // linked, but no picture decoded yet: say so instead of a plain black screen
                 if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)

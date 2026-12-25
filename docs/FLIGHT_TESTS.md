@@ -148,13 +148,14 @@ K7. **More:** Save to SD card / Internal (Air 2 only), Histogram on (a small gra
     Video standard (may be refused; note which). Grid lines are drawn by the app.
 K8. **Refusals:** any change the drone refuses shows the drone's message in a short pop-up and the row keeps the old value.
     Note each one.
-K10. **Digital zoom:** in 4K video pick 2x (4x is greyed), in 2.7K up to 3x on the drone's own wheel, in 1080p 4x, in photos 2x
-    (none in the Air 2's 48 MP mode). The picture should zoom, the camera view on the map should shrink to match, and AR pins
-    should spread out to stay on their spots. Switch 1080p 4x to 4K: the drone should drop to 2x by itself, and the app should
-    show "—" until it reads that back (it never writes a zoom to fit a mode).
-    Quick row: tap the zoom chip over the picture, then 2x. The chip should say "Checking 2x" and the map view and AR pins should
-    disappear for about a second, then come back narrower once the camera confirms 2x. Tap 2x again: nothing is sent. Tap a
-    dimmed 4x in 4K: a line explains why and nothing is sent. Switch photo/video: zoom reads "—" until the camera reports it.
+K10. **Digital zoom:** the 1x / 2x / 4x buttons sit over the picture, above the numbers, with nothing to open first.
+    Mavic Air 2: DJI's SDK 4 has no zoom for the Air 2, so every factor is a crop of the live view: the picture should enlarge
+    at once, the line above the buttons should say "View crop", the camera view on the map should shrink to match, and AR pins
+    should spread out to stay on their spots. A recording made at "4x" is not zoomed (only the view is).
+    Mini 2: in 4K pick 2x; the line should say "Checking 2x" for about a second while the map view and AR pause, then the
+    drone's own 2x shows. Pick 4x: the drone stays at 2x and the app crops the view the rest of the way. In 1080p 4x is the
+    drone's own. If the drone refuses, the app should crop instead and say the drone refused.
+    Switch photo/video: the drone's own zoom reads "—" until the drone reports it; nothing writes a zoom to fit the mode.
 K9. **While recording:** start a recording; mode, resolution and format rows say "Stop recording to change this"; EV still
     changes.
 

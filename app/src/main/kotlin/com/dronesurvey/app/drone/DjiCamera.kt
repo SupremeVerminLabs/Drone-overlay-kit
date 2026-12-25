@@ -10,6 +10,7 @@ import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.LiveExposure
 import com.dronesurvey.core.StorageInfo
 import com.dronesurvey.core.ZoomFlow
+import com.dronesurvey.core.ZoomPick
 import com.dronesurvey.core.ZoomTicket
 import dji.common.camera.ResolutionAndFrameRate
 import dji.common.camera.SettingsDefinitions
@@ -75,8 +76,14 @@ internal class DjiCamera(
         runCatching {
             cam.setHistogramCallback { bins -> if (isLive()) onHistogram(bins?.let { b -> IntArray(b.size) { i -> b[i].toInt() and 0xFFFF } }) }
         }.onFailure { Log.w(TAG, "histogram callback", it) }
-        // digital zoom: the camera says whether it has one at all; until it does, zoom can't be written
-        val zoomOk = runCatching { cam.isDigitalZoomSupported }.getOrNull()
+        // digital zoom: DJI's SDK 4 zooms the Mini 2 (and a few older cameras) itself, but not the Mavic Air 2, whose zoom
+        // DJI Fly does its own way. isDigitalZoomSupported doesn't list the Mini 2 although setDigitalZoomFactor does, so the
+        // Mini 2 is tried by model. Everything else is a crop of the video view, done by the app.
+        val zoomOk = when (model) {
+            DroneModel.MINI_2 -> true
+            DroneModel.MAVIC_AIR_2 -> false
+            else -> runCatching { cam.isDigitalZoomSupported }.getOrNull()
+        }
         update { ZoomFlow.supported(it, zoomOk) }
         readAll()
         readRanges()
@@ -126,8 +133,10 @@ internal class DjiCamera(
         override fun onFailure(e: DJIError?) {
             if (!isLive()) return
             val msg = e?.description.orEmpty()
-            // only a plain "not supported" marks the setting; any other failure (busy, timeout) leaves it as not read yet
-            if (msg.contains("not support", ignoreCase = true)) update { it.copy(droneSays = it.droneSays + (key to "This drone says it doesn't support this ($msg).")) }
+            // only a plain "not supported" marks the setting; any other failure (busy, timeout) leaves it as not read yet.
+            // Zoom is never marked: without the drone's own zoom, the app crops the view.
+            if (msg.contains("not support", ignoreCase = true) && key == CamKey.ZOOM) update { ZoomFlow.noNative(it) }
+            else if (msg.contains("not support", ignoreCase = true)) update { it.copy(droneSays = it.droneSays + (key to "This drone says it doesn't support this ($msg).")) }
             else Log.i(TAG, "read $key failed: $msg")
         }
     }
@@ -186,28 +195,36 @@ internal class DjiCamera(
     }
 
     /**
-     * Digital zoom: one request per new factor. The camera's OK only starts the read-back; the factor shown changes when the
-     * read-back comes. An error keeps the verified factor; no read-back in [ZoomFlow.TIMEOUT_MS] makes it unknown.
-     * [done] gets the camera's error, or null.
+     * Digital zoom. A factor the drone zooms itself is one request: the drone's OK only starts the read-back, and the factor
+     * changes when the read-back comes; no read-back in [ZoomFlow.TIMEOUT_MS] makes it unknown. A factor it can't reach, or a
+     * drone without its own zoom, crops the view in the app at once. A refusal falls back to the crop. [done] gets null, or
+     * the error when even that failed.
      */
     fun setZoom(value: String, recording: Boolean, done: (String?) -> Unit) {
         var ticket: ZoomTicket? = null
-        update { s -> ZoomFlow.start(s, value, recording)?.let { (n, t) -> ticket = t; n } ?: run { ticket = null; s } }
+        update { s ->
+            when (val p = ZoomFlow.pick(s, value, recording)) {
+                is ZoomPick.Native -> { ticket = p.ticket; p.state }
+                is ZoomPick.Crop -> { ticket = null; p.state }
+                ZoomPick.Nothing -> { ticket = null; s }
+            }
+        }
         val t = ticket ?: run { done(null); return }
         main.postDelayed({ if (isLive()) update { ZoomFlow.timedOut(it, t) } }, ZoomFlow.TIMEOUT_MS)
         try {
             cam.setDigitalZoomFactor(value.toFloat()) { e ->
                 main.post {
                     if (!isLive()) return@post
-                    update { ZoomFlow.answered(it, t, e?.let { er -> er.description ?: "The camera refused the zoom." }) }
+                    // a refusal turns into a view crop at the same factor, so the pilot still gets the zoom they picked
+                    update { ZoomFlow.answered(it, t, e?.let { er -> er.description ?: "refused" }) }
                     if (e == null) main.postDelayed({ if (isLive()) readZoom(t) }, 300)
-                    done(e?.description)
+                    done(null)
                 }
             }
         } catch (x: Throwable) {
             Log.e(TAG, "set zoom $value", x)
             update { ZoomFlow.answered(it, t, x.message ?: x.javaClass.simpleName) }
-            done(x.message ?: x.javaClass.simpleName)
+            done(null)
         }
     }
 
