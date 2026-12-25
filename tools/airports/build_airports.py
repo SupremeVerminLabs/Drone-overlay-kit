@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/airports.tsv.gz from OurAirports' airports.csv (public domain).
+"""Builds (gzip data; named .dat because Android build tools drop .gz assets) app/src/main/assets/airports.dat from OurAirports' airports.csv (public domain).
 
 Get the source from https://github.com/davidmegginson/ourairports-data (airports.csv), then:
-    python3 tools/airports/build_airports.py airports.csv app/src/main/assets/airports.tsv.gz
+    python3 tools/airports/build_airports.py airports.csv app/src/main/assets/airports.dat
 Keeps open airports, heliports and seaplane bases; drops closed ones and balloonports.
 Row: ident, kind (L large, M medium, S small, H heliport, W seaplane base), lat, lon, elevation ft (blank if unknown), country, name.
 """

@@ -38,7 +38,13 @@ class AirportData(private val context: Context) {
         val cur = _dataset.value
         if (cur != null && c != null && cur.total > 0 && Geo.distanceM(c, origin) < RELOAD_M) return cur
         val d = runCatching {
-            context.assets.open(ASSET).use { raw -> GZIPInputStream(raw).bufferedReader().useLines { Airports.parse(it, origin, REGION_M) } }
+            context.assets.open(ASSET).use { raw ->
+                // gzip data; also read a plain copy, in case a build tool ever unpacks it
+                val inp = java.io.BufferedInputStream(raw).apply { mark(2) }
+                val gz = inp.read() == 0x1f && inp.read() == 0x8b
+                inp.reset()
+                (if (gz) GZIPInputStream(inp) else inp).bufferedReader().useLines { Airports.parse(it, origin, REGION_M) }
+            }
         }.onFailure { Log.w(TAG, "couldn't read the airport list $ASSET", it) }
             .getOrDefault(AirportDataset("", "", emptyList(), 0))
         Log.i(TAG, "airport list: ${d.airports.size} of ${d.total} kept round the drone (${d.date})")
@@ -57,7 +63,8 @@ class AirportData(private val context: Context) {
     }
 
     companion object {
-        const val ASSET = "airports.tsv.gz"
+        // gzip data under a name build tools leave alone: a ".gz" asset was left out of the app (FileNotFoundException on the emulator)
+        const val ASSET = "airports.dat"
         // logged under the app's own tag so CI's log filter keeps it
         private const val TAG = "DroneSurvey/Airports"
         const val MOVE_M = 300.0
