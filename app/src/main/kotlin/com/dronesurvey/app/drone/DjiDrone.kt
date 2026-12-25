@@ -18,6 +18,7 @@ import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FlyZoneView
 import com.dronesurvey.core.Handoff
+import com.dronesurvey.core.GimbalLimits
 import com.dronesurvey.core.LinkState
 import com.dronesurvey.core.RemoteWatch
 import com.dronesurvey.core.LatLon
@@ -122,9 +123,15 @@ object DjiDrone : DroneSource {
     }
 
     /** Starts a new connection session: older callbacks are ignored from now on and per-link gimbal values are cleared. */
+    // above-level tilt: whether this gimbal supports DJI's pitch range extension, its limit, and whether this app has
+    // switched the extension on for this link (only when the pilot tilts up past level, never on connect)
+    @Volatile private var upLimitDeg = 0.0
+    @Volatile private var upExtensionOn = false
+
     private fun newSession(): Int {
         val n = session.incrementAndGet()
         gimbal.set(GimbalView(n))
+        upLimitDeg = 0.0; upExtensionOn = false
         return n
     }
 
@@ -360,6 +367,11 @@ object DjiDrone : DroneSource {
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
         ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent) } }
+        // can this gimbal tilt above level? Read from the gimbal's own capability list; sends nothing to the drone
+        upLimitDeg = runCatching {
+            val ext = ac.gimbal?.capabilities?.get(dji.common.gimbal.CapabilityKey.PITCH_RANGE_EXTENSION)?.isSupported == true
+            GimbalLimits.upLimit(model, ext)
+        }.getOrDefault(0.0)
         ac.gimbal?.setStateCallback { g ->
             val att = g.attitudeInDegrees ?: return@setStateCallback
             val pitch = att.pitch.toDouble()
@@ -431,6 +443,7 @@ object DjiDrone : DroneSource {
                 batteryLow = s.isLowerThanBatteryWarningThreshold,
                 batteryCritical = s.isLowerThanSeriousBatteryWarningThreshold,
                 gimbalPitchDeg = pitch,
+                gimbalUpLimitDeg = upLimitDeg,
                 gimbalPitchReported = g.reported && g.pitch != null,
                 gimbalYawDeg = yaw?.let { y -> y + relYaw },
                 gimbalRollDeg = if (g.reported) g.roll else null,
@@ -560,8 +573,18 @@ object DjiDrone : DroneSource {
 
     override fun setGimbalPitch(deg: Double, done: Done) {
         val g = aircraft?.gimbal ?: run { done("No gimbal connected."); return }
-        val p = deg.coerceIn(-90.0, 0.0)
+        val p = GimbalLimits.clamp(deg, upLimitDeg)
         val s = session.get()
+        // above level needs DJI's pitch range extension: switch it on the first time the pilot tilts up past level
+        if (p > 0.0 && !upExtensionOn) {
+            runCatching {
+                g.setPitchRangeExtensionEnabled(true, cb { e ->
+                    if (e != null) done("The gimbal won't tilt above level: $e")
+                    else if (s == session.get()) { upExtensionOn = true; setGimbalPitch(p, done) }
+                })
+            }.onFailure { done(it.message) }
+            return
+        }
         runCatching {
             g.rotate(Rotation.Builder().mode(RotationMode.ABSOLUTE_ANGLE).pitch(p.toFloat()).yaw(Rotation.NO_ROTATION).roll(Rotation.NO_ROTATION).time(0.8).build(), cb { e ->
                 if (e == null) gimbal.updateAndGet { v -> if (v.session != s) v else v.copy(commandedPitch = p) }

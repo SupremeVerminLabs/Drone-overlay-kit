@@ -288,7 +288,15 @@ private fun FlyScreenBody(app: AppState) {
         when (w.key) { REMOTE_BUSY -> "Close DJI Fly" to ::closeDjiFly; SURVEY_STORAGE_WARNING -> "Details" to { storageDismissed = null; showAllWarnings = false }; else -> null }
     }
 
-    fun pitchTo(deg: Double) { val d = deg.coerceIn(-90.0, 0.0); lastPitch = d; source.setGimbalPitch(d, toast) }
+    // the gimbal's own range: down to -90, up to its limit above level (+24 Air 2, +20 Mini 2) or level when it can't
+    fun pitchTo(deg: Double) {
+        val up = t.gimbalUpLimitDeg
+        if (deg > up + 0.01 && (t.gimbalPitchDeg ?: lastPitch) >= up - 0.5) {
+            toast(if (up <= 0.0) "This gimbal can't tilt above level." else "The gimbal tilts up to +${up.toInt()}° at most.")
+            return
+        }
+        val d = com.dronesurvey.core.GimbalLimits.clamp(deg, up); lastPitch = d; source.setGimbalPitch(d, toast)
+    }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
 
     // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
@@ -340,6 +348,9 @@ private fun FlyScreenBody(app: AppState) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
+                    view = com.dronesurvey.core.VideoView.of(settings.videoView),
+                    hudTop = STATUS_H + (if (sorted.isNotEmpty()) BANNER_H else 0.dp) + 6.dp,
+                    tiltDeg = t.gimbalPitchDeg, tiltReported = t.gimbalPitchReported, aglM = groundPose?.heightM,
                     onPinTap = { pin -> if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT } },
                     onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } })
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
@@ -393,7 +404,7 @@ private fun FlyScreenBody(app: AppState) {
                 val on = t.connected
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SquareButton(DsIcons.Up, null, enabled = on, description = "Tilt camera up") { pitchTo(pitchNow + 10) }
-                    SquareButton(DsIcons.Level, "Level", enabled = on) { pitchTo(0.0) }
+                    SquareButton(DsIcons.Level, "Level", enabled = on, description = "Level the camera") { pitchTo(0.0) }
                     SquareButton(DsIcons.Down, null, enabled = on, description = "Tilt camera down") { pitchTo(pitchNow - 10) }
                     SquareButton(DsIcons.Nadir, "-90°", enabled = on, description = "Point camera straight down") { pitchTo(-90.0) }
                 }
@@ -615,6 +626,8 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
                         offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
                     Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
+                        view = com.dronesurvey.core.VideoView.of(settings.videoView),
+                        onView = { v -> app.settings.update { it.copy(videoView = v.name) } },
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
                         onToggleAirports = { app.settings.update { it.copy(arAirports = !it.arAirports) } },
                         onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
@@ -708,15 +721,22 @@ private fun VideoArea(
     switching: Boolean, small: Boolean, target: LatLon? = null, videoSeen: Boolean = true, grid: String = "NONE",
     airportPins: List<com.dronesurvey.core.ArPin> = emptyList(), zoneLines: List<com.dronesurvey.core.ZoneArLine> = emptyList(),
     onPinTap: ((com.dronesurvey.core.ArPin) -> Unit)? = null, onZoneTap: ((Int, Int) -> Unit)? = null,
+    view: com.dronesurvey.core.VideoView = com.dronesurvey.core.VideoView.STANDARD, hudTop: androidx.compose.ui.unit.Dp = 56.dp,
+    tiltDeg: Double? = null, tiltReported: Boolean = false, aglM: Double? = null,
 ) {
     val p = LocalPalette.current
+    val clean = view == com.dronesurvey.core.VideoView.CLEAN
+    // the survey viewport doesn't depend on the AR pins switch; a clean view draws nothing over the picture
+    val overlayOn = !clean && (arOn || view == com.dronesurvey.core.VideoView.SURVEY)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = true, target = target,
-                    extraPins = if (arOn) airportPins else emptyList(), zoneLines = if (arOn) zoneLines else emptyList(),
-                    onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap)
-                if (!small) GridOverlay(grid, Modifier.fillMaxSize())
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn && !clean) pins else emptyList(), arRange, drawSyntheticView = true, target = target,
+                    extraPins = if (arOn && !clean) airportPins else emptyList(), zoneLines = if (arOn && !clean) zoneLines else emptyList(),
+                    onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
+                    view = if (!clean && !arOn && view != com.dronesurvey.core.VideoView.SURVEY) com.dronesurvey.core.VideoView.CLEAN else view,
+                    hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
+                if (!small && !clean) GridOverlay(grid, Modifier.fillMaxSize())
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -729,9 +749,11 @@ private fun VideoArea(
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
                 }
                 // nothing is projected over "Waiting for video" (pack 06 frame 26): AR needs a decoded picture to sit on
-                if (arOn && videoSeen) ArOverlay(Modifier.fillMaxSize(), pose, fov, pins, arRange, drawSyntheticView = false, target = target,
-                    extraPins = airportPins, zoneLines = zoneLines, onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap)
-                if (!small && videoSeen) GridOverlay(grid, Modifier.fillMaxSize())
+                if (overlayOn && videoSeen) ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = false, target = target,
+                    extraPins = if (arOn) airportPins else emptyList(), zoneLines = if (arOn) zoneLines else emptyList(),
+                    onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
+                    view = view, hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
+                if (!small && videoSeen && !clean) GridOverlay(grid, Modifier.fillMaxSize())
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

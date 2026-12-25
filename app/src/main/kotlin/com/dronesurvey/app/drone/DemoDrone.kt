@@ -201,5 +201,5 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         _zones.update { it.copy(notices = FlyZones.merge(it.notices, n, System.currentTimeMillis())) }
     }
 
-    override fun setGimbalPitch(deg: Double, done: Done) { publish { sim.gimbalPitchDeg = deg.coerceIn(-90.0, 0.0) }; done(null) }
+    override fun setGimbalPitch(deg: Double, done: Done) { publish { sim.gimbalPitchDeg = com.dronesurvey.core.GimbalLimits.clamp(deg, com.dronesurvey.core.GimbalLimits.upLimit(com.dronesurvey.core.DroneModel.DEMO, true)) }; done(null) }
 }

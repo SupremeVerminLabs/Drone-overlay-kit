@@ -29,6 +29,8 @@ data class AppSettings(
     val arAirports: Boolean = true,
     /** DJI fly-zone boundaries over the video. Only the drawing: DJI's warnings show whether this is on or off. */
     val arZones: Boolean = true,
+    /** What is drawn over the video: STANDARD, SURVEY (adds the survey viewport) or CLEAN (nothing). */
+    val videoView: String = "STANDARD",
     val safetyAcknowledged: Boolean = false,
     val demo: Boolean = false,
     /** Let go of the remote's USB link when switching away, so DJI Fly can use it; take it back on return. */
@@ -68,6 +70,7 @@ class SettingsStore(context: Context) {
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             arAirports = o.optBoolean("arAirports", true), arZones = o.optBoolean("arZones", true),
+            videoView = com.dronesurvey.core.VideoView.of(o.optString("videoView", "STANDARD")).name,
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
             cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
@@ -78,7 +81,7 @@ class SettingsStore(context: Context) {
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip)
 }
 

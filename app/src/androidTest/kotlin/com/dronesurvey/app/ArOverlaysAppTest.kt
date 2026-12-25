@@ -48,6 +48,31 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         }
     }
 
+    @Test fun videoViewSurveyAndCleanAndTiltAboveLevel() {
+        launch()
+        val app = Ds.app()
+        try {
+            openOverlays()
+            compose.onNodeWithTag("video-view-SURVEY").performScrollTo().performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "SURVEY") { "the Survey view chip didn't select the survey view" }
+            compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
+            Ds.shot("ar4_survey_view")
+            openOverlays()
+            compose.onNodeWithTag("video-view-CLEAN").performScrollTo().performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "CLEAN") { "the Clean view chip didn't select the clean view" }
+            compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
+            Ds.shot("ar5_clean_view")
+            // the demo gimbal goes above level now: level, then two taps up
+            compose.onNodeWithContentDescription("Level the camera").performClick()
+            compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: -1.0) == 0.0 }
+            compose.onNodeWithContentDescription("Tilt camera up").performClick(); compose.waitForIdle()
+            compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: 0.0) > 0.0 }
+            check(Ds.demoDrone().telemetry.value.gimbalUpLimitDeg > 0.0) { "the demo gimbal reports no upward range" }
+        } finally {
+            app.settings.update { it.copy(videoView = "STANDARD") }
+        }
+    }
+
     @Test fun nearbyAirportListOpens() {
         launch()
         openOverlays()

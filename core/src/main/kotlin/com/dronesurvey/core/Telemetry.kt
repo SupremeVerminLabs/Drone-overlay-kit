@@ -39,6 +39,11 @@ data class Telemetry(
      * (the Mini 2 may never report one) or unknown.
      */
     val gimbalPitchReported: Boolean = false,
+    /**
+     * How far above level the gimbal can tilt, in degrees: 0 when it can't (or that isn't known). DJI's own figures with the
+     * gimbal's upward extension on: +24 on the Mavic Air 2, +20 on the Mini 2. See [GimbalLimits].
+     */
+    val gimbalUpLimitDeg: Double = 0.0,
     /** Gimbal compass direction; on these drones it follows the aircraft. */
     val gimbalYawDeg: Double? = null,
     /** Gimbal roll as the gimbal reported it; null when it hasn't (never guessed as level). */
@@ -88,4 +93,17 @@ class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0
             flightTimeSec = tSec.toInt(), timestampMs = (tSec * 1000).toLong(),
         )
     }
+}
+
+/** The gimbal's tilt range (DJI's published figures): -90 straight down to level, or above level with the extension on. */
+object GimbalLimits {
+    const val DOWN_DEG = -90.0
+    /** Upward limit with DJI's pitch range extension on, for a drone whose gimbal says it supports it; 0 otherwise. */
+    fun upLimit(model: DroneModel, extensionSupported: Boolean): Double = if (!extensionSupported) 0.0 else when (model) {
+        DroneModel.MAVIC_AIR_2 -> 24.0
+        DroneModel.MINI_2, DroneModel.DEMO -> 20.0
+        DroneModel.OTHER -> 0.0
+    }
+    /** The tilt to ask for: [deg] kept inside the range this gimbal allows. */
+    fun clamp(deg: Double, upLimitDeg: Double): Double = deg.coerceIn(DOWN_DEG, upLimitDeg.coerceIn(0.0, 30.0))
 }
