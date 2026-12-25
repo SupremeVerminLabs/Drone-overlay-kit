@@ -113,106 +113,114 @@ class CameraSettingsTest {
         assertEquals("Single", CameraBook.summary(air, CameraMode.PHOTO))
     }
 
-    /** A linked Air 2 whose camera said it has digital zoom and reported [z]. */
-    private fun zoomAt(s: CameraState, z: String = "1"): CameraState =
-        ZoomFlow.readBack(ZoomFlow.supported(s, true), ZoomFlow.supported(s, true).zoom.generation, z)
+    /** A linked camera that zooms itself (the Mini 2 through DJI's SDK) and reported [z]. */
+    private fun nativeAt(s: CameraState, z: String = "1"): CameraState =
+        ZoomFlow.supported(s, true).let { n -> ZoomFlow.readBack(n, n.zoom.generation, z) }
 
-    @Test fun zoom_limits_follow_mode_and_resolution() {
-        val video4k = zoomAt(air.copy(mode = CameraMode.VIDEO))
-        assertNull(CameraBook.check(video4k, CamKey.ZOOM, "2"))
-        assertNotNull(CameraBook.check(video4k, CamKey.ZOOM, "4"))
-        val fhd = zoomAt(CameraBook.apply(video4k, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"))
-        assertNull(CameraBook.check(fhd, CamKey.ZOOM, "4"))
-        // a format change never writes a zoom to fit: it makes the zoom unknown until the camera reports it
-        val z4 = zoomAt(fhd, "4")
-        val back4k = CameraBook.apply(z4, CamKey.RES_FPS, "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS")
-        assertNull(back4k[CamKey.ZOOM])
-        assertEquals("—", ZoomFlow.label(back4k))
-        assertNull(ZoomFlow.factor(back4k))
-        // the demo camera plays the drone's part and brings 4x down to 2x
-        assertEquals("2", CameraBook.cameraClampsZoom(back4k, "4"))
-        // photos: 2x, and none in 48 MP
-        val photo = zoomAt(CameraBook.withMode(z4, CameraMode.PHOTO), "2")
-        assertNotNull(CameraBook.check(photo, CamKey.ZOOM, "4"))
-        assertNull(CameraBook.check(photo, CamKey.ZOOM, "2"))
-        val hi = zoomAt(CameraBook.apply(photo, CamKey.PHOTO_MODE, "PHOTO_HIGH_RESOLUTION"))
-        assertNotNull(CameraBook.check(hi, CamKey.ZOOM, "2"))
-        assertEquals("1", CameraBook.cameraClampsZoom(hi, "2"))
-        // the Mini 2 has the same limits
-        assertNull(CameraBook.check(zoomAt(CameraBook.apply(mini, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS")), CamKey.ZOOM, "4"))
-        // zoom is on both the Photo and Video tabs
-        assertTrue(CameraBook.view(air, CamGroup.PHOTO).any { it.key == CamKey.ZOOM })
-        assertTrue(CameraBook.view(air, CamGroup.VIDEO).any { it.key == CamKey.ZOOM })
-        assertEquals("4x", ZoomFlow.label(z4))
-        assertEquals("3x", CamLabels.label(CamKey.ZOOM, "3.0"))
+    private fun pickCrop(s: CameraState, z: String) = (ZoomFlow.pick(s, z) as ZoomPick.Crop).state
+    private fun pickNative(s: CameraState, z: String) = ZoomFlow.pick(s, z) as ZoomPick.Native
+
+    @Test fun zoom_is_never_greyed_and_crops_where_the_drone_cant() {
+        // the Air 2 has no zoom through DJI's SDK 4: every factor is a view crop, at once
+        val air2 = ZoomFlow.supported(air, false)
+        assertEquals(1.0, ZoomFlow.factor(air2)!!, 0.0)
+        assertTrue(CameraBook.setting(air2, CamKey.ZOOM).usable)
+        assertTrue(CameraBook.options(air2, CamKey.ZOOM).all { it.unavailable == null })
+        assertEquals("4x crop", CameraBook.options(air2, CamKey.ZOOM).last().label)
+        assertNull(CameraBook.check(air2, CamKey.ZOOM, "4"))
+        val c4 = pickCrop(air2, "4")
+        assertEquals(4.0, ZoomFlow.factor(c4)!!, 0.0)
+        assertEquals(1.0, ZoomFlow.recordedFactor(c4)!!, 0.0)
+        assertTrue(ZoomFlow.cropping(c4))
+        assertNotNull(c4.zoom.note)
+        assertEquals("4x", ZoomFlow.label(c4))
+        // back to 1x, and the factor in use sends nothing
+        assertTrue(ZoomFlow.pick(c4, "4") is ZoomPick.Nothing)
+        assertEquals(1.0, ZoomFlow.factor(pickCrop(c4, "1"))!!, 0.0)
+        // a camera whose support isn't known also crops rather than refusing
+        assertEquals(2.0, ZoomFlow.factor(pickCrop(air, "2"))!!, 0.0)
+        // a mode change keeps the app's own crop and needs no read-back
+        assertEquals(4.0, ZoomFlow.factor(CameraBook.withMode(c4, CameraMode.PHOTO))!!, 0.0)
     }
 
-    @Test fun zoom_writes_stay_off_until_the_camera_says_it_has_zoom() {
-        assertNotNull(CameraBook.check(air, CamKey.ZOOM, "2"))
-        assertNull(ZoomFlow.start(air, "2"))
-        val no = ZoomFlow.supported(air, false)
-        assertNotNull(CameraBook.setting(no, CamKey.ZOOM).unavailable)
-        assertEquals(1.0, ZoomFlow.factor(no)!!, 0.0)
+    @Test fun the_drone_zooms_itself_up_to_its_limit_and_the_app_crops_past_it() {
+        val k4 = nativeAt(mini.copy(mode = CameraMode.VIDEO))
+        assertEquals("2x", CameraBook.options(k4, CamKey.ZOOM)[1].label)
+        assertEquals("4x crop", CameraBook.options(k4, CamKey.ZOOM)[2].label)
+        // 2x in 4K: the drone's own zoom
+        val (p, t) = pickNative(k4, "2").let { it.state to it.ticket }
+        val z2 = ZoomFlow.readBack(ZoomFlow.answered(p, t, null), p.zoom.generation, "2", t)
+        assertEquals(2.0, ZoomFlow.factor(z2)!!, 0.0)
+        assertEquals(2.0, ZoomFlow.recordedFactor(z2)!!, 0.0)
+        // 4x in 4K: the drone stays at 2x and the view is cropped 2x more
+        val z4 = pickCrop(z2, "4")
+        assertEquals(4.0, ZoomFlow.factor(z4)!!, 0.0)
+        assertEquals(2.0, ZoomFlow.recordedFactor(z4)!!, 0.0)
+        // back to 2x: the crop just goes, nothing is sent
+        val back = pickCrop(z4, "2")
+        assertEquals(2.0, ZoomFlow.factor(back)!!, 0.0)
+        assertTrue(!ZoomFlow.cropping(back))
+        // 1080p allows the drone's own 4x
+        val fhd = nativeAt(CameraBook.apply(k4, CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"))
+        assertTrue(ZoomFlow.pick(fhd, "4") is ZoomPick.Native)
+        // the Air 2's limits for a format change still drive what the demo camera does
+        assertEquals("2", CameraBook.cameraClampsZoom(nativeAt(air), "4"))
     }
 
     @Test fun one_tap_one_request_and_only_a_read_back_confirms() {
-        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
-        // the current choice sends nothing
-        assertNull(ZoomFlow.start(fhd, "2"))
-        val (p, t) = ZoomFlow.start(fhd, "4")!!
-        // a second tap while waiting sends nothing, and the confirmed 2x is still shown
-        assertNull(ZoomFlow.start(p, "1"))
-        assertEquals("2x", ZoomFlow.label(p))
+        val fhd = nativeAt(CameraBook.apply(nativeAt(mini), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"), "2")
+        assertTrue(ZoomFlow.pick(fhd, "2") is ZoomPick.Nothing)
+        val n = pickNative(fhd, "4")
+        val p = n.state; val t = n.ticket
+        // a second tap while waiting sends nothing; the map view and AR pause
+        assertTrue(ZoomFlow.pick(p, "1") is ZoomPick.Nothing)
         assertNotNull(CameraBook.setting(p, CamKey.ZOOM).locked)
-        // no map view or AR while it's uncertain
         assertNull(ZoomFlow.factor(p))
-        // the camera's OK alone changes nothing
+        // the drone's OK alone changes nothing
         val ok = ZoomFlow.answered(p, t, null)
         assertEquals("4", ok.zoom.pending)
-        assertEquals("2", ok[CamKey.ZOOM])
-        // a plain read while waiting doesn't settle it
         assertEquals(ok, ZoomFlow.readBack(ok, ok.zoom.generation, "2"))
-        // the read-back does
         val done = ZoomFlow.readBack(ok, ok.zoom.generation, "4", t)
         assertNull(done.zoom.pending)
-        assertNull(done.zoom.refused)
         assertEquals(4.0, ZoomFlow.factor(done)!!, 0.0)
-        // a camera that chose another factor shows that factor, with a note
         val three = ZoomFlow.readBack(ok, ok.zoom.generation, "3", t)
         assertEquals("3x", ZoomFlow.label(three))
-        assertNotNull(three.zoom.refused)
+        assertNotNull(three.zoom.note)
     }
 
-    @Test fun a_refusal_keeps_the_verified_zoom_and_a_timeout_makes_it_unknown() {
-        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
-        val (p, t) = ZoomFlow.start(fhd, "4")!!
-        val no = ZoomFlow.answered(p, t, "Camera busy")
-        assertEquals("Camera busy", no.zoom.refused)
-        assertEquals("2x", ZoomFlow.label(no))
-        assertEquals(2.0, ZoomFlow.factor(no)!!, 0.0)
-        // a retry needs a new tap, and that tap is allowed
-        assertNotNull(ZoomFlow.start(no, "4"))
-        val lost = ZoomFlow.timedOut(p, t)
+    @Test fun a_refusal_falls_back_to_a_view_crop_and_a_timeout_makes_it_unknown() {
+        val fhd = nativeAt(CameraBook.apply(nativeAt(mini), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"))
+        val n = pickNative(fhd, "4")
+        // the drone refuses: the view is cropped to 4x instead, and later taps crop straight away
+        val no = ZoomFlow.answered(n.state, n.ticket, "not supported")
+        assertEquals(4.0, ZoomFlow.factor(no)!!, 0.0)
+        assertEquals(1.0, ZoomFlow.recordedFactor(no)!!, 0.0)
+        assertNotNull(no.zoom.note)
+        assertTrue(ZoomFlow.pick(no, "2") is ZoomPick.Crop)
+        // no answer: unknown (map view and AR paused) until the drone reports it
+        val lost = ZoomFlow.timedOut(n.state, n.ticket)
         assertEquals("—", ZoomFlow.label(lost))
         assertNull(ZoomFlow.factor(lost))
-        assertNotNull(lost.zoom.refused)
+        assertEquals(2.0, ZoomFlow.factor(ZoomFlow.readBack(lost, lost.zoom.generation, "2"))!!, 0.0)
         // a timeout after the answer came changes nothing
-        val done = ZoomFlow.readBack(p, p.zoom.generation, "4", t)
-        assertEquals(done, ZoomFlow.timedOut(done, t))
+        val done = ZoomFlow.readBack(n.state, n.state.zoom.generation, "4", n.ticket)
+        assertEquals(done, ZoomFlow.timedOut(done, n.ticket))
     }
 
     @Test fun a_late_answer_from_before_a_mode_change_cant_land() {
-        val fhd = zoomAt(CameraBook.apply(zoomAt(air), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_29_DOT_970_FPS"), "2")
-        val (p, t) = ZoomFlow.start(fhd, "4")!!
-        val photo = CameraBook.withMode(p, CameraMode.PHOTO)
+        val fhd = nativeAt(CameraBook.apply(nativeAt(mini), CamKey.RES_FPS, "RESOLUTION_1920x1080|FRAME_RATE_50_FPS"), "2")
+        val n = pickNative(fhd, "4")
+        val photo = CameraBook.withMode(n.state, CameraMode.PHOTO)
         assertNull(photo.zoom.pending)
         assertEquals("—", ZoomFlow.label(photo))
-        // the old request's read-back and a plain read tagged with the old generation are both ignored
-        assertEquals(photo, ZoomFlow.readBack(photo, p.zoom.generation, "4", t))
-        assertEquals(photo, ZoomFlow.readBack(photo, p.zoom.generation, "4"))
-        assertEquals(photo, ZoomFlow.answered(photo, t, "error"))
-        // the new mode's read fills it in
+        assertEquals(photo, ZoomFlow.readBack(photo, n.state.zoom.generation, "4", n.ticket))
+        assertEquals(photo, ZoomFlow.readBack(photo, n.state.zoom.generation, "4"))
+        assertEquals(photo, ZoomFlow.answered(photo, n.ticket, "error"))
         assertEquals("1x", ZoomFlow.label(ZoomFlow.readBack(photo, photo.zoom.generation, "1")))
+        // zoom stays on both tabs and its label reads as a factor
+        assertTrue(CameraBook.view(air, CamGroup.PHOTO).any { it.key == CamKey.ZOOM })
+        assertTrue(CameraBook.view(air, CamGroup.VIDEO).any { it.key == CamKey.ZOOM })
+        assertEquals("3x", CamLabels.label(CamKey.ZOOM, "3.0"))
     }
 
     @Test fun zoom_narrows_the_field_of_view() {

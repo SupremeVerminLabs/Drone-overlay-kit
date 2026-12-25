@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,86 +35,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.CamLabels
-import com.dronesurvey.core.CameraBook
 import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.ZoomFlow
 
 /*
- * Digital zoom on the flight screen (Astra pack 06, frames 01-07, 33 and 37): a chip over the picture that says where the zoom
- * stands and opens the quick 1x / 2x / 4x row. Each factor is one big target. A factor the current mode can't use stays in the
- * row, dimmed, and a tap on it explains why without sending anything.
+ * Digital zoom on the flight screen (Astra pack 06, frames 01-07, 33 and 37): 1x / 2x / 4x buttons that stay on screen over
+ * the picture, each one big target, with a line above them while the drone is checking a zoom or the app is cropping the
+ * view. No factor is ever greyed: where the drone can't zoom itself the app crops the view instead, and says so.
  */
 
-/** "Digital · 2x active", "Checking 4x · AR paused", the camera's refusal, or "Zoom — · checking". */
+/** The always-on zoom buttons. [onPick] gets a factor other than the one in use; taps while the drone checks send nothing. */
 @Composable
-fun ZoomChip(cam: CameraState, open: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
     val p = LocalPalette.current
     val z = cam.zoom
+    val shown = ZoomFlow.factor(cam)
     val pending = z.pending
-    val label = ZoomFlow.label(cam)
-    val (text, tint) = when {
-        pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, pending)} · AR paused during change" to p.caution
-        z.refused != null -> "${z.refused} · now $label" to p.danger
-        label == "—" -> "Zoom — · checking with the camera" to p.caution
-        ZoomFlow.factor(cam)?.let { it > 1.0 } == true -> "Digital · $label active" to p.accent
-        else -> "Zoom $label" to p.text
+    val line = when {
+        pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, pending)} with the drone · map view and AR paused"
+        z.refused != null -> z.refused!!
+        shown == null -> "Zoom — · checking with the drone"
+        ZoomFlow.cropping(cam) -> "View crop ${ZoomFlow.label(cam)} · the recording isn't zoomed"
+        else -> null
     }
-    Row(modifier.height(36.dp).widthIn(max = 340.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
-        .border(1.5.dp, if (open) p.accent else tint.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
-        .clickable(onClick = onClick).testTag("zoom-chip").semantics { contentDescription = "$text. Tap for zoom choices." }
-        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(if (pending != null) DsIcons.Time else DsIcons.Zoom, null, Modifier.size(18.dp), tint = tint)
-        Text(text, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/**
- * The quick zoom row: "Zoom [1x] [2x] [4x] X". [onPick] is called once for a new allowed factor; the factor already confirmed,
- * a dimmed one and any tap while a request is in flight send nothing.
- */
-@Composable
-fun ZoomRow(cam: CameraState, recording: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit, onClose: () -> Unit) {
-    val p = LocalPalette.current
-    val st = CameraBook.setting(cam, CamKey.ZOOM, recording)
-    val confirmed = cam[CamKey.ZOOM]?.takeIf { CamKey.ZOOM in cam.confirmed }?.toDoubleOrNull()
-    var why by remember { mutableStateOf<String?>(null) }
-    // a new state (a read-back, a refusal, a mode change) replaces an old explanation
-    LaunchedEffect(cam.zoom, confirmed) { why = null }
-    val note = why ?: cam.zoom.refused ?: st.unavailable ?: st.locked
-    Column(modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-        .padding(8.dp).testTag("zoom-row"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Zoom", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-            st.options.forEach { o ->
-                val isNow = confirmed != null && confirmed == o.id.toDoubleOrNull()
-                val isPending = cam.zoom.pending?.toDoubleOrNull() == o.id.toDoubleOrNull()
-                val blocked = st.unavailable ?: o.unavailable
-                val bg = when { isNow -> p.accent; else -> p.surface }
-                val fg = when { isNow -> p.onLight; blocked != null -> p.disabledText; isPending -> p.caution; else -> p.text }
-                Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(6.dp)).background(bg)
-                    .border(1.5.dp, if (isPending) p.caution else p.border, RoundedCornerShape(6.dp))
-                    .clickable {
-                        when {
-                            blocked != null -> why = "${o.label}: $blocked"
-                            isNow || cam.zoom.pending != null || st.locked != null -> why = st.locked
-                            else -> { why = null; onPick(o.id) }
-                        }
-                    }
-                    .testTag("zoom-${o.id}")
-                    .semantics { contentDescription = o.label + when { isNow -> ", in use"; isPending -> ", checking with the camera"; blocked != null -> ", not available: $blocked"; else -> "" } },
+    var showWhy by remember { mutableStateOf(false) }
+    LaunchedEffect(z.crop, z.note) { showWhy = false }
+    Column(modifier.testTag("zoom-bar"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val note = z.note
+        if (line != null) Text(if (showWhy && note != null) note else line,
+            color = if (pending != null || shown == null) p.caution else if (z.refused != null) p.danger else Color.White,
+            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
+                .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            ZoomFlow.FACTORS.forEach { f ->
+                val v = f.toDouble()
+                val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
+                val isPending = pending?.toDoubleOrNull()?.let { kotlin.math.abs(it - v) < 0.05 } == true
+                val crop = v > 1.0 && !ZoomFlow.nativeFor(cam, v)
+                val fg = when { isNow -> p.onLight; isPending -> p.caution; else -> p.text }
+                Row(Modifier.width(54.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else p.surface)
+                    .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp))
+                    .clickable { if (!isNow && pending == null) onPick(f) }
+                    .testTag("zoom-$f")
+                    .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    if (isNow) Icon(DsIcons.Check, null, Modifier.size(16.dp).padding(end = 2.dp), tint = fg)
-                    if (isPending) Icon(DsIcons.Time, null, Modifier.size(16.dp).padding(end = 2.dp), tint = fg)
-                    Text(o.label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
+                    Text("${f}x", color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClose).testTag("zoom-close")
-                .semantics { contentDescription = "Close zoom choices" }, contentAlignment = Alignment.Center) {
-                Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
-            }
         }
-        if (note != null) Text(note, color = if (note == cam.zoom.refused) p.danger else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            maxLines = 2, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("zoom-note"))
     }
 }
 
