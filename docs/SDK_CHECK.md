@@ -212,6 +212,7 @@ drone's own answers win (getX values, Camera.getCapabilities() ranges, and "not 
 - Push data: `setExposureSettingsCallback`, `setStorageStateCallBack`, `setHistogramCallback(short[])`, and the existing
   `SystemState` callback (flat mode, `isShootingIntervalPhoto`).
 - `stopShootPhoto` ends a Timed shot series.
+- Digital zoom: `isDigitalZoomSupported`, `get/setDigitalZoomFactor(float)`. Limits from DJI's spec sheets for both drones: 12 MP photo 2x, 4K 2x, 2.7K 3x, 1080p 4x; none in the Air 2's 48 MP mode. The map footprint and AR pins use the field of view divided by the zoom.
 
 Unconfirmed until a drone answers: the custom white balance unit (the app sends Kelvin, 2000 to 10000); the interval capture
 count 255 meaning "until stopped" (DJI's convention on older drones); whether the Mini 2 and Air 2 answer `getCapabilities()`

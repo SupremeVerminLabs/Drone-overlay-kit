@@ -112,6 +112,7 @@ object DjiDrone : DroneSource {
         camOf = c; camSession = s
         val dc = DjiCamera(c, model,
             update = { f -> _camera.update { if (s != session.get()) it else f(it).copy(model = model, linked = true) } },
+            state = { _camera.value },
             isLive = { s == session.get() },
             onHistogram = { h -> if (s == session.get()) _histogram.value = h })
         cam = dc
@@ -538,7 +539,7 @@ object DjiDrone : DroneSource {
         val dc = cam ?: run { done("No camera connected."); return }
         val now = _camera.value
         com.dronesurvey.core.CameraBook.check(now, key, value, _telemetry.value.recording)?.let { done(it); return }
-        dc.set(key, value, now, done)
+        if (key == CamKey.ZOOM) dc.setZoom(value, _telemetry.value.recording, done) else dc.set(key, value, now, done)
     }
 
     override fun refreshCamera() { cam?.readAll() }

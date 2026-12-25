@@ -71,6 +71,10 @@ import com.dronesurvey.app.drone.HandoffInfo
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.CameraFov
 import com.dronesurvey.core.CameraBook
+import com.dronesurvey.core.CameraState
+import com.dronesurvey.core.ZoomFlow
+import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.zoomed
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightAction
@@ -175,7 +179,12 @@ private fun FlyScreenBody(app: AppState) {
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
 
     val model = if (t.model == DroneModel.OTHER) DroneModel.MINI_2 else t.model
-    val fov = CameraFov.of(model, t.cameraMode)
+    // digital zoom crops the picture, so the camera view on the map and the AR pins use the zoomed field of view (applied once,
+    // to the unzoomed lens). While the zoom is uncertain (a request in flight, or just after a mode change) the footprint, the
+    // view wedge and the AR pins are hidden rather than drawn at a guessed size (pack 06 frames 05 and 37).
+    val zoomNow = ZoomFlow.factor(cam)
+    val fov = CameraFov.of(model, t.cameraMode).zoomed(zoomNow ?: 1.0)
+    var zoomOpen by remember { mutableStateOf(false) }
     // ground heights (USGS lidar, cached on the phone) at home and under the drone, so the footprint knows the height above the
     // ground below even over a valley or before take-off from a deck; looked up again every ~10 m of movement
     var homeGround by remember { mutableStateOf<Double?>(null) }
@@ -188,13 +197,13 @@ private fun FlyScreenBody(app: AppState) {
     val pose = t.cameraPose()
     val groundPose = t.heightM?.let { h -> t.cameraPose(com.dronesurvey.core.GroundHeight.groundOffsetM(h, settings.map.takeoffAboveGroundM, homeGround, groundBelow)) }
     // no footprint while the gimbal's tilt is unknown: guessing level would draw the biggest possible area
-    val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null }?.let { FootprintCalc.compute(it, fov) }
+    val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
     // the survey log works out each capture's ground point with these same ground values
     SideEffect { app.survey.ground = com.dronesurvey.core.SurveyGround(settings.map.takeoffAboveGroundM, homeGround, groundBelow) }
     // a wedge always shows which way the camera faces, even on the ground or looking at the horizon where no footprint exists
     // the direction cone reaches as far as the camera usefully sees from this height (25-150 m), not a fixed 150 m
     val coneLengthM = groundPose?.let { FootprintCalc.usefulRangeM(it.heightM).coerceIn(25.0, 150.0) } ?: 150.0
-    val viewCone = t.position?.takeIf { it.valid }?.let { pos ->
+    val viewCone = t.position?.takeIf { it.valid && zoomNow != null }?.let { pos ->
         (t.gimbalYawDeg ?: t.aircraftYawDeg)?.let { yaw -> com.dronesurvey.core.ViewCone.wedge(pos, yaw, fov.hDeg, coneLengthM) } } ?: emptyList()
 
     // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
@@ -295,7 +304,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, pins,
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, pose, fov, if (zoomNow != null) pins else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid)
                 if (mapMain) PreviewTap("pip-video", "Show the video full screen") { mapMain = false }
@@ -367,15 +376,17 @@ private fun FlyScreenBody(app: AppState) {
                             } }
                         }
                     }
-                    // the camera tile (pack 06): mode over a short format ("PHOTO / Single", "VIDEO / 4K 30"), 60 x 48 dp for a glove;
-                    // a tap opens the camera settings, as in DJI Fly. The recording time is in the status bar, not squeezed in here
-                    CameraTile(photo, t.shootingTimed, CameraBook.summary(cam, t.cameraMode), open = sheet == Sheet.CAMERA) {
+                    // the camera tile (pack 06): the zoom over a short format ("2x" over "4K 30"), 60 x 48 dp for a glove; the mode is
+                    // on the Photo/Video button above it and in the tile's description. A tap opens the camera settings, as in DJI Fly.
+                    // The recording time is in the status bar, not squeezed in here
+                    CameraTile(cam, photo, t.shootingTimed, CameraBook.summary(cam, t.cameraMode), open = sheet == Sheet.CAMERA) {
                         if (confirm == null) sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA
                     }
-                    Column(Modifier.width(60.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f)).padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Tilt", color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "—", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    // one line, so the taller camera button still clears the numbers along the bottom with a warning banner up
+                    Row(Modifier.width(60.dp).height(24.dp).clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.92f)),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tilt ", color = p.secondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(t.gimbalPitchDeg?.let { "%.0f°".format(it) } ?: "—", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -432,8 +443,19 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // ---- digital zoom: where it stands, and the quick 1x / 2x / 4x row (pack 06 frames 01-07) ----
+            val zoomShown = !mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
+                CameraBook.setting(cam, CamKey.ZOOM).unavailable == null
+            LaunchedEffect(zoomShown) { if (!zoomShown) zoomOpen = false }
+            if (zoomShown) {
+                val at = Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)
+                if (zoomOpen) ZoomRow(cam, t.recording, at.padding(end = RIGHT_RAIL_END + 130.dp).widthIn(max = 460.dp),
+                    onPick = { z -> source.setCameraSetting(CamKey.ZOOM, z, toast) }, onClose = { zoomOpen = false })
+                else ZoomChip(cam, zoomOpen, at) { zoomOpen = true }
+            }
+
             // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----
-            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+            if (!mapMain && t.connected && confirm == null && sheet == Sheet.NONE && !showAllWarnings && !zoomOpen) {
                 Text(CameraBook.readout(cam), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 4.dp).clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("camera-readout"))
@@ -817,21 +839,21 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
 @Composable private fun StripDivider() = Box(Modifier.width(1.dp).height(34.dp).background(LocalPalette.current.border.copy(alpha = 0.7f)))
 
 /**
- * The camera tile under the shutter (pack 06 frames 15, 27): mode over a short format, 60 x 48 dp. The full summary goes
- * to TalkBack; the tile shows its first part ("Single", "4K 30") so it never has to shrink or cut its text.
+ * The camera tile under the shutter (pack 06 frames 15, 27, with the zoom from pack 06's camera frames): the verified zoom
+ * factor over a short format, 60 x 48 dp. The full summary and the mode go to TalkBack; the tile shows the format's first
+ * part ("Single", "4K 30") so it never has to shrink or cut its text.
  */
 @Composable
-private fun CameraTile(photo: Boolean, timed: Boolean, summary: String, open: Boolean, onClick: () -> Unit) {
+private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
-    val short = summary.substringBefore(" · ").ifEmpty { "—" }
-    Column(Modifier.width(60.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f))
+    val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }
+    Box(Modifier.width(60.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.92f))
         .border(1.5.dp, if (open) p.accent else p.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick)
         .testTag("camera-settings").semantics(mergeDescendants = true) { contentDescription = "Camera settings, " + mode.lowercase() + (if (summary.isNotEmpty()) ", $summary" else "") }
         .padding(horizontal = 2.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(mode, color = if (timed) p.accent else p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        Text(short, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        contentAlignment = Alignment.Center) {
+        CameraTileText(cam, short)
     }
 }
 
