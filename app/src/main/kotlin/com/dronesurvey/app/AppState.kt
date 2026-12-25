@@ -66,9 +66,14 @@ class AppState(private val context: Context) {
     /** Feature fork (pack 03 O/P): mesh nodes from the pilot's Meshtastic radio; connects only on the pilot's press. */
     val mesh = com.dronesurvey.app.fork.MeshFeatures(context, telemetry)
     val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, fork.pilot)
+    /**
+     * Feature fork: planner missions (.dsmission). Opening one flies nothing; its waypoints become the guided scan's spots, flown
+     * by hand or one reviewed automated leg at a time.
+     */
+    val missions = com.dronesurvey.app.fork.MissionFeatures(context, scope, telemetry, scan)
     /** Feature fork: automated sticks (off at every start; a lockout is kept across restarts). */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
-        context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE)) { scan.session.value }
+        context.getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) })
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val returnHeight: kotlinx.coroutines.flow.Flow<Int?> = _source.flatMapLatest { it.sticks?.returnHeightM ?: kotlinx.coroutines.flow.flowOf(null) }

@@ -49,6 +49,8 @@ data class LegReview(
     val climbM: Double,
     /** Empty when the leg passes review. */
     val problems: List<String>,
+    /** For a planner mission's waypoint: what the plan asks for on arrival (shown, never done by the app). */
+    val note: String? = null,
 )
 
 /** What the screen shows about automated sticks. */
@@ -123,6 +125,8 @@ class AutoSticksController(
     private val telemetry: StateFlow<Telemetry>,
     private val prefs: SharedPreferences?,
     private val scanSession: () -> ScanSession?,
+    /** A line about spot n's arrival (a planner mission's actions), or null. */
+    private val spotNote: (Int) -> String? = { null },
 ) {
     private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
     private var real = false
@@ -443,7 +447,7 @@ class AutoSticksController(
         val h = t.heightM ?: return null
         val spec = running ?: LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, h, revision(s))
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
-            LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real))
+            LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
     }
 
     private fun shadowStep(spec: LegSpec, t: Telemetry, n: Long): LegStep {
