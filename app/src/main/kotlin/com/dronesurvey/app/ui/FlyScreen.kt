@@ -742,7 +742,7 @@ private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warn
             val bg = severityColor(p, w.severity)
             val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, p.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp).testTag("warning-row"),
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("warning-row").padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
                     Column(Modifier.weight(1f)) {
@@ -788,11 +788,15 @@ private fun TelemetryStrip(t: Telemetry, modifier: Modifier) {
     val captionStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold))
     val density = androidx.compose.ui.platform.LocalDensity.current
     val pad = 6.dp
+    // a cell needs room for its value (and arrow) or its full label, whichever is wider, so a short value like "2 ft"
+    // doesn't squeeze its own label down to "HT" when the strip has room for every full label
     val needs = cells.map { c ->
-        measurer.measure(c.value, valueStyle, maxLines = 1, softWrap = false).size.width.toFloat() +
-            with(density) { ((if (c.arrowDeg != null) 22.dp else 0.dp) + pad * 2).toPx() }
+        val value = measurer.measure(c.value, valueStyle, maxLines = 1, softWrap = false).size.width.toFloat() +
+            with(density) { (if (c.arrowDeg != null) 22.dp else 0.dp).toPx() }
+        val label = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+        maxOf(value, label) + with(density) { (pad * 2).toPx() }
     }
-    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(vertical = 4.dp),
+    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).testTag("telemetry-strip").padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         cells.forEachIndexed { i, c ->
             if (i > 0) StripDivider()

@@ -117,7 +117,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
             target("Point camera straight down", desc("Point camera straight down")),
             target("shutter", desc("Start recording")),
             target("Menu", button("Menu")),
-            target("telemetry strip (HEIGHT)", text("HEIGHT")),
+            // the whole numbers strip (its labels may shorten, so it is found by its tag, not by the word HEIGHT)
+            target("telemetry strip", compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true)),
         )
         for ((tag, where) in listOf("pip-map" to "U04 video main, map inset", "pip-video" to "U04 map main, video inset")) {
             if (tag == "pip-video") {
