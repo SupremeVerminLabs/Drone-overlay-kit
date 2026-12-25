@@ -15,7 +15,7 @@ class TakeoffShiftTest {
 
     /** A terrain-following mission planned at 800 m ground: spot 1 is 20 m north at 40 m above the ground (ground 802 m). */
     private val mission: Mission = FieldPlanner.build(
-        FieldDraft(FieldMode.WAYPOINTS, takeoff = planned, aglM = 40.0, waypoints = listOf(FieldPoint(at(0.0, 20.0)), FieldPoint(at(0.0, 60.0)))),
+        FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = planned, aglM = 40.0, waypoints = listOf(FieldPoint(at(0.0, 20.0)), FieldPoint(at(0.0, 60.0)))),
         { p -> 800.0 + Geo.toEastNorth(planned, p).second * 0.1 }, "test", 0,
     ).mission!!
 

@@ -97,8 +97,8 @@ class MissionTest {
     @Test fun distanceAndOwnTime() {
         val m = MissionFormat.parse(mission())
         assertEquals(Geo.distanceM(home, LatLon(38.9005, -120.84)), m.distanceM, 1e-6)
-        // 55.6 m at 2 m/s vs a 40 m climb at 1 m/s: the climb is longer; plus one leg's overhead
-        assertEquals(40.0 + MissionCheck.SECONDS_PER_LEG, m.appTimeS, 0.5)
+        // a 40 m climb at 1 m/s first, then the distance across at 2 m/s, plus one leg's overhead
+        assertEquals(40.0 + m.distanceM / 2.0 + MissionCheck.SECONDS_PER_LEG, m.appTimeS, 0.5)
     }
 
     // ---------------- refusals ----------------

@@ -82,6 +82,11 @@ data class FieldDraft(
     /** 0 = no photos, else a photo about every this many metres. */
     val photoEveryM: Double = 0.0,
     val video: Boolean = false,
+    /**
+     * Safe start: climb straight up over the takeoff to this height above it (metres) before moving toward the first spot,
+     * so a launch from a clearing among trees clears them first. Null = off.
+     */
+    val safeStartM: Double? = FieldPlanner.DEFAULT_SAFE_START_M,
 )
 
 /** The result of building a draft: the mission (null when it can't be built yet), why not, and the live numbers. */
@@ -129,6 +134,11 @@ object FieldPlanner {
     const val MAX_ORBIT_PHOTOS = 360
     const val MIN_RADIUS_M = 5.0
     const val MAX_RADIUS_M = 500.0
+    /** Default safe start height above the takeoff, metres (164 ft), as in the Windows planner. */
+    const val DEFAULT_SAFE_START_M = 50.0
+    const val MIN_SAFE_START_M = 5.0
+    /** A first spot this close to the takeoff is already straight up: no climb spot. */
+    const val STRAIGHT_UP_M = 2.0
     /** Rough flying per battery used for the estimate, minutes. */
     private const val BATTERY_MIN = 20.0
 
@@ -254,11 +264,13 @@ object FieldPlanner {
             tg == null -> notes += "Ground height at the takeoff isn't known, so heights are above the takeoff point, not above the ground under each spot. Fly higher if the ground rises."
             !terrain -> notes += "Ground heights are missing for ${grounds.count { it == null }} of ${split.size} spots; those are above the takeoff point."
         }
-        val route = split.mapIndexed { i, s ->
+        val planned = split.mapIndexed { i, s ->
             val g = grounds[i]
             val alt = if (tg != null && g != null) g - tg + s.aglM else s.aglM
             MissionWaypoint(i, s.position, round2(alt), s.aglM, g?.let(::round2), s.speedMps, s.headingDeg?.let { round2(Geo.norm360(it)) }, round2(s.gimbalPitchDeg), s.actions, 0)
         }
+        val route = safeStart(planned, takeoff, tg, d.safeStartM, split.indexOfFirst { it === raw[0] }.coerceAtLeast(0), notes)
+        if (route.size > MAX_SPOTS) return stats.copy(problem = "That needs ${route.size} spots; the app takes at most $MAX_SPOTS. Make it smaller, fly higher or lower the overlap.", spots = route.size)
         val high = route.count { it.altM > MissionCheck.MAX_ALT_M }
         if (high > 0) notes += "$high spot${if (high == 1) " is" else "s are"} over ${Units.ft(MissionCheck.MAX_ALT_M)} above the takeoff (the ground rises): the review will refuse ${if (high == 1) "it" else "them"}."
         val low = route.count { it.altM < MissionCheck.MIN_ALT_M }
@@ -268,13 +280,36 @@ object FieldPlanner {
         val base = Mission(
             version = MissionFormat.VERSION, name = name, createdBy = createdBy, createdAt = iso(nowMs),
             drone = d.drone, droneName = d.drone.name, takeoff = MissionTakeoff(takeoff, tg?.let(::round2)),
-            settings = MissionSettings(speed, terrain, if (tg != null) "Ground heights on the phone (USGS 3DEP in the US)" else null, "hover", MAX_LEG_M),
+            settings = MissionSettings(speed, terrain, if (tg != null) "Ground heights on the phone (USGS 3DEP in the US)" else null, "hover", MAX_LEG_M,
+                d.safeStartM?.let { round2(it.coerceIn(MIN_SAFE_START_M, MissionCheck.MAX_ALT_M)) }, safeStartSaid = true),
             route = route, items = listOf(item(d, stats)),
         )
         val photos = route.count { it.takesPhoto }
         val timeS = base.appTimeS
         val m = base.copy(estimate = MissionEstimate(round2(base.distanceM), round2(timeS), photos, max(1, ceil(timeS / 60.0 / BATTERY_MIN).toInt())))
         return stats.copy(mission = m, notes = notes, photos = photos, spots = route.size, distanceM = m.distanceM, terrainFollow = terrain)
+    }
+
+    /**
+     * Safe start: puts a climb spot straight above [takeoff] first, at [safeStartM] or the first spot's height if higher,
+     * and raises the [lead] plain spots before the first real spot (long-leg spots) to at least that height, so the drone
+     * climbs straight up, stays up on the way out, and comes down only at the first spot. Indexes are renumbered.
+     * Nothing changes when it's off or the first spot is already straight above the takeoff.
+     */
+    fun safeStart(route: List<MissionWaypoint>, takeoff: LatLon, takeoffGroundM: Double?, safeStartM: Double?, lead: Int, notes: MutableList<String>? = null): List<MissionWaypoint> {
+        val first = route.firstOrNull() ?: return route
+        if (safeStartM == null) {
+            notes?.add("Safe start is off: the drone heads for the first spot from wherever it is. Make sure it's above the trees first.")
+            return route
+        }
+        if (Geo.distanceM(takeoff, first.position) < STRAIGHT_UP_M) return route
+        val climbM = round2(min(MissionCheck.MAX_ALT_M, max(safeStartM.coerceAtLeast(MIN_SAFE_START_M), first.altM)))
+        val raised = route.mapIndexed { i, w ->
+            if (i < lead && w.altM < climbM) w.copy(altM = climbM, aglM = w.aglM?.let { round2(it + climbM - w.altM) }) else w
+        }
+        val climb = MissionWaypoint(0, takeoff, climbM, climbM, takeoffGroundM?.let(::round2), first.speedMps, null, first.gimbalPitchDeg, emptyList(), first.item)
+        notes?.add("Safe start: the drone climbs straight up to ${both(climbM)} over the takeoff before it moves toward the first spot.")
+        return (listOf(climb) + raised).mapIndexed { i, w -> w.copy(index = i) }
     }
 
     private fun startAngle(d: FieldDraft): Double =

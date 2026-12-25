@@ -9,6 +9,7 @@ import org.junit.Test
 import kotlin.math.abs
 
 /** Field missions (feature fork): routes built on the phone in the planner's four modes, saved and read back as `.dsmission`. */
+// Drafts here leave the safe start off (safeStartM = null) unless a test is about it; SafeStartTest covers it.
 class FieldMissionTest {
     private val home = LatLon(38.9071, -120.8388)
     private fun at(e: Double, n: Double) = Geo.fromEastNorth(home, e, n)
@@ -33,7 +34,7 @@ class FieldMissionTest {
     // ---------------- scan an area ----------------
 
     @Test fun scanCountsAndSpacing() {
-        val d = FieldDraft(FieldMode.SCAN, takeoff = home, points = square, aglM = 40.0, frontPct = 80.0, sidePct = 70.0, angleDeg = 0.0)
+        val d = FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = square, aglM = 40.0, frontPct = 80.0, sidePct = 70.0, angleDeg = 0.0)
         val r = FieldPlanner.build(d)
         val m = r.mission!!
         checkLimits(m)
@@ -63,8 +64,8 @@ class FieldMissionTest {
         assertEquals(85.0, half.first, 1e-9); assertEquals(77.5, half.second, 1e-9)
         // an overlap already above the dense value stays
         assertEquals(92.0, FieldPlanner.effectiveOverlap(92.0, 70.0, 100.0).first, 1e-9)
-        val open = FieldPlanner.build(FieldDraft(FieldMode.SCAN, takeoff = home, points = square, treeDensityPct = 0.0))
-        val dense = FieldPlanner.build(FieldDraft(FieldMode.SCAN, takeoff = home, points = square, treeDensityPct = 100.0))
+        val open = FieldPlanner.build(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = square, treeDensityPct = 0.0))
+        val dense = FieldPlanner.build(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = square, treeDensityPct = 100.0))
         assertTrue(dense.photoSpacingM!! < open.photoSpacingM!!)
         assertTrue(dense.lineSpacingM!! < open.lineSpacingM!!)
         assertTrue(dense.photos > open.photos)
@@ -74,7 +75,7 @@ class FieldMissionTest {
     @Test fun scanIsConcaveSafe() {
         // a U shape: lines across the notch are split, so no photo lands in the gap between the arms
         val u = listOf(at(0.0, 0.0), at(90.0, 0.0), at(90.0, 90.0), at(60.0, 90.0), at(60.0, 30.0), at(30.0, 30.0), at(30.0, 90.0), at(0.0, 90.0))
-        val m = built(FieldDraft(FieldMode.SCAN, takeoff = home, points = u, aglM = 30.0))
+        val m = built(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = u, aglM = 30.0))
         checkLimits(m)
         val photos = m.route.filter { it.takesPhoto }
         assertTrue(photos.isNotEmpty())
@@ -85,8 +86,8 @@ class FieldMissionTest {
     @Test fun scanLineDirectionAndFitToLongestSide() {
         val long = listOf(at(0.0, 0.0), at(200.0, 0.0), at(200.0, 40.0), at(0.0, 40.0))
         assertEquals(90.0, FieldPlanner.longestSideDeg(long), 0.5)
-        val ew = built(FieldDraft(FieldMode.SCAN, takeoff = home, points = long, angleDeg = 90.0))
-        val ns = built(FieldDraft(FieldMode.SCAN, takeoff = home, points = long, angleDeg = 0.0))
+        val ew = built(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = long, angleDeg = 90.0))
+        val ns = built(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = long, angleDeg = 0.0))
         assertTrue(ew.route.filter { it.takesPhoto }.all { abs(it.headingDeg!! - 90.0) < 0.1 || abs(it.headingDeg!! - 270.0) < 0.1 })
         // fewer turns along the long side: the east-west plan has fewer line ends
         fun turns(m: Mission) = m.route.zipWithNext().count { (a, b) -> a.headingDeg != b.headingDeg }
@@ -95,13 +96,13 @@ class FieldMissionTest {
 
     @Test fun scanStartsAtTheCornerNearestTheTakeoff() {
         val farTakeoff = at(80.0, 85.0)
-        val m = built(FieldDraft(FieldMode.SCAN, takeoff = farTakeoff, points = square))
+        val m = built(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = farTakeoff, points = square))
         assertTrue(Geo.distanceM(farTakeoff, m.route.first().position) < 20)
     }
 
     @Test fun tooManySpotsIsRefused() {
         val big = listOf(at(0.0, 0.0), at(1500.0, 0.0), at(1500.0, 1500.0), at(0.0, 1500.0))
-        val r = FieldPlanner.build(FieldDraft(FieldMode.SCAN, takeoff = home, points = big, aglM = 10.0, frontPct = 90.0, sidePct = 90.0))
+        val r = FieldPlanner.build(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = big, aglM = 10.0, frontPct = 90.0, sidePct = 90.0))
         assertNull(r.mission)
         assertTrue(r.problem!!, r.problem!!.contains("2000"))
     }
@@ -110,7 +111,7 @@ class FieldMissionTest {
 
     @Test fun orbitPointsFaceThePin() {
         val pin = at(0.0, 60.0)
-        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, takeoff = home, center = pin, radiusM = 25.0, orbitPhotos = 12, aglM = 30.0, targetHeightM = 5.0))
+        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home, center = pin, radiusM = 25.0, orbitPhotos = 12, aglM = 30.0, targetHeightM = 5.0))
         val m = r.mission!!
         checkLimits(m)
         val photos = m.route.filter { it.takesPhoto }
@@ -127,7 +128,7 @@ class FieldMissionTest {
         // clockwise: bearings from the pin go up
         val b1 = Geo.bearingDeg(pin, photos[1].position)
         assertEquals(210.0, b1, 0.5)
-        val ccw = built(FieldDraft(FieldMode.ORBIT, takeoff = home, center = pin, radiusM = 25.0, orbitPhotos = 12, clockwise = false))
+        val ccw = built(FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home, center = pin, radiusM = 25.0, orbitPhotos = 12, clockwise = false))
         assertEquals(150.0, Geo.bearingDeg(pin, ccw.route.filter { it.takesPhoto }[1].position), 0.5)
         assertEquals("orbit", m.items.single().type)
     }
@@ -136,7 +137,7 @@ class FieldMissionTest {
         val pin = at(0.0, 60.0)
         // ground rises 1 m per metre east; takeoff ground 100 m
         val ground = { p: LatLon -> 100.0 + Geo.toEastNorth(home, p).first }
-        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, takeoff = home, center = pin, radiusM = 20.0, orbitPhotos = 8, aglM = 30.0), ground)
+        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home, center = pin, radiusM = 20.0, orbitPhotos = 8, aglM = 30.0), ground)
         val m = r.mission!!
         assertTrue(r.terrainFollow)
         assertTrue(m.settings.terrainFollow)
@@ -150,7 +151,7 @@ class FieldMissionTest {
     }
 
     @Test fun unknownGroundMeansHeightAboveTakeoffAndSaysSo() {
-        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, takeoff = home, center = at(0.0, 60.0), radiusM = 20.0, orbitPhotos = 8, aglM = 30.0))
+        val r = FieldPlanner.build(FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home, center = at(0.0, 60.0), radiusM = 20.0, orbitPhotos = 8, aglM = 30.0))
         assertFalse(r.terrainFollow)
         assertTrue(r.mission!!.route.all { it.altM == 30.0 && it.groundM == null })
         assertTrue(r.notes.toString(), r.notes.any { it.contains("above the takeoff point") })
@@ -161,7 +162,7 @@ class FieldMissionTest {
 
     @Test fun closedPatrolLapsReturnToStart() {
         val outline = listOf(at(0.0, 10.0), at(40.0, 10.0), at(40.0, 50.0), at(0.0, 50.0))
-        val m = built(FieldDraft(FieldMode.PATROL, takeoff = home, points = outline, closed = true, laps = 3))
+        val m = built(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = outline, closed = true, laps = 3))
         checkLimits(m)
         // 4 corners + back to the first, 3 laps, shared joins: 1 + 4 * 3
         assertEquals(13, m.route.size)
@@ -175,7 +176,7 @@ class FieldMissionTest {
 
     @Test fun openPatrolGoesOutAndBack() {
         val path = listOf(at(0.0, 10.0), at(30.0, 10.0), at(60.0, 10.0))
-        val m = built(FieldDraft(FieldMode.PATROL, takeoff = home, points = path, closed = false, laps = 2))
+        val m = built(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = path, closed = false, laps = 2))
         val pos = m.route.map { it.position }
         assertEquals(listOf(path[0], path[1], path[2], path[1], path[0], path[1], path[2], path[1], path[0]), pos)
         assertTrue(m.shapes().single() is MissionShape.Line)
@@ -183,7 +184,7 @@ class FieldMissionTest {
 
     @Test fun patrolPhotosEveryNMetresAndVideo() {
         val path = listOf(at(0.0, 10.0), at(50.0, 10.0))
-        val m = built(FieldDraft(FieldMode.PATROL, takeoff = home, points = path, closed = false, laps = 1, photoEveryM = 10.0, video = true))
+        val m = built(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = path, closed = false, laps = 1, photoEveryM = 10.0, video = true))
         val photos = m.route.filter { it.takesPhoto }
         // 100 m flown (out and back): a photo at 0, 10, ..., 100
         assertEquals(11, photos.size)
@@ -194,9 +195,9 @@ class FieldMissionTest {
     }
 
     @Test fun patrolNeedsEnoughPoints() {
-        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, takeoff = home, points = listOf(at(0.0, 10.0), at(10.0, 10.0)), closed = true)).problem)
-        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, takeoff = home, points = listOf(at(0.0, 10.0)), closed = false)).problem)
-        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, takeoff = home, points = listOf(at(0.0, 10.0), at(10.0, 10.0)), closed = false, laps = 21)).problem)
+        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = listOf(at(0.0, 10.0), at(10.0, 10.0)), closed = true)).problem)
+        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = listOf(at(0.0, 10.0)), closed = false)).problem)
+        assertNotNull(FieldPlanner.build(FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = listOf(at(0.0, 10.0), at(10.0, 10.0)), closed = false, laps = 21)).problem)
     }
 
     // ---------------- waypoints ----------------
@@ -206,7 +207,7 @@ class FieldMissionTest {
             FieldPoint(at(0.0, 20.0), aglM = 25.0, headingDeg = 90.0, gimbalPitchDeg = -30.0, photo = true, hoverS = 4.0),
             FieldPoint(at(20.0, 20.0), photo = false),
         )
-        val m = built(FieldDraft(FieldMode.WAYPOINTS, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 5.0))
+        val m = built(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 5.0))
         assertEquals(2, m.route.size)
         val a = m.route[0]
         assertEquals(25.0, a.altM, 0.0); assertEquals(90.0, a.headingDeg!!, 0.0); assertEquals(-30.0, a.gimbalPitchDeg, 0.0)
@@ -220,7 +221,7 @@ class FieldMissionTest {
 
     @Test fun longLegsAreSplitBelowTheLimit() {
         val pts = listOf(FieldPoint(at(0.0, 250.0)), FieldPoint(at(250.0, 250.0)))
-        val r = FieldPlanner.build(FieldDraft(FieldMode.WAYPOINTS, takeoff = home, waypoints = pts))
+        val r = FieldPlanner.build(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts))
         val m = r.mission!!
         checkLimits(m)
         // takeoff → first: 250 m in 3 legs; first → second: 250 m in 3 legs
@@ -243,11 +244,11 @@ class FieldMissionTest {
     }
 
     @Test fun invalidDraftsSayWhy() {
-        assertEquals("Set the takeoff point first.", FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, waypoints = listOf(FieldPoint(home)))))
-        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, takeoff = home))!!.contains("Tap at least one"))
-        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.ORBIT, takeoff = home))!!.contains("pin"))
-        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.SCAN, takeoff = home, points = square.take(2)))!!.contains("3 corners"))
-        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, takeoff = home, waypoints = listOf(FieldPoint(home)), aglM = 200.0))!!.contains("394 ft"))
+        assertEquals("Set the takeoff point first.", FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, waypoints = listOf(FieldPoint(home)))))
+        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home))!!.contains("Tap at least one"))
+        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home))!!.contains("pin"))
+        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.SCAN, safeStartM = null, takeoff = home, points = square.take(2)))!!.contains("3 corners"))
+        assertTrue(FieldPlanner.problem(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = listOf(FieldPoint(home)), aglM = 200.0))!!.contains("394 ft"))
     }
 
     // ---------------- saving ----------------
@@ -255,10 +256,10 @@ class FieldMissionTest {
     @Test fun eachModeRoundTripsThroughTheMissionFile() {
         val ground = { p: LatLon -> 800.0 + Geo.toEastNorth(home, p).second * 0.1 }
         val drafts = listOf(
-            FieldDraft(FieldMode.SCAN, name = "North field", takeoff = home, points = square, treeDensityPct = 40.0),
-            FieldDraft(FieldMode.ORBIT, takeoff = home, center = at(0.0, 60.0), radiusM = 20.0, orbitPhotos = 10),
-            FieldDraft(FieldMode.PATROL, takeoff = home, points = square, closed = true, laps = 2, photoEveryM = 15.0, video = true),
-            FieldDraft(FieldMode.WAYPOINTS, takeoff = home, waypoints = listOf(FieldPoint(at(0.0, 20.0), hoverS = 2.5), FieldPoint(at(10.0, 30.0), headingDeg = 45.0, photo = false))),
+            FieldDraft(FieldMode.SCAN, safeStartM = null, name = "North field", takeoff = home, points = square, treeDensityPct = 40.0),
+            FieldDraft(FieldMode.ORBIT, safeStartM = null, takeoff = home, center = at(0.0, 60.0), radiusM = 20.0, orbitPhotos = 10),
+            FieldDraft(FieldMode.PATROL, safeStartM = null, takeoff = home, points = square, closed = true, laps = 2, photoEveryM = 15.0, video = true),
+            FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = listOf(FieldPoint(at(0.0, 20.0), hoverS = 2.5), FieldPoint(at(10.0, 30.0), headingDeg = 45.0, photo = false))),
         )
         for (d in drafts) {
             val m = built(d, ground)

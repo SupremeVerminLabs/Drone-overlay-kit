@@ -104,14 +104,16 @@ class FieldMissionDemoTest {
         compose.onNodeWithTag("field-tap-done", useUnmergedTree = true).performClick(); idle(1500)
         compose.onNodeWithTag("field-panel").assertExists()
         compose.waitUntil(5_000) { hasTag("field-summary") }
-        assertTrue("the route summary should count 3 spots and 3 photos", has("3 spots · 3 photos"))
+        // three tapped points plus the safe start climb straight above the takeoff (on by default)
+        assertTrue("the route summary should count 4 spots and 3 photos", has("4 spots · 3 photos"))
+        assertTrue("the safe start note should show", has("Safe start: the drone climbs straight up"))
         shot("f3_builder_route")
 
         compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") }
         idle(800)
         shot("f4_field_review")
-        val missing = listOf("3 · 3 photos", "DroneSurvey app").filterNot { has(it) }
+        val missing = listOf("4 · 3 photos", "DroneSurvey app").filterNot { has(it) }
         assertTrue("The review is missing: $missing", missing.isEmpty())
         // planned at the demo drone's home: no takeoff decision
         assertTrue("unexpected takeoff decision", !hasTag("takeoff-decision"))

@@ -272,6 +272,20 @@ number in ft and m. Making a mission flies nothing.
    <version>"), which also opens the Windows planner. **Review now (not saved)** skips the file. Either way the mission opens
    in the same review as a planner file, with every warning and every lock exactly as above.
 
+### Safe start and leg order (built, never tried on a real drone)
+
+- **Every automated leg** now changes height on its own: if the next spot is higher, the drone climbs straight up first
+  and only then turns and flies across; if it's lower, it flies across holding its height and comes straight down over
+  the spot. Height changes of 1.5 m or less are flown together with the move. A climb or descent that gains less than
+  0.5 m in 6 s stops the leg ("Not climbing"), like the existing "Not getting closer" check. The time estimate counts the
+  climb and the move separately.
+- **Field missions** start with a climb straight above the takeoff ("Climb straight up first", on by default at 164 ft /
+  50 m, or the first spot's height if higher). Plain long-leg spots on the way out stay at that height. Turning it off
+  adds a note to make sure the drone is above the trees first. Planner missions bring their own climb spot (planner 0.3.1,
+  `settings.safeStartM`).
+- With the takeoff check's "Fly to the first spot by hand", spot 1 is now the climb spot: fly straight up over the takeoff
+  to that height. Every automated-sticks lock is unchanged; on a real drone legs still run in shadow only.
+
 ### Takeoff check (built, never tried on a real drone)
 
 Heights in a mission are measured from its planned takeoff. Whenever the drone's home point (or, on the ground before it has
