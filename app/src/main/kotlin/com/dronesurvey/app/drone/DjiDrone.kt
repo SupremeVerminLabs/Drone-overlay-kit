@@ -3,6 +3,8 @@ package com.dronesurvey.app.drone
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.app.PendingIntent
+import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import android.os.Handler
@@ -61,6 +63,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object DjiDrone : DroneSource {
     private const val TAG = "DroneSurvey/DJI"
+    /** Android answers a USB permission request with this broadcast; nothing needs it, the link check sees the answer. */
+    private const val USB_PERMISSION = "com.supremeverminlabs.dronesurvey.USB_PERMISSION"
     private val main = Handler(Looper.getMainLooper())
 
     private val _telemetry = MutableStateFlow(Telemetry())
@@ -206,16 +210,48 @@ object DjiDrone : DroneSource {
     private val _remoteBusy = MutableStateFlow(false)
     override val remoteBusy: StateFlow<Boolean> = _remoteBusy
     private fun linked(): Boolean = runCatching { DJISDKManager.getInstance().product != null }.getOrDefault(false)
-    private fun remotePlugged(): Boolean = runCatching {
-        (appContext?.getSystemService(Context.USB_SERVICE) as? UsbManager)?.accessoryList?.isNotEmpty() == true
-    }.getOrDefault(false)
+    private fun usb(): UsbManager? = appContext?.getSystemService(Context.USB_SERVICE) as? UsbManager
+    /** The plugged-in DJI remote, if any (Android lists it as a USB accessory). */
+    private fun djiRemote(): UsbAccessory? = runCatching { usb()?.accessoryList?.firstOrNull { it.manufacturer.equals("DJI", ignoreCase = true) } }.getOrNull()
+    private fun mayUse(a: UsbAccessory): Boolean = runCatching { usb()?.hasPermission(a) == true }.getOrDefault(false)
+
+    // Android lets an app use the remote only after it was picked in the "Open with" prompt at plug-in, or after the app
+    // asks and the pilot taps Allow. So when the remote was given to DJI Fly at plug-in, ask Android once ourselves: one tap
+    // instead of replugging the cable. Asked once each time the app comes on screen (and again from the banner's button).
+    private val _remoteNeedsPermission = MutableStateFlow(false)
+    override val remoteNeedsPermission: StateFlow<Boolean> = _remoteNeedsPermission
+    @Volatile private var permissionAskedAt = 0L
+    private var hadPermission = false
+    private fun askAndroidForRemote(a: UsbAccessory) {
+        val ctx = appContext ?: return
+        permissionAskedAt = SystemClock.elapsedRealtime()
+        runCatching {
+            // explicit (package set) and mutable, as Android requires for a USB permission answer
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            val pi = PendingIntent.getBroadcast(ctx, 0, Intent(USB_PERMISSION).setPackage(ctx.packageName), flags)
+            usb()?.requestPermission(a, pi)
+            Log.i(TAG, "asked Android to let this app use the remote")
+        }.onFailure { Log.w(TAG, "USB permission request", it) }
+    }
+    override fun requestRemote() = main.post { djiRemote()?.let { if (mayUse(it)) askForRemote() else askAndroidForRemote(it) } }.let { }
+
     private val linkWatch = object : Runnable {
         override fun run() {
             if (!onScreen) return
             val linked = linked()
             val handedOff = switch.state == LinkState.HANDED_OFF
+            val remote = djiRemote()
+            val allowed = remote != null && mayUse(remote)
+            if (registered && remote != null && !linked && !handedOff) {
+                // first time this session, ask Android for the remote; once it says yes, connect straight away
+                if (!allowed && permissionAskedAt == 0L) askAndroidForRemote(remote)
+                if (allowed && !hadPermission) { Log.i(TAG, "Android allowed the remote: connecting"); askForRemote() }
+            }
+            hadPermission = allowed
             if (registered && watch.shouldAsk(true, linked, handedOff)) { Log.i(TAG, "no link yet: asking for the remote again"); askForRemote() }
-            _remoteBusy.value = registered && watch.busy(true, linked, handedOff, remotePlugged())
+            _remoteNeedsPermission.value = registered && remote != null && !allowed && !linked && !handedOff
+            // "DJI Fly still has it" only once this app may use the remote: before that, the problem is Android's permission
+            _remoteBusy.value = registered && watch.busy(true, linked, handedOff, allowed)
             main.postDelayed(this, 1000)
         }
     }
@@ -225,11 +261,14 @@ object DjiDrone : DroneSource {
         onScreen = on
         main.removeCallbacks(linkWatch)
         watch.reset()
+        // ask Android again on the next visit, but not straight after an answer (its prompt can briefly cover the app)
+        if (on && SystemClock.elapsedRealtime() - permissionAskedAt > 30_000) permissionAskedAt = 0L
+        hadPermission = false
         if (on) {
             // back() already asks after a switch; this covers coming back with no switch (DJI Fly opened the remote first)
             if (registered && switch.state == LinkState.HELD && !linked()) askForRemote()
             main.postDelayed(linkWatch, 1000)
-        } else _remoteBusy.value = false
+        } else { _remoteBusy.value = false; _remoteNeedsPermission.value = false }
     }.let { }
 
     /** The same nudge DJI's sample apps give the SDK when the remote is plugged in. */
