@@ -77,12 +77,12 @@ class AppState(private val context: Context) {
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
         // the drone's file name for each capture, matched to its survey record
-        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave) } }
+        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor()) } }
         // survey samples for video clips: watches the camera's recording state a few times a second (never commands it)
         scope.launch {
             while (isActive) {
                 survey.clips.tick(telemetry.value, telemetryAgeMs(), settings.settings.value.surveySave,
-                    com.dronesurvey.core.ClipRecorder.Meta(_source.value is DemoDrone, BuildConfig.VERSION_NAME, cameraSetting(), survey.ground))
+                    com.dronesurvey.core.ClipRecorder.Meta(_source.value is DemoDrone, BuildConfig.VERSION_NAME, cameraSetting(), survey.ground, zoomFactor()))
                 delay(250)
             }
         }
@@ -114,7 +114,7 @@ class AppState(private val context: Context) {
 
     /** Logs a photo, or a video start or stop, that just went through, with the telemetry of this moment. Null when survey saving is off. */
     fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord? =
-        if (!settings.settings.value.surveySave) null else survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting())
+        if (!settings.settings.value.surveySave) null else survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting(), zoomFactor())
 
     /**
      * How old the drone's telemetry is, for the survey log and strip: the demo drone publishes continuously; the real one
@@ -129,6 +129,9 @@ class AppState(private val context: Context) {
             else -> null
         }
     }
+
+    /** The digital zoom the camera confirmed (1.0 = none), or null while it is uncertain: saved with each survey record and sample. */
+    private fun zoomFactor(): Double? = com.dronesurvey.core.ZoomFlow.factor(_source.value.camera.value)
 
     /** The photo or video mode the drone's camera is set to (PHOTO_SINGLE, VIDEO_NORMAL...), when known. */
     private fun cameraSetting(): String? {

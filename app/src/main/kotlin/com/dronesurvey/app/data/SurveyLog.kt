@@ -140,15 +140,16 @@ class SurveyLog(private val context: Context) {
     private fun publish() { _records.value = all.asReversed().toList() }
 
     /** Saves a record for a capture that just happened, and returns it (for the line shown on screen). */
-    fun capture(kind: CaptureKind, t: Telemetry, demo: Boolean, cameraSetting: String?): SurveyRecord {
-        val r = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME)
+    fun capture(kind: CaptureKind, t: Telemetry, demo: Boolean, cameraSetting: String?, zoomFactor: Double?): SurveyRecord {
+        val r = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
+            zoomFactor = zoomFactor)
         synchronized(lock) { all += r; publish() }
         persist()
         return r
     }
 
     /** A file the drone reported: its name goes on the capture it belongs to (see [SurveyRecords.matchFile]). */
-    fun onMediaFile(f: DroneMediaFile, t: Telemetry, demo: Boolean, cameraSetting: String?, saving: Boolean = true) {
+    fun onMediaFile(f: DroneMediaFile, t: Telemetry, demo: Boolean, cameraSetting: String?, saving: Boolean = true, zoomFactor: Double? = 1.0) {
         if (f.name.isBlank()) return
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -162,7 +163,7 @@ class SurveyLog(private val context: Context) {
                     if (!saving) return
                     all += SurveyRecords.withFile(
                         SurveyRecords.build(UUID.randomUUID().toString(), now, CaptureKind.PHOTO, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
-                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL)), f.name, f.index)
+                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL), zoomFactor = zoomFactor), f.name, f.index)
                 }
                 SurveyRecords.FileMatch.Ignore -> return
             }

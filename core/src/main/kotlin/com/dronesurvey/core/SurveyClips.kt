@@ -30,6 +30,8 @@ data class ClipSample(
     val aircraftRollDeg: Double?,
     val gpsLevel: Int?,
     val satellites: Int?,
+    /** The digital zoom the camera confirmed at this moment (1.0 = none); null while it was uncertain. */
+    val zoomFactor: Double? = null,
 )
 
 /** A stretch of a clip with no samples. [endMs] is null while it is still open (or the app stopped before it closed). */
@@ -111,7 +113,7 @@ object SurveyClips {
     fun fresh(t: Telemetry, ageMs: Long?): Boolean = t.connected && t.stateFresh && ageMs != null && ageMs in 0..FRESH_MS
 
     /** A sample of this moment's telemetry. Values that aren't known (or aren't finite) stay null. */
-    fun sample(offsetMs: Long, epochMs: Long, t: Telemetry, ageMs: Long?, ground: SurveyGround): ClipSample {
+    fun sample(offsetMs: Long, epochMs: Long, t: Telemetry, ageMs: Long?, ground: SurveyGround, zoomFactor: Double? = 1.0): ClipSample {
         val pos = t.position?.takeIf { it.valid }
         val h = t.heightM?.takeIf { it.isFinite() }
         val gHome = ground.groundAtHomeM?.takeIf { it.isFinite() }
@@ -128,6 +130,7 @@ object SurveyClips {
             gimbalRollDeg = t.gimbalRollDeg?.takeIf { it.isFinite() },
             aircraftYawDeg = acYaw?.let { Geo.norm360(it) }, aircraftPitchDeg = t.aircraftPitchDeg?.takeIf { it.isFinite() },
             aircraftRollDeg = t.aircraftRollDeg?.takeIf { it.isFinite() }, gpsLevel = t.gpsLevel, satellites = t.satellites,
+            zoomFactor = zoomFactor?.takeIf { it.isFinite() && it >= 1.0 },
         )
     }
 
@@ -183,7 +186,7 @@ object SurveyClips {
         o.dec("camera_heading_deg", s.cameraHeadingDeg, 2); o.str("heading_source", s.headingSource)
         o.dec("gimbal_pitch_deg", s.gimbalPitchDeg, 2); o.str("gimbal_pitch_source", s.gimbalPitchSource); o.dec("gimbal_roll_deg", s.gimbalRollDeg, 2)
         o.dec("aircraft_yaw_deg", s.aircraftYawDeg, 2); o.dec("aircraft_pitch_deg", s.aircraftPitchDeg, 2); o.dec("aircraft_roll_deg", s.aircraftRollDeg, 2)
-        o.num("gps_level", s.gpsLevel); o.num("satellites", s.satellites)
+        o.num("gps_level", s.gpsLevel); o.num("satellites", s.satellites); o.dec("zoom_factor", s.zoomFactor, 2)
     }
 
     /**
@@ -224,6 +227,7 @@ object SurveyClips {
                         cameraHeadingDeg = d("camera_heading_deg"), headingSource = s("heading_source"), gimbalPitchDeg = d("gimbal_pitch_deg"),
                         gimbalPitchSource = s("gimbal_pitch_source"), gimbalRollDeg = d("gimbal_roll_deg"), aircraftYawDeg = d("aircraft_yaw_deg"),
                         aircraftPitchDeg = d("aircraft_pitch_deg"), aircraftRollDeg = d("aircraft_roll_deg"), gpsLevel = i("gps_level"), satellites = i("satellites"),
+                        zoomFactor = d("zoom_factor"),
                     )
                 }
                 "gap_open" -> { val idx = i("index") ?: continue; gaps[idx] = ClipGap(l("start_ms") ?: continue, null, s("reason") ?: "unknown") }
@@ -288,7 +292,8 @@ class ClipRecorder(private val newId: () -> String) {
     var storagePaused = false
         private set
 
-    data class Meta(val demo: Boolean, val appVersion: String?, val cameraSetting: String?, val ground: SurveyGround)
+    /** [zoomFactor]: the zoom the camera confirmed now ([ZoomFlow.factor]), null while uncertain. */
+    data class Meta(val demo: Boolean, val appVersion: String?, val cameraSetting: String?, val ground: SurveyGround, val zoomFactor: Double? = 1.0)
 
     fun observe(nowMs: Long, t: Telemetry, ageMs: Long?, saving: Boolean, meta: Meta): List<ClipEvent> {
         val out = ArrayList<ClipEvent>(2)
@@ -376,7 +381,7 @@ class ClipRecorder(private val newId: () -> String) {
 
     private fun sampleNow(off: Long, nowMs: Long, t: Telemetry, ageMs: Long?, meta: Meta, out: MutableList<ClipEvent>) {
         val c = clip ?: return
-        val s = SurveyClips.sample(off, nowMs, t, ageMs, meta.ground)
+        val s = SurveyClips.sample(off, nowMs, t, ageMs, meta.ground, meta.zoomFactor)
         clip = c.copy(samples = c.samples + s)
         // the next whole second after this one; a late tick never bunches samples up
         nextSampleMs = (off / SurveyClips.SAMPLE_MS + 1) * SurveyClips.SAMPLE_MS

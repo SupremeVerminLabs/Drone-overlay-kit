@@ -217,6 +217,8 @@ private fun settingLabel(setting: String?, photo: Boolean): String? =
     setting?.let { runCatching { CamLabels.label(if (photo) CamKey.PHOTO_MODE else CamKey.VIDEO_MODE, it) }.getOrNull() }
 
 private fun deg(d: Double?): String = d?.let { String.format(Locale.US, "%.0f°", it) } ?: "—"
+/** "1x", "2x"; "Not confirmed" when the camera hadn't read the zoom back (no field of view or footprint was saved then). */
+private fun zoom(z: Double?): String = z?.let { if (it % 1.0 == 0.0) String.format(Locale.US, "%.0fx", it) else String.format(Locale.US, "%.1fx", it) } ?: "Not confirmed"
 private fun heading(d: Double?): String = d?.let { String.format(Locale.US, "%03.0f°", it) } ?: "—"
 private fun heights(agl: Double?, takeoff: Double?): String =
     listOfNotNull(agl?.let { "AGL ≈" + Units.ft(it) }, takeoff?.let { "Takeoff +" + Units.ft(it) }).joinToString(" / ").ifEmpty { "Unavailable" }
@@ -341,6 +343,7 @@ private fun RecordDetail(r: SurveyRecord, name: String, onBack: () -> Unit, onEx
             if (r.groundBelowM != null) p.accent else p.secondary)
         InfoRow(DsIcons.Camera, "Height", heights(r.heightAboveGroundM, r.heightAboveTakeoffM))
         InfoRow(null, "Camera", listOfNotNull(settingLabel(r.cameraSetting, r.kind == CaptureKind.PHOTO), r.droneModel.ifEmpty { null }).joinToString(" · ").ifEmpty { "—" })
+        InfoRow(null, "Zoom", zoom(r.zoomFactor), if (r.zoomFactor == null) p.caution else p.text, tag = "survey-record-zoom")
         InfoRow(null, "Drone file", r.droneFiles.joinToString(", ").ifEmpty { "No file name from the drone" })
         if (r.gimbalPitchSource == "commanded") Text("Tilt is the last one asked for; the gimbal didn't report its own.", color = p.caution, fontSize = 12.sp)
         if (r.position == null) Text("No map pin was created for this capture.", color = p.secondary, fontSize = 12.sp)
@@ -448,6 +451,7 @@ private fun SampleDetail(s: ClipSample, name: String, onTimeline: () -> Unit, on
         InfoRow(DsIcons.Drone, "Aircraft heading", heading(s.aircraftYawDeg))
         InfoRow(DsIcons.Layers, "Ground elevation", s.groundBelowM?.let { "≈" + Units.ft(it) + " · USGS lidar" } ?: "Unavailable", if (s.groundBelowM != null) p.accent else p.secondary)
         InfoRow(null, "Height", heights(s.heightAboveGroundM, s.heightAboveTakeoffM))
+        InfoRow(null, "Zoom", zoom(s.zoomFactor), if (s.zoomFactor == null) p.caution else p.text)
         InfoRow(null, "Time (UTC)", SurveyRecords.isoUtc(s.epochMs).substringAfter('T'))
         if (s.ageMs != null) InfoRow(null, "Telemetry age", "${s.ageMs} ms")
     }

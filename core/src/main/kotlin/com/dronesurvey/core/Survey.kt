@@ -65,6 +65,8 @@ data class SurveyRecord(
     /** The drone's own file names for this capture (a RAW + JPEG photo has two), when the drone reported them. */
     val droneFiles: List<String> = emptyList(),
     val droneFileIndex: Int? = null,
+    /** The digital zoom the camera confirmed at the capture (1.0 = none); null when it wasn't known (a change in flight, or an older record). */
+    val zoomFactor: Double? = null,
 ) {
     val timeUtc: String get() = SurveyRecords.isoUtc(epochMs)
 }
@@ -96,6 +98,8 @@ object SurveyRecords {
     const val FLAG_ABOVE_HORIZON = "camera_at_or_above_horizon"
     const val FLAG_FOOTPRINT_CLIPPED = "footprint_cut_at_range_limit"
     const val FLAG_INTERVAL = "timed_shot_series"
+    /** The digital zoom wasn't confirmed at the capture, so no field of view or footprint is claimed. */
+    const val FLAG_ZOOM_UNKNOWN = "zoom_unknown"
 
     private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
     fun isoUtc(epochMs: Long): String = ISO.format(Instant.ofEpochMilli(epochMs))
@@ -107,6 +111,8 @@ object SurveyRecords {
     fun build(
         id: String, epochMs: Long, kind: CaptureKind, t: Telemetry, ground: SurveyGround, demo: Boolean,
         cameraSetting: String? = null, appVersion: String? = null, extraFlags: List<String> = emptyList(),
+        /** The zoom the camera confirmed ([ZoomFlow.factor]); null while uncertain, when no field of view or footprint is claimed. */
+        zoomFactor: Double? = 1.0,
     ): SurveyRecord {
         val pos = t.position?.takeIf { it.valid }
         val home = t.home?.takeIf { it.valid }
@@ -117,10 +123,12 @@ object SurveyRecords {
         val agl = if (h != null && terrainKnown) GroundHeight.aboveGroundM(h, ground.takeoffAboveGroundM, gHome, gBelow) else null
 
         val model = if (t.model == DroneModel.OTHER) DroneModel.MINI_2 else t.model
-        val fov = CameraFov.of(model, t.cameraMode)
+        val zoom = zoomFactor?.takeIf { it.isFinite() && it >= 1.0 }
+        // the zoomed field of view, as the map uses it; none while the zoom is uncertain (the map hides its footprint then too)
+        val fov = zoom?.let { CameraFov.of(model, t.cameraMode).zoomed(it) }
         val pose = h?.let { t.cameraPose(GroundHeight.groundOffsetM(it, ground.takeoffAboveGroundM, gHome, gBelow)) }
-        // as on the map: no footprint while the tilt is unknown, since guessing level would claim the biggest area
-        val fp = pose?.takeIf { t.gimbalPitchDeg != null }?.let { FootprintCalc.compute(it, fov) }
+        // as on the map: no footprint while the tilt or the zoom is unknown, since guessing would claim the wrong area
+        val fp = if (fov == null) null else pose?.takeIf { t.gimbalPitchDeg != null }?.let { FootprintCalc.compute(it, fov) }
         val center = fp?.center
         val gimbalYaw = t.gimbalYawDeg?.takeIf { it.isFinite() }
         val acYaw = t.aircraftYawDeg?.takeIf { it.isFinite() }
@@ -149,6 +157,7 @@ object SurveyRecords {
             }
             if (pose != null && t.gimbalPitchDeg != null && center == null) add(FLAG_ABOVE_HORIZON)
             if (fp?.clipped == true) add(FLAG_FOOTPRINT_CLIPPED)
+            if (zoom == null) add(FLAG_ZOOM_UNKNOWN)
             extraFlags.forEach { if (it !in this) add(it) }
         }
         return SurveyRecord(
@@ -161,10 +170,10 @@ object SurveyRecords {
             gimbalPitchSource = when { t.gimbalPitchDeg == null -> null; t.gimbalPitchReported -> "reported"; else -> "commanded" },
             aircraftYawDeg = acYaw?.let { Geo.norm360(it) }, aircraftPitchDeg = t.aircraftPitchDeg?.takeIf { it.isFinite() },
             aircraftRollDeg = t.aircraftRollDeg?.takeIf { it.isFinite() },
-            hfovDeg = fov.hDeg, vfovDeg = fov.vDeg,
+            hfovDeg = fov?.hDeg, vfovDeg = fov?.vDeg,
             groundCenter = center, groundCenterDistanceM = if (center != null && pos != null) Geo.distanceM(pos, center) else null,
             footprint = fp?.outline ?: emptyList(), footprintClipped = fp?.clipped,
-            gpsLevel = t.gpsLevel, satellites = t.satellites, flags = flags,
+            gpsLevel = t.gpsLevel, satellites = t.satellites, flags = flags, zoomFactor = zoom,
         )
     }
 
@@ -249,7 +258,7 @@ object SurveyRecords {
         o.dec("camera_heading_deg", r.cameraHeadingDeg, 2); o.str("heading_source", r.headingSource)
         o.dec("gimbal_pitch_deg", r.gimbalPitchDeg, 2); o.str("gimbal_pitch_source", r.gimbalPitchSource)
         o.dec("aircraft_yaw_deg", r.aircraftYawDeg, 2); o.dec("aircraft_pitch_deg", r.aircraftPitchDeg, 2); o.dec("aircraft_roll_deg", r.aircraftRollDeg, 2)
-        o.dec("hfov_deg", r.hfovDeg, 2); o.dec("vfov_deg", r.vfovDeg, 2)
+        o.dec("hfov_deg", r.hfovDeg, 2); o.dec("vfov_deg", r.vfovDeg, 2); o.dec("zoom_factor", r.zoomFactor, 2)
         if (includeLocation) { o.dec("ground_center_lat", r.groundCenter?.lat, 7); o.dec("ground_center_lon", r.groundCenter?.lon, 7) }
         o.dec("ground_center_distance_m", r.groundCenterDistanceM, 1)
         if (includeLocation) o.raw("footprint", r.footprint.joinToString(",", "[", "]") { "[" + fmt(it.lat, 7) + "," + fmt(it.lon, 7) + "]" })
@@ -287,6 +296,7 @@ object SurveyRecords {
             } ?: emptyList(),
             footprintClipped = m["footprint_clipped"] as? Boolean, gpsLevel = i("gps_level"), satellites = i("satellites"),
             flags = strings("flags"), droneFiles = strings("drone_files"), droneFileIndex = i("drone_file_index"),
+            zoomFactor = d("zoom_factor"),
         )
     }.getOrNull()
 
@@ -296,7 +306,7 @@ object SurveyRecords {
         "time_utc", "kind", "drone_file", "drone_model", "camera_mode", "camera_setting", "lat", "lon", "height_above_takeoff_m",
         "height_above_ground_m", "takeoff_above_ground_m", "home_lat", "home_lon", "camera_heading_deg", "heading_source", "gimbal_pitch_deg",
         "gimbal_pitch_source", "aircraft_yaw_deg", "aircraft_pitch_deg", "aircraft_roll_deg", "ground_center_lat", "ground_center_lon",
-        "ground_center_distance_m", "hfov_deg", "vfov_deg", "gps_level", "satellites", "flags", "demo", "id",
+        "ground_center_distance_m", "hfov_deg", "vfov_deg", "zoom_factor", "gps_level", "satellites", "flags", "demo", "id",
     )
 
     /** All records as CSV (RFC 4180: comma separated, CRLF line ends, quoted where needed), oldest first as given. */
@@ -376,7 +386,7 @@ object SurveyRecords {
             f(r.position?.lat, 7), f(r.position?.lon, 7), f(r.heightAboveTakeoffM, 2), f(r.heightAboveGroundM, 2), f(r.takeoffAboveGroundM, 2),
             f(r.home?.lat, 7), f(r.home?.lon, 7), f(r.cameraHeadingDeg, 2), r.headingSource ?: "", f(r.gimbalPitchDeg, 2), r.gimbalPitchSource ?: "",
             f(r.aircraftYawDeg, 2), f(r.aircraftPitchDeg, 2), f(r.aircraftRollDeg, 2), f(r.groundCenter?.lat, 7), f(r.groundCenter?.lon, 7),
-            f(r.groundCenterDistanceM, 1), f(r.hfovDeg, 2), f(r.vfovDeg, 2), r.gpsLevel?.toString() ?: "", r.satellites?.toString() ?: "",
+            f(r.groundCenterDistanceM, 1), f(r.hfovDeg, 2), f(r.vfovDeg, 2), f(r.zoomFactor, 2), r.gpsLevel?.toString() ?: "", r.satellites?.toString() ?: "",
             r.flags.joinToString(";"), r.demo.toString(), r.id,
         )
     }

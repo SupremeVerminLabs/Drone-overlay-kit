@@ -13,7 +13,7 @@ object SurveyExport {
         "row_type", "record_id", "time_utc", "offset_ms", "end_offset_ms", "reason",
         "height_above_takeoff_m", "height_above_ground_m", "ground_below_m", "camera_heading_deg", "heading_source",
         "gimbal_pitch_deg", "gimbal_pitch_source", "gimbal_roll_deg", "aircraft_yaw_deg", "aircraft_pitch_deg", "aircraft_roll_deg",
-        "gps_level", "satellites", "drone_model", "camera_setting", "drone_file", "flags", "demo",
+        "zoom_factor", "gps_level", "satellites", "drone_model", "camera_setting", "drone_file", "flags", "demo",
     )
     private val LOCATION_COLUMNS = listOf("lat", "lon", "home_lat", "home_lon")
 
@@ -55,7 +55,7 @@ object SurveyExport {
         "camera_heading_deg" to f(r.cameraHeadingDeg, 2), "heading_source" to (r.headingSource ?: ""),
         "gimbal_pitch_deg" to f(r.gimbalPitchDeg, 2), "gimbal_pitch_source" to (r.gimbalPitchSource ?: ""),
         "aircraft_yaw_deg" to f(r.aircraftYawDeg, 2), "aircraft_pitch_deg" to f(r.aircraftPitchDeg, 2), "aircraft_roll_deg" to f(r.aircraftRollDeg, 2),
-        "gps_level" to (r.gpsLevel?.toString() ?: ""), "satellites" to (r.satellites?.toString() ?: ""),
+        "zoom_factor" to f(r.zoomFactor, 2), "gps_level" to (r.gpsLevel?.toString() ?: ""), "satellites" to (r.satellites?.toString() ?: ""),
         "drone_model" to guard(r.droneModel), "camera_setting" to guard(r.cameraSetting ?: ""),
         "drone_file" to guard(r.droneFiles.joinToString(";") { SurveyRecords.baseName(it) }),
         "flags" to r.flags.joinToString(";"), "demo" to r.demo.toString(),
@@ -84,7 +84,7 @@ object SurveyExport {
         "camera_heading_deg" to f(s.cameraHeadingDeg, 2), "heading_source" to (s.headingSource ?: ""),
         "gimbal_pitch_deg" to f(s.gimbalPitchDeg, 2), "gimbal_pitch_source" to (s.gimbalPitchSource ?: ""), "gimbal_roll_deg" to f(s.gimbalRollDeg, 2),
         "aircraft_yaw_deg" to f(s.aircraftYawDeg, 2), "aircraft_pitch_deg" to f(s.aircraftPitchDeg, 2), "aircraft_roll_deg" to f(s.aircraftRollDeg, 2),
-        "gps_level" to (s.gpsLevel?.toString() ?: ""), "satellites" to (s.satellites?.toString() ?: ""), "demo" to c.demo.toString(),
+        "zoom_factor" to f(s.zoomFactor, 2), "gps_level" to (s.gpsLevel?.toString() ?: ""), "satellites" to (s.satellites?.toString() ?: ""), "demo" to c.demo.toString(),
     )
 
     private fun gapRow(c: SurveyClip, g: ClipGap): Map<String, String> = mapOf(

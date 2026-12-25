@@ -325,4 +325,24 @@ class SurveyClipsTest {
         assertEquals("2:16", SurveyClips.clock(136_999))
         assertEquals("1:02:05", SurveyClips.clock(3_725_000))
     }
+
+    @Test fun samplesKeepTheConfirmedZoomAndNullWhileItIsUncertain() {
+        val r = recorder()
+        var zoom: Double? = 2.0
+        val out = ArrayList<ClipEvent>()
+        out += r.observe(t0, tel(recording = false), 50, true, meta)
+        for (at in listOf(250L, 1250L, 2250L)) {
+            if (at == 2250L) zoom = null
+            out += r.observe(t0 + at, tel(recSec = (at / 1000).toInt()), 50, true, meta.copy(zoomFactor = zoom))
+        }
+        val samples = out.filterIsInstance<ClipEvent.Sampled>().map { it.sample }
+        assertEquals(listOf(2.0, 2.0, null), samples.map { it.zoomFactor })
+        val c = ended(listOf(*r.observe(t0 + 2500, tel(recording = false), 50, true, meta).toTypedArray())).single()
+        val back = SurveyClips.parse(SurveyClips.lines(c))!!
+        assertEquals(listOf(2.0, 2.0, null), back.samples.map { it.zoomFactor })
+        val csv = SurveyExport.csv(emptyList(), listOf(c), includeLocation = false).split("\r\n")
+        val col = SurveyExport.csvColumns(false).indexOf("zoom_factor")
+        assertTrue(col >= 0)
+        assertEquals(listOf("2", "2", ""), csv.drop(2).filter { it.startsWith("sample,") }.map { it.split(",")[col] })
+    }
 }
