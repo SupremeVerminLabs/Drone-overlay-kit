@@ -9,6 +9,8 @@ import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.LiveExposure
 import com.dronesurvey.core.StorageInfo
+import com.dronesurvey.core.ZoomFlow
+import com.dronesurvey.core.ZoomTicket
 import dji.common.camera.ResolutionAndFrameRate
 import dji.common.camera.SettingsDefinitions
 import dji.common.camera.WhiteBalance
@@ -30,6 +32,8 @@ internal class DjiCamera(
     private val cam: Camera,
     private val model: DroneModel,
     private val update: ((CameraState) -> CameraState) -> Unit,
+    /** The camera state as it is now, for tagging a zoom read with the current mode's generation. */
+    private val state: () -> CameraState,
     private val isLive: () -> Boolean,
     private val onHistogram: (IntArray?) -> Unit,
 ) {
@@ -71,6 +75,9 @@ internal class DjiCamera(
         runCatching {
             cam.setHistogramCallback { bins -> if (isLive()) onHistogram(bins?.let { b -> IntArray(b.size) { i -> b[i].toInt() and 0xFFFF } }) }
         }.onFailure { Log.w(TAG, "histogram callback", it) }
+        // digital zoom: the camera says whether it has one at all; until it does, zoom can't be written
+        val zoomOk = runCatching { cam.isDigitalZoomSupported }.getOrNull()
+        update { ZoomFlow.supported(it, zoomOk) }
         readAll()
         readRanges()
     }
@@ -82,7 +89,18 @@ internal class DjiCamera(
     fun onFlatMode(name: String?) {
         if (name == null || name == "UNKNOWN") return
         val key = if (name.startsWith("PHOTO")) CamKey.PHOTO_MODE else if (name.startsWith("VIDEO") || name == "SLOW_MOTION") CamKey.VIDEO_MODE else return
-        update { s -> if (s[key] == name && key in s.confirmed) s else s.copy(values = s.values + (key to name), confirmed = s.confirmed + key) }
+        val mode = if (key == CamKey.PHOTO_MODE) com.dronesurvey.core.CameraMode.PHOTO else com.dronesurvey.core.CameraMode.VIDEO
+        var changed = false
+        update { s ->
+            if (s[key] == name && key in s.confirmed && s.mode == mode) s
+            else {
+                // a new photo/video mode makes the zoom unknown until the camera reports it; nothing writes a zoom to fit it
+                val moved = s.mode != mode || (s[key] != null && s[key] != name)
+                changed = moved
+                s.copy(values = s.values + (key to name), confirmed = s.confirmed + key, mode = mode).let { if (moved) ZoomFlow.reset(it) else it }
+            }
+        }
+        if (changed) main.postDelayed({ if (isLive()) read(CamKey.ZOOM) }, 400)
     }
 
     private fun readRanges() {
@@ -143,6 +161,7 @@ internal class DjiCamera(
                     wb?.colorTemperature?.takeIf { it in 2000..10000 }?.let { got(CamKey.WB_KELVIN, it.toString()) }
                 })
                 CamKey.WB_KELVIN -> {} // comes with WB
+                CamKey.ZOOM -> readZoom(null)
                 CamKey.METERING -> cam.getMeteringMode(answer<SettingsDefinitions.MeteringMode>(key) { got(key, it?.name) })
                 CamKey.AE_LOCK -> cam.getAELock(answer<Boolean>(key) { got(key, if (it == true) CamKey.ON else CamKey.OFF) })
                 CamKey.STORAGE -> cam.getStorageLocation(answer<SettingsDefinitions.StorageLocation>(key) { got(key, it?.name) })
@@ -153,12 +172,52 @@ internal class DjiCamera(
         }.onFailure { Log.w(TAG, "read $key", it) }
     }
 
+    /** "2", "4", or "3" for a 2.7K video at 3x; nothing below 1x. */
+    private fun zoomId(z: Float?): String? = z?.takeIf { it >= 1f }?.let { f -> if (f % 1f == 0f) f.toInt().toString() else "%.1f".format(java.util.Locale.ROOT, f) }
+
+    /**
+     * Reads the zoom, tagged with the current mode's generation so an answer that comes back after a mode change is dropped.
+     * With [t] it is the read-back that settles that request.
+     */
+    private fun readZoom(t: ZoomTicket?) {
+        val gen = t?.generation ?: state().zoom.generation
+        runCatching { cam.getDigitalZoomFactor(answer<Float>(CamKey.ZOOM) { z -> update { ZoomFlow.readBack(it, gen, zoomId(z), t) } }) }
+            .onFailure { Log.w(TAG, "read zoom", it) }
+    }
+
+    /**
+     * Digital zoom: one request per new factor. The camera's OK only starts the read-back; the factor shown changes when the
+     * read-back comes. An error keeps the verified factor; no read-back in [ZoomFlow.TIMEOUT_MS] makes it unknown.
+     * [done] gets the camera's error, or null.
+     */
+    fun setZoom(value: String, recording: Boolean, done: (String?) -> Unit) {
+        var ticket: ZoomTicket? = null
+        update { s -> ZoomFlow.start(s, value, recording)?.let { (n, t) -> ticket = t; n } ?: run { ticket = null; s } }
+        val t = ticket ?: run { done(null); return }
+        main.postDelayed({ if (isLive()) update { ZoomFlow.timedOut(it, t) } }, ZoomFlow.TIMEOUT_MS)
+        try {
+            cam.setDigitalZoomFactor(value.toFloat()) { e ->
+                main.post {
+                    if (!isLive()) return@post
+                    update { ZoomFlow.answered(it, t, e?.let { er -> er.description ?: "The camera refused the zoom." }) }
+                    if (e == null) main.postDelayed({ if (isLive()) readZoom(t) }, 300)
+                    done(e?.description)
+                }
+            }
+        } catch (x: Throwable) {
+            Log.e(TAG, "set zoom $value", x)
+            update { ZoomFlow.answered(it, t, x.message ?: x.javaClass.simpleName) }
+            done(x.message ?: x.javaClass.simpleName)
+        }
+    }
+
     /** Settings whose value can change when [key] changes: re-read them after a change. */
     private fun dependents(key: CamKey): List<CamKey> = when (key) {
-        CamKey.VIDEO_MODE -> listOf(CamKey.VIDEO_MODE, CamKey.RES_FPS, CamKey.COLOR, CamKey.CODEC)
-        CamKey.PHOTO_MODE -> listOf(CamKey.PHOTO_MODE, CamKey.PHOTO_FORMAT, CamKey.ASPECT, CamKey.INTERVAL_SEC)
+        CamKey.VIDEO_MODE -> listOf(CamKey.VIDEO_MODE, CamKey.RES_FPS, CamKey.COLOR, CamKey.CODEC, CamKey.ZOOM)
+        CamKey.PHOTO_MODE -> listOf(CamKey.PHOTO_MODE, CamKey.PHOTO_FORMAT, CamKey.ASPECT, CamKey.INTERVAL_SEC, CamKey.ZOOM)
         CamKey.EXPOSURE_MODE -> listOf(CamKey.EXPOSURE_MODE, CamKey.ISO, CamKey.SHUTTER, CamKey.EV)
         CamKey.WB_KELVIN -> listOf(CamKey.WB)
+        CamKey.RES_FPS -> listOf(CamKey.RES_FPS, CamKey.ZOOM)
         CamKey.PHOTO_FORMAT -> listOf(CamKey.PHOTO_FORMAT, CamKey.INTERVAL_SEC)
         else -> listOf(key)
     }
@@ -204,6 +263,7 @@ internal class DjiCamera(
                     cam.setWhiteBalance(if (preset == SettingsDefinitions.WhiteBalancePreset.CUSTOM) WhiteBalance(preset, k) else WhiteBalance(preset), cb)
                 }
                 CamKey.WB_KELVIN -> cam.setWhiteBalance(WhiteBalance(SettingsDefinitions.WhiteBalancePreset.CUSTOM, value.toInt()), cb)
+                CamKey.ZOOM -> { setZoom(value, false, done); return }
                 CamKey.METERING -> cam.setMeteringMode(SettingsDefinitions.MeteringMode.valueOf(value), cb)
                 CamKey.AE_LOCK -> cam.setAELock(value == CamKey.ON, cb)
                 CamKey.STORAGE -> cam.setStorageLocation(SettingsDefinitions.StorageLocation.valueOf(value), cb)
