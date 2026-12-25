@@ -160,11 +160,12 @@ K9. **While recording:** start a recording; mode, resolution and format rows say
 
 ## Survey log (bench, propellers OFF, then one short hover; Mavic Air 2 first, then Mini 2)
 
-Every photo, and every video start and stop, taken with this app's shutter gets a record on the phone (Menu › Survey log):
+Every photo, and every video start and stop, taken with this app's shutter gets a record on the phone (Menu › Survey records; saving and the strip are in Menu ›
+Survey logging):
 time, drone position and heights, camera heading and tilt, where the middle of the picture meets the ground, GPS, and the
 drone's file name. Nothing below has run on a real drone yet.
 
-S1. **File names (bench):** take one photo. Within a second or two the newest row in Survey log should show the drone's file
+S1. **File names (bench):** take one photo. Within a second or two the newest row in Survey records should show the drone's file
     name (DJI_xxxx.JPG). Compare it with the file on the card. With JPEG + RAW both names should show on the one row.
 S2. **Video (bench):** start a recording, stop it after 5 s. Two rows (Video start, Video stop), both with the same .MP4 / .MOV
     name as the card.
@@ -175,4 +176,13 @@ S4. **Heading and tilt (hover at 20-30 m):** point the camera north and straight
     note whether the export says gimbal_pitch_source "reported" or "commanded".
 S5. **Ground point:** export KML and open it in Google Earth. The -45° photo's ground_center_lat/lon should be about as far
     from the drone as it is high, in the camera's direction; check it against the picture.
-S6. **Exports:** share CSV, KML and GeoJSON to Drive or e-mail; each opens (spreadsheet, Google Earth, geojson.io).
+S6. **Exports:** share CSV and JSON (private), then KML and GeoJSON (Include precise location in this copy) to Drive or e-mail; each opens (spreadsheet, Google Earth, geojson.io).
+S7. **Clip samples (hover):** record 30 s. The strip's sample count should climb about one a second, separately from the REC
+    time. In Survey records the clip's timeline should show about 30 samples; open one and compare heading and tilt with S4.
+S8. **Clip gap (hover, close):** while recording, walk the remote out of link range for a few seconds (or cover its antennas),
+    then come back. The clip should show a hatched gap with "Link to the drone lost", no samples inside it, and carry on as
+    the same clip if the camera kept recording. The logger never starts, stops or retries REC.
+S9. **Zoom (bench):** set 2x, take a photo; the record's detail should say Zoom 2x, and its footprint in the KML export should
+    be about half as wide as a 1x photo's from the same spot. A photo taken while the zoom shows "…" says Not confirmed.
+S10. **Private export:** export CSV and JSON without location and open them: no lat/lon, home, footprint or folder paths.
+
