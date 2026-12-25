@@ -35,6 +35,7 @@ class AppState(private val context: Context) {
     val elevation = Elevation(context, offlineHeights)
     /** The phone's own GPS, shown on the map and used for pins when no drone is linked. */
     val phoneGps = com.dronesurvey.app.data.PhoneGps(context)
+    val airports = com.dronesurvey.app.data.AirportData(context)
     val kml = KmlLibrary(context, elevation)
     val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)

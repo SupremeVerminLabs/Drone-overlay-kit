@@ -278,7 +278,7 @@ fun ZoneDetailPanel(
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, valueColor: Color? = null) {
+internal fun DetailRow(label: String, value: String, valueColor: Color? = null) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

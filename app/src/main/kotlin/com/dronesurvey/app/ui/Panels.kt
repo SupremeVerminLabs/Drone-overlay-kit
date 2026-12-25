@@ -100,13 +100,16 @@ fun MenuPanel(
     offlineStatus: String? = null,
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
-    onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null,
+    onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
 ) {
     CenterPanel("Menu", onClose, modifier) {
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Pin, "AR pins on video", modifier = it, checked = arOn, onClick = onToggleAr) },
             { PanelRow(DsIcons.Video, "Demo mode", modifier = it, checked = demo, onClick = onToggleDemo) })
+        Gap(6.dp)
+        // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
+        PanelRow(DsIcons.Airport, "Camera overlays", "Airports and DJI fly zones on the video", modifier = Modifier.testTag("menu-ar-layers"), onClick = onArLayers)
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
         Gap(6.dp)

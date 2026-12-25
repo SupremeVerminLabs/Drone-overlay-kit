@@ -13,6 +13,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import com.dronesurvey.core.ArPins
+import com.dronesurvey.core.Airports
+import com.dronesurvey.core.ZoneArLine
+import com.dronesurvey.core.ZoneCategory
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.toArgb
 import com.dronesurvey.core.CameraPose
 import com.dronesurvey.core.Fov
 import com.dronesurvey.core.Geo
@@ -27,8 +34,21 @@ import kotlin.math.tan
  */
 @Composable
 fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dronesurvey.core.ArPin>, maxRangeM: Double, drawSyntheticView: Boolean,
-              target: com.dronesurvey.core.LatLon? = null) {
-    val all: List<PlacedPin> = if (pose == null) emptyList() else ArPins.place(pose, fov, pins, maxRangeM)
+              target: com.dronesurvey.core.LatLon? = null,
+              /** Airport reference pins: already limited to their own ranges, so [maxRangeM] doesn't apply to them. */
+              extraPins: List<com.dronesurvey.core.ArPin> = emptyList(),
+              /** DJI fly-zone boundaries already projected onto the picture (core ZoneAr). */
+              zoneLines: List<ZoneArLine> = emptyList(),
+              onPinTap: ((com.dronesurvey.core.ArPin) -> Unit)? = null,
+              onZoneTap: ((Int, Int) -> Unit)? = null) {
+    val all: List<PlacedPin> = if (pose == null) emptyList()
+        else (ArPins.place(pose, fov, pins, maxRangeM) + ArPins.place(pose, fov, extraPins, Double.MAX_VALUE)).sortedByDescending { it.screen.distanceM }
+    // tap targets found while drawing (label boxes), newest last; a tap picks the topmost one it lands on
+    val hits = remember { ArrayList<Pair<RectF, () -> Unit>>() }
+    val tappable = onPinTap != null || onZoneTap != null
+    val tapMod = if (tappable) Modifier.pointerInput(Unit) {
+        detectTapGestures { pos -> hits.lastOrNull { it.first.contains(pos.x, pos.y) }?.second?.invoke() }
+    } else Modifier
     // every pin in the picture, plus edge arrows for the 6 nearest just outside it (more would hide the picture)
     val edge = all.filter { !it.screen.inView }.sortedBy { it.screen.distanceM }.take(6).toSet()
     val placed = all.filter { it.screen.inView || it in edge }
@@ -38,7 +58,9 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
     val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC5D7E5.toInt(); textSize = 11f * density; typeface = Typeface.DEFAULT_BOLD }
     val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEB081522.toInt() }
     val edgeLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF526D81.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
-    Canvas(modifier) {
+    val airportEdge = Paint(edgeLine).apply { color = 0xFF81CDFF.toInt(); strokeWidth = 2f * density }
+    Canvas(modifier.then(tapMod)) {
+        hits.clear()
         val w = size.width; val h = size.height
         // the small corner preview: dots only, no labels or chips (they would cover the whole preview)
         val compact = w < 320f * density
@@ -58,6 +80,33 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         drawLine(Color.White, Offset(w / 2, h / 2 - c - g), Offset(w / 2, h / 2 - g), cs); drawLine(Color.White, Offset(w / 2, h / 2 + g), Offset(w / 2, h / 2 + c + g), cs)
 
         val nc = drawContext.canvas.nativeCanvas
+        // ---- DJI fly-zone boundaries (pack 06 frame 12): a dark under-stroke and a dashed coloured line, labelled "Approx." ----
+        if (!compact) {
+            val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f * density, 8f * density))
+            for (z in zoneLines) {
+                val col = zoneColor(z.category)
+                for (run in z.runs) {
+                    val path = Path().apply { run.forEachIndexed { i, (x, y) -> val px = (x * w).toFloat(); val py = (y * h).toFloat(); if (i == 0) moveTo(px, py) else lineTo(px, py) } }
+                    drawPath(path, Color(0x99000000), style = Stroke(6f * density))
+                    drawPath(path, col, style = Stroke(3f * density, pathEffect = dash))
+                }
+            }
+            // labels for the three nearest zones that have a point in the picture
+            for (z in zoneLines.filter { it.labelAt != null }.takeLast(3)) {
+                val (lx, ly) = z.labelAt!!
+                val x = (lx * w).toFloat(); val y = (ly * h).toFloat()
+                val t1 = z.category.label + " · Approx."
+                val t2 = z.name.take(30)
+                val tw = maxOf(label.measureText(t1), small.measureText(t2)) + 20f * density
+                val r = RectF((x - tw / 2).coerceIn(4f, w - tw - 4f), y - 46f * density, 0f, y - 6f * density).also { it.right = it.left + tw }
+                val border = Paint(edgeLine).apply { color = zoneColor(z.category).toArgbInt(); strokeWidth = 2f * density }
+                nc.drawRoundRect(r, 5f * density, 5f * density, box)
+                nc.drawRoundRect(r, 5f * density, 5f * density, border)
+                nc.drawText(t1, r.left + 10f * density, r.top + 17f * density, label)
+                nc.drawText(t2, r.left + 10f * density, r.top + 33f * density, small)
+                onZoneTap?.let { cb -> hits += RectF(r).apply { inset(-6f * density, -6f * density) } to { cb(z.zoneId, z.partIndex) } }
+            }
+        }
         var leftCount = 0; var rightCount = 0
         for (p in placed) {
             val color = runCatching { Color(android.graphics.Color.parseColor(p.pin.colorHex ?: "#FF3D00")) }.getOrDefault(Color(0xFFFF3D00))
@@ -70,15 +119,18 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val stem = 18f * d
                 drawLine(Color.White, Offset(x, y), Offset(x, y - stem), 2f * d)
                 drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))
-                val title = p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
-                val sub = if (p.pin.heightKnown) null else "height guessed"
+                val airport = Airports.isAirportPin(p.pin)
+                val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
+                // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
+                val sub = if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
                 val tw = maxOf(label.measureText(title), sub?.let { small.measureText(it) } ?: 0f) + 20f * d
                 val th = (if (sub == null) 26f else 40f) * d
                 val r = RectF(x - tw / 2, y - stem - th, x + tw / 2, y - stem)
                 nc.drawRoundRect(r, 5f * d, 5f * d, box)
-                nc.drawRoundRect(r, 5f * d, 5f * d, edgeLine)
+                nc.drawRoundRect(r, 5f * d, 5f * d, if (airport) airportEdge else edgeLine)
                 nc.drawText(title, r.left + 10f * d, r.top + 18f * d, label)
                 if (sub != null) nc.drawText(sub, r.left + 10f * d, r.top + 33f * d, small)
+                onPinTap?.let { cb -> val pin = p.pin; hits += RectF(r).apply { inset(-6f * d, -6f * d) } to { cb(pin) } }
             } else if (!compact) {
                 // just off the side: a chip with an arrow, the name and the distance (pack 01). Chips sit in a row above the
                 // numbers strip, left of centre for pins to the left and right of centre for pins to the right, so they never
@@ -102,7 +154,13 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 }
                 drawPath(path, color)
                 nc.drawText(t, if (left) r.left + 26f * d else r.left + 12f * d, y + 5f * d, label)
+                onPinTap?.let { cb -> val pin = p.pin; hits += RectF(r).apply { inset(-4f * d, -10f * d) } to { cb(pin) } }
             }
         }
     }
 }
+
+/** Zone line colours: the same colour per kind of zone as on the map and in Fly zones. */
+private fun zoneColor(c: ZoneCategory): Color = ZoneColors.color(ZoneColors.hex(c))
+
+private fun Color.toArgbInt(): Int = toArgb()

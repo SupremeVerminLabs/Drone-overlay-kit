@@ -22,6 +22,7 @@ object DsIcons {
     val Center: ImageVector by lazy { icon("center", "M12 5a7 7 0 1 0 .01 0M12 2v5m0 10v5M2 12h5m10 0h5M12 11v2") }
     val Check: ImageVector by lazy { icon("check", "M3 12l6 6L21 5") }
     val Close: ImageVector by lazy { icon("close", "M5 5l14 14M19 5 5 19") }
+    val Airport: ImageVector by lazy { icon("airport", "M12 2q2 0 2 3v4l8 5v2l-8-2v4l3 2v2l-5-1-5 1v-2l3-2v-4l-8 2v-2l8-5V5q0-3 2-3Z") }
     val Down: ImageVector by lazy { icon("down", "M5 9l7 7 7-7") }
     val Drone: ImageVector by lazy { icon("drone", "M12 2 3 21l9-4 9 4Z") }
     val Expand: ImageVector by lazy { icon("expand", "M4 10V4h6M14 20h6v-6M4 4l6 6m4 4 6 6") }
