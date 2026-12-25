@@ -1,0 +1,104 @@
+// Plain-English checks on a mission before it is saved. "danger" means the drone app would refuse it or it is unsafe;
+// "caution" means look again; "info" is just good to know.
+import type { Plan, RouteWaypoint, Warning } from "./types";
+import { APP_MAX_ALT_M, APP_MIN_ALT_M } from "./types";
+import type { LegClearance } from "./heights";
+import { distanceM } from "./geo";
+import { gsdCmPerPx } from "./camera";
+import { estimate } from "./estimate";
+
+/** Legal height limit in the US (400 ft). */
+export const LEGAL_MAX_AGL_M = 120;
+/** The drone app refuses straight legs longer than this. */
+export const APP_MAX_LEG_M = 100;
+/** Legs passing closer than this to the ground get a caution. */
+export const MIN_CLEARANCE_M = 10;
+/** A grid sharper than this is fine for most maps. */
+export const MAX_GOOD_GSD_CM = 5;
+/** Most single lines of one kind shown before the rest are summed up. */
+const MAX_LISTED = 5;
+
+/** "60 m (197 ft)". */
+export function fmtHeight(m: number): string {
+  return `${Math.round(m)} m (${Math.round(m * 3.28084)} ft)`;
+}
+
+/** Spots are shown to people counting from 1. */
+const spot = (index: number) => (index < 0 ? "takeoff" : `spot ${index + 1}`);
+const legName = (c: { fromIndex: number; toIndex: number }) => `the leg from ${spot(c.fromIndex)} to ${spot(c.toIndex)}`;
+
+/** Adds one line per problem, up to MAX_LISTED, then one line saying how many more. */
+function listed(out: Warning[], level: Warning["level"], lines: { text: string; waypoint?: number }[], more: (n: number) => string) {
+  lines.slice(0, MAX_LISTED).forEach((l) => out.push({ level, text: l.text, waypoint: l.waypoint }));
+  if (lines.length > MAX_LISTED) out.push({ level, text: more(lines.length - MAX_LISTED) });
+}
+
+/** Every warning for a mission. elevKnown says whether ground heights could be looked up. */
+export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: LegClearance[], elevKnown: boolean): Warning[] {
+  const out: Warning[] = [];
+
+  if (!plan.takeoff) {
+    out.push({ level: "danger", text: "No takeoff point is set. Every height is measured from the takeoff point, so set one where you will launch." });
+  }
+  if (route.length === 0) {
+    out.push({ level: "danger", text: "The route is empty. Add a path, area, orbit or facade." });
+  }
+  if (plan.settings.terrainFollow && !elevKnown) {
+    out.push({ level: "caution", text: "Terrain follow is on, but ground heights couldn't be looked up. Heights are measured from the takeoff point only, so hills are not accounted for." });
+  }
+
+  const low = route.filter((w) => w.altM < APP_MIN_ALT_M);
+  listed(out, "danger",
+    low.map((w) => ({ waypoint: w.index, text: `${cap(spot(w.index))} is ${fmtHeight(w.altM)} above takeoff, below the drone app's ${fmtHeight(APP_MIN_ALT_M)} lower limit. The app will refuse that leg.` })),
+    (n) => `${n} more spots are below ${fmtHeight(APP_MIN_ALT_M)} above takeoff.`);
+  const high = route.filter((w) => w.altM > APP_MAX_ALT_M);
+  listed(out, "danger",
+    high.map((w) => ({ waypoint: w.index, text: `${cap(spot(w.index))} is ${fmtHeight(w.altM)} above takeoff, above the drone app's ${fmtHeight(APP_MAX_ALT_M)} upper limit. The app will refuse that leg.` })),
+    (n) => `${n} more spots are above ${fmtHeight(APP_MAX_ALT_M)} above takeoff.`);
+  const tall = route.filter((w) => w.aglM > LEGAL_MAX_AGL_M);
+  listed(out, "danger",
+    tall.map((w) => ({ waypoint: w.index, text: `${cap(spot(w.index))} is planned ${fmtHeight(w.aglM)} above the ground, over the ${fmtHeight(LEGAL_MAX_AGL_M)} legal limit.` })),
+    (n) => `${n} more spots are over the ${fmtHeight(LEGAL_MAX_AGL_M)} legal limit.`);
+
+  const inGround = clearances.filter((c) => c.minClearanceM != null && c.minClearanceM < 0);
+  listed(out, "danger",
+    inGround.map((c) => ({ waypoint: c.toIndex, text: `The route goes into the ground on ${legName(c)} (${fmtHeight(-(c.minClearanceM as number))} below the surface at its lowest). Fly higher there or add a spot to go over.` })),
+    (n) => `${n} more legs go into the ground.`);
+  // The takeoff leg starts on the ground, so it only gets the "into the ground" check.
+  const close = clearances.filter((c) => c.fromIndex !== -1 && c.minClearanceM != null && c.minClearanceM >= 0 && c.minClearanceM < MIN_CLEARANCE_M);
+  listed(out, "caution",
+    close.map((c) => ({ waypoint: c.toIndex, text: `${cap(legName(c))} passes only ${fmtHeight(c.minClearanceM as number)} above the ground. Watch for trees and wires.` })),
+    (n) => `${n} more legs pass under ${fmtHeight(MIN_CLEARANCE_M)} above the ground.`);
+
+  const long: { waypoint: number; text: string }[] = [];
+  for (let i = 0; i < route.length; i++) {
+    const from = i === 0 ? plan.takeoff : route[i - 1];
+    if (!from) continue;
+    const d = distanceM(from, route[i]);
+    if (d > APP_MAX_LEG_M) {
+      long.push({ waypoint: route[i].index, text: `${cap(legName({ fromIndex: i === 0 ? -1 : route[i - 1].index, toIndex: route[i].index }))} is ${Math.round(d)} m long. The drone app refuses legs over ${APP_MAX_LEG_M} m.` });
+    }
+  }
+  listed(out, "danger", long, (n) => `${n} more legs are over ${APP_MAX_LEG_M} m long.`);
+
+  if (route.length > 0) {
+    const est = estimate(route, plan.takeoff, plan.drone, plan.settings.speedMps);
+    if (est.batteries > 1) {
+      out.push({ level: "info", text: `This mission needs about ${est.batteries} batteries (planning on 70% of each, keeping a 30% reserve).` });
+    }
+  }
+
+  plan.items.forEach((item) => {
+    if (item.type !== "grid") return;
+    const gsd = gsdCmPerPx(item.aglM, plan.drone, item.photoWidthPx);
+    if (gsd > MAX_GOOD_GSD_CM) {
+      out.push({ level: "info", text: `"${item.name}" gives about ${gsd.toFixed(1)} cm per pixel, coarser than ${MAX_GOOD_GSD_CM} cm. Fly lower for more detail.` });
+    }
+  });
+
+  return out;
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
