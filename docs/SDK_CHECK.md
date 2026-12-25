@@ -218,3 +218,9 @@ Unconfirmed until a drone answers: the custom white balance unit (the app sends 
 count 255 meaning "until stopped" (DJI's convention on older drones); whether the Mini 2 and Air 2 answer `getCapabilities()`
 ranges, metering, anti-flicker and video standard. Left out on purpose: Panorama and Hyperlapse flat modes (the drone moves by
 itself), `formatSDCard` / `formatStorage` (deletes footage).
+
+## Digital zoom (Dec 25)
+DJI's SDK 4.18 reference lists `Camera.setDigitalZoomFactor` for the Mini 2 (and Osmo X3, Phantom 4, Z3, Mavic Pro, XT2), not
+the Mavic Air 2; `isDigitalZoomSupported` doesn't list the Mini 2 at all. So the app tries the drone's own zoom on the Mini 2 by
+model, and on the Air 2 (and anything that refuses) it crops the live view itself. The crop zooms the view, the map footprint
+and the AR pins, not the recorded file; survey records use only the drone's own zoom.

@@ -318,6 +318,7 @@ object CameraBook {
 
     /** The options for [key]: the spec sheet's, narrowed by what the drone listed itself (its own extras are added). */
     fun options(s: CameraState, key: CamKey): List<CamOption> {
+        if (key == CamKey.ZOOM) return ZoomFlow.options(s)
         val spec = CameraProfiles.options(s.model, key, s.values, s.mode)
         val listed = s.ranges[key]?.takeIf { it.isNotEmpty() } ?: return spec
         // the drone's own list of resolutions is for normal video; slow motion and HDR keep the spec sheet's
@@ -329,8 +330,9 @@ object CameraBook {
     }
 
     fun setting(s: CameraState, key: CamKey, recording: Boolean = false): CamSetting {
-        val unavailable = s.droneSays[key] ?: CameraProfiles.missing(s.model, key)
-            ?: if (key == CamKey.ZOOM && s.zoom.supported == false) "This drone says its camera has no digital zoom." else null
+        // zoom is never unavailable: where the drone has no zoom of its own, the app crops the view instead
+        val unavailable = if (key == CamKey.ZOOM) null else s.droneSays[key] ?: CameraProfiles.missing(s.model, key)
+
         return CamSetting(key, options(s, key), s[key], unavailable, if (unavailable == null) locked(s, key, recording) else null, key in s.confirmed)
     }
 
@@ -406,108 +408,176 @@ fun Fov.zoomed(factor: Double): Fov {
 }
 
 /**
- * Where digital zoom stands (Astra pack 06, frames 01-07, 33 and 37). The last factor the camera confirmed stays in
- * [CameraState.values]; this holds what is asked for and not yet confirmed.
+ * Where digital zoom stands (Astra pack 06, frames 01-07, 33 and 37). The drone's own zoom, when it has one, is a request and
+ * a read-back: the last factor it confirmed stays in [CameraState.values], and this holds what is asked for and not yet
+ * confirmed. [crop] is the app's own crop of the video view, used where the drone has no zoom of its own (the Mavic Air 2
+ * through DJI's SDK 4) or refuses it: it zooms what the pilot sees, the map view and the AR pins, but not the recorded file.
  */
 data class ZoomStatus(
-    /** The factor asked for and not yet read back from the camera. Null: nothing in flight. */
+    /** The drone's own zoom factor asked for and not yet read back. Null: nothing in flight. */
     val pending: String? = null,
     /** Id of the latest request: an answer for an older one is ignored. */
     val request: Int = 0,
-    /** Why the last request didn't take (the camera's error, or no answer). The verified factor, if any, is kept. */
+    /** Why the last request didn't take, when the zoom is unknown because of it (no answer). */
     val refused: String? = null,
     /** Bumped by every photo/video, mode or format change: an answer tagged with an older one can't change anything. */
     val generation: Int = 0,
-    /** The camera's own word on whether it has digital zoom; null until it says (writes stay off). */
+    /** Whether to try the drone's own zoom: true for a camera DJI's SDK zooms; false or null crop the view instead. */
     val supported: Boolean? = null,
+    /** The drone refused its own zoom on this link, so further taps crop the view. */
+    val nativeRefused: Boolean = false,
+    /** The app's crop of the video view, on top of the drone's own zoom (1.0 = none). */
+    val crop: Double = 1.0,
+    /** A line for the pilot about how the zoom is done now (for example that the drone refused, so the view is cropped). */
+    val note: String? = null,
 )
 
-/** One zoom request, so its answers can be matched to it. */
+/** One request for the drone's own zoom, so its answers can be matched to it. */
 data class ZoomTicket(val request: Int, val generation: Int, val factor: String)
 
+/** What a tap on a zoom factor does: nothing, an instant view crop, or a request to the drone's own zoom. */
+sealed class ZoomPick {
+    object Nothing : ZoomPick()
+    data class Crop(val state: CameraState) : ZoomPick()
+    data class Native(val state: CameraState, val ticket: ZoomTicket) : ZoomPick()
+}
+
 /**
- * Digital zoom as a request and a read-back, never a guess. A tap on a new allowed factor makes exactly one request; while it
- * is in flight the row is locked and the last confirmed factor is still shown. The camera's "OK" alone doesn't change the
- * factor: only reading it back does. An error keeps the verified factor and shows the error; no answer makes the factor
- * unknown. A mode or format change makes it unknown too ("—"), until the camera reports it again, and nothing writes a zoom to
- * make up for a mode change. While the factor is uncertain the map's camera view and the AR pins are hidden ([factor] is null).
+ * Digital zoom. Where the drone zooms itself, a tap is one request and the factor changes only when the drone reads it back;
+ * while it is in flight the row is locked, the last confirmed factor is still shown, and the map view and AR pins pause. Where
+ * the drone has no zoom of its own, refuses it, or can't reach the factor in this mode (4x in 4K), the app crops the video view
+ * instead, at once, and says so; the map view and AR pins follow the cropped view. A mode change never writes a zoom.
  */
 object ZoomFlow {
-    /** Settings that change what zoom the camera allows, so the zoom is checked again after them. */
+    /** Settings that change what zoom the drone allows, so its zoom is checked again after them. */
     val resetsZoom = setOf(CamKey.PHOTO_MODE, CamKey.VIDEO_MODE, CamKey.RES_FPS)
 
-    /** How long to wait for the camera's read-back before calling the zoom unknown. */
+    /** How long to wait for the drone's read-back before calling its zoom unknown. */
     const val TIMEOUT_MS = 4_000L
 
-    /** Why the zoom row can't take a tap right now, though the camera has zoom. */
-    fun locked(s: CameraState): String? = when {
-        s.zoom.supported == null -> "Checking whether this camera has digital zoom."
-        s.zoom.pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, s.zoom.pending)} with the camera."
-        else -> null
-    }
+    /** The factors offered. */
+    val FACTORS = listOf("1", "2", "4")
 
-    private fun same(a: String?, b: String?): Boolean {
-        val x = a?.toDoubleOrNull() ?: return false
-        val y = b?.toDoubleOrNull() ?: return false
-        return kotlin.math.abs(x - y) < 0.05
+    /** Why the zoom can't take a tap right now (a request to the drone's own zoom is in flight). */
+    fun locked(s: CameraState): String? =
+        s.zoom.pending?.let { "Checking ${CamLabels.label(CamKey.ZOOM, it)} with the drone." }
+
+    private fun near(a: Double, b: Double) = kotlin.math.abs(a - b) < 0.05
+
+    /** True when [factor] would be done by the drone's own zoom (otherwise the app crops the view). */
+    fun nativeFor(s: CameraState, factor: Double): Boolean =
+        s.zoom.supported == true && !s.zoom.nativeRefused && factor <= CameraProfiles.zoomLimit(s.values, s.mode).first
+
+    /** The drone's own zoom: its confirmed factor, 1.0 where it has none, or null while unknown or in flight. */
+    fun native(s: CameraState): Double? {
+        if (s.zoom.pending != null) return null
+        val confirmed = s[CamKey.ZOOM]?.takeIf { CamKey.ZOOM in s.confirmed }?.toDoubleOrNull()?.coerceIn(1.0, 8.0)
+        if (confirmed != null) return confirmed
+        // a request that got no answer leaves the drone's zoom unknown until it reports it
+        if (s.zoom.refused != null) return null
+        return if (s.zoom.supported == true && !s.zoom.nativeRefused) null else 1.0
     }
 
     /**
-     * A tap on [factor]. Returns the state with the request in flight and its ticket, or null when nothing should be sent:
-     * the factor is already the confirmed one, a request is in flight, or the choice isn't allowed now.
+     * The zoom the pilot sees (the drone's own times the view crop), for the map's camera view and the AR pins; null while it
+     * is uncertain, when both pause. No camera linked: 1.0.
      */
-    fun start(s: CameraState, factor: String, recording: Boolean = false): Pair<CameraState, ZoomTicket>? {
-        if (s.zoom.pending != null) return null
-        if (same(factor, s[CamKey.ZOOM]) && CamKey.ZOOM in s.confirmed) return null
-        if (CameraBook.check(s, CamKey.ZOOM, factor, recording) != null) return null
-        val t = ZoomTicket(s.zoom.request + 1, s.zoom.generation, factor)
-        return s.copy(zoom = s.zoom.copy(pending = factor, request = t.request, refused = null)) to t
+    fun factor(s: CameraState): Double? {
+        if (!s.linked) return 1.0
+        return native(s)?.let { it * s.zoom.crop }
+    }
+
+    /** The zoom in the recorded photo or video (the drone's own only; a view crop isn't recorded), for the survey log. */
+    fun recordedFactor(s: CameraState): Double? = if (!s.linked) 1.0 else native(s)
+
+    /** True while the app is cropping the view. */
+    fun cropping(s: CameraState): Boolean = s.zoom.crop > 1.0 + 1e-6
+
+    /** The zoom choices, each saying whether it is the drone's own zoom or a view crop. None is ever greyed. */
+    fun options(s: CameraState): List<CamOption> = FACTORS.map { z ->
+        val f = z.toDouble()
+        CamOption(z, if (f > 1.0 && !nativeFor(s, f)) "${z}x crop" else "${z}x")
+    }
+
+    /** A tap on [factor]. */
+    fun pick(s: CameraState, factor: String, recording: Boolean = false): ZoomPick {
+        if (s.zoom.pending != null) return ZoomPick.Nothing
+        val f = factor.toDoubleOrNull() ?: return ZoomPick.Nothing
+        val shown = factor(s)
+        if (shown != null && near(shown, f)) return ZoomPick.Nothing
+        if (nativeFor(s, f)) {
+            val nat = native(s)
+            // the drone is already there: only the crop has to go
+            if (nat != null && near(nat, f)) return ZoomPick.Crop(s.copy(zoom = s.zoom.copy(crop = 1.0, note = null)))
+            val t = ZoomTicket(s.zoom.request + 1, s.zoom.generation, factor)
+            return ZoomPick.Native(s.copy(zoom = s.zoom.copy(pending = factor, request = t.request, refused = null)), t)
+        }
+        val nat = native(s) ?: return ZoomPick.Nothing
+        if (f < nat - 0.05) {
+            // the drone is zoomed past what was picked and can't be asked to go back here: the crop can't zoom out
+            return ZoomPick.Nothing
+        }
+        return ZoomPick.Crop(s.copy(zoom = s.zoom.copy(crop = f / nat, refused = null, note = cropNote(s, f))))
+    }
+
+    private fun cropNote(s: CameraState, f: Double): String? = when {
+        f <= 1.0 -> null
+        s.zoom.nativeRefused -> s.zoom.note ?: "The drone refused its own zoom, so the app crops the view. The recording isn't zoomed."
+        s.zoom.supported == true -> "The drone zooms up to ${CameraProfiles.zoomLimit(s.values, s.mode).first}x here, so the app crops the view the rest of the way. The recording isn't cropped."
+        else -> "This drone has no zoom of its own through DJI's SDK, so the app crops the view. The recording isn't zoomed."
     }
 
     private fun stale(s: CameraState, t: ZoomTicket) = t.request != s.zoom.request || t.generation != s.zoom.generation || s.zoom.pending == null
 
-    /** The camera's answer to the setter. [error] null: accepted, still waiting for the read-back. */
-    fun answered(s: CameraState, t: ZoomTicket, error: String?): CameraState =
-        if (stale(s, t) || error == null) s else s.copy(zoom = s.zoom.copy(pending = null, refused = error))
+    /**
+     * The drone's answer to the request. Accepted ([error] null): wait for the read-back. Refused: the drone's own zoom is off
+     * for this link, and the factor asked for is done as a view crop instead.
+     */
+    fun answered(s: CameraState, t: ZoomTicket, error: String?): CameraState {
+        if (stale(s, t) || error == null) return s
+        val refusedState = s.copy(zoom = s.zoom.copy(pending = null, nativeRefused = true,
+            note = "The drone refused its own zoom ($error), so the app crops the view. The recording isn't zoomed."))
+        val nat = native(refusedState) ?: 1.0
+        val f = t.factor.toDouble()
+        return refusedState.copy(zoom = refusedState.zoom.copy(crop = (f / nat).coerceAtLeast(1.0)))
+    }
 
     /**
-     * The camera reported its zoom. With [t] it is the read-back after a request: it settles the request whatever it says (a
-     * camera that chose 3x shows 3x). Without one it is a plain read, which fills in the factor only when nothing is in flight.
-     * Either way an answer from before the latest mode change is ignored.
+     * The drone reported its own zoom. With [t] it is the read-back after a request: it settles the request whatever it says,
+     * and the view crop goes. Without one it is a plain read, which fills in the factor only when nothing is in flight. Either
+     * way an answer from before the latest mode change is ignored.
      */
     fun readBack(s: CameraState, generation: Int, factor: String?, t: ZoomTicket? = null): CameraState {
         if (generation != s.zoom.generation || factor == null) return s
         if (t != null && stale(s, t)) return s
         if (t == null && s.zoom.pending != null) return s
-        val zoom = if (t != null) s.zoom.copy(pending = null, refused = if (same(factor, t.factor)) null else
-            "The camera chose ${CamLabels.label(CamKey.ZOOM, factor)}, not ${CamLabels.label(CamKey.ZOOM, t.factor)}.") else s.zoom
+        val zoom = if (t != null) s.zoom.copy(pending = null, crop = 1.0, refused = null, note = if (near(factor.toDouble(), t.factor.toDouble())) null else
+            "The drone chose ${CamLabels.label(CamKey.ZOOM, factor)}, not ${CamLabels.label(CamKey.ZOOM, t.factor)}.") else s.zoom
         return s.copy(values = s.values + (CamKey.ZOOM to factor), confirmed = s.confirmed + CamKey.ZOOM, zoom = zoom)
     }
 
-    /** No read-back in time: the zoom is unknown. */
+    /** No read-back in time: the drone's zoom is unknown, and later taps crop the view rather than ask it again. */
     fun timedOut(s: CameraState, t: ZoomTicket): CameraState = if (stale(s, t)) s else s.copy(
         values = s.values - CamKey.ZOOM, confirmed = s.confirmed - CamKey.ZOOM,
-        zoom = s.zoom.copy(pending = null, refused = "The camera didn't confirm the zoom, so it's unknown. Tap a factor to try again."))
+        zoom = s.zoom.copy(pending = null, nativeRefused = true,
+            refused = "The drone didn't confirm its zoom, so it's unknown until it reports it. Taps now crop the view."))
 
-    /** A mode or format change: the zoom is unknown until the camera reports it, and older answers can't land. */
+    /** The drone's own zoom is out of reach on this link (a read said it isn't supported): crop the view from now on. */
+    fun noNative(s: CameraState): CameraState = if (s.zoom.nativeRefused) s else s.copy(zoom = s.zoom.copy(nativeRefused = true))
+
+    /**
+     * A mode or format change: the drone's zoom is unknown until it reports it, and older answers can't land. The view crop
+     * stays, since it is the app's own.
+     */
     fun reset(s: CameraState): CameraState = s.copy(values = s.values - CamKey.ZOOM, confirmed = s.confirmed - CamKey.ZOOM,
         zoom = s.zoom.copy(pending = null, refused = null, generation = s.zoom.generation + 1))
 
-    /** The camera's word on whether it has digital zoom. */
+    /** Whether to try the drone's own zoom. */
     fun supported(s: CameraState, yes: Boolean?): CameraState = s.copy(zoom = s.zoom.copy(supported = yes))
 
-    /**
-     * The confirmed zoom factor for the map's camera view and the AR pins, or null while it is uncertain (in flight, unknown or
-     * not confirmed), when both are hidden. A camera without digital zoom is always at 1x.
-     */
-    fun factor(s: CameraState): Double? {
-        // no camera linked (phone GPS only): nothing is zoomed
-        if (!s.linked || s.zoom.supported == false) return 1.0
-        if (s.zoom.pending != null || CamKey.ZOOM !in s.confirmed) return null
-        return s[CamKey.ZOOM]?.toDoubleOrNull()?.coerceIn(1.0, 8.0)
-    }
-
-    /** "2x", or "—" while unknown, for the camera button and the zoom row. */
-    fun label(s: CameraState): String =
-        if (s.zoom.supported == false) "1x" else s[CamKey.ZOOM]?.takeIf { CamKey.ZOOM in s.confirmed }?.let { CamLabels.label(CamKey.ZOOM, it) } ?: "—"
+    /** "2x", or "—" while unknown, for the camera tile and the zoom buttons. */
+    fun label(s: CameraState): String = factor(s)?.let { f ->
+        val r = Math.round(f * 10) / 10.0
+        CamLabels.label(CamKey.ZOOM, if (r % 1.0 == 0.0) r.toInt().toString() else r.toString())
+    } ?: "—"
 }

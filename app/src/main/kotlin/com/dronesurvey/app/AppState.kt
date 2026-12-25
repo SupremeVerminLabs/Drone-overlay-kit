@@ -131,8 +131,11 @@ class AppState(private val context: Context) {
         }
     }
 
-    /** The digital zoom the camera confirmed (1.0 = none), or null while it is uncertain: saved with each survey record and sample. */
-    private fun zoomFactor(): Double? = com.dronesurvey.core.ZoomFlow.factor(_source.value.camera.value)
+    /**
+     * The digital zoom in the recorded file (1.0 = none), or null while it is uncertain: saved with each survey record and
+     * sample. The app's own crop of the video view isn't recorded, so it isn't counted.
+     */
+    private fun zoomFactor(): Double? = com.dronesurvey.core.ZoomFlow.recordedFactor(_source.value.camera.value)
 
     /** The photo or video mode the drone's camera is set to (PHOTO_SINGLE, VIDEO_NORMAL...), when known. */
     private fun cameraSetting(): String? {

@@ -9,6 +9,7 @@ import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.LiveExposure
 import com.dronesurvey.core.StorageInfo
 import com.dronesurvey.core.ZoomFlow
+import com.dronesurvey.core.ZoomPick
 import com.dronesurvey.core.DemoSim
 import android.app.Activity
 import com.dronesurvey.core.DjiAccount
@@ -76,7 +77,9 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     private var histJob: Job? = null
 
     private fun demoCamera(model: DroneModel) = CameraBook.initial(model, linked = true).copy(mode = sim.cameraMode)
-        .let { ZoomFlow.readBack(ZoomFlow.supported(it, true), it.zoom.generation, "1") }.let {
+        // as through DJI's SDK 4: the Mini 2 zooms itself, the Air 2 has no zoom of its own, so its zoom is a crop of the view
+        .let { ZoomFlow.supported(it, model == DroneModel.MINI_2) }
+        .let { ZoomFlow.readBack(it, it.zoom.generation, "1") }.let {
         it.copy(storage = StorageInfo("SD card", remainingMb = 41_200, photosLeft = 5_480, videoSecLeft = 6_900), live = liveFor(it))
     }
 
@@ -101,10 +104,16 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         }
     }
 
-    /** A zoom tap: one request, the camera's OK, then the read-back a moment later (pack 06 frame 05 shows the wait). */
+    /**
+     * A zoom tap. The Air 2 (and a factor past the Mini 2's limit) crops the view at once; the Mini 2's own zoom is one
+     * request, the camera's OK, then the read-back a moment later (pack 06 frame 05 shows the wait).
+     */
     private fun demoZoom(value: String, done: Done) {
-        val start = ZoomFlow.start(_camera.value, value, _telemetry.value.recording) ?: run { done(null); return }
-        val (n, t) = start
+        val (n, t) = when (val p = ZoomFlow.pick(_camera.value, value, _telemetry.value.recording)) {
+            is ZoomPick.Native -> p.state to p.ticket
+            is ZoomPick.Crop -> { _camera.value = p.state; done(null); return }
+            ZoomPick.Nothing -> { done(null); return }
+        }
         _camera.value = n
         scope.launch {
             delay(900)
