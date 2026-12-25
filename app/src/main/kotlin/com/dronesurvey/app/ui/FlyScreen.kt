@@ -502,7 +502,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // demo label in the picture (pack 01 frame 8)
             if (settings.demo && !mapMain && confirm == null && sheet == Sheet.NONE) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + stripOffset + if (tg != null) 44.dp else 40.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = railTop + stripOffset + (if (tg != null) 44.dp else 40.dp) + (if (settings.videoView == "SURVEY") 34.dp else 0.dp)).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 32.dp, vertical = 8.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }

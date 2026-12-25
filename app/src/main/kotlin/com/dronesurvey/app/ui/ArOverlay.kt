@@ -188,24 +188,7 @@ private fun DrawScope.drawSurveyViewport(
     val w = size.width; val h = size.height
     val nc = drawContext.canvas.nativeCanvas
     val shadow = Color(0x99000000)
-    // ---- horizon and pitch ladder ----
-    val hy = (SurveyHud.horizonY(pose.pitchDeg, fov) * h).toFloat()
-    if (hy in 0f..h) {
-        val gap = 36f * d
-        drawLine(shadow, Offset(0f, hy), Offset(w / 2 - gap, hy), 5f * d); drawLine(shadow, Offset(w / 2 + gap, hy), Offset(w, hy), 5f * d)
-        drawLine(Color.White, Offset(0f, hy), Offset(w / 2 - gap, hy), 2f * d); drawLine(Color.White, Offset(w / 2 + gap, hy), Offset(w, hy), 2f * d)
-    }
-    val rung = Paint(small).apply { color = android.graphics.Color.WHITE; setShadowLayer(3f * d, 0f, 0f, android.graphics.Color.BLACK) }
-    for (r in SurveyHud.ladder(pose.pitchDeg, fov)) {
-        if (r.elevationDeg == 0) continue
-        val y = (r.yFrac * h).toFloat()
-        val half = (if (r.elevationDeg % 30 == 0) 46f else 30f) * d
-        drawLine(shadow, Offset(w / 2 - half, y), Offset(w / 2 + half, y), 4f * d)
-        drawLine(Color.White.copy(alpha = 0.85f), Offset(w / 2 - half, y), Offset(w / 2 + half, y), 1.5f * d)
-        val t = (if (r.elevationDeg > 0) "+" else "") + r.elevationDeg
-        nc.drawText(t, w / 2 + half + 6f * d, y + 4f * d, rung)
-    }
-    // ---- compass tape ----
+    // ---- compass tape (drawn first so the ladder can keep clear of it) ----
     val tapeW = minOf(w * 0.5f, 420f * d); val tapeH = 34f * d
     val left = (w - tapeW) / 2; val top = topPx
     nc.drawRoundRect(android.graphics.RectF(left, top, left + tapeW, top + tapeH), 6f * d, 6f * d, box)
@@ -218,19 +201,36 @@ private fun DrawScope.drawSurveyViewport(
         drawLine(Color.White, Offset(x, top + tapeH - len), Offset(x, top + tapeH), 1.5f * d)
         k.label?.let { nc.drawText(it, x, top + 15f * d, if (it.first().isLetter()) cardinal else tickP) }
     }
-    // centre marker and the heading in a box under it
+    // centre marker, then one box under it: heading, tilt (marked when only the last commanded tilt is known), height
     val cx = w / 2
-    drawPath(Path().apply { moveTo(cx, top + tapeH - 2f * d); lineTo(cx - 6f * d, top + tapeH + 8f * d); lineTo(cx + 6f * d, top + tapeH + 8f * d); close() }, Color(0xFFFFD54F))
+    drawPath(Path().apply { moveTo(cx, top + tapeH - 2f * d); lineTo(cx - 6f * d, top + tapeH + 6f * d); lineTo(cx + 6f * d, top + tapeH + 6f * d); close() }, Color(0xFFFFD54F))
     val hdg = String.format(java.util.Locale.US, "%03.0f°", com.dronesurvey.core.Geo.norm360(pose.yawDeg))
-    val hb = android.graphics.RectF(cx - 32f * d, top + tapeH + 10f * d, cx + 32f * d, top + tapeH + 34f * d)
-    nc.drawRoundRect(hb, 5f * d, 5f * d, box); nc.drawRoundRect(hb, 5f * d, 5f * d, edge)
-    nc.drawText(hdg, cx, hb.bottom - 7f * d, Paint(label).apply { textAlign = Paint.Align.CENTER })
-    // ---- readout: tilt (marked when only the last commanded tilt is known), height above ground ----
     val tilt = tiltDeg?.let { String.format(java.util.Locale.US, "%+.0f°", it) + if (tiltReported) "" else " (set)" } ?: "—"
     val agl = aglM?.let { Units.ft(it) } ?: "—"
-    val read = "TILT $tilt   AGL $agl"
-    val rw = small.measureText(read) + 20f * d
-    val rb = android.graphics.RectF(cx - rw / 2, hb.bottom + 6f * d, cx + rw / 2, hb.bottom + 28f * d)
-    nc.drawRoundRect(rb, 5f * d, 5f * d, box)
-    nc.drawText(read, rb.left + 10f * d, rb.bottom - 7f * d, Paint(small).apply { color = android.graphics.Color.WHITE })
+    val big = Paint(label).apply { textAlign = Paint.Align.LEFT }
+    val rest = "   TILT $tilt   AGL $agl"
+    val bw = big.measureText(hdg) + small.measureText(rest) + 20f * d
+    val hb = android.graphics.RectF(cx - bw / 2, top + tapeH + 6f * d, cx + bw / 2, top + tapeH + 30f * d)
+    nc.drawRoundRect(hb, 5f * d, 5f * d, box); nc.drawRoundRect(hb, 5f * d, 5f * d, edge)
+    nc.drawText(hdg, hb.left + 10f * d, hb.bottom - 7f * d, big)
+    nc.drawText(rest, hb.left + 10f * d + big.measureText(hdg), hb.bottom - 7f * d, Paint(small).apply { color = android.graphics.Color.WHITE })
+    val clearBelow = hb.bottom + 8f * d
+    // ---- horizon and pitch ladder, kept below the tape and readout ----
+    val hy = (SurveyHud.horizonY(pose.pitchDeg, fov) * h).toFloat()
+    if (hy in clearBelow..h) {
+        val gap = 36f * d
+        drawLine(shadow, Offset(0f, hy), Offset(w / 2 - gap, hy), 5f * d); drawLine(shadow, Offset(w / 2 + gap, hy), Offset(w, hy), 5f * d)
+        drawLine(Color.White, Offset(0f, hy), Offset(w / 2 - gap, hy), 2f * d); drawLine(Color.White, Offset(w / 2 + gap, hy), Offset(w, hy), 2f * d)
+    }
+    val rung = Paint(small).apply { color = android.graphics.Color.WHITE; setShadowLayer(3f * d, 0f, 0f, android.graphics.Color.BLACK) }
+    for (r in SurveyHud.ladder(pose.pitchDeg, fov)) {
+        if (r.elevationDeg == 0) continue
+        val y = (r.yFrac * h).toFloat()
+        if (y < clearBelow) continue
+        val half = (if (r.elevationDeg % 30 == 0) 46f else 30f) * d
+        drawLine(shadow, Offset(w / 2 - half, y), Offset(w / 2 + half, y), 5f * d)
+        drawLine(Color.White, Offset(w / 2 - half, y), Offset(w / 2 + half, y), 2f * d)
+        val t = (if (r.elevationDeg > 0) "+" else "") + r.elevationDeg
+        nc.drawText(t, w / 2 + half + 6f * d, y + 4f * d, rung)
+    }
 }
