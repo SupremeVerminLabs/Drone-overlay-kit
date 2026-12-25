@@ -68,8 +68,12 @@ fun MapPanel(
     onPinTapped: (String, LatLon) -> Unit = { _, _ -> },
     /** DJI fly zones to draw (shown unless switched off in Map layers). */
     zones: List<FlyZone> = emptyList(),
-    /** A fly zone was tapped on the full-screen map. */
-    onZoneTapped: (Int) -> Unit = {},
+    /** A fly zone was tapped on the full-screen map: its ID and the index of the tapped part (null for a zone drawn as one circle). */
+    onZoneTapped: (Int, Int?) -> Unit = { _, _ -> },
+    /** The zone (and part, or null for all of it) picked on the map, outlined so the pilot sees which one the details are for. */
+    selectedZone: Pair<Int, Int?>? = null,
+    /** Move the map to this place once (a new value each time it should move again, e.g. View on map). */
+    focus: Pair<Long, LatLon>? = null,
     // which way the camera faces, drawn under the footprint (also on the ground, or looking at the horizon)
     viewCone: List<LatLon> = emptyList(),
     /** The phone's own GPS position and accuracy in metres, drawn as a blue dot; the map centres on it until a drone appears. */
@@ -122,7 +126,9 @@ fun MapPanel(
                     // not a pin: a fly zone opens its details
                     val z = runCatching { m.queryRenderedFeatures(pt, "zone-fill") }.getOrNull()?.firstOrNull()
                     val id = z?.let { runCatching { it.getNumberProperty("id")?.toInt() }.getOrNull() } ?: return@addOnMapClickListener false
-                    zoneTapCb(id)
+                    // the part keeps its own index, so the details show the part that was tapped (its own height limit)
+                    val part = runCatching { z.getNumberProperty("part")?.toInt() }.getOrNull()?.takeIf { it >= 0 }
+                    zoneTapCb(id, part)
                     return@addOnMapClickListener true
                 }
                 tapCb(f.getStringProperty("name") ?: "Pin", LatLon(g.latitude(), g.longitude()))
@@ -151,6 +157,17 @@ fun MapPanel(
     LaunchedEffect(style, zones, settings.showZones) {
         val st = style ?: return@LaunchedEffect
         setData(st, "zones", if (settings.showZones) zonesGeoJson(zones) else empty())
+    }
+    // the picked zone stays outlined even with the zone drawing switched off, so the details always match the map
+    LaunchedEffect(style, zones, selectedZone) {
+        val st = style ?: return@LaunchedEffect
+        val sel = selectedZone
+        setData(st, "zone-sel", sel?.let { (id, part) -> zones.firstOrNull { it.id == id }?.let { zonesGeoJson(listOf(it), onlyPart = part, labels = false) } } ?: empty())
+    }
+    LaunchedEffect(map, focus) {
+        val m = map ?: return@LaunchedEffect
+        val f = focus ?: return@LaunchedEffect
+        m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(f.second.lat, f.second.lon)), 500)
     }
     LaunchedEffect(style, kml, settings.showKml) {
         val st = style ?: return@LaunchedEffect
@@ -237,7 +254,7 @@ private fun footprintGeoJson(f: Footprint, drone: LatLon?): String {
 }
 
 /** Every zone part as a filled shape (height-limit parts grey, unlocked zones green), plus a label point per zone. */
-private fun zonesGeoJson(zones: List<FlyZone>): String {
+private fun zonesGeoJson(zones: List<FlyZone>, onlyPart: Int? = null, labels: Boolean = true): String {
     val out = ArrayList<JSONObject>()
     fun ring(ps: List<LatLon>) = JSONArray().put(JSONArray(ps.map { coord(it) }).put(coord(ps.first())))
     // big zones first, so smaller ones (drawn later) stay on top and tappable
@@ -245,17 +262,18 @@ private fun zonesGeoJson(zones: List<FlyZone>): String {
         val base = if (z.unlocked) ZoneColors.UNLOCKED else ZoneColors.hex(z.category)
         fun props(color: String) = JSONObject().put("id", z.id).put("color", color).put("name", z.name)
             .put("strong", if (z.category == com.dronesurvey.core.ZoneCategory.RESTRICTED && !z.unlocked) 1 else 0)
-        val shapes = if (z.parts.isEmpty()) listOfNotNull(z.center?.takeIf { z.radiusM > 0 }?.let { FlyZones.circle(it, z.radiusM) to null })
-        else z.parts.mapNotNull { part ->
+        // each shape keeps its part index (-1: the zone itself is one circle), so a tap knows which part it hit
+        val shapes = if (z.parts.isEmpty()) listOfNotNull(z.center?.takeIf { z.radiusM > 0 }?.let { Triple(FlyZones.circle(it, z.radiusM), null, -1) })
+        else z.parts.mapIndexedNotNull { i, part ->
             val ps = if (part.isPolygon) part.polygon else part.center?.takeIf { part.radiusM > 0 }?.let { FlyZones.circle(it, part.radiusM) }
-            ps?.let { it to part.maxHeightM }
+            ps?.let { Triple(it, part.maxHeightM, i) }
         }
-        for ((ps, h) in shapes) if (ps.size >= 3) {
+        for ((ps, h, i) in shapes) if (ps.size >= 3 && (onlyPart == null || onlyPart == i)) {
             val color = if (h != null && h > 0 && !z.unlocked) ZoneColors.HEIGHT else base
-            out += feature(JSONObject().put("type", "Polygon").put("coordinates", ring(ps)), props(color).put("height", h?.let { FlyZones.feet(it) } ?: ""))
+            out += feature(JSONObject().put("type", "Polygon").put("coordinates", ring(ps)), props(color).put("height", h?.let { FlyZones.feet(it) } ?: "").put("part", i))
         }
         val c = z.center ?: z.parts.firstOrNull()?.let { it.center ?: FlyZones.centroid(it.polygon) }
-        if (c != null) out += feature(JSONObject().put("type", "Point").put("coordinates", coord(c)), props(base))
+        if (labels && c != null) out += feature(JSONObject().put("type", "Point").put("coordinates", coord(c)), props(base))
         if (out.size > 5_000) break
     }
     return fc(out)
@@ -286,6 +304,7 @@ private fun styleJson(): String {
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
     for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    sources.put("zone-sel", JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
     fun eq(k: String, v: String) = JSONArray().put("==").put(JSONArray().put("get").put(k)).put(v)
@@ -298,6 +317,8 @@ private fun styleJson(): String {
     layers.put(layer("zone-line", "line", "zones", JSONObject().put("line-color", color).put("line-width", 2).put("line-opacity", 0.9), geom("Polygon")))
     layers.put(layer("zone-label", "symbol", "zones", JSONObject().put("text-color", color).put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 11).put("text-optional", true)))
+    // the zone part picked on the map: a thick white outline over its own colour
+    layers.put(layer("zone-sel-line", "line", "zone-sel", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4).put("line-dasharray", JSONArray().put(2).put(1)), geom("Polygon")))
     layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
     layers.put(layer("kml-line", "line", "kml", JSONObject().put("line-color", color).put("line-width", 2.5), JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")))
     layers.put(layer("kml-point", "circle", "kml", JSONObject().put("circle-color", color).put("circle-radius", 6).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), geom("Point")))

@@ -131,7 +131,7 @@ fun CenterPanel(title: String, onClose: (() -> Unit)?, modifier: Modifier = Modi
 }
 
 @Composable
-fun DsSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+fun DsSwitch(checked: Boolean, enabled: Boolean = true, onChange: ((Boolean) -> Unit)?) {
     val p = LocalPalette.current
     Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
         checkedTrackColor = p.accent, checkedThumbColor = p.base, checkedBorderColor = p.accent,
@@ -213,12 +213,13 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
         Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(p.accent))
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(DsIcons.Hold, null, Modifier.size(22.dp), tint = if (fill > 0.08f) p.onLight else if (enabled) p.text else p.disabledText)
-            Spacer(Modifier.weight(1f))
-            // two lines fit in the 50 dp bar, so a long label at a large font size wraps instead of being cut off (U03)
+            // two lines fit in the 50 dp bar, so a long label at a large font size wraps instead of being cut off (U03). The
+            // label gets all the width beside the icon (centred in it); side spacers that took a share left it room for
+            // only one or two words a line at font scale 1.3, so "Hold to confirm landing · 1 s" needed three lines
             Text(label, color = if (fill > 0.5f) p.onLight else if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
-                fontWeight = FontWeight.Bold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(4f, fill = false))
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(22.dp))
+                fontWeight = FontWeight.Bold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+            Spacer(Modifier.width(16.dp))
         }
     }
 }

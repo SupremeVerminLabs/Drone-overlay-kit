@@ -36,6 +36,16 @@ data class ZonePart(
     val maxHeightM: Int? = null,
 ) {
     val isPolygon: Boolean get() = polygon.size >= 3
+
+    /**
+     * How far [p] is from this part's edge, in metres: 0 inside, measured to the nearest polygon side or to the circle.
+     * Null when the part has no shape to measure from (no polygon and no circle), so nothing is made up.
+     */
+    fun distanceM(p: LatLon): Double? = when {
+        isPolygon -> if (FlyZones.inPolygon(p, polygon)) 0.0 else FlyZones.distanceToOutlineM(p, polygon)
+        center != null && radiusM > 0 -> (Geo.distanceM(center, p) - radiusM).coerceAtLeast(0.0)
+        else -> null
+    }
 }
 
 data class FlyZone(
@@ -67,12 +77,13 @@ data class FlyZone(
         }
     }
 
-    /** How far a point is from the zone's edge, roughly, in metres: 0 inside. Used to say "500 ft from an airport zone". */
-    fun distanceM(p: LatLon): Double {
-        if (contains(p)) return 0.0
-        val c = center ?: parts.firstOrNull()?.center ?: parts.firstOrNull()?.polygon?.let { FlyZones.centroid(it) } ?: return Double.MAX_VALUE
-        val r = if (parts.isEmpty()) radiusM else parts.maxOf { if (it.isPolygon) 0.0 else it.radiusM }
-        return (Geo.distanceM(c, p) - r).coerceAtLeast(0.0)
+    /**
+     * How far a point is from the zone's nearest edge, in metres: 0 inside. Measured to the actual polygon sides and circles
+     * of every part (not a centre and radius guess). Null when DJI gave no shape to measure from: the screen then shows a dash.
+     */
+    fun distanceM(p: LatLon): Double? {
+        if (parts.isEmpty()) return if (center != null && radiusM > 0) (Geo.distanceM(center, p) - radiusM).coerceAtLeast(0.0) else null
+        return parts.mapNotNull { it.distanceM(p) }.minOrNull()
     }
 }
 
@@ -337,6 +348,24 @@ object FlyZones {
             j = i
         }
         return inside
+    }
+
+    /** Shortest distance in metres from [p] to the sides of the closed outline [poly] (on a flat local plane round [p]). */
+    fun distanceToOutlineM(p: LatLon, poly: List<LatLon>): Double {
+        if (poly.isEmpty()) return Double.NaN
+        val pts = poly.map { Geo.toEastNorth(p, it) }
+        var best = Double.MAX_VALUE
+        for (i in pts.indices) {
+            val (ax, ay) = pts[i]; val (bx, by) = pts[(i + 1) % pts.size]
+            val dx = bx - ax; val dy = by - ay
+            val len2 = dx * dx + dy * dy
+            // the closest point on side a-b to p, which is the origin of this local plane
+            val t = if (len2 <= 0.0) 0.0 else ((-ax) * dx + (-ay) * dy) / len2
+            val k = t.coerceIn(0.0, 1.0)
+            val cx = ax + k * dx; val cy = ay + k * dy
+            best = minOf(best, kotlin.math.sqrt(cx * cx + cy * cy))
+        }
+        return best
     }
 
     fun centroid(poly: List<LatLon>): LatLon = LatLon(poly.sumOf { it.lat } / poly.size, poly.sumOf { it.lon } / poly.size)

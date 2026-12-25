@@ -89,7 +89,8 @@ fun FlyZonesPanel(
         }
         v.error?.let { Text(it, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold); Gap(4.dp) }
         v.database?.let { Text("DJI fly-zone database: $it", color = p.secondary, fontSize = 11.sp); Gap(4.dp) }
-        val list = v.zones.sortedBy { z -> at?.let { z.distanceM(it) } ?: 0.0 }
+        // nearest first; a zone with no shape to measure goes last
+        val list = v.zones.sortedBy { z -> at?.let { z.distanceM(it) } ?: Double.MAX_VALUE }
         if (list.isEmpty() && !v.loading) Text(if (at == null) "Waiting for the drone's or phone's position." else "DJI lists no fly zones nearby.", color = p.secondary, fontSize = 13.sp)
         for (z in list.take(40)) {
             ZoneRow(z, at, connected || v.demo, onUnlock)
@@ -131,7 +132,7 @@ private fun ZoneRow(z: FlyZone, at: LatLon?, canUnlock: Boolean, onUnlock: (FlyZ
                 z.category.label + if (z.unlocked) " · unlocked" + (z.unlockedUntil?.takeIf { it != "unlocked" }?.let { " until $it" } ?: "") else "",
                 z.reason.takeIf { it.isNotBlank() },
                 z.lowestHeightLimitM?.let { "height limit " + FlyZones.feet(it) },
-                at?.let { a -> z.distanceM(a).let { d -> if (d <= 0.0) "you're inside" else Units.distance(d) + " away" } },
+                at?.let { a -> z.distanceM(a)?.let { d -> if (d <= 0.0) "you're inside" else Units.distance(d) + " away" } ?: "distance —" },
                 listOf(z.startTime, z.endTime).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString(" to "),
             )
             Text(bits.joinToString(" · "), color = p.secondary, fontSize = 11.sp)
@@ -223,5 +224,64 @@ fun ZoneNoticePanel(modifier: Modifier, n: ZoneNotice, v: FlyZoneView, onUnderst
             Gap(4.dp)
             Text("• ${z.name} (${z.category.label.lowercase()}${if (z.unlocked) ", unlocked" else ""})", color = p.text, fontSize = 12.sp)
         }
+    }
+}
+
+/**
+ * One fly zone picked on the map (pack 06 frame 13): its ID, the part that was tapped, the height limit as DJI gives it
+ * ("Not supplied" when DJI gives none) and how far its real edge is. Read only: nothing here changes the zone, the DJI
+ * account or the drone. [part] is the tapped part's index in [FlyZone.parts], or null for a zone drawn as one circle.
+ * [zone] is null when DJI's list no longer has the zone that was tapped.
+ */
+@Composable
+fun ZoneDetailPanel(
+    modifier: Modifier, zone: FlyZone?, part: Int?, from: LatLon?, fromLabel: String,
+    onViewOnMap: (() -> Unit)?, onFlyZones: () -> Unit, onClose: () -> Unit,
+) {
+    val p = LocalPalette.current
+    CenterPanel(zone?.category?.label ?: "Fly zone", onClose, modifier.testTag("zone-detail"), footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onViewOnMap != null && zone != null) DsButton("View on map", DsIcons.Center, Modifier.weight(1f).testTag("zone-detail-map"), style = BtnStyle.ACCENT, width = null, onClick = onViewOnMap)
+            DsButton("Fly zones", DsIcons.Warn, Modifier.weight(1f), style = BtnStyle.QUIET, width = null, onClick = onFlyZones)
+        }
+    }) {
+        Caption("Read only · DJI's data, nothing is sent")
+        Gap(6.dp)
+        if (zone == null) {
+            Text("DJI's list for this area no longer has this zone. Open Fly zones for the current list.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            return@CenterPanel
+        }
+        val tint = ZoneColors.color(if (zone.unlocked) ZoneColors.UNLOCKED else ZoneColors.hex(zone.category))
+        val sel = part?.let { zone.parts.getOrNull(it) }
+        DetailRow("Zone", zone.name)
+        DetailRow("Zone ID", zone.id.toString(), tint)
+        DetailRow("Kind", listOfNotNull(zone.category.label, zone.reason.takeIf { it.isNotBlank() }, if (zone.unlocked) "unlocked" else null).joinToString(" · "))
+        DetailRow("Part", when {
+            zone.parts.isEmpty() -> "One circle"
+            sel != null -> "Part ${(part ?: 0) + 1} of ${zone.parts.size} · " + if (sel.isPolygon) "polygon" else "circle"
+            else -> "${zone.parts.size} part${if (zone.parts.size == 1) "" else "s"}"
+        })
+        // DJI gives a height limit only for some parts; a missing one is shown as missing, never as a number
+        val limit = if (sel != null) sel.maxHeightM?.takeIf { it > 0 } else zone.lowestHeightLimitM
+        DetailRow(if (sel != null) "Part height limit" else "Height limit", limit?.let { FlyZones.feet(it) } ?: "Not supplied")
+        val d = from?.let { if (sel != null) sel.distanceM(it) else if (part == null) zone.distanceM(it) else null }
+        DetailRow("Edge", when {
+            from == null -> "— (no position yet)"
+            d == null -> "—"
+            d <= 0.0 -> "Inside"
+            else -> Units.distance(d) + " " + fromLabel
+        })
+        listOf(zone.startTime, zone.endTime).filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { DetailRow("Applies", it.joinToString(" to ")) }
+        Gap(4.dp)
+        Text(zone.category.meaning, color = p.secondary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, valueColor: Color? = null) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = valueColor ?: p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
