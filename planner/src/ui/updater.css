@@ -1,0 +1,19 @@
+/* Planner updates: the version label in the toolbar and the update dialog. Kept apart from the other styles. */
+.version.updater-link { cursor: pointer; text-decoration: underline dotted; background: none; border: 0; padding: 0; font: inherit; color: var(--muted); }
+.version.updater-link:hover { color: var(--text, #e6e9ee); }
+.version.update-available { color: #111; background: rgba(253, 216, 53, 0.95); border-radius: 5px; padding: 2px 7px; text-decoration: none; font-weight: 600; }
+.updater-dialog { background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 9px; width: min(620px, 92vw); padding: 0; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.updater-dialog::backdrop { background: rgba(8, 10, 13, 0.62); }
+.updater-dialog h2 { margin: 0; padding: 12px 16px 6px; font-size: 16px; }
+.updater-body { padding: 0 16px 6px; }
+.updater-body p { margin: 6px 0; }
+.updater-notes { white-space: pre-wrap; max-height: 320px; overflow: auto; background: var(--card2); border-radius: 6px; padding: 8px 10px; font-size: 12px; margin: 6px 0; }
+.updater-progress { width: 100%; height: 10px; margin: 8px 0; }
+.updater-error { color: #ffcdd2; }
+.updater-note { color: var(--muted); font-size: 12px; }
+.updater-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+/* Header badge next to undo/redo, shown only when a newer planner is out (pack 07 header). */
+.update-badge { display: inline-flex; align-items: center; gap: 6px; color: #111; background: rgba(253, 216, 53, 0.95); border: 0; border-radius: var(--radius, 6px); padding: 6px 10px; margin-left: 4px; font-weight: 600; white-space: nowrap; }
+.update-badge[hidden] { display: none; }
+.update-badge:hover { background: #ffe066; }
+.menu-foot .version.update-available { padding: 0 5px; }

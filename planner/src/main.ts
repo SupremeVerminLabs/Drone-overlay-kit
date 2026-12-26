@@ -32,6 +32,7 @@ import { ChecksPanel } from "./ui/checksPanel";
 import type { Check } from "./core/checks";
 import { countIssues } from "./core/checks";
 import { fmtEntry, getUnits, setUnits, type UnitSystem } from "./ui/units";
+import { Updater } from "./ui/updater";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -483,6 +484,10 @@ for (const r of document.querySelectorAll<HTMLInputElement>("input[name=units]")
 $("view-fit").addEventListener("click", () => view.fitPlan(store.plan));
 
 $("version").textContent = `v${appVersion()}`;
+const updater = new Updater($("version"), toast, () => store.autosave(), $("update-badge"));
+$("btn-updates").addEventListener("click", () => void updater.openDialog());
+$("version").addEventListener("click", () => closeMenus());
+(window as unknown as { __plannerUpdater?: Updater }).__plannerUpdater = updater; // for the smoke check
 
 // ------------------------------------------------------------------ mission modes
 

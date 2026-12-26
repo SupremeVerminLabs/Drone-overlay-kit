@@ -5,6 +5,7 @@
 import { app, BrowserWindow } from "electron";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isNewerThanCurrent } from "../src/core/update";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -358,6 +359,58 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     // OpenStreetMap obstacles for the same area, through the Windows side (count only; errors recorded, never fatal).
     result.osmObstacles = await js<unknown>("window.planner.osmObstacles({ west: -120.88, south: 38.88, east: -120.80, north: 38.94 }).then(r => ({ server: r.server, error: r.error, elements: r.json && Array.isArray(r.json.elements) ? r.json.elements.length : null }))");
     if (bad.count !== 0 || !bad.error) errors.push("faaObstacles accepted an area over 2 degrees");
+    // Update check, through the Windows side, against the real GitHub releases. Offline is fine; it must answer
+    // cleanly, and when it reaches GitHub it must find a planner release with its installer and checksum.
+    const upd = await js<{ current?: string; newest?: string | null; available?: boolean; error?: string; notes?: number; threw?: string }>(`(async () => {
+      try {
+        const u = window.__plannerUpdater;
+        if (!u) return { threw: "updater missing" };
+        const r = await Promise.race([u.check(), new Promise((res) => setTimeout(() => res({ current: "?", newest: null, available: false, error: "smoke: no answer in 60 s" }), 60000))]);
+        const label = document.getElementById("version");
+        return { current: r.current, newest: r.newest ? r.newest.version : null, available: r.available, error: r.error, notes: r.newest ? r.newest.notes.length : 0, label: label ? label.textContent : null };
+      } catch (e) { return { threw: String(e) }; }
+    })()`);
+    result.updateCheck = upd;
+    if (upd.threw) errors.push(`update check threw: ${upd.threw}`);
+    else if (!upd.error && !upd.newest) errors.push("the update check reached GitHub but found no planner release with an installer and checksum");
+    else if (upd.current !== app.getVersion()) errors.push(`update check reported version ${String(upd.current)}`);
+    else if (upd.available && !isNewerThanCurrent(String(upd.newest), app.getVersion())) errors.push(`the update check offered ${String(upd.newest)} to ${app.getVersion()}`);
+    // In the pack 07 header the updater lives in File › Check for updates… (opens the window) and an Update badge next to undo/redo
+    // that shows only when a newer planner is out.
+    result.updateHeader = await js<{ item: boolean; badgeShown: boolean; opened: boolean }>(`(() => {
+      document.getElementById("btn-file").click();
+      const item = document.getElementById("btn-updates");
+      const badge = document.getElementById("update-badge");
+      return { item: !!item && item.offsetParent !== null, badgeShown: !!badge && !badge.hidden, opened: false };
+    })()`);
+    await new Promise((r) => setTimeout(r, 300));
+    await shot("29-file-menu-updates.png");
+    const viaMenu = await js<boolean>(`(async () => {
+      document.getElementById("btn-updates").click();
+      await new Promise((r) => setTimeout(r, 300));
+      const d = document.getElementById("updater-dialog");
+      const open = !!d && d.open;
+      d?.close();
+      return open;
+    })()`);
+    (result.updateHeader as { opened: boolean }).opened = viaMenu;
+    if (!(result.updateHeader as { item: boolean }).item) errors.push("File › Check for updates… isn't in the File menu");
+    if (!viaMenu) errors.push("File › Check for updates… didn't open the update window");
+    if ((result.updateHeader as { badgeShown: boolean }).badgeShown !== !!upd.available) errors.push("the header update badge doesn't match the update check");
+    // The update window as it looks when a newer version is out (made-up release, shown only; nothing downloads).
+    result.updaterDialog = await js<unknown>(`(() => {
+      const u = window.__plannerUpdater;
+      u.last = { current: "0.3.0", available: true, newest: { version: "0.3.9", tag: "planner-v0.3.9", notes: "Updates built in\\n\\n- Example notes for the smoke check.", publishedAt: "2026-12-26T00:00:00Z", installerName: "x.exe", installerUrl: "", installerBytes: 110000000, sumsUrl: "", pageUrl: "" } };
+      u.showAvailable();
+      const b = document.getElementById("update-badge"); // shown here only for the picture
+      if (b) { b.hidden = false; document.getElementById("update-badge-text").textContent = "Update"; }
+      const d = document.getElementById("updater-dialog");
+      return { open: !!d && d.open, action: document.getElementById("updater-action")?.textContent, notes: document.getElementById("updater-notes")?.textContent };
+    })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    await shot("30-updater.png");
+    await js<unknown>(`(() => { document.getElementById("updater-dialog")?.close(); const b = document.getElementById("update-badge"); if (b) b.hidden = true; window.__plannerUpdater.last = null; return true; })()`);
+    if (!(result.updaterDialog as { open?: boolean })?.open) errors.push("the update window didn't open");
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }

@@ -27,6 +27,8 @@
               <button type="button" role="menuitem" id="btn-import" data-icon="import" title="Add shapes from a KML, KMZ, DJI WPML KMZ or Litchi CSV file to this mission">Import…</button>
               <hr />
               <button type="button" role="menuitem" id="btn-saveas" data-icon="save" title="Review the checks, then save a .dsmission file for the drone app">Save as…<kbd>Ctrl+S</kbd></button>
+              <hr />
+              <button type="button" role="menuitem" id="btn-updates" data-icon="import" title="See whether a newer planner is out. Nothing downloads until you click Download.">Check for updates…</button>
             </div>
           </div>
           <div class="menu" id="menu-edit">
@@ -60,6 +62,7 @@
           <button type="button" class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" data-icon="undo" data-icon-size="22"></button>
           <button type="button" class="icon-btn flip-icon" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo" data-icon="undo" data-icon-size="22"></button>
         </div>
+        <button type="button" id="update-badge" class="update-badge" data-icon="import" hidden title="A newer planner is out. Click to see what's new."><span id="update-badge-text">Update</span></button>
 
         <div class="doc" id="doc">
           <span id="doc-title" class="doc-title" title="Rename in the Mission tab">Untitled</span>

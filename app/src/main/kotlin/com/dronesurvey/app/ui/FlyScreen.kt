@@ -485,9 +485,15 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- numbers along the bottom ----
-            // it ends before the right rail (pack 06 frames 15, 27), so the rail's lowest buttons never sit on it
+            // it ends before the right rail (pack 06 frames 15, 27), so the rail's lowest buttons never sit on it, and before the
+            // zoom buttons at the bottom right (pack 07 frame 01)
             Box(Modifier.align(Alignment.BottomEnd)) {
                 TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = RIGHT_RAIL_W + 8.dp, bottom = EDGE).fillMaxWidth().heightIn(min = STRIP_H))
+            }
+            // ---- digital zoom: 1x / 2x / 4x at the bottom right beside the numbers, always (pack 07 frames 01 and 06): in every
+            // video view, on the big map, with a panel open, during a guide. Dimmed, not hidden, until a camera is linked ----
+            ZoomBar(cam, enabled = t.connected && cam.linked, modifier = Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END, bottom = EDGE).zIndex(3f)) { z ->
+                source.setCameraSetting(CamKey.ZOOM, z, toast)
             }
 
             // one tap for lidar on the big map: turns the all-sides hillshade on, or every lidar layer off
@@ -584,12 +590,9 @@ private fun FlyScreenBody(app: AppState) {
                 com.dronesurvey.app.fork.ScanPausedChip(Modifier.align(Alignment.TopCenter).padding(top = railTop), ss)
             }
 
-            // ---- digital zoom: 1x / 2x / 4x always on screen over the picture (pack 06 frames 01-07), not in a menu; only an open
-            // panel or a confirmation covers it. Where the drone can't zoom itself, the app crops the view instead ----
-            if (!mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings && !guideShown && !tapping) {
-                ZoomBar(cam, Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)) { z ->
-                    source.setCameraSetting(CamKey.ZOOM, z, toast)
-                }
+            // the zoom's line (checking, view crop, refused): left of the rail, above the camera readout
+            if (t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings) {
+                ZoomNote(cam, Modifier.align(Alignment.BottomEnd).padding(end = RIGHT_RAIL_END + 130.dp, bottom = STRIP_H + EDGE + 30.dp))
             }
 
             // ---- camera readout and histogram over the video (DJI Fly keeps these on screen) ----

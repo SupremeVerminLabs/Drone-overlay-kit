@@ -92,6 +92,7 @@ jobs:
           Write-Output ("OSM obstacles: " + ($d.osmObstacles | ConvertTo-Json -Compress))
           Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
           Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
+          Write-Output ("Update check: " + ($d.updateCheck | ConvertTo-Json -Compress))
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash
@@ -120,7 +121,12 @@ jobs:
             echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
             exit 0
           fi
-          cat > notes.md <<EOF
+          # What's new comes first (from docs/RELEASE-<version>.md, without its title): the planner's updater shows it.
+          : > notes.md
+          if [ -f "docs/RELEASE-$VERSION.md" ]; then
+            { tail -n +2 "docs/RELEASE-$VERSION.md" | sed '/./,$!d'; echo; echo "---"; echo; } >> notes.md
+          fi
+          cat >> notes.md <<EOF
           DroneSurvey Planner $VERSION for Windows (64-bit).
 
           Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
@@ -148,7 +154,8 @@ jobs:
           cat > notes.md <<EOF
           **Test build** of DroneSurvey Planner $VERSION for Windows (64-bit): the pack 07 redesign (header menus, drawing
           tools over the map, Mission / Shape / Checks tabs, batch edit with a change preview, height checks that take you to
-          the spot, a new Review before saving, and a bright-sun contrast option). It is not merged into main and is marked
+          the spot, a new Review before saving, a bright-sun contrast option, and from beta.2 the built-in updater, which
+          offers a test build only a newer regular release). It is not merged into main and is marked
           as a pre-release; the last regular release stays as it was.
 
           Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the

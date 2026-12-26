@@ -5,6 +5,11 @@ the `planner/pack07` branch; not merged into main. The planner still only plans:
 in it moves an aircraft, changes aircraft settings or overrides a safety lock. The `.dsmission` format is unchanged
 (docs/MISSION_FORMAT.md): files saved by 0.3 open in 0.4 and the other way round.
 
+**0.4.0-beta.2** also includes the built-in updater from regular release 0.3.2 (File › Check for updates…, the version
+under View, and an Update badge next to undo and redo when a newer planner is out). A test build compares by its x.y.z
+base, so 0.4.0-beta.2 is offered only a regular release of 0.4.0 or newer, never 0.3.2 and never another test build. To
+move between test builds, download them from the release page by hand.
+
 ## What changed
 
 **Header (P01).** File menu (New mission… opens the existing mode chooser, Open…, Import…, Save as…), Edit menu (undo,
