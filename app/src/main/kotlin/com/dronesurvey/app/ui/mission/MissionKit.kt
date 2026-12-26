@@ -178,16 +178,17 @@ fun MTile(icon: ImageVector, title: String, sub: String, modifier: Modifier = Mo
 
 /** A whole setting cell (pack 07 settingCell 138 x 55): label over value, tapped as one target to edit. */
 @Composable
-fun MCell(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color? = null, onClick: (() -> Unit)?) {
+fun MCell(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color? = null, chevron: Boolean = false, onClick: (() -> Unit)?) {
     val p = LocalPalette.current
     Row(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.7f)).border(1.dp, p.border, RoundedCornerShape(8.dp))
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 10.dp, vertical = 4.dp),
+        .let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(value, color = valueColor ?: p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (onClick != null) Icon(DsIcons.Down, null, Modifier.size(16.dp), tint = p.secondary)
+        // the chevron only where the cell is wide enough to keep the words whole
+        if (onClick != null && chevron) Icon(DsIcons.Down, null, Modifier.size(16.dp), tint = p.secondary)
     }
 }
 

@@ -284,13 +284,13 @@ private fun LegFooter(v: AutoSticksView, manual: Boolean, onTurnOn: () -> Unit, 
         val (block, note) = when {
             v.auth == Authority.LAND_FIRST -> v.reason to "Land, then take off by hand before automation can be used again."
             v.auth == Authority.LOCKED -> null to null
-            !v.on -> null to "Step 1 of 3: turn on automated sticks. Then arm, then start this leg, each with its own hold."
-            v.auth == Authority.DISARMED || v.auth == Authority.CAPTURED || v.auth == Authority.OFF -> v.armBlock to "Step 2 of 3: arm. Nothing moves until you start the leg."
-            v.auth == Authority.ARMED -> v.legBlock to "Step 3 of 3: a 5-second warning with the stick preview comes before anything is sent."
+            !v.on -> null to "Step 1 of 3 · then arm, then start the leg, each a hold"
+            v.auth == Authority.DISARMED || v.auth == Authority.CAPTURED || v.auth == Authority.OFF -> v.armBlock to "Step 2 of 3 · nothing moves until you start the leg"
+            v.auth == Authority.ARMED -> v.legBlock to "Step 3 of 3 · a 5 s warning with the stick preview comes first"
             else -> null to statusLine(v).first
         }
         if (block != null) Text(block, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.testTag("leg-block"))
-        else if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, maxLines = 2)
+        else if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Gap(4.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MButton(if (v.auth == Authority.ARMED) "Cancel" else "Checks", Modifier.weight(0.7f).testTag("leg-cancel")) {

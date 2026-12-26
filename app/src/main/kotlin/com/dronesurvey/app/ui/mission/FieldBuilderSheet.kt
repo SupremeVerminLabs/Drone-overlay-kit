@@ -141,15 +141,15 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
     val ok = res?.mission != null
     MSheet(d.mode.label, onClose, modifier.testTag("field-panel"), icon = modeIcon(d.mode), tag = "FIELD SETTINGS", footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MButton("Start over", Modifier.weight(0.9f).testTag("field-reset")) { confirmReset = true }
-            MButton("Save mission file", Modifier.weight(1.3f).testTag("field-save"), icon = MIcons.Save, enabled = ok, onClick = onSave)
-            MButton("Review", Modifier.weight(1f).testTag("field-review"), kind = MKind.PRIMARY, icon = MIcons.Right, enabled = ok, onClick = onReview)
+            MButton("Start over", Modifier.weight(0.8f).testTag("field-reset")) { confirmReset = true }
+            MButton("Save mission file", Modifier.weight(1.5f).testTag("field-save"), icon = MIcons.Save, enabled = ok, onClick = onSave)
+            MButton("Review", Modifier.weight(0.9f).testTag("field-review"), kind = MKind.PRIMARY, icon = MIcons.Right, enabled = ok, onClick = onReview)
         }
     }) {
         if (message != null) { Text(message!!, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("field-message")); Gap(6.dp) }
         val keys = cellKeys(d.mode)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniMap(d, res, Modifier.weight(1f).height(116.dp), onEditPoints)
+            MiniMap(d, res, Modifier.weight(0.8f).height(116.dp), onEditPoints)
             Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in keys.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (k in row) SettingCell(k, d, res, f, from, Modifier.weight(1f)) { edit = k }
@@ -211,7 +211,7 @@ private fun SettingCell(k: String, d: FieldDraft, r: FieldResult?, f: FieldMissi
         "closed" -> "Shape" to if (d.closed) "Outline" else "Path, out and back"
         "photoEvery" -> "Photo every" to if (d.photoEveryM <= 0) "No photos" else Units.ft(d.photoEveryM)
         "video" -> "Video" to if (d.video) "First to last spot" else "Off"
-        "tilt" -> "Tilt · new spots" to "${d.gimbalPitchDeg.roundToInt()}°"
+        "tilt" -> "New spot tilt" to "${d.gimbalPitchDeg.roundToInt()}°"
         "safe" -> "Safe start" to (d.safeStartM?.let { "Climb " + Units.ft(it) } ?: "Off")
         "takeoff" -> "Takeoff" to (if (d.takeoff == null) "Not set" else from.ifEmpty { "Set" })
         else -> k to ""
@@ -447,7 +447,7 @@ fun FieldPointBar(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUiStat
                 val i = sel!!
                 MButton("Move", Modifier.weight(1f).testTag("field-point-move"), icon = MIcons.Move) { ui.pendingMove = null; f.startTapping(FieldTap.MOVE, i) }
                 MButton("Delete", Modifier.weight(1f).testTag("field-point-delete"), kind = MKind.WARN, icon = MIcons.Delete) { ui.delete(f, i) }
-                if (d.mode == FieldMode.WAYPOINTS) MButton("Settings", Modifier.weight(1f).testTag("field-point-settings"), icon = MIcons.Edit) {
+                if (d.mode == FieldMode.WAYPOINTS) MButton("Settings", Modifier.weight(1f).testTag("field-point-settings")) {
                     ui.pointSettings = i; f.select(null); f.stopTapping(); onDone()
                 }
                 MButton("Done", Modifier.weight(0.8f).testTag("field-point-close"), kind = MKind.OUTLINE) { f.select(null) }

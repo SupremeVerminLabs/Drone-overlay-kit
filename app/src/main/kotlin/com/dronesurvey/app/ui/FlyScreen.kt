@@ -666,15 +666,6 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
-            // after dragging the big map, one tap puts the drone back in the middle
-            if (mapMain && !clean && !settings.map.follow && t.position != null && centreFree) {
-                DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = centreEnd, bottom = maxHeight - centreBottom), width = 150.dp) {
-                    app.settings.update { it.copy(map = it.map.copy(follow = true)) }
-                    zoneSel = null
-                }
-            }
-
-            // ---- survey readings (frame 02): read-only, lower centre; a running route owns that space instead ----
             // ---- missions (pack 07, ui/mission): what the route slot above the flight readings shows. A running leg's bar, the
             // fly-by-hand approach to spot 1, then the route bar (a plain scan keeps its guide card); the strip and chips give way ----
             val tapping = builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE
@@ -685,6 +676,15 @@ private fun FlyScreenBody(app: AppState) {
             val ss = scanSession
             val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE && !clean && !approachShown
             val routeSlotBusy = guideShown || approachShown || (legBar && confirm == null && sheet == Sheet.NONE)
+            // after dragging the big map, one tap puts the drone back in the middle (not under a route card)
+            if (mapMain && !clean && !settings.map.follow && t.position != null && centreFree && !routeSlotBusy) {
+                DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = centreEnd, bottom = maxHeight - centreBottom), width = 150.dp) {
+                    app.settings.update { it.copy(map = it.map.copy(follow = true)) }
+                    zoneSel = null
+                }
+            }
+
+            // ---- survey readings (frame 02): read-only, lower centre; a running route owns that space instead ----
             val stripShown = (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
             if (stripShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
