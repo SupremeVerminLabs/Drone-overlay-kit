@@ -60,6 +60,8 @@ interface DroneSource {
     /** Asks Android to let this app use the plugged-in remote. Sends nothing to the drone. */
     fun requestRemote() {}
 
+    /** Virtual sticks and the signal-loss setting (automated sticks for missions), or null when this drone can't do them. */
+    val sticks: StickLink? get() = null
     // ---- DJI fly zones (GEO). Shown and acknowledged, never hidden or switched off. ----
     /** Zones nearby, DJI's fly-zone messages and the pilot's DJI account. */
     val flyZones: StateFlow<FlyZoneView> get() = NO_ZONES

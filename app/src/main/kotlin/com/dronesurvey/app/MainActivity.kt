@@ -47,13 +47,22 @@ class MainActivity : ComponentActivity() {
     // Switching to DJI Fly and back: let go of the remote when this app leaves the screen, take it back when it returns.
     override fun onStart() {
         super.onStart()
+        app.sticks.appBack()
         app.source.value.back()
         DjiDrone.setOnScreen(true)
         app.phoneGps.start()
     }
 
+    // a system dialog or the notification shade taking focus also stops an automated move (pack 05)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        app.sticks.focusChanged(hasFocus)
+    }
+
     override fun onStop() {
         super.onStop()
+        // automated sticks never run while the app isn't on screen (stops and locks on the next tick)
+        if (!isChangingConfigurations) app.sticks.appLeft()
         // off screen the app never asks for the remote, so it can't take it from DJI Fly
         DjiDrone.setOnScreen(false)
         // the phone's GPS is only needed while the app is on screen; onStart turns it back on

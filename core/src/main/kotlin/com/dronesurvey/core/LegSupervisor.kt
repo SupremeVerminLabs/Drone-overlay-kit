@@ -1,0 +1,222 @@
+package com.dronesurvey.core
+
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * One supervised leg to one reviewed scan spot (Astra pack 05): climb straight up first if the spot is higher, turn to face
+ * the spot, fly to it at walking pace holding the height if the spot is lower, brake, come straight down, settle (brake
+ * before it, settle. Pure maths; it only proposes a command for the current tick, and [AutoStickGuard] decides whether
+ * anything may be sent. Never a queue of timed pulses, never more than one spot per authorisation.
+ *
+ * In this build a leg only ever drives the demo drone. On a real drone it runs in shadow: the command is worked out and
+ * shown, never sent.
+ */
+data class LegSpec(
+    val spotIndex: Int,
+    val spotLabel: String,
+    val target: LatLon,
+    /** Height above takeoff to arrive at. */
+    val targetHeightM: Double,
+    val start: LatLon,
+    val startHeightM: Double,
+    /** Fingerprint of the plan the leg was reviewed against: any change cancels the leg. */
+    val planRevision: Int,
+) {
+    val distanceM: Double get() = Geo.distanceM(start, target)
+    val bearingDeg: Double get() = Geo.bearingDeg(start, target)
+}
+
+/** The flight boundary a leg must stay inside: the scan area, widened enough to take in every planned spot. */
+data class FlightEnvelope(val area: List<LatLon>, val bufferM: Double) {
+    fun contains(p: LatLon): Boolean = area.size >= 3 && (inside(area, p) || distanceToEdge(area, p) <= bufferM)
+
+    companion object {
+        /** Area plus the farthest any spot lies outside it, plus [marginM]. */
+        fun of(area: List<LatLon>, spots: List<LatLon>, marginM: Double = 5.0): FlightEnvelope {
+            val out = spots.filter { !inside(area, it) }.maxOfOrNull { distanceToEdge(area, it) } ?: 0.0
+            return FlightEnvelope(area, out + marginM)
+        }
+
+        fun inside(poly: List<LatLon>, p: LatLon): Boolean {
+            if (poly.size < 3) return false
+            val o = poly[0]
+            val pts = poly.map { Geo.toEastNorth(o, it) }
+            val (x, y) = Geo.toEastNorth(o, p)
+            var c = false
+            var j = pts.size - 1
+            for (i in pts.indices) {
+                val (xi, yi) = pts[i]; val (xj, yj) = pts[j]
+                if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c
+                j = i
+            }
+            return c
+        }
+
+        fun distanceToEdge(poly: List<LatLon>, p: LatLon): Double {
+            if (poly.size < 2) return Double.MAX_VALUE
+            val (px, py) = Geo.toEastNorth(p, p)
+            var best = Double.MAX_VALUE
+            for (i in poly.indices) {
+                val (ax, ay) = Geo.toEastNorth(p, poly[i]); val (bx, by) = Geo.toEastNorth(p, poly[(i + 1) % poly.size])
+                val dx = bx - ax; val dy = by - ay
+                val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0.0) 0.0 else (((px - ax) * dx + (py - ay) * dy) / l2).coerceIn(0.0, 1.0)
+                best = min(best, hypot(ax + t * dx - px, ay + t * dy - py))
+            }
+            return best
+        }
+    }
+}
+
+/** What a leg wants this tick. [command] is a proposal; the guard still filters and may send nothing. */
+data class LegStep(
+    val command: StickCommand,
+    val remainingM: Double,
+    val heightErrorM: Double,
+    /** Inside the arrival envelope: start braking. */
+    val arrive: Boolean = false,
+    /** A reason to cancel the leg now (drift, no progress, timeout, bad input). */
+    val fault: String? = null,
+    val phase: String = "",
+)
+
+object LegSupervisor {
+    /** Default automated speed and caps (research spec: 2 m/s default, 1 m/s climb, 20°/s turn). */
+    const val SPEED_MS = 2.0
+    const val CLIMB_MS = 1.0
+    const val TURN_DEG_S = 20.0
+    /** Planned deceleration for braking well before the spot. */
+    const val DECEL_MS2 = 0.5
+    const val ARRIVE_M = 1.5
+    const val ARRIVE_HEIGHT_M = 1.5
+    /** Turn to face the spot first; fly only when the nose is within this of the path (spec S17: nose-first). */
+    const val FACE_DEG = 10.0
+    /** Off the straight start→spot line by more than this: cancel. */
+    const val CORRIDOR_M = 5.0
+    /** First version: short legs only. */
+    const val MAX_LEG_M = 100.0
+    const val MIN_LEG_M = 2.0
+    /** Settled: slower than this for [SETTLE_MS]. */
+    const val SETTLE_SPEED_MS = 0.3
+    const val SETTLE_MS = 1_500L
+    const val SETTLE_TIMEOUT_MS = 8_000L
+    /** No closer by this much in [PROGRESS_WINDOW_MS] while flying forward: not converging. */
+    const val PROGRESS_M = 0.5
+    const val PROGRESS_WINDOW_MS = 6_000L
+
+    /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */
+    fun review(spec: LegSpec, spot: ScanSpot?, envelope: FlightEnvelope?, t: Telemetry, requireTerrain: Boolean): List<String> {
+        val p = mutableListOf<String>()
+        val pos = t.position?.takeIf { it.valid }
+        val h = t.heightM
+        if (spot == null) p += "No scan spot selected."
+        if (pos == null || h == null || !h.isFinite()) p += "The drone's position isn't known."
+        if (!spec.target.valid || !spec.targetHeightM.isFinite()) p += "The spot's position or height isn't usable."
+        if (spot != null && requireTerrain && !spot.groundKnown) p += "Ground height under this spot is unknown (no lidar), so the height can't be trusted."
+        if (spec.targetHeightM < AutoStickGuard.MIN_HEIGHT_M) p += String.format(Locale.US, "The spot is below the %.0f ft floor.", AutoStickGuard.MIN_HEIGHT_M * 3.28084)
+        if (spec.targetHeightM > AutoStickGuard.MAX_HEIGHT_M) p += "The spot is above 400 ft."
+        if (pos != null) {
+            val d = Geo.distanceM(pos, spec.target)
+            if (d > MAX_LEG_M) p += String.format(Locale.US, "The spot is %s away; legs are %s at most in this build.", Units.ft(d), Units.ft(MAX_LEG_M))
+            if (d < MIN_LEG_M && abs((h ?: 0.0) - spec.targetHeightM) < ARRIVE_HEIGHT_M) p += "Already at the spot."
+            if (envelope == null) p += "No flight boundary: the scan area is missing."
+            else {
+                // the whole straight path, plus a braking margin past the spot, must stay inside the boundary (C02)
+                val brake = SPEED_MS * SPEED_MS / (2 * DECEL_MS2) + ARRIVE_M
+                val n = max(2, (d + brake).toInt() + 1)
+                val brg = Geo.bearingDeg(pos, spec.target)
+                for (i in 0..n) {
+                    val q = Geo.destination(pos, brg, (d + brake) * i / n)
+                    if (!envelope.contains(q)) { p += "The path or its braking room leaves the flight boundary."; break }
+                }
+                if (!envelope.contains(pos)) p += "The drone is outside the flight boundary."
+            }
+        }
+        return p.distinct()
+    }
+
+    /** The command for one tick of the leg. [startMs] is when TRACK began; [best] tracks progress for the convergence check. */
+    fun step(spec: LegSpec, t: Telemetry, nowMs: Long, startMs: Long, progress: Progress): LegStep {
+        val pos = t.position?.takeIf { it.valid } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's position was lost.")
+        val h = t.heightM?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's height was lost.")
+        val yaw = t.aircraftYawDeg?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's heading was lost.")
+        val d = Geo.distanceM(pos, spec.target)
+        val dh = spec.targetHeightM - h
+        // corridor: distance off the straight start→spot line (C04)
+        val cross = crossTrackM(spec.start, spec.target, pos)
+        if (cross > CORRIDOR_M) return LegStep(StickCommand.ZERO, d, dh, fault = String.format(Locale.US, "Drifted %s off the path.", Units.ft(cross)))
+        // time budget: never stretch a leg to make up for lag
+        val budgetMs = ((spec.distanceM / 1.0 + abs(spec.targetHeightM - spec.startHeightM) / 0.5 + 25.0) * 1000).toLong()
+        if (nowMs - startMs > budgetMs) return LegStep(StickCommand.ZERO, d, dh, fault = "The leg took too long.")
+        if (d <= ARRIVE_M && abs(dh) <= ARRIVE_HEIGHT_M) return LegStep(StickCommand.ZERO, d, dh, arrive = true, phase = "Arriving")
+
+        val brg = Geo.bearingDeg(pos, spec.target)
+        val err = Geo.norm180(brg - yaw) // short way round, also across north (C03)
+        val up = (0.5 * dh).coerceIn(-CLIMB_MS, CLIMB_MS).let { if (abs(dh) <= ARRIVE_HEIGHT_M / 2) 0.0 else it }
+        val yawRate = (1.0 * err).coerceIn(-TURN_DEG_S, TURN_DEG_S)
+        // Height changes are flown on their own: climb straight up before moving across (a launch from a clearing among
+        // trees must clear them first), and come straight down only once over the spot (stay high as long as possible).
+        if (dh > ARRIVE_HEIGHT_M && d > ARRIVE_M) {
+            progress.reset(nowMs, d)
+            if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not climbing.")
+            return LegStep(StickCommand(upMs = up, yawDegS = yawRate).clamped(), d, dh, phase = "Climbing straight up before moving")
+        }
+        if (d <= ARRIVE_M) {
+            // Over the spot: only the height is left. Straight up or down, no turning (the bearing means nothing here).
+            progress.reset(nowMs, d)
+            if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting to the spot's height.")
+            return LegStep(StickCommand(upMs = up).clamped(), d, dh, phase = if (dh > 0) "Climbing at the spot" else "Coming down at the spot")
+        }
+        progress.heightReset()
+        // Going down later: hold the height while moving across.
+        val level = if (dh < -ARRIVE_HEIGHT_M) 0.0 else up
+        if (abs(err) > FACE_DEG) {
+            progress.reset(nowMs, d)
+            return LegStep(StickCommand(upMs = level, yawDegS = yawRate).clamped(), d, dh, phase = "Turning to face the spot")
+        }
+        // brake early: the speed that can still stop by the arrival radius
+        val stopping = sqrt(2 * DECEL_MS2 * max(0.0, d - ARRIVE_M))
+        val fwdSpeed = min(SPEED_MS, min(stopping, 0.6 * d)).coerceAtLeast(0.2)
+        val r = Geo.rad(err)
+        val forward = fwdSpeed * cos(r)
+        val right = (fwdSpeed * sin(r)).coerceIn(-0.5, 0.5)
+        if (!progress.ok(nowMs, d)) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting closer to the spot.")
+        return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = "Flying to the spot")
+    }
+
+    /** Distance of [p] from the straight line through [a] and [b] (as a segment), metres. */
+    fun crossTrackM(a: LatLon, b: LatLon, p: LatLon): Double {
+        val (bx, by) = Geo.toEastNorth(a, b); val (px, py) = Geo.toEastNorth(a, p)
+        val l2 = bx * bx + by * by
+        if (l2 < 1e-6) return hypot(px, py)
+        val t = ((px * bx + py * by) / l2).coerceIn(0.0, 1.0)
+        return hypot(px - t * bx, py - t * by)
+    }
+
+    /** Watches that the drone keeps getting closer while flying forward, and nearer the spot's height while climbing or coming down. */
+    class Progress {
+        private var since = 0L
+        private var bestM = Double.MAX_VALUE
+        private var hSince = 0L
+        private var bestH = Double.MAX_VALUE
+        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d }
+        fun heightReset() { bestH = Double.MAX_VALUE }
+        /** [dh] = height still to go, metres. Fails after [PROGRESS_WINDOW_MS] without getting [PROGRESS_M] nearer. */
+        fun heightOk(nowMs: Long, dh: Double): Boolean {
+            if (bestH == Double.MAX_VALUE || dh < bestH - PROGRESS_M) { hSince = nowMs; bestH = dh; return true }
+            return nowMs - hSince < PROGRESS_WINDOW_MS
+        }
+        fun ok(nowMs: Long, d: Double): Boolean {
+            if (bestM == Double.MAX_VALUE) { reset(nowMs, d); return true }
+            if (d < bestM - PROGRESS_M) { reset(nowMs, d); return true }
+            return nowMs - since < PROGRESS_WINDOW_MS
+        }
+    }
+}

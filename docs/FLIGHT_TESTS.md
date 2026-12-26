@@ -208,3 +208,21 @@ S9. **Zoom (bench):** set 2x, take a photo; the record's detail should say Zoom 
     be about half as wide as a 1x photo's from the same spot. A photo taken while the zoom shows "…" says Not confirmed.
 S10. **Private export:** export CSV and JSON without location and open them: no lat/lon, home, footprint or folder paths.
 
+
+## Missions (Open mission, New mission, Automated sticks; Mavic Air 2 first, then Mini 2)
+
+These came from the feature fork. Read docs/AUTO_STICKS.md first. Automated sticks are pre-alpha: they stay off at every
+start, need arming, and every move waits for your start and a 5-second warning. The remote's sticks, pause button and
+return-home button always win.
+
+M1. **Open a planner mission (bench, props off):** Menu › Open mission › pick the .dsmission file saved from the planner.
+    The review lists its warnings, legs and takeoff; nothing moves. Close it and open it again: same review.
+M2. **Takeoff check:** with the drone powered at the planned takeoff, the review says the takeoff matches; move 30 m away and
+    it offers Fly to spot 1 by hand or a takeoff shift. Pick neither and check nothing is sent.
+M3. **Route on screen:** Start the route. The map shows the takeoff, the route and the next spot; the lead-to-spot card
+    sits at the bottom. Fly by hand to spot 1: the card counts down the distance and height.
+M4. **New mission:** Menu › New mission › Waypoint mission, tap three points, review, save. The saved file opens in the
+    same review.
+M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Automated sticks › hold to turn on, arm, start
+    one leg at 15 m with nothing nearby. Touch the sticks during the warning: it must cancel. Touch them during the leg: it
+    must stop and give the drone back. Press the remote's pause button: same.
