@@ -50,6 +50,8 @@ jobs:
             console.log('FAA too-big area:', JSON.stringify(d.faaTooBig));
             console.log('OSM obstacles near Georgetown:', JSON.stringify(d.osmObstacles));
             console.log('Obstacle lines in the warnings:', JSON.stringify(d.obstacleLines));
+            console.log('Send to phone (bridge):', JSON.stringify(d.sendBridge));
+            console.log('Send to phone (window):', JSON.stringify({ dialog: d.sendDialog && { open: d.sendDialog.open, url: d.sendDialog.url, qrPx: d.sendDialog.qrPx, countdown: d.sendDialog.countdown }, fetch: d.sendFetch, closed: d.sendClosed, afterStop: d.sendAfterStop }));
             console.log('Tile/web loads per host (ok / failed, why):');
             for (const [h, c] of Object.entries(d.tileHosts || {})) console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}));
           " || true
@@ -93,6 +95,8 @@ jobs:
           Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
           Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
           Write-Output ("Update check: " + ($d.updateCheck | ConvertTo-Json -Compress))
+          Write-Output ("Send to phone (bridge): " + ($d.sendBridge | ConvertTo-Json -Compress -Depth 4))
+          Write-Output ("Send to phone (window): " + ($d.sendFetch | ConvertTo-Json -Compress) + " closed " + $d.sendClosed)
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash
