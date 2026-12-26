@@ -184,7 +184,10 @@ class DemoSim(
         uplinkPct = linkPct.coerceIn(0, 100), downlinkPct = (linkPct - 5).coerceIn(0, 100), flightMode = "Demo: ${phase.label}",
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
-        recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(), timestampMs = (flightTime * 1000).toLong(),
+        recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(),
+        // demo values: no wind, and about 16 s of flight per percent of battery (not DJI's figure)
+        windWarning = 0, flightTimeLeftSec = if (flying) (battery * 16).toInt() else null,
+        timestampMs = (flightTime * 1000).toLong(),
     )
 
     companion object {
