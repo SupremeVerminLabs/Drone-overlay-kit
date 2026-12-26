@@ -9,7 +9,7 @@ import { btn, h } from "./dom";
 import { icon } from "./icons";
 
 /** Draws a QR code for text on a canvas: black on white with the 4-module quiet zone, sharp at any zoom. */
-export function drawQr(canvas: HTMLCanvasElement, text: string, cssPx = 300): void {
+export function drawQr(canvas: HTMLCanvasElement, text: string, cssPx = 360): void {
   const q = encodeQr(text);
   const n = q.size + 8;
   const scale = Math.max(2, Math.floor((cssPx * (window.devicePixelRatio || 1)) / n));
