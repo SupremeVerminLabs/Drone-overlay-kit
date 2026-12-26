@@ -4,7 +4,7 @@
 import "./ui/styles.css";
 import type { LatLon, Warning } from "./core/types";
 import type { OpenedFile } from "../electron/bridge";
-import { defaultPlan } from "./core/missionFile";
+import { defaultPlan, type MissionFileJson } from "./core/missionFile";
 import { bearingDeg, destination } from "./core/geo";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
@@ -18,7 +18,7 @@ import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
 import { computeMission, type Computed } from "./ui/compute";
-import { appVersion, baseName, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
+import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
@@ -33,6 +33,8 @@ import type { Check } from "./core/checks";
 import { countIssues } from "./core/checks";
 import { fmtEntry, getUnits, setUnits, type UnitSystem } from "./ui/units";
 import { Updater } from "./ui/updater";
+import { SendDialog, SEND_NEEDS_APP } from "./ui/sendPhone";
+import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -60,6 +62,7 @@ const chooser = new ModeChooser($("map-wrap"));
 const playback = new Playback($("playback"), view, $("playback-controls"), $("pb-readout"));
 const heightsCard = new HeightsCard($("heights-host"), store, view, $("boundary-host"));
 const saveReview = new SaveReview($("app"));
+const sendDialog = new SendDialog();
 /** The .dsmission file as it was opened, to compare with before saving over it (null for a new or imported plan). */
 let openedOriginal: OpenedOriginal | null = null;
 
@@ -586,13 +589,14 @@ async function importFile(): Promise<void> {
   if (f) await handleOpened(f, true);
 }
 
-async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
+/** Save (and, with purpose "send", File › Send to phone): the same checks and review either way. */
+async function save(kind: "mission" | "kml" | "kmz", purpose: "save" | "send" = "save"): Promise<void> {
   runCompute(); // make sure the route matches the plan right now
   if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
   try {
     if (kind === "mission") {
       if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
-      openSaveReview();
+      openSaveReview(purpose);
     } else {
       const name = kind === "kml" ? await saveKml(store.plan, computed) : await saveKmz(store.plan, computed);
       if (name) toast(`Exported ${name}.`);
@@ -606,14 +610,15 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
  * The save review: drone, heights, ground data, boundary, problems and (for an opened file) every difference from it.
  * Blocked while terrain follow can't be applied; the only way on then is the explicit "relative to launch" choice.
  */
-function openSaveReview(): void {
+function openSaveReview(purpose: "save" | "send" = "save"): void {
   runCompute();
   const builtFrom = store.snapshot();
   const m = reviewModel(store.plan, computed, openedOriginal, baseName(store.plan), () => missionJson(store.plan, computed));
   saveReview.show(m, {
+    purpose,
     onLocate: locate,
-    onLaunchRelative: () => { planLaunchRelative(); openSaveReview(); },
-    onSave: (file, name) => void (async () => {
+    onLaunchRelative: () => { planLaunchRelative(); openSaveReview(purpose); },
+    onSave: purpose === "send" ? (file, name) => sendMission(file, name) : (file, name) => void (async () => {
       try {
         const saved = await writeMission(file, name);
         if (!saved) return;
@@ -627,11 +632,28 @@ function openSaveReview(): void {
   });
 }
 
+/** File › Send to phone: runs the save review first (a blocked save blocks the send), then shares the reviewed file. */
+function sendToPhone(): void {
+  if (!window.planner) { window.alert(SEND_NEEDS_APP); return; }
+  void save("mission", "send");
+}
+
+/** Shares the exact bytes Save would write (docs/MISSION_TRANSFER.md). */
+function sendMission(file: MissionFileJson, name: string): void {
+  const bytes = missionBytes(file);
+  if (bytes.length > TRANSFER_MAX_BYTES) {
+    window.alert(`This mission is ${formatBytes(bytes.length)}, too big to send by QR code (the phone takes up to ${formatBytes(TRANSFER_MAX_BYTES)}).\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
+    return;
+  }
+  void sendDialog.open(name, store.plan.name.trim() || name, bytes);
+}
+
 $("btn-new").addEventListener("click", newMission);
 $("btn-open").addEventListener("click", () => void openFile());
 $("btn-import").addEventListener("click", () => void importFile());
 $("btn-save").addEventListener("click", () => void save("mission"));
 $("btn-saveas").addEventListener("click", () => void save("mission"));
+$("btn-send").addEventListener("click", sendToPhone);
 $("btn-kml").addEventListener("click", () => void save("kml"));
 $("btn-kmz").addEventListener("click", () => void save("kmz"));
 const exportDeps = {
@@ -665,6 +687,7 @@ window.planner?.onOpenFile((f) => void handleOpened(f));
 window.addEventListener("keydown", (e) => {
   const ctrl = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
+  if (ctrl && e.shiftKey && k === "p") { e.preventDefault(); sendToPhone(); return; }
   if (ctrl && k === "s") { e.preventDefault(); void save("mission"); return; }
   if (ctrl && k === "o") { e.preventDefault(); void openFile(); return; }
   if (ctrl && k === "n") { e.preventDefault(); newMission(); return; }
@@ -676,7 +699,7 @@ window.addEventListener("keydown", (e) => {
 
 // Esc with a batch edit filled in: drop the preview without applying it (before Esc clears the selection).
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !saveReview.visible && !chooser.visible && panel.clearDraft()) { e.preventDefault(); e.stopImmediatePropagation(); }
+  if (e.key === "Escape" && !saveReview.visible && !sendDialog.visible && !chooser.visible && panel.clearDraft()) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 
 /** Delete key and Edit > Delete selected: the selected spots (one undo step), else the selected shape. */

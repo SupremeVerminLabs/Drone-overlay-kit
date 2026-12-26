@@ -5,6 +5,18 @@ import type { UpdateInfo } from "../src/core/update";
 
 export interface UpdateCheckResult { current: string; newest: UpdateInfo | null; available: boolean; error?: string }
 
+/** Send to phone (docs/MISSION_TRANSFER.md): what the Windows side answers when sharing starts. */
+export interface SendStartResult {
+  /** One QR URL per private address of the PC (empty when there is none). */
+  urls: string[];
+  sha256: string;
+  size: number;
+  /** Epoch ms when sharing stops by itself (10 minutes). */
+  expiresAt: number;
+  /** Plain reason when nothing could be shared. */
+  error?: string;
+}
+
 export type FileKind = "mission" | "kml" | "kmz";
 /** Every kind the Windows dialogs know, including the interchange formats (Litchi CSV). */
 export type AnyFileKind = FileKind | "csv";
@@ -42,6 +54,11 @@ export interface PlannerBridge {
   downloadUpdate(version: string): Promise<{ ok: boolean; version?: string; error?: string }>;
   /** Starts the downloaded, checked installer and closes the planner. Only on the user's click. */
   installUpdate(version: string): Promise<{ ok: boolean; error?: string }>;
+  /** Shares these .dsmission bytes on the PC's private network addresses for 10 minutes (one path, random token).
+   *  Replaces any send already running. Never rejects; problems come back in error. */
+  sendToPhone(name: string, data: Uint8Array): Promise<SendStartResult>;
+  /** Stops sharing (no-op when nothing is shared). */
+  stopSending(): Promise<void>;
   /** Download progress, 0..1 (-1 when the size isn't known). */
   onUpdateProgress(cb: (fraction: number) => void): void;
 }

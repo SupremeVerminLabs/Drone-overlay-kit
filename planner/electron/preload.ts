@@ -16,6 +16,8 @@ const bridge: PlannerBridge = {
   checkForUpdate: () => ipcRenderer.invoke("planner:update-check"),
   downloadUpdate: (version: string) => ipcRenderer.invoke("planner:update-download", version),
   installUpdate: (version: string) => ipcRenderer.invoke("planner:update-install", version),
+  sendToPhone: (name: string, data: Uint8Array) => ipcRenderer.invoke("planner:send-start", name, data),
+  stopSending: () => ipcRenderer.invoke("planner:send-stop"),
   onUpdateProgress: (cb: (fraction: number) => void) => { ipcRenderer.on("planner:update-progress", (_e, f: number) => cb(f)); },
 };
 
