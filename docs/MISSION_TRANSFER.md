@@ -35,3 +35,21 @@ Saving a file and opening it with **Open mission** keeps working as before; this
 
 Phone and PC must be on the same network (guest Wi-Fi often blocks devices from seeing each other). The PC's hotspot works.
 Otherwise use File › Save and copy the file over USB or cloud storage, then Open mission.
+
+## Without Wi-Fi: the mission in the QR code itself (format DSQ1)
+
+Astra pack 08 asks for three methods, chosen automatically with the reason shown: one code when the mission fits, an
+animated series of codes for bigger missions, and the same-Wi-Fi link above. The first two need no network at all.
+
+- The mission bytes are compressed with raw DEFLATE (RFC 1951) and written in base64url without padding: the **blob**.
+- Each QR code holds one text: `DSQ1:<part>/<total>:<sha256 of the original .dsmission, 64 hex>:<size in bytes>:<name>:<chunk>`.
+  `part` counts from 1. `name` is the URL-safe file name (letters, digits, `-`, `_`, 1 to 64). `chunk` is the part-th slice
+  of the blob (all slices the same length but the last). `total` is 1 for a single code.
+- Planner: one code when the whole text fits in a QR of version 25 at error correction M (about 1,000 bytes); otherwise a
+  series of slices of 700 characters each, shown one after another (default 4 codes a second, with Pause and Slower), looping
+  until the window closes. A series over 120 parts isn't offered: the window picks the Wi-Fi link and says why. The pilot
+  can still switch method. Every method shows the same mission name, spots and size.
+- Phone: keeps scanning, collects parts for one `sha256` in any order, shows "parts n of N" and which are missing, ignores
+  repeats, and starts over if a code for a different mission appears (asking first if it had collected more than one part).
+  When all parts are in, it joins the slices, decodes, inflates (refusing more than 5 MB out), checks the size and SHA-256,
+  and opens the file in the same review. A code it can't read is skipped, never guessed.
