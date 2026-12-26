@@ -37,6 +37,22 @@ class ZoomAppTest : DemoAppTestBase() {
         waitFor("1x on the demo Air 2") { ZoomFlow.factor(cam()) == 1.0 }
         // on screen without opening anything
         waitFor("zoom buttons on screen") { exists("zoom-bar") && exists("zoom-4") }
+        // and still there in every place Vermin found it hidden: each video view, the big map, and with a panel open
+        // (pack 07: Clean is the fully clean option and hides the zoom with the rest of the controls on purpose, see
+        // ArOverlaysAppTest; it must come back as soon as Clean is left)
+        for (v in listOf("SURVEY", "CLEAN", "STANDARD")) {
+            compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = v) } }
+            if (v == "CLEAN") waitFor("zoom buttons hidden in the fully clean view") { !exists("zoom-bar") }
+            else waitFor("zoom buttons in the $v video view") { exists("zoom-bar") && exists("zoom-2") }
+        }
+        tap("pip-map")
+        waitFor("zoom buttons with the map full screen") { exists("zoom-bar") && exists("zoom-4") }
+        Ds.shot("zoom_0_map")
+        tap("pip-video")
+        tap("camera-settings")
+        waitFor("zoom buttons with the camera panel open") { exists("camera-panel") && exists("zoom-bar") }
+        tap("camera-settings")
+        waitFor("camera panel closed") { !exists("camera-panel") }
 
         // Air 2: 4x is a view crop, at once, with no request to the drone
         val before = cam().zoom.request
