@@ -44,9 +44,12 @@ import com.dronesurvey.core.ZoomFlow
  * view. No factor is ever greyed: where the drone can't zoom itself the app crops the view instead, and says so.
  */
 
-/** The always-on zoom buttons. [onPick] gets a factor other than the one in use; taps while the drone checks send nothing. */
+/**
+ * The zoom line: what the drone is checking, that the view is cropped, or a refusal; a tap shows why. Shown left of the right
+ * rail, above the camera readout. Nothing while the zoom is plain and confirmed.
+ */
 @Composable
-fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+fun ZoomNote(cam: CameraState, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val z = cam.zoom
     val shown = ZoomFlow.factor(cam)
@@ -57,33 +60,51 @@ fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) ->
         shown == null -> "Zoom — · checking with the drone"
         ZoomFlow.cropping(cam) -> "View crop ${ZoomFlow.label(cam)} · the recording isn't zoomed"
         else -> null
-    }
+    } ?: return
     var showWhy by remember { mutableStateOf(false) }
     LaunchedEffect(z.crop, z.note) { showWhy = false }
-    Column(modifier.testTag("zoom-bar"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val note = z.note
-        if (line != null) Text(if (showWhy && note != null) note else line,
-            color = if (pending != null || shown == null) p.caution else if (z.refused != null) p.danger else Color.White,
-            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
-                .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZoomFlow.FACTORS.forEach { f ->
-                val v = f.toDouble()
-                val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
-                val isPending = pending?.toDoubleOrNull()?.let { kotlin.math.abs(it - v) < 0.05 } == true
-                val crop = v > 1.0 && !ZoomFlow.nativeFor(cam, v)
-                val fg = when { isNow -> p.onLight; isPending -> p.caution; else -> p.text }
-                Row(Modifier.width(54.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else p.surface)
-                    .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp))
-                    .clickable { if (!isNow && pending == null) onPick(f) }
-                    .testTag("zoom-$f")
-                    .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
-                    Text("${f}x", color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
+    val note = z.note
+    Text(if (showWhy && note != null) note else line,
+        color = if (pending != null || shown == null) p.caution else if (z.refused != null) p.danger else Color.White,
+        fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
+            .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
+}
+
+/**
+ * Width of the zoom buttons: the right rail's own width (pack 07 frame 01 puts them bottom right, under the rail), so the
+ * numbers strip keeps its full width and still fits its values at the largest font size (U03).
+ */
+val ZOOM_BAR_W = 114.dp
+
+/**
+ * The 1x / 2x / 4x buttons, always on the flight screen (pack 07 frames 01 and 06): bottom right, beside the numbers, in
+ * every video view and on the big map, with a panel open or not. Without a linked camera they are drawn dimmed, never hidden.
+ * [onPick] gets a factor other than the one in use; taps while the drone checks send nothing.
+ */
+@Composable
+fun ZoomBar(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    val p = LocalPalette.current
+    val shown = if (enabled) ZoomFlow.factor(cam) else null
+    val pending = if (enabled) cam.zoom.pending else null
+    Row(modifier.width(ZOOM_BAR_W).height(54.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f))
+        .border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(2.dp).testTag("zoom-bar"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        ZoomFlow.FACTORS.forEach { f ->
+            val v = f.toDouble()
+            val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
+            val isPending = pending?.toDoubleOrNull()?.let { kotlin.math.abs(it - v) < 0.05 } == true
+            val crop = v > 1.0 && !ZoomFlow.nativeFor(cam, v)
+            val fg = when { !enabled -> p.disabledText; isNow -> p.onLight; isPending -> p.caution; else -> p.text }
+            Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else p.surface)
+                .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp))
+                .clickable(enabled = enabled) { if (!isNow && pending == null) onPick(f) }
+                .testTag("zoom-$f")
+                .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") +
+                    when { !enabled -> ", no camera linked"; isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
+                Text("${f}x", color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
