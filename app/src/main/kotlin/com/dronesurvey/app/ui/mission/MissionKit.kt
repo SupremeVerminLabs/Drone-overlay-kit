@@ -76,6 +76,7 @@ object MIcons {
     val Right: ImageVector by lazy { icon("right", "M9 5L16 12L9 19") }
     val Check: ImageVector by lazy { icon("check", "M3 12L9 18L21 5") }
     val Clock: ImageVector by lazy { icon("clock", "M12 4a9 9 0 1 0 .01 0M12 8v5l4 2") }
+    val Qr: ImageVector by lazy { icon("qr", "M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM14 14H17V17H14ZM20 14V14.2M14 20.5V20.7M17 20H21V17") }
     val Missions: ImageVector by lazy { icon("missions", "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M9 4v4M15 10v4M9 16v4") }
 }
 

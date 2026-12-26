@@ -80,9 +80,11 @@ fun MissionsSheet(
     onImport: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit,
     onUse: () -> Unit, onCloseMission: () -> Unit, onShowRoute: () -> Unit, onEndRoute: () -> Unit, onReviewLeg: () -> Unit,
     onFlyByHand: () -> Unit, onOverride: () -> Unit, onClose: () -> Unit,
+    /** Scan from planner: scan the QR code in the planner's Send to phone window (docs/MISSION_TRANSFER.md). */
+    onScan: () -> Unit = {},
 ) {
     val m = open?.mission
-    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onNew, onSample, onRecent, onClose); return }
+    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose); return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
     var showPlan by remember(open) { mutableStateOf(false) }
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
@@ -92,12 +94,15 @@ fun MissionsSheet(
 
 @Composable
 private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean,
-                         onImport: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit) {
+                         onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = "ON THIS PHONE") {
         if (message != null) { MNote(message, tone = MTone.CAUTION, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
         MTile(MIcons.Import, "Import Windows plan", "Open a .dsmission file from the planner", Modifier.fillMaxWidth().testTag("mission-pick"),
             accent = true, chevron = true, onClick = onImport)
+        Gap(8.dp)
+        MTile(MIcons.Qr, "Scan from planner", "Point the camera at the QR code in the planner's Send to phone window",
+            Modifier.fillMaxWidth().testTag("mission-scan"), chevron = true, onClick = onScan)
         Gap(10.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MButton("New field mission", Modifier.weight(1f).testTag("mission-new"), icon = MIcons.Plus, onClick = onNew)

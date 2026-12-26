@@ -1,6 +1,7 @@
 package com.dronesurvey.app.fork
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -10,6 +11,7 @@ import com.dronesurvey.core.MissionDemo
 import com.dronesurvey.core.MissionException
 import com.dronesurvey.core.MissionFormat
 import com.dronesurvey.core.MissionRoute
+import com.dronesurvey.core.MissionTransfer
 import com.dronesurvey.app.data.Elevation
 import com.dronesurvey.core.FirstSpotGuide
 import com.dronesurvey.core.ScanGuide
@@ -170,6 +172,50 @@ class MissionFeatures(
     /** Opens a mission made in the field builder (already checked by the builder) in the same review as a planner file. */
     fun openText(text: String, name: String) = scope.launch {
         try { use(text, name) } catch (e: MissionException) { _message.value = e.message }
+    }
+
+    /**
+     * Scan from planner (docs/MISSION_TRANSFER.md): checks the QR code's text, refusing a bad code before anything connects,
+     * downloads the file from the planner on the local network, checks its size and SHA-256, and then opens it in exactly the
+     * same reader and review as a file picked from storage. Nothing is sent to the drone.
+     */
+    fun openScanned(qrText: String) = scope.launch {
+        val ticket = when (val c = MissionTransfer.check(qrText)) {
+            is MissionTransfer.Check.Bad -> { _message.value = c.message; return@launch }
+            is MissionTransfer.Check.Ok -> c.ticket
+        }
+        if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return@launch }
+        _message.value = "Getting ${ticket.fileName} from the planner…"
+        val result = withContext(Dispatchers.IO) { MissionTransfer.fetch(ticket, socketFor(ticket.address)) }
+        when (result) {
+            is MissionTransfer.Result.Failed -> { _message.value = result.message }
+            is MissionTransfer.Result.Ok -> try { use(result.text, result.fileName) } catch (e: MissionException) {
+                _message.value = e.message
+            } catch (e: Exception) {
+                _message.value = "Couldn't read that mission: ${e.message}"
+            }
+        }
+    }
+
+    /**
+     * Makes the download's socket on the network the planner's address belongs to (usually the Wi-Fi), so a phone whose Wi-Fi
+     * has no internet (the PC's hotspot) doesn't send it over mobile data instead. Falls back to an ordinary socket.
+     */
+    private fun socketFor(target: ByteArray): () -> java.net.Socket {
+        val plain: () -> java.net.Socket = { java.net.Socket() }
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return plain
+        val net = runCatching {
+            @Suppress("DEPRECATION")
+            cm.allNetworks.firstOrNull { n -> cm.getLinkProperties(n)?.linkAddresses?.any { sameSubnet(it.address.address, it.prefixLength, target) } == true }
+        }.getOrNull() ?: return plain
+        return { net.socketFactory.createSocket() }
+    }
+
+    private fun sameSubnet(a: ByteArray, prefix: Int, b: ByteArray): Boolean {
+        if (a.size != 4 || b.size != 4 || prefix !in 1..32) return false
+        fun int(x: ByteArray) = x.fold(0) { acc, v -> (acc shl 8) or (v.toInt() and 0xff) }
+        val mask = if (prefix == 32) -1 else (-1 shl (32 - prefix))
+        return (int(a) and mask) == (int(b) and mask)
     }
 
     // ---------------- takeoff shift (core/TakeoffShift.kt) ----------------

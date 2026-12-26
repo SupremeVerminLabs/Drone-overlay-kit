@@ -70,6 +70,9 @@ class MissionDemoTest {
         // pack 07 frame 17: the Windows plan import comes first
         compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()
         assertTrue(has("Import Windows plan") && has(".dsmission"))
+        // Scan from planner (docs/MISSION_TRANSFER.md) sits right under it
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).assertExists()
+        assertTrue(has("Scan from planner"))
         shot("m1_mission_empty")
 
         compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
