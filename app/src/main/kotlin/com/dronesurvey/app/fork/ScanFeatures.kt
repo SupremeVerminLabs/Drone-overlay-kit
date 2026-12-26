@@ -198,11 +198,13 @@ class ScanFeatures(
      * Starts a guided route from a plan made elsewhere (a planner mission, core/Mission.kt). Same rules as [start]: a scan
      * already running is kept until it's ended. Returns the new session's id, or null.
      */
-    fun startRoute(plan: ScanPlan, idSuffix: String): String? {
+    fun startRoute(plan: ScanPlan, idSuffix: String, target: Int = 0, done: Map<Int, Long> = emptyMap()): String? {
         if (_session.value != null) { _message.value = "End the scan in progress first."; return null }
         if (plan.spots.isEmpty()) { _message.value = "That route has no spots."; return null }
         val now = System.currentTimeMillis()
-        val s = ScanSession(SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date(now)) + "-" + idSuffix, now, plan)
+        // a resumed or started-from route: only the spot guided (and reviewed) next changes; spots done earlier stay done
+        val s = ScanSession(SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date(now)) + "-" + idSuffix, now, plan,
+            done = done.filterKeys { it in plan.spots.indices }, target = target.coerceIn(0, plan.spots.size - 1))
         rebasedHome = null
         _session.value = s; _guiding.value = true
         save(s)
