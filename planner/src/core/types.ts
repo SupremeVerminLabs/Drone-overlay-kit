@@ -24,6 +24,8 @@ export interface PathPoint extends LatLon {
   /** Speed of the leg arriving at this point, m/s. Missing = the shape's speed. */
   speedMps?: number;
   actions?: Action[];
+  /** Face this point of interest: heading and tilt are worked out (overrides headingDeg and gimbalPitchDeg). */
+  poiId?: string;
 }
 
 interface ItemBase {
@@ -55,12 +57,17 @@ export interface GridItem extends ItemBase {
   treeDensityPct: number;
   /** Photo width in pixels (4000 for 12 MP, 8000 for 48 MP on Mavic Air 2). */
   photoWidthPx: number;
+  /** Camera tilt off straight down, 0 (default) or 10 to 45 degrees. See generate.ts obliqueSpacing. */
+  obliqueDeg?: number;
+  /** "four": after the straight-down pass, four passes facing north, east, south and west at obliqueDeg. */
+  obliquePasses?: "none" | "four";
 }
 
 export interface OrbitItem extends ItemBase {
   type: "orbit";
   center: LatLon;
   radiusM: number;
+  /** Photo spots per full circle (a partial arc gets the same spacing). */
   points: number;
   clockwise: boolean;
   /** Height of the thing being circled, for the gimbal angle. 0 = ground level. */
@@ -68,6 +75,15 @@ export interface OrbitItem extends ItemBase {
   startAngleDeg: number;
   /** When true the gimbal is aimed at the centre (overrides gimbalPitchDeg). */
   autoGimbal: boolean;
+  /** Times round, 1 to 10. Missing = 1. A partial arc flies back and forth that many times. */
+  laps?: number;
+  /** Part of the circle to fly, 30 to 360 degrees from startAngleDeg. Missing = 360 (a full circle). */
+  arcDeg?: number;
+  /** Radius and height at the end; different from the start values makes a spiral. Missing = the start values. */
+  endRadiusM?: number;
+  endAglM?: number;
+  /** Aim at this point of interest instead of the centre (overrides autoGimbal and targetHeightM). */
+  poiId?: string;
 }
 
 /** Fly around an outline (closed) or along a path and back (open), lap after lap. */
@@ -95,9 +111,69 @@ export interface FacadeItem extends ItemBase {
   maxAglM: number;
   frontOverlapPct: number;
   sideOverlapPct: number;
+  /** "line" (default): start to end along a wall. "circle": all the way round center at radiusM (towers, tanks). */
+  shape?: "line" | "circle";
+  /** Circle only: middle of the tower and its radius (to its surface), metres. distanceM is from that surface. */
+  center?: LatLon;
+  radiusM?: number;
 }
 
-export type PlanItem = WaypointsItem | GridItem | OrbitItem | PatrolItem | FacadeItem;
+/** Parallel passes along a line (a road, a stream, a power line), alternating direction. */
+export interface CorridorItem extends ItemBase {
+  type: "corridor";
+  /** The centre line, 2+ points. */
+  path: LatLon[];
+  /** Width of the strip to cover, across the line, metres. */
+  widthM: number;
+  /** 1 to 9 passes; overrides widthM when set. null or missing = worked out from widthM and the side overlap. */
+  passes?: number | null;
+  frontOverlapPct: number;
+  sideOverlapPct: number;
+}
+
+/** A panorama at one spot: turn-and-shoot photos in rows. */
+export interface PanoramaItem extends ItemBase {
+  type: "panorama";
+  center: LatLon;
+  /** "360": rows at 0, -30, -60 with 8 headings each plus straight down. "180": 5 headings 45 degrees apart. */
+  kind: "360" | "180" | "custom";
+  /** 360: first heading. 180: the middle heading. custom: first heading of each row. */
+  headingDeg: number;
+  /** Hover before each photo, seconds. */
+  hoverS: number;
+  /** custom: gimbal pitch of each row, top row first (-90 to 0). */
+  rows?: number[];
+  /** custom: headings per row, evenly round the circle. */
+  perRow?: number;
+}
+
+export interface InspectionShot { headingDeg: number; gimbalPitchDeg: number }
+
+export interface InspectionPoint extends LatLon {
+  aglM: number;
+  /** One photo per shot, turning in place between them. At least one. */
+  shots: InspectionShot[];
+  /** The first shot looks at this point of interest (its heading and tilt are worked out); other shots stay as set. */
+  poiId?: string;
+}
+
+/** Spots with several photos each, e.g. a headframe from a few angles. */
+export interface InspectionItem extends ItemBase {
+  type: "inspection";
+  points: InspectionPoint[];
+}
+
+export type PlanItem = WaypointsItem | GridItem | OrbitItem | PatrolItem | FacadeItem | CorridorItem | PanoramaItem | InspectionItem;
+
+/** A point of interest a spot or a shape can face. */
+export interface Poi extends LatLon {
+  id: string;
+  name: string;
+  /** Ground height above sea level at the POI, when known. */
+  groundM: number | null;
+  /** Height of the aim point above the ground under it, metres. */
+  heightM: number;
+}
 
 export interface MissionSettings {
   speedMps: number;
@@ -142,6 +218,8 @@ export interface Plan {
   takeoff: LatLon | null;
   settings: MissionSettings;
   items: PlanItem[];
+  /** Points of interest (top-level `pois` in the file). Missing = none. */
+  pois?: Poi[];
   /**
    * Fields an opened file had that this planner doesn't use (top level, settings, plan), kept so saving the file again
    * doesn't drop them. Never shown or edited.
@@ -169,7 +247,18 @@ export interface RawWaypoint extends LatLon {
    * legs under the drone app's limit. "climb": the safe start, straight above the takeoff.
    */
   added?: "terrain" | "split" | "climb";
+  /** The spot's heading and tilt were worked out to face this POI (saved). */
+  poiId?: string;
+  /** One photo of a panorama (saved). */
+  pano?: PanoTag;
+  /** Planner only (not saved): what the tilt was aimed at, so it can be worked out again with real ground heights. */
+  aim?: AimPoint;
 }
+
+export interface PanoTag { group: string; shot: number; of: number }
+
+/** A point the camera is aimed at: heightM above the ground at `at` (groundM when the elevation data has none). */
+export interface AimPoint { at: LatLon; heightM: number; groundM?: number | null }
 
 /** A route waypoint as saved in the mission file. */
 export interface RouteWaypoint extends RawWaypoint {
