@@ -84,6 +84,10 @@ fun MapPanel(
     /** Airport reference points to show (blue), and what to do when one is tapped (its id). Points only, never a zone. */
     airports: List<com.dronesurvey.core.NearbyAirport> = emptyList(),
     onAirportTapped: (String) -> Unit = {},
+    /** A mission's route: its spots (to do, done, the next one), takeoff, the shapes it came from, or the field builder's points. */
+    scan: com.dronesurvey.app.fork.ScanMapData? = null,
+    /** While the field mission builder is tapping out points, every tap on the map goes there (and no pin is picked). */
+    onMapTap: ((LatLon) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -98,6 +102,7 @@ fun MapPanel(
     val canTap by rememberUpdatedState(interactive)
     val longCb by rememberUpdatedState(onLongPress)
     val airportCb by rememberUpdatedState(onAirportTapped)
+    val mapTapCb by rememberUpdatedState(onMapTap)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -122,6 +127,8 @@ fun MapPanel(
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedCb() }
             // tap a pin to make it the target; a tap anywhere else does nothing
             m.addOnMapClickListener { ll ->
+                // while the field mission builder is tapping out points, every tap on the big map goes there
+                mapTapCb?.let { cb -> cb(LatLon(ll.latitude, ll.longitude)); return@addOnMapClickListener true }
                 if (!canTap) return@addOnMapClickListener false
                 val pt = m.projection.toScreenLocation(ll)
                 val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
@@ -214,6 +221,10 @@ fun MapPanel(
         val st = style ?: return@LaunchedEffect
         val k = lastKnown
         setData(st, "stale", if (k != null && telemetry.position == null) point(k, JSONObject().put("yaw", lastKnownYaw ?: 0.0)) else empty())
+    }
+    LaunchedEffect(style, scan) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "scan", scan?.let { com.dronesurvey.app.fork.scanGeoJson(it) } ?: empty())
     }
     LaunchedEffect(style, airports) {
         val st = style ?: return@LaunchedEffect
@@ -317,7 +328,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("zones", "kml", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("zones", "kml", "scan", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     sources.put("zone-sel", JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
@@ -339,6 +350,30 @@ private fun styleJson(): String {
     layers.put(layer("kml-label", "symbol", "kml", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-optional", true)))
+    // a mission's route (from the feature fork): the area, its spots (to do, done, the next one) and the line to the next spot; while drawing,
+    // the corners and the outline so far
+    val kind = { k: String -> JSONArray().put("==").put(JSONArray().put("get").put("kind")).put(k) }
+    val sc = com.dronesurvey.app.fork.ScanColors
+    layers.put(layer("scan-fill", "fill", "scan", JSONObject().put("fill-color", sc.AREA).put("fill-opacity", 0.10), kind("area")))
+    layers.put(layer("scan-edge", "line", "scan", JSONObject().put("line-color", sc.AREA).put("line-width", 2.5).put("line-dasharray", JSONArray().put(3).put(1.5)),
+        JSONArray().put("any").put(kind("area")).put(kind("draft-edge"))))
+    // a planner mission (core/Mission.kt): the shapes it was built from (dotted, drawn only), the route in order over a dark
+    // casing, and the planned takeoff as a white disc
+    layers.put(layer("scan-shape", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 1.5).put("line-dasharray", JSONArray().put(1).put(1.5)), kind("shape")))
+    layers.put(layer("scan-route-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), kind("route")))
+    layers.put(layer("scan-route", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 2), kind("route")))
+    layers.put(layer("scan-takeoff", "circle", "scan", JSONObject().put("circle-color", "#FFFFFF").put("circle-radius", 6).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("takeoff")))
+    // pack 04: to-do spots hollow (dark with a light ring), done spots filled teal, the next spot a yellow bullseye drawn last,
+    // so the state reads by shape as well as colour; corners being drawn are numbered
+    layers.put(layer("scan-todo", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 4.5).put("circle-stroke-color", sc.TODO).put("circle-stroke-width", 1.5), kind("todo")))
+    layers.put(layer("scan-done", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 5).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 1.5), kind("done")))
+    layers.put(layer("scan-done-dot", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 1.5), kind("done")))
+    layers.put(layer("scan-aim", "line", "scan", JSONObject().put("line-color", sc.TARGET).put("line-width", 2.5).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("aim")))
+    layers.put(layer("scan-corner", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 11).put("circle-stroke-color", sc.AREA).put("circle-stroke-width", 2.5), kind("corner")))
+    layers.put(layer("scan-corner-n", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF"), kind("corner"),
+        JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    layers.put(layer("scan-target", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 9).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("target")))
+    layers.put(layer("scan-target-eye", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 3.5), kind("target")))
     layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
     layers.put(layer("cone-fill", "fill", "cone", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY * 0.6)))
     layers.put(layer("cone-line", "line", "cone", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 1.5).put("line-dasharray", JSONArray().put(3).put(2))))

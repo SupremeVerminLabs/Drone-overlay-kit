@@ -101,6 +101,7 @@ fun MenuPanel(
     onLayers: () -> Unit, onKml: () -> Unit, onToggleAr: () -> Unit, onToggleDemo: () -> Unit, onToggleFreeRemote: () -> Unit, onToggleSun: () -> Unit,
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
+    onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
 ) {
     CenterPanel("Menu", onClose, modifier) {
         GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
@@ -110,6 +111,13 @@ fun MenuPanel(
         Gap(6.dp)
         // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
         PanelRow(DsIcons.Airport, "Camera overlays", "Airports and DJI fly zones on the video", modifier = Modifier.testTag("menu-ar-layers"), onClick = onArLayers)
+        Gap(6.dp)
+        // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
+        GridRow({ PanelRow(DsIcons.File, "Open mission", missionNote ?: "A .dsmission file from the planner", modifier = it.testTag("menu-mission"), onClick = onMission) },
+            { PanelRow(DsIcons.Pin, "New mission", "Make one here: four modes", modifier = it.testTag("menu-new-mission"), onClick = onNewMission) })
+        Gap(6.dp)
+        PanelRow(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · every move waits for your start" else "Off · arm, then start each move yourself",
+            modifier = Modifier.testTag("menu-sticks"), onClick = onSticks)
         Gap(6.dp)
         GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
         Gap(6.dp)

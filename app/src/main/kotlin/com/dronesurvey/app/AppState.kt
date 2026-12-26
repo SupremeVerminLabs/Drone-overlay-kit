@@ -65,7 +65,21 @@ class AppState(private val context: Context) {
     private val _track = MutableStateFlow<List<LatLon>>(emptyList())
     val track: StateFlow<List<LatLon>> = _track
 
+    // ---- missions (from the feature fork): planner .dsmission files, missions made in the field, and automated sticks ----
+    /** Where the pilot is standing (phone GPS), for the field mission builder and the route's takeoff guess. Read only. */
+    private val pilotAt: StateFlow<com.dronesurvey.core.LatLon?> = phoneGps.fix.map { it?.position }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** The route being flown: a mission's waypoints become these spots. Nothing here moves the drone. */
+    val scan = com.dronesurvey.app.fork.ScanFeatures(context, scope, telemetry, elevation, pilotAt)
+    /** Planner missions (.dsmission). Opening one flies nothing; legs fly only through automated sticks, after the pilot's confirm. */
+    val missions = com.dronesurvey.app.fork.MissionFeatures(context, scope, telemetry, scan, elevation)
+    /** Make a mission in the field (the planner's four modes) and open it in the same review. Flies nothing. */
+    val fieldMissions = com.dronesurvey.app.fork.FieldMissionFeatures(context, scope, telemetry, elevation, pilotAt, missions)
+    /** Automated sticks: off at every start; a lockout is kept across restarts. Every move needs the pilot to arm and start it. */
+    val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
+        context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })
+
     init {
+        missions.log = { line -> sticks.record(line) }
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
         scope.launch {

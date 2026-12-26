@@ -136,6 +136,7 @@ object DjiDrone : DroneSource {
         val n = session.incrementAndGet()
         gimbal.set(GimbalView(n))
         upLimitDeg = 0.0; upExtensionOn = false
+        DjiSticks.detach()
         return n
     }
 
@@ -216,6 +217,8 @@ object DjiDrone : DroneSource {
     private val watch = RemoteWatch { SystemClock.elapsedRealtime() }
     private val _remoteBusy = MutableStateFlow(false)
     override val remoteBusy: StateFlow<Boolean> = _remoteBusy
+    /** Virtual sticks and the signal-loss setting (DjiSticks), used only by automated sticks after the pilot arms and starts a move. */
+    override val sticks: StickLink get() = DjiSticks
     private fun linked(): Boolean = runCatching { DJISDKManager.getInstance().product != null }.getOrDefault(false)
     private fun usb(): UsbManager? = appContext?.getSystemService(Context.USB_SERVICE) as? UsbManager
     /** The plugged-in DJI remote, if any (Android lists it as a USB accessory). */
@@ -405,6 +408,7 @@ object DjiDrone : DroneSource {
 
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
+        DjiSticks.attach(ac, s)
         ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent) } }
         // can this gimbal tilt above level? Read from the gimbal's own capability list; sends nothing to the drone
         upLimitDeg = runCatching {
@@ -450,6 +454,7 @@ object DjiDrone : DroneSource {
     private fun onFlightState(session0: Int, s: FlightControllerState, fc: FlightController?) {
         if (session0 != session.get()) return
         lastStateAt = SystemClock.elapsedRealtime()
+        DjiSticks.heartbeat(session0)
         val loc = s.aircraftLocation
         val pos = loc?.let { LatLon(it.latitude, it.longitude) }?.takeIf { it.valid }
         val home = s.homeLocation?.let { LatLon(it.latitude, it.longitude) }?.takeIf { it.valid }
