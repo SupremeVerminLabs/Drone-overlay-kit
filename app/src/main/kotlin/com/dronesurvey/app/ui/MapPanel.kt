@@ -88,6 +88,8 @@ fun MapPanel(
     scan: com.dronesurvey.app.fork.ScanMapData? = null,
     /** While the field mission builder is tapping out points, every tap on the map goes there (and no pin is picked). */
     onMapTap: ((LatLon) -> Unit)? = null,
+    /** With [onMapTap]: a tap on one of the builder's numbered points selects it (its label) instead of adding a point. */
+    onPointTapped: ((String) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -103,6 +105,7 @@ fun MapPanel(
     val longCb by rememberUpdatedState(onLongPress)
     val airportCb by rememberUpdatedState(onAirportTapped)
     val mapTapCb by rememberUpdatedState(onMapTap)
+    val pointTapCb by rememberUpdatedState(onPointTapped)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -128,7 +131,15 @@ fun MapPanel(
             // tap a pin to make it the target; a tap anywhere else does nothing
             m.addOnMapClickListener { ll ->
                 // while the field mission builder is tapping out points, every tap on the big map goes there
-                mapTapCb?.let { cb -> cb(LatLon(ll.latitude, ll.longitude)); return@addOnMapClickListener true }
+                mapTapCb?.let { cb ->
+                    // a marker tap selects that point before anything is edited (pack 07 frame 23)
+                    val hit = pointTapCb?.let {
+                        runCatching { m.queryRenderedFeatures(m.projection.toScreenLocation(ll), "scan-corner") }.getOrNull()?.firstOrNull()
+                            ?.let { f -> runCatching { f.getStringProperty("n") }.getOrNull() }
+                    }
+                    if (hit != null) { pointTapCb?.invoke(hit); return@addOnMapClickListener true }
+                    cb(LatLon(ll.latitude, ll.longitude)); return@addOnMapClickListener true
+                }
                 if (!canTap) return@addOnMapClickListener false
                 val pt = m.projection.toScreenLocation(ll)
                 val f = runCatching { m.queryRenderedFeatures(pt, "kml-point", "kml-label") }.getOrNull()?.firstOrNull()
@@ -371,6 +382,24 @@ private fun styleJson(): String {
     layers.put(layer("scan-aim", "line", "scan", JSONObject().put("line-color", sc.TARGET).put("line-width", 2.5).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("aim")))
     layers.put(layer("scan-corner", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 11).put("circle-stroke-color", sc.AREA).put("circle-stroke-width", 2.5), kind("corner")))
     layers.put(layer("scan-corner-n", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF"), kind("corner"),
+        JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
+    // pack 07 frame 30: the first leg dashed, spots as numbered circles (to do yellow, done teal, next white-ringed teal), a
+    // double ring on the selected spot, H on the takeoff with the safe start label over it; the builder's moved point hollow at
+    // its old place and solid at the proposed one
+    layers.put(layer("scan-route-first", "line", "scan", JSONObject().put("line-color", sc.DONE).put("line-width", 3).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("route-first")))
+    layers.put(layer("scan-takeoff-h", "symbol", "scan", JSONObject().put("text-color", sc.EDGE), kind("takeoff"),
+        JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 10).put("text-allow-overlap", true)))
+    layers.put(layer("scan-safe", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("safe"),
+        JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "bottom").put("text-offset", JSONArray().put(0).put(-1.1)).put("text-allow-overlap", true)))
+    layers.put(layer("scan-ghost", "circle", "scan", JSONObject().put("circle-opacity", 0).put("circle-radius", 11).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), kind("ghost")))
+    layers.put(layer("scan-proposed", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 11).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2), kind("proposed")))
+    layers.put(layer("scan-spot", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 12).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2), kind("spot")))
+    layers.put(layer("scan-spot-done", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 10).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2), kind("spot-done")))
+    layers.put(layer("scan-spot-next", "circle", "scan", JSONObject().put("circle-color", sc.DONE).put("circle-radius", 12).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), kind("spot-next")))
+    layers.put(layer("scan-ring", "circle", "scan", JSONObject().put("circle-opacity", 0).put("circle-radius", 18).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), kind("ring")))
+    layers.put(layer("scan-spot-n", "symbol", "scan", JSONObject().put("text-color", sc.EDGE),
+        JSONArray().put("any").put(kind("spot")).put(kind("spot-done")).put(kind("spot-next")),
         JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
     layers.put(layer("scan-target", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 9).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("target")))
     layers.put(layer("scan-target-eye", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 3.5), kind("target")))

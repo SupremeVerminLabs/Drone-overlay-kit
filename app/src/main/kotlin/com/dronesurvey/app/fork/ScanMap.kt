@@ -21,6 +21,15 @@ data class ScanMapData(
     val shapes: List<com.dronesurvey.core.MissionShape> = emptyList(),
     /** The field mission builder's tapped points, each with its label ("1", "2", "P" for an orbit's pin). */
     val labels: List<Pair<LatLon, String>> = emptyList(),
+    /** Pack 07 frame 30: route spots as numbered circles, the first leg dashed, the next or browsed spot ringed. */
+    val numbered: Boolean = false,
+    val selectedSpot: Int? = null,
+    /** "SAFE START · Climb 164 ft", written over the takeoff (a schematic label: the climb itself is straight up). */
+    val safeStartLabel: String? = null,
+    /** The builder's selected point (its label), its old place while moving (hollow) and the proposed place (solid). */
+    val selectedLabel: String? = null,
+    val ghost: LatLon? = null,
+    val proposed: LatLon? = null,
 ) {
     companion object {
         fun of(session: ScanSession, drone: LatLon?) = ScanMapData(session.plan.area, true, session.plan.spots, session.done.keys, session.targetSpot, drone)
@@ -45,15 +54,35 @@ fun scanGeoJson(d: ScanMapData): String {
         is com.dronesurvey.core.MissionShape.Line -> if (sh.points.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(sh.points.map { coord(it) })), "shape")
     }
     val path = listOfNotNull(d.takeoff) + d.route
-    if (path.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(path.map { coord(it) })), "route")
+    if (d.numbered && d.takeoff != null && d.route.isNotEmpty()) {
+        // the first leg dashed (takeoff to spot 1), the rest solid
+        f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(d.takeoff)).put(coord(d.route.first()))), "route-first")
+        if (d.route.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(d.route.map { coord(it) })), "route")
+    } else if (path.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(path.map { coord(it) })), "route")
     d.takeoff?.let { f += pt(it, "takeoff") }
+    if (d.takeoff != null && d.safeStartLabel != null) f += pt(d.takeoff, "safe").also { it.getJSONObject("properties").put("label", d.safeStartLabel) }
     if (!d.closed) d.area.forEachIndexed { i, c -> f += numbered(c, "corner", i + 1) }
-    for ((c, label) in d.labels) f += pt(c, "corner").also { it.getJSONObject("properties").put("n", label) }
-    for (s in d.spots) if (s.index != d.target?.index) f += pt(s.position, if (s.index in d.done) "done" else "todo")
+    d.ghost?.let { f += pt(it, "ghost") }
+    for ((c, label) in d.labels) {
+        f += pt(c, "corner").also { it.getJSONObject("properties").put("n", label) }
+        if (label == d.selectedLabel) f += pt(c, "ring")
+    }
+    d.proposed?.let { f += pt(it, "proposed"); f += pt(it, "ring") }
     val tg = d.target
-    if (tg != null) {
-        if (d.drone != null) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(d.drone)).put(coord(tg.position))), "aim")
-        f += pt(tg.position, "target")
+    if (d.numbered) {
+        if (tg != null && d.drone != null) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(d.drone)).put(coord(tg.position))), "aim")
+        for (s in d.spots) {
+            val k = when { s.index in d.done -> "spot-done"; s.index == tg?.index -> "spot-next"; else -> "spot" }
+            f += numbered(s.position, k, s.index + 1)
+        }
+        val ring = d.selectedSpot ?: tg?.index
+        d.spots.firstOrNull { it.index == ring }?.let { f += pt(it.position, "ring") }
+    } else {
+        for (s in d.spots) if (s.index != d.target?.index) f += pt(s.position, if (s.index in d.done) "done" else "todo")
+        if (tg != null) {
+            if (d.drone != null) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(d.drone)).put(coord(tg.position))), "aim")
+            f += pt(tg.position, "target")
+        }
     }
     return JSONObject().put("type", "FeatureCollection").put("features", JSONArray(f)).toString()
 }

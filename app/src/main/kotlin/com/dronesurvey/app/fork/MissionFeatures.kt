@@ -47,6 +47,11 @@ class MissionFeatures(
     private val dir = File(context.filesDir, "missions").apply { mkdirs() }
     private val savedFile = File(dir, "open.${MissionFormat.EXTENSION}")
     private val sp = context.getSharedPreferences("missions", Context.MODE_PRIVATE)
+    /** A copy of the last mission opened, for the Missions sheet's Recent row (kept after Close mission). */
+    private val recentFile = File(dir, "recent.${MissionFormat.EXTENSION}")
+    private val _recent = MutableStateFlow(sp.getString("recentName", null))
+    /** The last mission file's name, or null. */
+    val recent: StateFlow<String?> = _recent
 
     private val _open = MutableStateFlow<OpenMission?>(null)
     /** The mission being reviewed or flown, if any. */
@@ -116,8 +121,12 @@ class MissionFeatures(
     private suspend fun use(text: String, name: String) {
         if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return }
         val m = withContext(Dispatchers.Default) { MissionFormat.parse(text) }
-        withContext(Dispatchers.IO) { runCatching { File(dir, "open.tmp").apply { writeText(text); renameTo(savedFile) } } }
-        sp.edit().putString("file", name).apply()
+        withContext(Dispatchers.IO) {
+            runCatching { File(dir, "open.tmp").apply { writeText(text); renameTo(savedFile) } }
+            runCatching { File(dir, "recent.tmp").apply { writeText(text); renameTo(recentFile) } }
+        }
+        sp.edit().putString("file", name).putString("recentName", name).apply()
+        _recent.value = name
         _open.value = OpenMission(m, name)
         setTakeoff(TakeoffState())
         _message.value = "Opened ${m.name}: ${m.route.size} waypoint${if (m.route.size == 1) "" else "s"}." +
@@ -149,6 +158,14 @@ class MissionFeatures(
     }
 
     fun clearMessage() { _message.value = null }
+
+    /** Opens the last mission again from its kept copy (the same review and checks as opening the file). */
+    fun openRecent() = scope.launch {
+        val name = _recent.value ?: return@launch
+        val text = withContext(Dispatchers.IO) { runCatching { recentFile.takeIf { it.exists() }?.readText() }.getOrNull() }
+        if (text == null) { _message.value = "The last mission isn't kept on this phone any more."; _recent.value = null; sp.edit().remove("recentName").apply(); return@launch }
+        try { use(text, name) } catch (e: MissionException) { _message.value = e.message } catch (e: Exception) { _message.value = "Couldn't read the last mission: ${e.message}" }
+    }
 
     /** Opens a mission made in the field builder (already checked by the builder) in the same review as a planner file. */
     fun openText(text: String, name: String) = scope.launch {

@@ -94,7 +94,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG }
 
 // Layout from Astra pack 01 tokens.json (dp, on a 780 x 360 dp landscape screen); other screens stretch the gaps.
 private val STATUS_H = 48.dp
@@ -147,6 +147,10 @@ private fun FlyScreenBody(app: AppState) {
     val fieldTap by app.fieldMissions.tap.collectAsState()
     val fieldDraft by app.fieldMissions.draft.collectAsState()
     val fieldResult by app.fieldMissions.result.collectAsState()
+    // pack 07 mission screens (ui/mission): screen-only state, the last file for Recent, the builder's selected point
+    val mui = remember { com.dronesurvey.app.ui.mission.MissionUiState() }
+    val missionRecent by app.missions.recent.collectAsState()
+    val fieldSelected by app.fieldMissions.selected.collectAsState()
     val kmlMessage by app.kml.message.collectAsState()
     val handoff by source.handoff.collectAsState()
     val remoteBusy by source.remoteBusy.collectAsState()
@@ -248,15 +252,28 @@ private fun FlyScreenBody(app: AppState) {
     val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
     // a running mission: its next spot as an AR pin, and its route, takeoff and shapes on the map (or the field builder's points)
     val scanTarget = scanSession?.targetSpot?.takeIf { scanGuiding }
-    val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", "${it.index + 1} · ${it.pass.short}", it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
+    // pack 07 frame 31: a mission's next spot carries its number, the distance across and the signed height to it
+    val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", if (missionRunning) com.dronesurvey.app.ui.mission.nextSpotTag(it, t) else "${it.index + 1} · ${it.pass.short}",
+        it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
     val scanAimFrom = if (scanGuiding) t.position?.takeIf { it.valid } else null
     val builderOnMap = sheet == Sheet.BUILDER
-    val scanMap = remember(scanSession, scanAimFrom, missionOpen, missionRunning, builderOnMap, fieldDraft, fieldResult) {
+    val scanMap = remember(scanSession, scanAimFrom, missionOpen, missionRunning, builderOnMap, fieldDraft, fieldResult, fieldSelected, fieldTap, mui.pendingMove) {
         val ses = scanSession
         val mis = missionOpen?.mission
-        fun withMission(d: com.dronesurvey.app.fork.ScanMapData) = if (mis == null) d else d.copy(takeoff = mis.takeoff.position, route = mis.route.map { it.position }, shapes = mis.shapes())
+        // pack 07 frame 30: numbered spots, the first leg dashed, the safe start written over the takeoff
+        fun withMission(d: com.dronesurvey.app.fork.ScanMapData) = if (mis == null) d else d.copy(takeoff = mis.takeoff.position, route = mis.route.map { it.position }, shapes = mis.shapes(),
+            numbered = true, safeStartLabel = mis.settings.safeStartM?.let { "SAFE START · Climb " + Units.ft(it) })
         when {
-            builderOnMap -> com.dronesurvey.app.fork.fieldMapData(fieldDraft, fieldResult)
+            builderOnMap -> com.dronesurvey.app.fork.fieldMapData(fieldDraft, fieldResult).let { fd ->
+                // the selected point ringed; while moving, the old place hollow and the point drawn at the proposed place
+                val sel = fieldSelected?.let { "${it + 1}" }
+                val pend = mui.pendingMove
+                val old = fd.labels.firstOrNull { it.second == sel }?.first
+                if (fieldTap == com.dronesurvey.app.fork.FieldTap.MOVE && pend != null && sel != null)
+                    fd.copy(labels = fd.labels.map { if (it.second == sel) pend to sel else it }, ghost = old, selectedLabel = sel)
+                else fd.copy(selectedLabel = if (fieldTap == com.dronesurvey.app.fork.FieldTap.POINTS || fieldTap == com.dronesurvey.app.fork.FieldTap.MOVE) sel else null,
+                    ghost = if (fieldTap == com.dronesurvey.app.fork.FieldTap.MOVE) old else null)
+            }
             ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, scanAimFrom).let { if (missionRunning) withMission(it) else it }
             mis != null -> com.dronesurvey.core.MissionRoute.plan(mis).let { pl -> withMission(com.dronesurvey.app.fork.ScanMapData(pl.area, true, pl.spots)) }
             else -> null
@@ -383,7 +400,19 @@ private fun FlyScreenBody(app: AppState) {
                     airports = if (settings.arAirports) airportsNear else emptyList(),
                     onAirportTapped = { id -> if (confirm == null) { airportSel = id; sheet = Sheet.AIRPORT } },
                     scan = scanMap,
-                    onMapTap = if (builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE) ({ ll: LatLon -> app.fieldMissions.onMapTap(ll) }) else null)
+                    onMapTap = if (builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE) ({ ll: LatLon ->
+                        when {
+                            // moving a point: the tap only proposes the new place; Set location commits it (pack 07 frame 24)
+                            fieldTap == com.dronesurvey.app.fork.FieldTap.MOVE -> { mui.pendingMove = ll }
+                            // with a point selected, a tap on the empty map lets go of it first
+                            fieldTap == com.dronesurvey.app.fork.FieldTap.POINTS && fieldSelected != null -> app.fieldMissions.select(null)
+                            else -> { mui.lastDeleted = null; app.fieldMissions.onMapTap(ll) }
+                        }
+                        Unit
+                    }) else null,
+                    onPointTapped = if (builderOnMap && fieldTap == com.dronesurvey.app.fork.FieldTap.POINTS) ({ n: String ->
+                        n.toIntOrNull()?.let { app.fieldMissions.select(it - 1) }; Unit
+                    }) else null)
                 if (!mapMain) PreviewTap("pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) preview.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
@@ -440,6 +469,9 @@ private fun FlyScreenBody(app: AppState) {
                         else DsButton("Return home", DsIcons.Home, enabled = t.flying) { ask(FlightAction.RETURN_HOME) }
                     }
                 }
+                // pack 07 frame 41: while a leg may move, a Stop leg in the left column too (the same immediate cancel as its bar)
+                if (sticksView.stopShown && sticksView.motion is com.dronesurvey.core.Motion.Leg)
+                    com.dronesurvey.app.ui.mission.StopLegButton(Modifier.width(156.dp)) { app.sticks.stop() }
             }
 
             // ---- gimbal and camera (right rail) ----
@@ -547,37 +579,47 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
-            // ---- missions: the field builder's tap bar, the takeoff check readout, and the lead-to-spot card while a route runs ----
+            // ---- missions (pack 07, ui/mission): the builder's point editing over the map; in the route slot above the flight
+            // readings, a running leg's bar, the fly-by-hand approach to spot 1, or the route bar; a plain scan keeps its guide card ----
             val tapping = builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE
+            val routeSlot = Modifier.align(Alignment.BottomCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, bottom = STRIP_H + EDGE + 6.dp)
             if (tapping && confirm == null) {
-                com.dronesurvey.app.fork.FieldTapBar(Modifier.align(Alignment.BottomCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp,
-                    bottom = STRIP_H + EDGE + 6.dp).widthIn(max = 520.dp), app.fieldMissions, onDone = {})
+                com.dronesurvey.app.ui.mission.FieldTapHint(Modifier.align(Alignment.TopCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp, top = railTop)
+                    .widthIn(max = 456.dp), app.fieldMissions, mui)
+                com.dronesurvey.app.ui.mission.FieldPointBar(routeSlot.widthIn(max = 456.dp).fillMaxWidth(), app.fieldMissions, mui, onDone = {})
             }
             LaunchedEffect(tapping) {
                 // the points are tapped on the full map, standing still, so they land where they're tapped
                 if (tapping) { mapMain = true; app.settings.update { it.copy(map = it.map.copy(follow = false)) } }
-            }
-            // option A of the takeoff check: a live readout toward the first spot, flown by hand
-            val fs = missionFirstSpot
-            if (missionRunning && missionTakeoff.choice == com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST && !missionTakeoff.confirmed && confirm == null && sheet == Sheet.NONE) {
-                val txt = if (fs == null) "Takeoff check: fly by hand to spot 1 · waiting for position" else {
-                    val up = when { kotlin.math.abs(fs.heightErrorM) <= com.dronesurvey.core.TakeoffCheck.SPOT_VERTICAL_M -> "height OK"
-                        fs.heightErrorM < 0 -> "climb " + Units.ft(-fs.heightErrorM); else -> "descend " + Units.ft(fs.heightErrorM) }
-                    "Takeoff check: fly by hand to spot 1 · " + Units.ft(fs.horizontalM) + " away · " + up + if (fs.within) " · holding…" else ""
-                }
-                Text(txt, color = if (fs?.within == true) p.accent else com.dronesurvey.app.fork.ScanColors.target, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = railTop + stripOffset + 44.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp).testTag("takeoff-banner"))
+                else mui.pendingMove = null
             }
             val ss = scanSession
-            val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE
-            if (guideShown && ss != null) {
-                val spot = ss.targetSpot
-                val guide = spot?.let { com.dronesurvey.core.ScanGuide.guide(it, t, assumedPitchDeg = lastPitch) }
-                com.dronesurvey.app.fork.ScanGuideCard(Modifier.align(Alignment.BottomCenter).padding(start = RAIL_START + 166.dp, end = RIGHT_RAIL_END + 122.dp,
-                    bottom = STRIP_H + EDGE + 6.dp).widthIn(max = 470.dp), ss, guide, ss.plan.settings.capture == com.dronesurvey.core.ScanCapture.VIDEO,
-                    onBack = { app.scan.back() }, onSkip = { app.scan.skip() }, onTilt = { d -> if (t.connected) pitchTo(d) else toast("Connect the drone to set the tilt.") },
-                    onHide = { app.scan.setGuiding(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION })
+            val legBar = com.dronesurvey.app.ui.mission.legBarShown(sticksView)
+            // option A of the takeoff check: across and up or down to spot 1, and the 2-second settle (frames 34-36)
+            LaunchedEffect(missionTakeoff.choice) { if (missionTakeoff.choice != com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST) mui.settledSeen = false }
+            val approachShown = missionOpen != null && missionTakeoff.choice == com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST &&
+                (!missionTakeoff.confirmed || !mui.settledSeen) && confirm == null && sheet == Sheet.NONE && !tapping && !legBar
+            val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE && !approachShown
+            when {
+                legBar && confirm == null && sheet == Sheet.NONE -> com.dronesurvey.app.ui.mission.LegRunningBar(routeSlot.widthIn(max = 456.dp).fillMaxWidth(), sticksView, ss,
+                    missionOpen?.mission) { app.sticks.stop() }
+                approachShown -> com.dronesurvey.app.ui.mission.ApproachCard(routeSlot.widthIn(max = 456.dp).fillMaxWidth(), missionFirstSpot, missionTakeoff,
+                    onViewRoute = { mui.settledSeen = true; if (missionRunning) app.scan.setGuiding(true) else { app.missions.clearMessage(); sheet = Sheet.MISSION } })
+                guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot.widthIn(max = 456.dp).fillMaxWidth(), ss, missionOpen?.mission,
+                    onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
+                    onClose = { app.scan.setGuiding(false) })
+                guideShown && ss != null -> {
+                    val spot = ss.targetSpot
+                    val guide = spot?.let { com.dronesurvey.core.ScanGuide.guide(it, t, assumedPitchDeg = lastPitch) }
+                    com.dronesurvey.app.fork.ScanGuideCard(routeSlot.widthIn(max = 470.dp), ss, guide, ss.plan.settings.capture == com.dronesurvey.core.ScanCapture.VIDEO,
+                        onBack = { app.scan.back() }, onSkip = { app.scan.skip() }, onTilt = { d -> if (t.connected) pitchTo(d) else toast("Connect the drone to set the tilt.") },
+                        onHide = { app.scan.setGuiding(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION })
+                }
+            }
+            // how a reviewed leg ended (frames 42-46): shown once in the centre; the next leg always needs its own review and hold
+            com.dronesurvey.app.ui.mission.LegWatcher(sticksView, ss, missionRunning) { r ->
+                mui.legResult = r
+                if (sheet == Sheet.NONE && confirm == null) sheet = Sheet.LEG
             }
             // while a confirmation (landing) has the screen, the guide steps aside and a small chip keeps the count
             if (ss != null && scanGuiding && confirm != null) {
@@ -586,7 +628,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // ---- digital zoom: 1x / 2x / 4x always on screen over the picture (pack 06 frames 01-07), not in a menu; only an open
             // panel or a confirmation covers it. Where the drone can't zoom itself, the app crops the view instead ----
-            if (!mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings && !guideShown && !tapping) {
+            if (!mapMain && t.connected && cam.linked && confirm == null && sheet == Sheet.NONE && !showAllWarnings && !guideShown && !tapping && !legBar && !approachShown) {
                 ZoomBar(cam, Modifier.align(Alignment.BottomStart).padding(start = RAIL_START + PREVIEW_W + 19.dp, bottom = STRIP_H + EDGE + 6.dp)) { z ->
                     source.setCameraSetting(CamKey.ZOOM, z, toast)
                 }
@@ -782,24 +824,49 @@ private fun FlyScreenBody(app: AppState) {
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
                             onClose = { sheet = Sheet.NONE })
                     }
-                    Sheet.MISSION -> com.dronesurvey.app.fork.MissionPanel(panel, missionOpen, missionMessage,
+                    // pack 07 frames 17-20, 32-33: the Missions sheet (import first) and the plan review
+                    Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,
                         home = t.home?.takeIf { t.homeSet && t.connected && it.valid }, connected = t.model.takeIf { t.connected },
-                        running = missionRunning, session = scanSession, demo = settings.demo,
-                        onPick = { app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) },
+                        running = missionRunning, session = scanSession, sticksActive = sticksView.active,
+                        shift = missionShift, takeoff = missionTakeoff,
+                        // the system picker owns the file choice; a cancel or a file that doesn't read keeps the current route
+                        onImport = { app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) },
+                        onNew = { app.fieldMissions.clearMessage(); sheet = Sheet.BUILDER },
                         onSample = { (t.home ?: t.position)?.let { app.missions.openSample(it) } ?: toast("The demo drone has no position yet.") },
-                        onStart = { if (app.missions.start()) { mapMain = true; sheet = Sheet.NONE } },
-                        onLead = { app.scan.setGuiding(true); sheet = Sheet.NONE },
-                        onSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS },
+                        onRecent = { app.missions.clearMessage(); app.missions.openRecent() },
+                        onUse = { if (app.missions.start()) { mapMain = true; sheet = Sheet.NONE } },
                         onCloseMission = { app.missions.close() },
-                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE },
-                        shift = missionShift, takeoff = missionTakeoff, firstSpot = missionFirstSpot,
-                        onFlyToFirst = { app.missions.chooseFlyToFirst() }, onOverride = { app.missions.overrideTakeoff() },
-                        onNew = { app.fieldMissions.clearMessage(); sheet = Sheet.BUILDER })
+                        onShowRoute = { app.scan.setGuiding(true); sheet = Sheet.NONE },
+                        onEndRoute = { if (!sticksView.active) { app.scan.end(); app.missions.clearMessage() } },
+                        onReviewLeg = { mui.legResult = null; sheet = Sheet.LEG },
+                        onFlyByHand = { app.missions.chooseFlyToFirst(); mui.settledSeen = false; sheet = Sheet.NONE },
+                        onOverride = { app.missions.overrideTakeoff() },
+                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE })
+                    // pack 07 frames 21, 25-29: the field builder; while points are tapped it steps aside for the map
                     Sheet.BUILDER -> {
-                        if (fieldTap == com.dronesurvey.app.fork.FieldTap.NONE) com.dronesurvey.app.fork.FieldBuilderPanel(panel, app.fieldMissions,
+                        if (fieldTap == com.dronesurvey.app.fork.FieldTap.NONE) com.dronesurvey.app.ui.mission.FieldBuilderSheet(panel, app.fieldMissions, mui,
                             onSave = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionSaver.launch(app.fieldMissions.saveName()) },
                             onReview = { if (app.fieldMissions.review()) sheet = Sheet.MISSION },
-                            onClose = { app.fieldMissions.clearMessage(); sheet = Sheet.NONE })
+                            onEditPoints = { app.fieldMissions.startTapping(if (fieldDraft.mode == com.dronesurvey.core.FieldMode.ORBIT) com.dronesurvey.app.fork.FieldTap.PIN else com.dronesurvey.app.fork.FieldTap.POINTS) },
+                            onClose = { app.fieldMissions.clearMessage(); mui.pointSettings = null; sheet = Sheet.NONE })
+                    }
+                    // pack 07 frames 37-46: one leg's review (read-only on a real aircraft), or how the last leg ended
+                    Sheet.LEG -> {
+                        val r = mui.legResult
+                        if (r != null) com.dronesurvey.app.ui.mission.LegResultSheet(panel, r, sticksView,
+                            onReviewNext = { mui.legResult = null },
+                            onFinishRoute = { if (!sticksView.active) app.scan.end(); mui.legResult = null; sheet = Sheet.NONE },
+                            onClearLock = { app.sticks.clearLock() },
+                            onOpenSticks = { mui.legResult = null; app.sticks.refreshFailSafe(); sheet = Sheet.STICKS },
+                            onClose = { mui.legResult = null; sheet = Sheet.NONE })
+                        else com.dronesurvey.app.ui.mission.LegSheet(panel, sticksView, scanSession, missionOpen?.mission, t,
+                            onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
+                            onArm = { app.sticks.arm() }, onDisarm = { app.sticks.disarm() },
+                            // a started leg closes the sheet: its bar with Stop takes the route slot, the left column gets Stop leg
+                            onStartLeg = { app.sticks.startLeg().also { e -> if (e == null) sheet = Sheet.NONE } },
+                            onClearLock = { app.sticks.clearLock() },
+                            onOpenSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS },
+                            onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.NONE, Sheet.OFFLINE -> {}
                 }
@@ -808,7 +875,9 @@ private fun FlyScreenBody(app: AppState) {
 
         // automated sticks' countdown, stick preview and STOP stay on top of everything while a move is on
         // (the Automated sticks panel shows the same countdown, sticks and STOP itself, so the overlay waits while it is open)
-        if (sheet != Sheet.STICKS || confirm != null) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
+        // (a running leg's own bar carries Stop in the route slot instead, so the two never stack; the warning, a stop in progress
+        // and an unconfirmed release keep this overlay)
+        if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it

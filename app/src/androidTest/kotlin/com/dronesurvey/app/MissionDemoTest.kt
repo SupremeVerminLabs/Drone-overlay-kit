@@ -3,6 +3,7 @@ package com.dronesurvey.app
 import android.Manifest
 import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,11 +57,19 @@ class MissionDemoTest {
     private fun idle(ms: Long = 600) { compose.waitForIdle(); Thread.sleep(ms) }
     private fun has(text: String) = compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
+    /** The text of the first node with [tag], or "". */
+    private fun textOf(tag: String): String = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }?.joinToString { it.text } ?: ""
+    private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)
         compose.onNodeWithText("Menu").performClick(); idle(400)
         compose.onNodeWithTag("menu-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
         compose.onNodeWithTag("mission-panel").assertExists()
+        // pack 07 frame 17: the Windows plan import comes first
+        compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()
+        assertTrue(has("Import Windows plan") && has(".dsmission"))
         shot("m1_mission_empty")
 
         compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
@@ -67,16 +77,41 @@ class MissionDemoTest {
         idle(800)
         shot("m2_mission_review")
         compose.onNodeWithTag("mission-warnings", useUnmergedTree = true).assertExists()
-        val missing = listOf("5 · 4 photos", "3 warnings", "Waypoint 5 is above 394 ft", "up to 11 mph", "\"panorama\"", "PLANNER'S TIME")
-            .filterNot { has(it) }
-        assertTrue("The mission review is missing: $missing", missing.isEmpty())
+        // the seven estimates in one row (frame 19)
+        assertEquals("5", textOf("plan-spots"))
+        assertEquals("4", textOf("plan-photos"))
+        val labels = listOf("DRONE", "SPOTS", "PHOTOS", "DISTANCE", "HIGHEST", "EST. TIME", "BATTERIES").filterNot { has(it) }
+        assertTrue("The review is missing the estimates: $labels", labels.isEmpty())
+        assertTrue(has("3 warnings"))
+        // every warning, one page at a time (frame 20): page through and read each
+        val seen = ArrayList<String>()
+        repeat(3) { k ->
+            seen += textOf("warn-text")
+            if (k < 2) { compose.onNodeWithTag("warn-next", useUnmergedTree = true).performClick(); idle(300) }
+        }
+        val all = seen.joinToString(" | ")
+        val missing = listOf("Waypoint 5 is above 394 ft", "up to 11 mph", "\"panorama\"").filterNot { all.contains(it) }
+        assertTrue("The warnings are missing: $missing (saw: $all)", missing.isEmpty())
+        assertTrue(has("3 of 3"))
         // the takeoff is the demo drone's home, so there's no takeoff warning
-        assertTrue("unexpected takeoff warning", !has("from the drone's home point"))
+        assertTrue("unexpected takeoff warning", !all.contains("from the drone's home point") && !hasTag("takeoff-decision"))
 
-        // used as a guided route: the panel closes and the lead-to-spot card shows the first waypoint
+        // used as a guided route: the sheet closes and the route bar shows spot 1 above the flight readings (frame 30)
         compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); idle(2500)
-        compose.onNodeWithTag("scan-guide", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("route-bar", useUnmergedTree = true).assertExists()
+        assertTrue(has("Spot 1 of 5"))
         shot("m3_mission_route")
+
+        // the centre of the route bar opens the leg review (demo: the existing automated-sticks steps, each a hold)
+        compose.onNodeWithTag("route-review", useUnmergedTree = true).performClick(); idle(1200)
+        compose.onNodeWithTag("leg-sheet", useUnmergedTree = true).assertExists()
+        assertTrue(hasTag("leg-profile") || has("position or height isn't known"))
+        assertTrue("the leg review should show the next automated-sticks step as a hold",
+            listOf("leg-turn-on", "leg-arm", "leg-hold", "leg-clear").any { hasTag(it) })
+        // nothing can start from a tap: the only way on is a hold
+        assertTrue(!has("Start this leg") || has("Hold to"))
+        assertTrue(has("DEMO / ONE LEG"))
+        shot("m4_leg_review")
 
         // leave nothing running for the tests that follow (they share this process)
         compose.runOnUiThread { Ds.app().scan.end(); Ds.app().missions.close() }
