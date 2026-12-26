@@ -319,6 +319,26 @@ fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier
     }
 }
 
+/** Places its children left to right while each fits whole; the ones that don't fit are not placed (not drawn). */
+@Composable
+private fun WholeItemsRow(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds()) { ms, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val ps = ms.map { it.measure(loose.copy(maxWidth = androidx.compose.ui.unit.Constraints.Infinity)) }
+        val g = gap.roundToPx()
+        val h = ps.maxOfOrNull { it.height } ?: 0
+        val w = if (c.maxWidth != androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth else ps.sumOf { it.width + g }
+        layout(w, maxOf(h, c.minHeight)) {
+            var x = 0
+            for (pl in ps) {
+                if (x + pl.width > w) break
+                pl.placeRelative(x, (maxOf(h, c.minHeight) - pl.height) / 2)
+                x += pl.width + g
+            }
+        }
+    }
+}
+
 /** Moves the "0°" label down to the zero mark, which sits at up / (up + 90) of the track's height. */
 private fun Modifier.zeroOffset(up: Double): Modifier = this.layout { m, c ->
     val pl = m.measure(c.copy(minHeight = 0))
@@ -400,8 +420,9 @@ fun StatusBar07(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly, Missions and Menu off the screen
-        Row(Modifier.weight(1f).clipToBounds().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        // on a narrow phone (or at a large font size) the pills that don't fit whole are left out, last first, instead of being
+        // cut in half or pushing DJI Fly, Missions and Menu off the screen; battery comes first so it always shows
+        WholeItemsRow(Modifier.weight(1f), 5.dp) {
             val on = t.connected
             val bat = if (on) t.batteryPct else null
             StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))

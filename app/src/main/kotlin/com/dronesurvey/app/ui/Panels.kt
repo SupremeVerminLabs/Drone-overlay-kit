@@ -170,14 +170,14 @@ fun MenuPanel(
     PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat,
         side = {
             Row(Modifier.padding(end = 10.dp)) {
-                Column(Modifier.width(124.dp)) {
+                Column(Modifier.width(112.dp)) {
                     for (c in MenuCategory.entries) {
                         val on = c == cat
                         Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = on, role = Role.Tab) { cat = c }.testTag(c.tag), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(3.dp).height(30.dp).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent))
                             Text(c.label, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                modifier = Modifier.weight(1f).padding(start = 10.dp))
+                                modifier = Modifier.weight(1f).padding(start = 9.dp))
                             if (on) Icon(DsIcons.Right, null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.accent)
                         }
                     }
@@ -196,11 +196,11 @@ fun MenuPanel(
 private fun MenuTile(m: MenuItem, modifier: Modifier) {
     val p = LocalPalette.current
     Row(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.8f)).clickable(onClick = m.onClick)
-        .let { if (m.tag != null) it.testTag(m.tag) else it }.padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(m.icon, null, Modifier.size(22.dp), tint = p.accent)
+        .let { if (m.tag != null) it.testTag(m.tag) else it }.padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Icon(m.icon, null, Modifier.size(20.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            Text(m.label, color = p.text, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(m.label, color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (m.sub != null) Text(m.sub, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
