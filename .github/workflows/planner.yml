@@ -119,7 +119,12 @@ jobs:
             echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
             exit 0
           fi
-          cat > notes.md <<EOF
+          # What's new comes first (from docs/RELEASE-<version>.md, without its title): the planner's updater shows it.
+          : > notes.md
+          if [ -f "docs/RELEASE-$VERSION.md" ]; then
+            { tail -n +2 "docs/RELEASE-$VERSION.md" | sed '/./,$!d'; echo; echo "---"; echo; } >> notes.md
+          fi
+          cat >> notes.md <<EOF
           DroneSurvey Planner $VERSION for Windows (64-bit).
 
           Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
