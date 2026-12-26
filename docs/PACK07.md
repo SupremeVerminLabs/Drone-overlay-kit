@@ -137,4 +137,6 @@ Nothing here has flown or been tried with a real remote. Emulator demo-mode scre
 - Missions: none of the mission screens has been tried with a real remote or aircraft. Not checked on a device: the system
   file picker's look, Recent after an app update, marker taps on the S22+ map at different zooms, the AR tag over real video,
   the approach card against real GPS drift, and leg endings on anything but the demo drone. Large text and bright sun were not
-  checked on the mission screens.
+  checked on the mission screens. The running leg bar, Stop leg in the flight column and the leg endings (frames 41-46) have
+  no emulator screenshot: a demo leg only starts when the drone happens to be within 100 m of the next spot, so the test
+  stops at the leg review; they were checked by reading the code against the automated-sticks states only.
