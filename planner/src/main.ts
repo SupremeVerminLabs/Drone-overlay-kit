@@ -157,8 +157,8 @@ function updateTitle(): void {
   docState.textContent = store.dirty ? "Unsaved changes" : store.fileName ? `Saved as ${store.fileName}` : "";
   docState.title = store.dirty ? "Unsaved changes are also kept automatically until you save" : "";
   document.title = `${store.dirty ? "● " : ""}${name} — DroneSurvey Planner`;
-  $<HTMLButtonElement>("btn-undo").disabled = !store.undoStack.canUndo;
-  $<HTMLButtonElement>("btn-redo").disabled = !store.undoStack.canRedo;
+  for (const id of ["btn-undo", "edit-undo"]) $<HTMLButtonElement>(id).disabled = !store.undoStack.canUndo;
+  for (const id of ["btn-redo", "edit-redo"]) $<HTMLButtonElement>(id).disabled = !store.undoStack.canRedo;
 }
 
 function autosaveSoon(): void {

@@ -84,6 +84,13 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     const summaryText = () => js<string>("document.getElementById('summary').innerText");
     result.summaryBefore = await summaryText();
     await shot("02-area.png");
+    // Pack 07 Mission tab: height reference first, first climb (164 ft by default) with its switch, end of route.
+    await js("document.getElementById('tab-mission')?.click(); true");
+    await wait(300);
+    result.missionTab = await js<{ visible: boolean; safeStart: boolean; text: string; climbTag: string }>("(() => ({ visible: !document.getElementById('pane-mission').hidden, safeStart: !!document.getElementById('chk-safe-start')?.checked, text: (document.getElementById('mission-block')?.innerText ?? '').slice(0, 400), climbTag: document.getElementById('climb-tag')?.innerText ?? '' }))()");
+    await shot("02b-mission-tab.png");
+    await js("document.getElementById('tab-shape')?.click(); true");
+    await wait(200);
     const setTrees = (v: number) => js<boolean>(`(() => { const s = [...document.querySelectorAll('#panel input[type=range]')].find(i => i.closest('.tree')); if (!s) return false; s.value = '${v}'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     result.treeSliderFound = await setTrees(0);
     await wait(800);
@@ -153,6 +160,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await wait(1200);
       const heights = () => js<string[]>("[...document.querySelectorAll('.points-table tbody tr')].map(r => r.children[1]?.textContent ?? '')");
       result.wpPoints = await js<number>("document.querySelectorAll('.h-wp').length");
+      await js("document.getElementById('tab-mission')?.click(); true");
+      await wait(300);
+      await shot("06b-mission-settings.png");
       // Clear the selection the drawing left, then Ctrl+click markers 2 and 3.
       await js("document.querySelector('.points-table') && [...document.querySelectorAll('#panel button')].find(b => b.textContent === 'None')?.click(); true");
       await wait(200);
@@ -174,6 +184,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await js("document.getElementById('batch-apply')?.scrollIntoView({ block: 'end' }); true");
       await wait(400);
       await shot("07-batch-preview.png");
+      result.wpBatchCard = await js<{ count: string; rows: number; proposal: boolean; chip: string }>("(() => ({ count: document.getElementById('batch-count')?.textContent ?? '', rows: document.querySelectorAll('#batch-preview .cp-rows li').length, proposal: !document.getElementById('lg-proposal')?.hidden, chip: document.getElementById('map-chip')?.hidden ? '' : document.getElementById('map-chip')?.textContent ?? '' }))()");
       await js("document.getElementById('batch-apply')?.click(); true");
       await wait(600);
       const after = await heights();
@@ -184,6 +195,15 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       const up10 = (b: string, a: string) => Math.abs(parseInt(a, 10) - parseInt(b, 10) - 10) <= 1 && a.replace(/[\d\s-]/g, "") === b.replace(/[\d\s-]/g, "");
       result.wpBatchOk = changed.length === 2 && changed[0] === 1 && changed[1] === 2 && up10(before[1], after[1]) && up10(before[2], after[2]);
       await shot("08-batch-applied.png");
+      // Esc drops a preview without applying it: fill the field again, press Esc, nothing changes.
+      await js("(() => { const i = document.getElementById('batch-offsetAgl'); if (!i) return false; i.value = '50'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      await wait(300);
+      result.escPreviewBefore = await js<boolean>("!document.getElementById('lg-proposal')?.hidden");
+      await js("document.activeElement?.blur(); true");
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+      win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+      await wait(400);
+      result.escCleared = await js<{ field: string; proposal: boolean; heights: string[] }>("(() => ({ field: document.getElementById('batch-offsetAgl')?.value ?? '(gone)', proposal: !document.getElementById('lg-proposal')?.hidden, heights: [...document.querySelectorAll('.points-table tbody tr')].map(r => r.children[1]?.textContent ?? '') }))()");
       // Aim at a target: pick it on the map; the preview lists the selected points (nothing is applied).
       await js("(() => { const d = document.querySelector('details.aim'); if (d) d.open = true; document.getElementById('aim-pick')?.click(); return true; })()");
       await wait(200);
@@ -270,6 +290,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await js("(() => { const d = document.querySelector('#heights-card details'); if (d) d.open = true; document.getElementById('heights-card')?.scrollIntoView({ block: 'start' }); return true; })()");
       for (let i = 0; i < 2; i++) { await js("document.querySelector('.maplibregl-ctrl-zoom-in')?.click(); true"); await wait(700); }
       await shot("10-test-pattern.png");
+      // Pack 07 Checks tab: each row names its place; clicking one marks it on the map.
+      await js("document.getElementById('tab-checks')?.click(); true");
+      await wait(300);
+      result.checksRows = await js<string[]>("[...document.querySelectorAll('#height-checks .check-row')].map(r => r.querySelector('.ck-title')?.textContent ?? '')");
+      await js("document.querySelector('#height-checks button.check-row')?.click(); true");
+      await wait(900);
+      result.checksLocate = await js<{ chip: string; sel: number }>("(() => ({ chip: document.getElementById('map-chip')?.hidden ? '' : (document.getElementById('map-chip')?.textContent ?? ''), sel: document.querySelectorAll('#height-checks .check-row.sel').length }))()");
+      await shot("10b-checks.png");
       await js("document.getElementById('btn-save').click(); true");
       await wait(700);
       result.reviewShown = await js<boolean>("!!document.getElementById('save-review') && !document.getElementById('save-review').hidden");
@@ -281,11 +309,24 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.reviewAfterLaunch = (await js<string>("document.getElementById('save-review')?.innerText ?? ''")).slice(0, 1200);
       result.reviewButtonsAfterLaunch = await js<string[]>("[...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent)");
       await shot("12-save-review-launch.png");
+      // A review row goes back to the map at its place.
+      result.reviewRows = await js<number>("document.querySelectorAll('#save-review .review-row').length");
+      await js("document.querySelector('#save-review button.review-row')?.click(); true");
+      await wait(900);
+      result.reviewLocate = await js<{ closed: boolean; chip: string }>("(() => ({ closed: document.getElementById('save-review').hidden, chip: document.getElementById('map-chip')?.hidden ? '' : (document.getElementById('map-chip')?.textContent ?? '') }))()");
+      await shot("12b-review-locate.png");
       await js("document.getElementById('review-back')?.click(); true");
       await wait(300);
       result.reviewClosed = await js<boolean>("document.getElementById('save-review').hidden");
       result.testHeightsAfterLaunch = await js<string>("document.querySelector('#heights-card .note')?.innerText ?? ''");
       await shot("13-heights-launch-relative.png");
+      // Bright sun contrast (View menu).
+      await js("document.getElementById('tog-sun')?.click(); true");
+      await wait(400);
+      result.sunTheme = await js<string>("document.documentElement.dataset.theme ?? ''");
+      await shot("14-bright-sun.png");
+      await js("document.getElementById('tog-sun')?.click(); true");
+      await wait(200);
       // leave an empty plan behind, so the next local run doesn't open at this made-up spot
       await js("document.getElementById('btn-new').click(); true");
       await wait(300);
@@ -338,6 +379,19 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   if (result.wpSelectedMarkers !== 2) errors.push(`Ctrl+click on two path markers selected ${String(result.wpSelectedMarkers)} points`);
   if (result.wpBatchOk !== true) errors.push(`batch raise +10 m changed rows ${JSON.stringify(result.wpChangedRows)} (expected only 2nd and 3rd)`);
   if (result.playbackMoved !== true) errors.push("the playback marker didn't move after pressing Play");
+  const mt = result.missionTab as { visible?: boolean; safeStart?: boolean; text?: string; climbTag?: string } | undefined;
+  if (!mt?.visible || !mt.safeStart || !/First climb/.test(mt.text ?? "") || !/Height reference/.test(mt.text ?? "")) errors.push(`Mission tab: ${JSON.stringify(mt)}`);
+  if (!/^Climb to \d+ ft$/.test(mt?.climbTag ?? "")) errors.push(`no "Climb to … ft" tag over the takeoff: ${JSON.stringify(mt?.climbTag)}`);
+  const bc = result.wpBatchCard as { count?: string; rows?: number; proposal?: boolean; chip?: string } | undefined;
+  if (bc?.count !== "2 of 2" || bc.rows !== 2 || !bc.proposal || !/2 spots selected · Preview/.test(bc.chip ?? "")) errors.push(`batch change preview: ${JSON.stringify(bc)}`);
+  const esc = result.escCleared as { field?: string; proposal?: boolean; heights?: string[] } | undefined;
+  if (result.escPreviewBefore !== true || esc?.field !== "" || esc.proposal || JSON.stringify(esc.heights) !== JSON.stringify(result.wpHeightsAfter)) errors.push(`Esc didn't drop the batch preview cleanly: ${JSON.stringify(esc)}`);
+  if (!(result.checksRows as string[] | undefined)?.length) errors.push("the Checks tab listed no height checks with ground heights refused");
+  const cl = result.checksLocate as { chip?: string; sel?: number } | undefined;
+  if (!cl?.chip || cl.sel !== 1) errors.push(`clicking a height check didn't mark it on the map: ${JSON.stringify(cl)}`);
+  const rl = result.reviewLocate as { closed?: boolean; chip?: string } | undefined;
+  if (!(Number(result.reviewRows) > 0) || !rl?.closed || !rl.chip) errors.push(`save review rows: ${String(result.reviewRows)}, locate ${JSON.stringify(rl)}`);
+  if (result.sunTheme !== "sun") errors.push("the bright sun toggle didn't switch the theme");
   if (result.boxSelected !== result.wpPoints) errors.push(`Shift+drag box selected ${String(result.boxSelected)} of ${String(result.wpPoints)} path points`);
   result.errors = errors;
   result.logs = logs.slice(-80);

@@ -75,13 +75,15 @@ export function spotLocation(i: number, route: RouteWaypoint[], takeoff: LatLon 
 }
 
 /**
- * The map place a warning points to. A warning names a spot (waypoint); when the spot before it is known, the warning
- * is about the leg flown into that spot only if it says so ("leg", "goes", "passes").
+ * The map place a warning points to. A warning names a spot (waypoint); it is about the leg flown into that spot only
+ * when it says so ("The leg from …").
  */
 export function warningLocation(w: Warning, route: RouteWaypoint[], takeoff: LatLon | null): CheckLocation | null {
   if (w.waypoint === undefined || !route[w.waypoint]) return null;
   const i = w.waypoint;
-  const leg = /\bleg\b|\bgoes\b|\bpasses\b|\bcircle\b/i.test(w.text);
+  // "The leg from spot 2 to spot 3 …", "The orbit's circle from …": the leg flown into that spot. A spot's own warning
+  // ("Spot 2 is … The app will refuse that leg.") stays on the spot.
+  const leg = /^the leg\b|\bleg from\b|^the orbit's circle\b/i.test(w.text.trim());
   if (leg && (i > 0 || takeoff)) return legLocation(i - 1, i, route, takeoff);
   return spotLocation(i, route, takeoff);
 }

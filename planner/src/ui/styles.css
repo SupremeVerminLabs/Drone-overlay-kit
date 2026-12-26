@@ -505,7 +505,12 @@ details.subcard > summary { font-size: 13px; color: var(--secondary); text-trans
 .interop-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
 @media (max-width: 1700px) {
-  .legend { margin-left: 10px; gap: 14px; }
+  .legend { margin-left: 4px; gap: 14px; font-size: 13px; }
+  .profile-head { gap: 14px; }
+  .pb-controls { gap: 8px; }
+}
+@media (max-width: 1450px) {
+  .profile-ref { display: none; }
 }
 @media (max-width: 1500px) {
   #toolbar { gap: 6px; padding: 0 12px; }
