@@ -64,8 +64,8 @@ class MissionDemoTest {
 
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)
-        compose.onNodeWithText("Menu").performClick(); idle(400)
-        compose.onNodeWithTag("menu-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
+        // pack 07: Missions on the top bar (Menu › Tools › Open mission leads to the same sheet)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
         compose.onNodeWithTag("mission-panel").assertExists()
         // pack 07 frame 17: the Windows plan import comes first
         compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()

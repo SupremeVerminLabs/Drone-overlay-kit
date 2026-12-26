@@ -110,18 +110,20 @@ fun MSheet(
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
-    Column(modifier.clip(RoundedCornerShape(10.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.2.dp, p.border, RoundedCornerShape(10.dp))) {
-        Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    // the same frame as the flight shell's PagedSheet (title row, divider, pinned footer); the body scrolls instead of paging
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp))) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = iconTint ?: p.accent); Spacer(Modifier.width(10.dp)) }
-            Text(title, color = p.text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 modifier = Modifier.padding(horizontal = 8.dp).let { if (onTag != null) it.clickable(onClick = onTag).padding(vertical = 12.dp) else it })
             if (onClose != null) Box(Modifier.size(48.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                 Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
             }
         }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp), content = body)
-        if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { footer() }
+        Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.divider))
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), content = body)
+        if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }
     }
 }
 

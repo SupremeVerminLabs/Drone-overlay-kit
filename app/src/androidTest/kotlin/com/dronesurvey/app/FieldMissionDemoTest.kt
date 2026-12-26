@@ -75,8 +75,9 @@ class FieldMissionDemoTest {
         // the app (and so the builder) lives as long as the test process: start from the four modes, with no mission open
         compose.runOnUiThread { Ds.app().fieldMissions.reset(); runCatching { Ds.app().scan.end() }; Ds.app().missions.close() }
         idle(400)
-        compose.onNodeWithText("Menu").performClick(); idle(400)
-        compose.onNodeWithTag("menu-new-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
+        // pack 07: Missions on the top bar, then New field mission (frame 17 to 21)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-new", useUnmergedTree = true).performClick(); idle()
         compose.onNodeWithTag("field-panel").assertExists()
     }
 

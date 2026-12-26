@@ -39,55 +39,9 @@ import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.ZoomFlow
 
 /*
- * Digital zoom on the flight screen (Astra pack 06, frames 01-07, 33 and 37): 1x / 2x / 4x buttons that stay on screen over
- * the picture, each one big target, with a line above them while the drone is checking a zoom or the app is cropping the
- * view. No factor is ever greyed: where the drone can't zoom itself the app crops the view instead, and says so.
+ * Digital zoom (Astra pack 06 frames 01-07, 33 and 37; pack 07 frames 01, 04 and 05): the 1x / 2x / 4x strip and the zoom
+ * source tile are in FlightShell.kt (ZoomStrip, ZoomSource); this file keeps the camera tile's text.
  */
-
-/** The always-on zoom buttons. [onPick] gets a factor other than the one in use; taps while the drone checks send nothing. */
-@Composable
-fun ZoomBar(cam: CameraState, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
-    val p = LocalPalette.current
-    val z = cam.zoom
-    val shown = ZoomFlow.factor(cam)
-    val pending = z.pending
-    val line = when {
-        pending != null -> "Checking ${CamLabels.label(CamKey.ZOOM, pending)} with the drone · map view and AR paused"
-        z.refused != null -> z.refused!!
-        shown == null -> "Zoom — · checking with the drone"
-        ZoomFlow.cropping(cam) -> "View crop ${ZoomFlow.label(cam)} · the recording isn't zoomed"
-        else -> null
-    }
-    var showWhy by remember { mutableStateOf(false) }
-    LaunchedEffect(z.crop, z.note) { showWhy = false }
-    Column(modifier.testTag("zoom-bar"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val note = z.note
-        if (line != null) Text(if (showWhy && note != null) note else line,
-            color = if (pending != null || shown == null) p.caution else if (z.refused != null) p.danger else Color.White,
-            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f))
-                .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZoomFlow.FACTORS.forEach { f ->
-                val v = f.toDouble()
-                val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
-                val isPending = pending?.toDoubleOrNull()?.let { kotlin.math.abs(it - v) < 0.05 } == true
-                val crop = v > 1.0 && !ZoomFlow.nativeFor(cam, v)
-                val fg = when { isNow -> p.onLight; isPending -> p.caution; else -> p.text }
-                Row(Modifier.width(54.dp).height(48.dp).clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else p.surface)
-                    .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp))
-                    .clickable { if (!isNow && pending == null) onPick(f) }
-                    .testTag("zoom-$f")
-                    .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
-                    Text("${f}x", color = fg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
 
 /** The camera button's two lines: the zoom factor, and the format (or the recording time while recording). */
 @Composable
