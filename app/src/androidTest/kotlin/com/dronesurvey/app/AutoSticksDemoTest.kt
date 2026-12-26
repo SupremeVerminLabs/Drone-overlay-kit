@@ -93,6 +93,8 @@ class AutoSticksDemoTest {
         Thread.sleep(8000)
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
+        // pack 07 menu: Automated sticks is under Flight
+        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(800)
         compose.onNodeWithTag("sticks-panel").assertExists()

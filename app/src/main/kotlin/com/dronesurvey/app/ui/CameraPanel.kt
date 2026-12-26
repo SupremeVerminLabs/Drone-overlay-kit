@@ -51,34 +51,39 @@ import com.dronesurvey.core.Units
 fun CameraPanel(
     modifier: Modifier, cam: CameraState, recording: Boolean, demo: Boolean, grid: String,
     onSet: (CamKey, String) -> Unit, onGrid: (String) -> Unit, onPreview: (DroneModel) -> Unit, onRefresh: () -> Unit, onInfo: (String) -> Unit, onClose: () -> Unit,
+    /** The tab it opens on: 0 photo, 1 video, 2 exposure, 3 more (the EV tile opens exposure). */
+    initialTab: Int = 0,
 ) {
     val p = LocalPalette.current
-    var tab by rememberSaveable { mutableStateOf(0) }
-    CenterPanel("Camera settings", onClose, modifier.testTag("camera-panel")) {
-        // the tabs come first, so the settings start high in this short panel
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CamGroup.entries.forEachIndexed { i, g ->
-                val on = tab == i
-                Box(Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
-                    .clickable { tab = i }.testTag("camtab-${g.name}"), contentAlignment = Alignment.Center) {
-                    Text(g.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    // pack 07 frame 16: the tabs and the camera's state line stay at the top; the settings page at whole rows ("1 OF 2")
+    PagedSheet("Camera settings", onClose, modifier.testTag("camera-panel"), icon = DsIcons.Settings, pageKey = tab,
+        top = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CamGroup.entries.forEachIndexed { i, g ->
+                        val on = tab == i
+                        Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                            .clickable { tab = i }.testTag("camtab-${g.name}"), contentAlignment = Alignment.Center) {
+                            Text(g.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
+                // what the camera is doing now, and where it saves, on one line
+                val st = cam.storage
+                val line = listOfNotNull(CameraBook.readout(cam), st?.problem ?: st?.remainingMb?.let { "%.1f GB free".format(it / 1024.0) },
+                    st?.photosLeft?.let { "$it photos" }, st?.videoSecLeft?.let { Units.clock(it) + " video" }).joinToString(" · ")
+                Text(line, color = if (st?.problem != null) p.caution else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp))
             }
-        }
-        Gap(6.dp)
-        // what the camera is doing now, and where it saves, on one line
-        val st = cam.storage
-        val line = listOfNotNull(CameraBook.readout(cam), st?.problem ?: st?.remainingMb?.let { "%.1f GB free".format(it / 1024.0) },
-            st?.photosLeft?.let { "$it photos" }, st?.videoSecLeft?.let { Units.clock(it) + " video" }).joinToString(" · ")
-        Text(line, color = if (st?.problem != null) p.caution else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }) {
         when {
             !demo && !cam.linked -> Text("No camera linked: these are DJI's listed settings; they fill in from the drone when it connects.",
                 color = p.caution, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             !demo && cam.model == DroneModel.OTHER -> Text("Made for the Mini 2 and Air 2; this drone may refuse some settings.", color = p.caution, fontSize = 11.sp)
         }
-        Gap(6.dp)
         val group = CamGroup.entries[tab]
-        for (s in CameraBook.view(cam, group, recording)) { SettingRow(s, cam.linked || demo, onSet, onInfo); Gap(6.dp) }
+        for (s in CameraBook.view(cam, group, recording)) SettingRow(s, cam.linked || demo, onSet, onInfo)
         if (group == CamGroup.MORE && demo) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Text("Demo camera: show the settings of", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -88,7 +93,6 @@ fun CameraPanel(
                     Chip("Mini 2", cam.model == DroneModel.MINI_2, tag = "campreview-mini2") { onPreview(DroneModel.MINI_2) }
                 }
             }
-            Gap(6.dp)
         }
         if (group == CamGroup.MORE) {
             // drawn by the app over the video, so it works on both drones
@@ -102,14 +106,10 @@ fun CameraPanel(
                     for ((id, label) in GRIDS) Chip(label, grid == id) { onGrid(id) }
                 }
             }
-            Gap(6.dp)
             Text("Not here, on purpose: Panorama, Hyperlapse, QuickShots and MasterShots (the drone moves by itself for those, and this app never moves it on its own), and formatting the card (it deletes footage). Use DJI Fly for them.",
                 color = p.secondary, fontSize = 11.sp)
         }
-        if (cam.linked && !demo) {
-            Gap(6.dp)
-            PanelRow(null, "Read the settings from the drone again", "Values marked • came from the drone on this connection", onClick = onRefresh)
-        }
+        if (cam.linked && !demo) PanelRow(null, "Read the settings from the drone again", "Values marked • came from the drone on this connection", onClick = onRefresh)
     }
 }
 

@@ -44,6 +44,9 @@ import com.dronesurvey.core.GroundHeight
 import com.dronesurvey.core.Units
 import androidx.compose.foundation.layout.Spacer
 import com.dronesurvey.core.ActionCheck
+import com.dronesurvey.core.FlightAction
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.MapLayers
 import com.dronesurvey.core.Severity
@@ -56,9 +59,11 @@ sealed interface CommandState {
 }
 
 /**
- * The confirm panel for every flight command (pack 01 frames 14, 15, 25; pack 02 hold rules). It opens over the centre of
- * the screen; the rails and the numbers stay visible around it. The hold bar is in the footer, which never scrolls.
- * [live] is the action checked again against the current telemetry: if it stops being allowed, the bar turns off and says why.
+ * The confirm panel for every flight command (pack 07 frames 07 and 08, in the centre sheet; pack 02 hold rules). The rails,
+ * the flight column and the numbers stay visible around it. The hold bar and the line that says what the bar will do are in
+ * the footer, which never moves, so a hold always sits with its consequence; a long explanation pages at whole sentences
+ * ("1 OF 2") instead of scrolling. [live] is the action checked again against the current telemetry: if it stops being
+ * allowed, the bar turns off and says why.
  */
 @Composable
 fun HoldPanel(
@@ -67,33 +72,57 @@ fun HoldPanel(
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
-    CenterPanel(check.action.label + "?", onClose = onCancel, modifier = modifier, footer = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HoldBar(
-                if (state is CommandState.Sending) "Sending…" else "Hold to $verb · 1 s", gate, eligibilityKey,
-                Modifier.weight(1f).widthIn(max = 309.dp), enabled = live.allowed && state !is CommandState.Sending, onFire = onFire,
-            )
-            Box(
-                Modifier.width(110.dp).height(50.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-                    .clickable(onClick = onCancel),
-                contentAlignment = Alignment.Center,
-            ) { Text("Cancel", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-        }
-    }) {
-        Text(check.confirmText, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        if (demo) { Gap(6.dp); Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-        Gap(8.dp)
-        when {
-            state is CommandState.Failed -> Text("The drone said no: ${state.error}\nNothing was retried. Check the drone, then hold again if you still want this.",
-                color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            state is CommandState.Sending -> Text("Sent. Waiting for the drone to answer…", color = p.secondary, fontSize = 13.sp)
-            !live.allowed -> Text(live.reason ?: "Not available right now.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            else -> Text("Release early to cancel the hold.", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
+    val icon = when (check.action) {
+        FlightAction.TAKEOFF -> DsIcons.Takeoff; FlightAction.LAND, FlightAction.CONFIRM_LANDING -> DsIcons.Land
+        FlightAction.RETURN_HOME -> DsIcons.Home; else -> DsIcons.Drone
+    }
+    PagedSheet(check.action.label + "?", onClose = onCancel, modifier = modifier.testTag("hold-panel"), icon = icon, pageKey = check.confirmText,
+        footer = {
+            Column {
+                val (line, color) = when {
+                    state is CommandState.Failed -> "Nothing was retried. Hold again only if you still want this." to p.caution
+                    state is CommandState.Sending -> "Sent. Waiting for the drone to answer…" to p.secondary
+                    !live.allowed -> (live.reason ?: "Not available right now.") to p.caution
+                    else -> "Release early to cancel the hold." to p.accent
+                }
+                Text(line, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Gap(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HoldBar(
+                        if (state is CommandState.Sending) "Sending…" else "Hold to $verb · 1 s", gate, eligibilityKey,
+                        Modifier.weight(1f), enabled = live.allowed && state !is CommandState.Sending, onFire = onFire,
+                    )
+                    Box(
+                        Modifier.width(104.dp).height(50.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onCancel),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Cancel", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }) {
+        if (state is CommandState.Failed) Text("The drone said no: ${state.error}", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        for (part in pageParts(check.confirmText)) Text(part, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/** Menu (pack 01 frame 16): a 2 x 3 grid, then the less used switches underneath. */
+/** Splits text into the pieces a paged sheet moves between pages: paragraphs, and a long paragraph into its sentences. */
+fun pageParts(text: String): List<String> = text.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }.flatMap { para ->
+    if (para.length <= 100) listOf(para)
+    else Regex("""(?<=[.!?])\s+(?=[A-Z0-9"(])""").split(para).map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/** The menu's four categories (pack 07 frames 14 and 15). */
+enum class MenuCategory(val label: String, val tag: String) {
+    MAP("Map & AR", "menu-cat-map"), TOOLS("Tools", "menu-cat-tools"), FLIGHT("Flight", "menu-cat-flight"), APP("App", "menu-cat-app"),
+}
+
+private class MenuItem(val icon: ImageVector, val label: String, val sub: String? = null, val checked: Boolean? = null, val tag: String? = null, val onClick: () -> Unit)
+
+/**
+ * Menu (pack 07 frames 14 and 15): the categories on the left (Map & AR, Tools, Flight, App), big rows two to a line on the
+ * right, paged at whole rows when they don't fit. It always opens on Map & AR. Missions also open from the top bar.
+ */
 @Composable
 fun MenuPanel(
     modifier: Modifier, demo: Boolean, arOn: Boolean, simulatorActive: Boolean, connected: Boolean, freeRemote: Boolean, brightSun: Boolean,
@@ -102,47 +131,79 @@ fun MenuPanel(
     onSimulator: () -> Unit, onSafety: () -> Unit, onAbout: () -> Unit, onClose: () -> Unit, onOffline: () -> Unit = {}, onFlyZones: () -> Unit = {}, zoneNote: String? = null,
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
     onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
+    onAirports: () -> Unit = {},
 ) {
-    CenterPanel("Menu", onClose, modifier) {
-        GridRow({ PanelRow(DsIcons.Layers, "Map layers", modifier = it, onClick = onLayers) }, { PanelRow(DsIcons.File, "KML / KMZ files", modifier = it, onClick = onKml) })
-        Gap(6.dp)
-        GridRow({ PanelRow(DsIcons.Pin, "AR pins on video", modifier = it, checked = arOn, onClick = onToggleAr) },
-            { PanelRow(DsIcons.Video, "Demo mode", modifier = it, checked = demo, onClick = onToggleDemo) })
-        Gap(6.dp)
-        // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
-        PanelRow(DsIcons.Airport, "Camera overlays", "Airports and DJI fly zones on the video", modifier = Modifier.testTag("menu-ar-layers"), onClick = onArLayers)
-        Gap(6.dp)
-        // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
-        GridRow({ PanelRow(DsIcons.File, "Open mission", missionNote ?: "A .dsmission file from the planner", modifier = it.testTag("menu-mission"), onClick = onMission) },
-            { PanelRow(DsIcons.Pin, "New mission", "Make one here: four modes", modifier = it.testTag("menu-new-mission"), onClick = onNewMission) })
-        Gap(6.dp)
-        PanelRow(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · every move waits for your start" else "Off · arm, then start each move yourself",
-            modifier = Modifier.testTag("menu-sticks"), onClick = onSticks)
-        Gap(6.dp)
-        GridRow({ PanelRow(DsIcons.Warn, "Safety notes", modifier = it, onClick = onSafety) }, { PanelRow(DsIcons.Info, "About", modifier = it, onClick = onAbout) })
-        Gap(6.dp)
-        // what is already saved (or downloading) sits right next to Going offline
-        PanelRow(DsIcons.Down, "Going offline", offlineStatus ?: "Save lidar, maps and ground heights for an area before you lose signal", onClick = onOffline)
-        Gap(6.dp)
-        PanelRow(DsIcons.Warn, "Fly zones", zoneNote ?: "DJI's zones nearby, warnings, and unlocks with your DJI account", modifier = androidx.compose.ui.Modifier.testTag("menu-flyzones"), onClick = onFlyZones)
-        Gap(6.dp)
-        GridRow({ PanelRow(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo and video was taken" else "$surveyCount logged · export",
-            modifier = it.testTag("menu-survey"), onClick = onSurvey) },
-            { PanelRow(DsIcons.File, "Survey logging", surveyLoggingNote, modifier = it.testTag("menu-survey-logging"), onClick = onSurveyLogging) })
-        Gap(10.dp)
-        PanelRow(DsIcons.Switch, "Free the remote for DJI Fly", "Let go of the remote when I switch to DJI Fly; take it back when I return",
-            checked = freeRemote, onClick = onToggleFreeRemote)
-        Gap(6.dp)
-        PanelRow(DsIcons.Center, "Bright-sun colours", "Black panels and white text, easier to read in full sun", checked = brightSun, onClick = onToggleSun)
-        if (connected && !demo) {
-            Gap(6.dp)
-            PanelRow(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test with the props off", onClick = onSimulator)
+    val p = LocalPalette.current
+    var cat by remember { mutableStateOf(MenuCategory.MAP) }
+    val items = when (cat) {
+        MenuCategory.MAP -> listOf(
+            MenuItem(DsIcons.Layers, "Map layers", onClick = onLayers),
+            MenuItem(DsIcons.File, "KML / KMZ files", onClick = onKml),
+            MenuItem(DsIcons.Pin, "AR pins on video", checked = arOn, onClick = onToggleAr),
+            // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
+            MenuItem(DsIcons.Survey, "Camera overlays", "Airports and DJI zones", tag = "menu-ar-layers", onClick = onArLayers),
+            MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
+            MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "DJI zones, read-only info", tag = "menu-flyzones", onClick = onFlyZones),
+        )
+        MenuCategory.TOOLS -> listOf(
+            MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
+            MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
+            // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
+            MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
+            MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
+            MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
+        )
+        MenuCategory.FLIGHT -> listOfNotNull(
+            MenuItem(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · each move waits for you" else "Off", tag = "menu-sticks", onClick = onSticks),
+            MenuItem(DsIcons.Video, "Demo mode", "A pretend flight", checked = demo, onClick = onToggleDemo),
+            MenuItem(DsIcons.Switch, "Free the remote for DJI Fly", "When I switch to DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
+            if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
+        )
+        MenuCategory.APP -> listOf(
+            MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
+            // what is already saved (or downloading) sits right next to Going offline
+            MenuItem(DsIcons.Down, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
+            MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
+        )
+    }
+    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat,
+        side = {
+            Row(Modifier.padding(end = 10.dp)) {
+                Column(Modifier.width(124.dp)) {
+                    for (c in MenuCategory.entries) {
+                        val on = c == cat
+                        Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else androidx.compose.ui.graphics.Color.Transparent)
+                            .selectable(selected = on, role = Role.Tab) { cat = c }.testTag(c.tag), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(3.dp).height(30.dp).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent))
+                            Text(c.label, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                modifier = Modifier.weight(1f).padding(start = 10.dp))
+                            if (on) Icon(DsIcons.Right, null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.accent)
+                        }
+                    }
+                }
+                Box(Modifier.padding(start = 8.dp).width(1.dp).height(186.dp).background(p.divider))
+            }
+        }) {
+        for (row in items.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (m in row) MenuTile(m, Modifier.weight(1f))
+            if (row.size == 1) Box(Modifier.weight(1f))
         }
     }
 }
 
-@Composable private fun GridRow(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { a(Modifier.weight(1f)); b(Modifier.weight(1f)) }
+@Composable
+private fun MenuTile(m: MenuItem, modifier: Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.8f)).clickable(onClick = m.onClick)
+        .let { if (m.tag != null) it.testTag(m.tag) else it }.padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(m.icon, null, Modifier.size(22.dp), tint = p.accent)
+        Column(Modifier.weight(1f)) {
+            Text(m.label, color = p.text, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (m.sub != null) Text(m.sub, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
+    }
 }
 
 /**

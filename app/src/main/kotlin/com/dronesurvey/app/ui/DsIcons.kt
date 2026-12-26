@@ -50,4 +50,19 @@ object DsIcons {
     val Video: ImageVector by lazy { icon("video", "M2 6h13v12H2ZM15 10l7-4v12l-7-4") }
     val Warn: ImageVector by lazy { icon("warn", "M12 2 1 21h22ZM12 9v5m0 3v.1") }
     val Zoom: ImageVector by lazy { icon("zoom", "M10 3a7 7 0 1 0 .01 0M15 15l6 6M7 10h6M10 7v6") }
+
+    // ---- pack 07 (its icons folder: 24 x 24, 2.1 stroke) ----
+    val Route: ImageVector by lazy { icon("route", "M3 18A3 3 0 1 0 9 18A3 3 0 1 0 3 18M15 6A3 3 0 1 0 21 6A3 3 0 1 0 15 6M9 18H18A3 3 0 0 0 18 12H6A3 3 0 0 1 6 6H15") }
+    val Exposure: ImageVector by lazy { icon("exposure", "M3 3H21V21H3ZM4 20L20 4M6 8H10M8 6V10M14 16H18") }
+    val Settings: ImageVector by lazy { icon("settings", "M3 6H8M12 6H21M8 4V8H12V4ZM3 17H13M17 17H21M13 15V19H17V15Z") }
+    val Remote: ImageVector by lazy { icon("remote", "M5 7L3 3M19 7L21 3M3 9H21L22 20L16 17H8L2 20ZM6 13H9M7.5 11.5V14.5M16 13H18") }
+    val StopSign: ImageVector by lazy { icon("stopsign", "M7 2H17L22 7V17L17 22H7L2 17V7ZM9 9H15V15H9Z") }
+    val MapIcon: ImageVector by lazy { icon("map", "M2 5L9 3L15 6L22 4V19L15 21L9 18L2 20ZM9 3V18M15 6V21") }
+    val Shield: ImageVector by lazy { icon("shield", "M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6ZM8 12L11 15L16 9") }
+    val Checklist: ImageVector by lazy { icon("list", "M3 6L5 8L8 4M12 6H21M3 16L5 18L8 14M12 16H21") }
+    val Lock: ImageVector by lazy { icon("lock", "M5 10H19V21H5ZM8 10V7A4 4 0 1 1 16 7V10M12 14V17") }
+    val Sun: ImageVector by lazy { icon("sun", "M7 12A5 5 0 1 1 17 12A5 5 0 1 1 7 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5") }
+    val Hand: ImageVector by lazy { icon("hand", "M6 12V6A1.8 1.8 0 1 1 9.6 6V11V4A1.8 1.8 0 1 1 13.2 4V11V5.5A1.8 1.8 0 1 1 16.8 5.5V12V8A1.8 1.8 0 1 1 20.4 8V15Q20 22 14 22H11Q8 22 5 17L2 13Q2 9 6 12Z") }
+    val Terrain: ImageVector by lazy { icon("terrain", "M2 19L9 6L13 13L16 8L22 19ZM7 10L9 12L11 10") }
+    val Survey: ImageVector by lazy { icon("survey", "M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M5 15L10 10L13 13L16 10L19 13") }
 }

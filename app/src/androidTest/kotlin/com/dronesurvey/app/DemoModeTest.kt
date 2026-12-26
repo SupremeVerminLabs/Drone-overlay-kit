@@ -74,6 +74,7 @@ class DemoModeTest {
         // bright-sun colours (pack 01 frame 26), then back to the day colours
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()   // pack 07 menu: App
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(500)
         compose.onNodeWithContentDescription("Close").performClick()
@@ -81,6 +82,7 @@ class DemoModeTest {
         shot("4c_bright_sun")
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
+        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
@@ -95,7 +97,11 @@ class DemoModeTest {
         // again if it already landed) so there's a Land button to press
         fun has(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         // (it can also touch down while the stop is being held, so either Return home or Take off counts as the answer)
-        if (has("Stop return home")) holdConfirm("Stop return home", "Hold to stop return home", until = "Return home", orElse = "Take off", failShot = "6_failed_stop_rth")
+        // pack 07: Stop return home is an immediate tap (it only stops a movement); starting one still needs the hold
+        if (has("Stop return home")) {
+            compose.onNodeWithText("Stop return home").performClick()
+            compose.waitUntil(8000) { has("Return home") || has("Take off") }
+        }
         if (has("Take off")) holdConfirm("Take off", "Hold to take off", until = "Land", timeoutMs = 20_000, failShot = "6_failed_takeoff")
 
         // land: it stops just above the ground and asks for the landing confirm, then touches down
@@ -110,9 +116,10 @@ class DemoModeTest {
         shot("8_on_the_ground")
 
         // the other screens, for the record
-        for ((item, name) in listOf("KML / KMZ files" to "9_kml", "Safety notes" to "10_safety", "About" to "11_about")) {
+        for ((item, name, cat) in listOf(Triple("KML / KMZ files", "9_kml", "map"), Triple("Safety notes", "10_safety", "tools"), Triple("About", "11_about", "app"))) {
             compose.onNodeWithText("Menu").performClick()
             compose.waitForIdle(); Thread.sleep(600)
+            compose.onNodeWithTag("menu-cat-$cat").performClick(); compose.waitForIdle()
             compose.onNodeWithText(item).performClick()
             compose.waitForIdle(); Thread.sleep(800)
             shot(name)
