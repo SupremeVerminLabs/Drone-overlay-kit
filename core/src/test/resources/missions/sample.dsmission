@@ -1,0 +1,80 @@
+{
+  "format": "dronesurvey-mission",
+  "version": 1,
+  "name": "Bottle Hill north slope",
+  "createdBy": "DroneSurvey Planner 0.1.0",
+  "createdAt": "2026-12-25T01:00:00Z",
+  "drone": "MAVIC_AIR_2",
+  "takeoff": { "lat": 38.9, "lon": -120.84, "groundM": 812.4 },
+  "settings": {
+    "speedMps": 3.0,
+    "terrainFollow": true,
+    "elevationSource": "AWS Terrain Tiles (USGS 3DEP in the US)",
+    "finishAction": "hover"
+  },
+  "estimate": { "distanceM": 1840, "flightTimeS": 1250, "photos": 96, "batteries": 2 },
+  "route": [
+    {
+      "index": 0,
+      "lat": 38.9012, "lon": -120.8401,
+      "altM": 61.2, "aglM": 60.0, "groundM": 813.6,
+      "speedMps": 3.0,
+      "headingDeg": 90.0,
+      "gimbalPitchDeg": -90.0,
+      "actions": [ { "type": "photo" } ],
+      "item": 0
+    },
+    {
+      "index": 1,
+      "lat": 38.9012, "lon": -120.8395,
+      "altM": 63.0, "aglM": 60.0, "groundM": 815.4,
+      "speedMps": 3.0,
+      "headingDeg": null,
+      "gimbalPitchDeg": -90.0,
+      "actions": [ { "type": "photo" } ],
+      "item": 0
+    },
+    {
+      "index": 2,
+      "lat": 38.9016, "lon": -120.8395,
+      "altM": 45.5, "aglM": 40.0, "groundM": 817.9,
+      "speedMps": 2.0,
+      "headingDeg": 180.0,
+      "gimbalPitchDeg": -30.0,
+      "actions": [ { "type": "hover", "seconds": 3 }, { "type": "videoStart" } ],
+      "item": 1
+    },
+    {
+      "index": 3,
+      "lat": 38.9018, "lon": -120.8399,
+      "altM": 45.0, "aglM": null, "groundM": null,
+      "speedMps": 2.0,
+      "headingDeg": 270.5,
+      "gimbalPitchDeg": -10.0,
+      "actions": [ { "type": "videoStop" } ],
+      "item": 2
+    }
+  ],
+  "plan": {
+    "items": [
+      {
+        "type": "grid", "name": "North slope grid", "aglM": 60.0, "speedMps": 3.0, "gimbalPitchDeg": -90.0,
+        "polygon": [ { "lat": 38.9010, "lon": -120.8403 }, { "lat": 38.9010, "lon": -120.8393 }, { "lat": 38.9014, "lon": -120.8393 }, { "lat": 38.9014, "lon": -120.8403 } ],
+        "frontOverlapPct": 80, "sideOverlapPct": 70, "angleDeg": 90.0, "marginM": 5.0, "crosshatch": false, "photoWidthPx": 4000
+      },
+      {
+        "type": "orbit", "name": "Headframe orbit", "aglM": 40.0, "speedMps": 2.0, "gimbalPitchDeg": -30.0,
+        "center": { "lat": 38.9017, "lon": -120.8397 }, "radiusM": 20, "points": 12, "clockwise": true, "targetHeightM": 12.5, "startAngleDeg": 0
+      },
+      {
+        "type": "facade", "name": "Mill wall", "aglM": 10.0, "speedMps": 1.5, "gimbalPitchDeg": 0.0,
+        "start": { "lat": 38.9018, "lon": -120.8401 }, "end": { "lat": 38.9018, "lon": -120.8397 },
+        "distanceM": 8.0, "minAglM": 3.0, "maxAglM": 15.0, "frontOverlapPct": 75, "sideOverlapPct": 65
+      },
+      {
+        "type": "waypoints", "name": "Portal look", "aglM": 30.0, "speedMps": 2.0, "gimbalPitchDeg": -45.0,
+        "points": [ { "lat": 38.9019, "lon": -120.8402, "aglM": 25.0 }, { "lat": 38.9020, "lon": -120.8404, "headingDeg": 300.0, "actions": [ { "type": "photo" } ] } ]
+      }
+    ]
+  }
+}
