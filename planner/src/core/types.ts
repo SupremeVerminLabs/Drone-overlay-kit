@@ -131,6 +131,33 @@ export interface MissionSettings {
    * null = off. Missing = the default (50 m).
    */
   safeStartM?: number | null;
+  /**
+   * Planner only: split the route into one part per battery (core/split.ts; the file's top-level `parts`). null or
+   * missing = one part. flightTimeS null = the drone's own planning budget (70 % of its rated flight time).
+   * climbEachPart: each part after the first starts with the safe start climb straight up over the takeoff.
+   */
+  batterySplit?: BatterySplit | null;
+}
+
+export interface BatterySplit { flightTimeS: number | null; climbEachPart: boolean }
+
+/**
+ * The pilot's own planning zone (docs/MISSION_FORMAT.md, top-level `zones`). Planning checks only: nothing in the file
+ * makes the drone obey it, and the drone app never writes it to the drone.
+ */
+export interface PlanZone {
+  id: string;
+  name: string;
+  kind: "noFly" | "keepIn";
+  shape: "circle" | "polygon";
+  /** Circle only. */
+  center?: LatLon;
+  radiusM?: number;
+  /** Polygon only, 3+ corners. */
+  polygon?: LatLon[];
+  /** Above the ground, metres. null = from the ground / no ceiling. */
+  floorM: number | null;
+  ceilingM: number | null;
 }
 
 /** A horizontal review circle. */
@@ -142,6 +169,8 @@ export interface Plan {
   takeoff: LatLon | null;
   settings: MissionSettings;
   items: PlanItem[];
+  /** The pilot's own no-fly and keep-in zones (planning checks only). Missing = none. */
+  zones?: PlanZone[];
   /**
    * Fields an opened file had that this planner doesn't use (top level, settings, plan), kept so saving the file again
    * doesn't drop them. Never shown or edited.
@@ -169,6 +198,8 @@ export interface RawWaypoint extends LatLon {
    * legs under the drone app's limit. "climb": the safe start, straight above the takeoff.
    */
   added?: "terrain" | "split" | "climb";
+  /** Split by battery: index into the file's top-level `parts` (core/split.ts). Missing = one part. */
+  part?: number;
 }
 
 /** A route waypoint as saved in the mission file. */
