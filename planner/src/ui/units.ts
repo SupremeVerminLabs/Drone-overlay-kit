@@ -81,3 +81,66 @@ export function parseLatLon(text: string): { lat: number; lon: number } | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   return { lat, lon };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Entry units: the number boxes show heights and lengths in feet or metres and speeds in mph or m/s. The plan itself
+// always stores metres and m/s; only what is typed and shown changes. Kept per computer (View > Units).
+// ---------------------------------------------------------------------------------------------------------------
+
+export type UnitSystem = "imperial" | "metric";
+const UNITS_KEY = "dsplanner.units";
+let system: UnitSystem = (() => {
+  try { return globalThis.localStorage?.getItem(UNITS_KEY) === "metric" ? "metric" : "imperial"; } catch { return "imperial"; }
+})();
+
+export const getUnits = (): UnitSystem => system;
+export function setUnits(u: UnitSystem): void {
+  system = u;
+  try { globalThis.localStorage?.setItem(UNITS_KEY, u); } catch { /* ignore */ }
+}
+
+/** What the number boxes measure in. */
+export type EntryKind = "len" | "speed";
+export function entryUnit(k: EntryKind, u: UnitSystem = system): string {
+  if (k === "len") return u === "imperial" ? "ft" : "m";
+  return u === "imperial" ? "mph" : "m/s";
+}
+/** Metres (or m/s) → the number shown in the box. */
+export function toEntry(k: EntryKind, v: number, u: UnitSystem = system): number {
+  if (u === "metric") return v;
+  return k === "len" ? mToFt(v) : mpsToMph(v);
+}
+/** The number typed in the box → metres (or m/s). */
+export function fromEntry(k: EntryKind, v: number, u: UnitSystem = system): number {
+  if (u === "metric") return v;
+  return k === "len" ? ftToM(v) : v / MPS_TO_MPH;
+}
+/** The box's text: whole feet and mph, metres to 0.1 below 100, m/s to 0.1. */
+export function entryText(k: EntryKind, v: number, u: UnitSystem = system): string {
+  const x = toEntry(k, v, u);
+  if (!Number.isFinite(x)) return "";
+  if (u === "imperial") return k === "speed" ? String(Math.round(x * 10) / 10) : String(Math.round(x));
+  return String(k === "speed" || Math.abs(x) < 100 ? Math.round(x * 10) / 10 : Math.round(x));
+}
+/** Short text in the entry unit: "164 ft", "50 m", "6.7 mph". */
+export function fmtEntry(k: EntryKind, v: number, u: UnitSystem = system): string {
+  return `${entryText(k, v, u)} ${entryUnit(k, u)}`;
+}
+/** The other unit, for a small note under a box: "= 50 m". */
+export function fmtOther(k: EntryKind, v: number, u: UnitSystem = system): string {
+  return `= ${fmtEntry(k, v, u === "imperial" ? "metric" : "imperial")}`;
+}
+/** Short distance in the display units: "0.72 mi", "820 ft", "1.20 km", "250 m". */
+export function fmtShortDistance(m: number, u: UnitSystem = system): string {
+  if (!Number.isFinite(m)) return "–";
+  if (u === "imperial") { const f = mToFt(m); return f >= 1000 ? `${(m / M_PER_MILE).toFixed(2)} mi` : `${Math.round(f)} ft`; }
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+/** "23m 12s", "1h 05m", "45s". */
+export function fmtClockShort(s: number): string {
+  if (!Number.isFinite(s) || s < 0) return "–";
+  const t = Math.round(s), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m) return `${m}m ${String(sec).padStart(2, "0")}s`;
+  return `${sec}s`;
+}

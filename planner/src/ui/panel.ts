@@ -1,5 +1,7 @@
-// The side panel: plan name and drone, mission settings, the list of shapes, and the selected shape's settings.
+// The side panel's Mission and Shape tabs (pack 07): mission settings with the height reference first, the selected
+// shape's settings, the shapes list, and the multi-spot tools (batch edit with a change preview, order, aim).
 // Controls read their value through a getter, so a change made elsewhere (map drag, undo) just refreshes them.
+// Exact number boxes (in feet/mph or metres/m/s, View > Units) replace the small sliders; tree density keeps its slider.
 import type { Action, ElevationFn, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
 import { APP_MAX_ALT_M, APP_SPEED_CAP_MPS } from "../core/types";
 import { DEFAULT_SAFE_START_M, MIN_SAFE_START_M } from "../core/safeStart";
@@ -8,15 +10,16 @@ import { DEFAULT_SAFE_START_M, MIN_SAFE_START_M } from "../core/safeStart";
 let lastSafeStart: number | null = null;
 import { cameraSpec } from "../core/camera";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
-import { fitPhotoSizes, longestSideAngle, moveItem, removeItem, type Store } from "./state";
+import { longestSideAngle, moveItem, removeItem, type Store } from "./state";
 import { gridStats } from "./compute";
-import { fmtArea, fmtGsd, fmtHeight, fmtLength, fmtSpeed, treeDensityLabel } from "./units";
+import { entryText, entryUnit, fmtArea, fmtEntry, fmtGsd, fmtLength, fromEntry, getUnits, treeDensityLabel, type EntryKind } from "./units";
 import { btn, h, tip } from "./dom";
 import {
-  applyBatch, BATCH_LIMITS, deleteSelected, diffPoints, duplicateSelected, effective, insertMidpoints, isEmptyEdit, moveSelected,
+  applyBatch, BATCH_LIMITS, batchPreview, deleteSelected, duplicateSelected, effective, insertMidpoints, isEmptyEdit, moveSelected,
   offsetSelected, reverseSelected, type BatchEdit,
 } from "../core/batch";
 import { aimPoints, type PointAim } from "../core/targeting";
+import { icon } from "./icons";
 
 /** Batch edit fields as typed (blank = leave unchanged). */
 interface BatchDraft { setAgl: string; offsetAgl: string; headingMode: "" | "set" | "follow"; heading: string; gimbal: string; speed: string; photo: "" | "add" | "remove"; hover: string }
@@ -25,21 +28,30 @@ const EMPTY_DRAFT: BatchDraft = { setAgl: "", offsetAgl: "", headingMode: "", he
 const PREVIEW_ROWS = 40;
 
 const TREE_TIP = "Thicker trees: photos and lines move closer together, so the 3D model gets more views of each tree and more ground through the gaps.";
-const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area map", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
-const TYPE_ICON: Record<PlanItem["type"], string> = { waypoints: "•—•", grid: "▦", orbit: "◎", patrol: "↻", facade: "▮" };
+const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Spots", grid: "Area scan", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
+const TYPE_ICON: Record<PlanItem["type"], string> = { waypoints: "waypoint", grid: "scan", orbit: "orbit", patrol: "patrol", facade: "grid" };
 
 interface SliderOpts {
   label: string;
+  /** Limits and step in the plan's own units (metres, m/s, %, degrees). */
   min: number;
   max: number;
   step: number;
   get: () => number;
   set: (v: number) => void;
-  /** Text shown beside the value, e.g. "60 m (197 ft)". */
-  show?: (v: number) => string;
+  /** Heights and lengths ("len") or speeds: shown and typed in feet/mph or metres/m/s. */
+  unit?: EntryKind;
+  /** Fixed unit text for anything else: "%", "°", "s". */
+  suffix?: string;
+  /** A small note under the box, e.g. "every 22°". */
+  note?: (v: number) => string;
   hint?: string;
   key: string;
   disabled?: () => boolean;
+  /** Keep a slider beside the number box (tree density). */
+  range?: boolean;
+  /** Take the whole row instead of half. */
+  full?: boolean;
 }
 
 export class Panel {
@@ -57,7 +69,13 @@ export class Panel {
   /** Filled in by the multi-point tools when the panel is built; updatePreview writes into them. */
   private pv: { batch?: HTMLElement; batchApply?: HTMLButtonElement; offset?: HTMLElement; offsetApply?: HTMLButtonElement; aim?: HTMLElement; aimApply?: HTMLButtonElement } = {};
 
-  constructor(private readonly root: HTMLElement, private readonly store: Store) {}
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly store: Store,
+    /** The Mission tab's settings (height reference first) and its "More settings" below the review boundary. */
+    private readonly missionRoot: HTMLElement = document.createElement("div"),
+    private readonly moreRoot: HTMLElement = document.createElement("div"),
+  ) {}
 
   /** Rebuilds when the plan's structure changed, else just refreshes the values. */
   update(force = false): void {
@@ -69,7 +87,7 @@ export class Panel {
   private structure(): string {
     const s = this.store;
     const items = s.plan.items.map((it) => `${it.id}|${it.name}|${it.type}|${s.hidden.has(it.id)}|${it.type === "waypoints" ? it.points.length : ""}|${it.type === "orbit" ? it.autoGimbal : ""}`);
-    return JSON.stringify([s.selection, s.pointIds, !!s.target, items, s.plan.drone]);
+    return JSON.stringify([s.selection, s.pointIds, !!s.target, items, s.plan.drone, getUnits()]);
   }
 
   /** Puts current values into every control (except the one being typed in). */
@@ -84,53 +102,74 @@ export class Panel {
   }
 
   private render(): void {
-    const scroller = this.root.parentElement ?? this.root;
+    const scroller = this.root.closest("#side-scroll") ?? this.root.parentElement ?? this.root;
     const scroll = scroller.scrollTop;
     this.syncers = [];
     this.pv = {};
-    this.root.replaceChildren(this.planSection(), this.settingsSection(), this.itemsSection(), this.selectedSection());
+    this.missionRoot.replaceChildren(this.settingsSection());
+    this.moreRoot.replaceChildren(this.moreSection());
+    this.root.replaceChildren(this.selectedSection(), this.itemsSection());
     scroller.scrollTop = scroll;
     this.refresh();
+  }
+
+  /** Two-column form: number boxes pair up, everything else takes the whole row. */
+  private form(...kids: (HTMLElement | null | false)[]): HTMLElement {
+    return h("div", { class: "form" }, ...kids);
   }
 
   // ---------------------------------------------------------------- controls
 
   private slider(o: SliderOpts): HTMLElement {
-    const range = h("input", { type: "range", min: o.min, max: o.max, step: o.step });
-    const num = h("input", { type: "number", min: o.min, max: o.max, step: o.step, class: "num" });
-    const out = h("span", { class: "val" });
-    const apply = (raw: number) => {
+    const k = o.unit;
+    const clamp = (v: number) => Math.min(o.max, Math.max(o.min, v));
+    const toBox = (v: number) => (k ? entryText(k, v) : String(Math.round(v * 100) / 100));
+    const num = h("input", { type: "number", step: k ? (k === "speed" ? 0.1 : 1) : o.step, "aria-label": o.label });
+    const unit = h("span", { class: "unit" });
+    const box = h("div", { class: "box" }, num, unit);
+    const note = h("div", { class: "field-note" });
+    const apply = (raw: number, metric = false) => {
       if (!Number.isFinite(raw)) return;
-      const v = Math.min(o.max, Math.max(o.min, raw));
+      const v = clamp(metric || !k ? raw : fromEntry(k, raw));
       this.change(() => o.set(v), o.key);
+      if (!metric) num.value = toBox(o.get());
     };
-    range.addEventListener("input", () => apply(Number(range.value)));
     num.addEventListener("change", () => apply(Number(num.value)));
     num.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(Number(num.value)); });
+    num.addEventListener("blur", () => { num.value = toBox(o.get()); });
+    let range: HTMLInputElement | null = null;
+    if (o.range) {
+      range = h("input", { type: "range", min: o.min, max: o.max, step: o.step, "aria-label": o.label });
+      const r = range;
+      r.addEventListener("input", () => apply(Number(r.value), true));
+    }
     this.syncers.push(() => {
       const v = o.get();
-      if (document.activeElement !== range) range.value = String(v);
-      if (document.activeElement !== num) num.value = String(Math.round(v * 100) / 100);
-      out.textContent = o.show ? o.show(v) : "";
+      if (document.activeElement !== num) num.value = toBox(v);
+      unit.textContent = k ? entryUnit(k) : (o.suffix ?? "");
+      if (range && document.activeElement !== range) range.value = String(v);
+      note.textContent = o.note ? o.note(v) : "";
       const dis = o.disabled?.() ?? false;
-      range.disabled = dis;
       num.disabled = dis;
+      if (range) range.disabled = dis;
     });
-    return h("div", { class: "field slider" },
-      h("label", {}, o.label, o.hint ? tip(o.hint) : null, out),
-      h("div", { class: "row" }, range, num),
+    return h("div", { class: `field slider${o.full || o.range ? "" : " half"}` },
+      h("label", {}, o.label, o.hint ? tip(o.hint) : null),
+      range ? h("div", { class: "row" }, range, box) : box,
+      note,
     );
   }
 
-  private check(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string): HTMLElement {
-    const box = h("input", { type: "checkbox" });
+  /** An on/off switch on the right of its label. */
+  private check(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string, id?: string): HTMLElement {
+    const box = h("input", { type: "checkbox", class: "switch", role: "switch", id, "aria-label": label });
     box.addEventListener("change", () => this.change(() => set(box.checked), `chk:${label}:${Math.random()}`));
     this.syncers.push(() => { box.checked = get(); });
-    return h("label", { class: "field check" }, box, " ", label, hint ? tip(hint) : null);
+    return h("label", { class: "field switch" }, h("span", { class: "switch-label" }, label, hint ? tip(hint) : null), box);
   }
 
-  private select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, hint?: string): HTMLElement {
-    const sel = h("select");
+  private select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, hint?: string, id?: string): HTMLElement {
+    const sel = h("select", { id, "aria-label": label });
     for (const [v, t] of options) sel.append(h("option", { value: v }, t));
     sel.addEventListener("change", () => this.change(() => set(sel.value as T), `sel:${label}:${Math.random()}`));
     this.syncers.push(() => { sel.value = get(); });
@@ -138,22 +177,24 @@ export class Panel {
   }
 
   /** Number box that can be left blank (blank = use the default shown in grey). */
-  private optionalNumber(label: string, placeholder: string, get: () => number | null | undefined, set: (v: number | null) => void, min: number, max: number, hint?: string, show?: (v: number) => string): HTMLElement {
-    const num = h("input", { type: "number", min, max, step: 1, placeholder, class: "num wide" });
-    const out = h("span", { class: "val" });
+  private optionalNumber(label: string, placeholder: string, get: () => number | null | undefined, set: (v: number | null) => void, min: number, max: number, hint?: string, unitKind?: EntryKind, suffix = ""): HTMLElement {
+    const num = h("input", { type: "number", step: 1, placeholder, "aria-label": label });
+    const unit = h("span", { class: "unit" });
     const apply = () => {
       const t = num.value.trim();
       if (t === "") { this.change(() => set(null), `opt:${label}`); return; }
-      const v = Number(t);
-      if (Number.isFinite(v)) this.change(() => set(Math.min(max, Math.max(min, v))), `opt:${label}`);
+      const raw = Number(t);
+      if (!Number.isFinite(raw)) return;
+      const v = unitKind ? fromEntry(unitKind, raw) : raw;
+      this.change(() => set(Math.min(max, Math.max(min, v))), `opt:${label}`);
     };
     num.addEventListener("change", apply);
     this.syncers.push(() => {
       const v = get();
-      if (document.activeElement !== num) num.value = v == null ? "" : String(v);
-      out.textContent = v != null && show ? show(v) : "";
+      if (document.activeElement !== num) num.value = v == null ? "" : unitKind ? entryText(unitKind, v) : String(Math.round(v * 10) / 10);
+      unit.textContent = unitKind ? entryUnit(unitKind) : suffix;
     });
-    return h("div", { class: "field" }, h("label", {}, label, hint ? tip(hint) : null, out), num);
+    return h("div", { class: "field half" }, h("label", {}, label, hint ? tip(hint) : null), h("div", { class: "box" }, num, unit));
   }
 
   private text(label: string, get: () => string, set: (v: string) => void): HTMLElement {
@@ -166,46 +207,66 @@ export class Panel {
 
   // ---------------------------------------------------------------- sections
 
-  private planSection(): HTMLElement {
+  /** Height reference: the plan-wide choice between heights above the ground under each spot and above the takeoff. */
+  private heightRef(id?: string): HTMLElement {
     const s = this.store;
-    return h("section", { class: "card" },
-      h("h3", {}, "Mission"),
-      this.text("Name", () => s.plan.name, (v) => { s.plan.name = v; }),
-      this.select<Plan["drone"]>("Drone", [["MAVIC_AIR_2", "DJI Mavic Air 2"], ["MINI_2", "DJI Mini 2"]], () => s.plan.drone, (v) => {
-        s.plan.drone = v;
-        fitPhotoSizes(s.plan, cameraSpec(v).photoWidthOptions);
-      }, "Overlap and photo spacing are worked out for this drone's camera."),
-    );
+    const note = h("p", { class: "field-note" });
+    const el = this.select<"ground" | "takeoff">("Height reference", [["takeoff", "Above takeoff"], ["ground", "Above ground (terrain follow)"]],
+      () => (s.plan.settings.terrainFollow ? "ground" : "takeoff"), (v) => { s.plan.settings.terrainFollow = v === "ground"; },
+      "Above ground keeps each spot its set height above the ground under it, using elevation data (needed to save). Above takeoff measures every height from the takeoff point.",
+      id);
+    el.append(note);
+    this.syncers.push(() => {
+      note.textContent = s.plan.settings.terrainFollow
+        ? "Each spot keeps its height above the ground under it. Trees, wires and buildings are not in the ground data."
+        : "Rising ground reduces clearance.";
+    });
+    return el;
   }
 
+  /** Mission settings (pack 07 P02): height reference first, cruise speed, first climb, end of route. */
   private settingsSection(): HTMLElement {
     if (this.store.plan.settings.safeStartM != null) lastSafeStart = this.store.plan.settings.safeStartM;
     const s = this.store;
     const st = () => s.plan.settings;
-    const applyAll = btn("Use this speed for every shape", () => this.change((p) => { for (const it of p.items) it.speedMps = p.settings.speedMps; }, "speed-all"), "small");
-    return h("details", { class: "card", open: true },
-      h("summary", {}, "Mission settings"),
-      this.slider({ label: "Speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, key: "set:speed", get: () => st().speedMps, set: (v) => { st().speedMps = v; }, show: fmtSpeed, hint: "Default speed for new shapes and for the smooth-flight estimate." }),
-      h("p", { class: "note" }, "The drone app flies automated legs at up to 3 m/s (6.7 mph)."),
-      applyAll,
-      this.check("Terrain follow", () => st().terrainFollow, (v) => { st().terrainFollow = v; }, "Keeps each spot the set height above the ground under it, using elevation data, instead of above the takeoff point."),
-      this.check("Climb straight up first (safe start)", () => st().safeStartM != null, (v) => { st().safeStartM = v ? (lastSafeStart ?? DEFAULT_SAFE_START_M) : null; },
-        "Before the first leg the drone climbs straight up over the takeoff to the safe start height (or the first spot's height if that's higher), then moves toward the first spot. Keeps it clear of trees around a small clearing."),
-      this.slider({ label: "Safe start height", min: MIN_SAFE_START_M, max: APP_MAX_ALT_M, step: 1, key: "set:safestart", get: () => st().safeStartM ?? lastSafeStart ?? DEFAULT_SAFE_START_M, set: (v) => { st().safeStartM = v; lastSafeStart = v; }, show: fmtHeight, hint: "Height above the takeoff point to climb to before moving. Pick it above the tallest trees or buildings around the takeoff. Moving this turns the safe start on." }),
-      this.select<"hover" | "returnHome">("When finished", [["hover", "Hover in place"], ["returnHome", "Return home"]], () => st().finishAction, (v) => { st().finishAction = v; }, "What the plan asks the drone to do after the last spot. The drone app may always choose to hover."),
-      this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, show: fmtLength, hint: "Longer legs get plain in-between spots. The drone app refuses legs over 100 m." }),
-      this.slider({ label: "Obstacle distance", min: 5, max: 200, step: 1, key: "set:obsbuf", get: () => st().obstacleBufferM ?? 30, set: (v) => { st().obstacleBufferM = v; }, show: fmtLength, hint: "Power lines, towers and buildings closer to the route than this count as in the way." }),
-      this.slider({ label: "Clearance above obstacles", min: 3, max: 60, step: 1, key: "set:obsclr", get: () => st().obstacleClearanceM ?? 15, set: (v) => { st().obstacleClearanceM = v; }, show: fmtLength, hint: "How far above an obstacle's top the drone must be when it's close." }),
-      ...((st().ignoredObstacles?.length ?? 0) > 0
-        ? [btn(`Clear ${st().ignoredObstacles!.length} obstacle override${st().ignoredObstacles!.length === 1 ? "" : "s"}`, () => this.change((p) => { p.settings.ignoredObstacles = []; }, "obs-clear"), "small")]
-        : []),
+    return h("section", { class: "block", id: "mission-block" },
+      h("h2", {}, "Mission settings"),
+      this.form(
+        this.heightRef("sel-height-ref"),
+        this.slider({ label: "Cruise speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, unit: "speed", key: "set:speed", get: () => st().speedMps, set: (v) => { st().speedMps = v; }, hint: "Default speed for new shapes and for the smooth preview. The drone app flies automated legs at up to 3 m/s (6.7 mph)." }),
+        this.slider({ label: "First climb", min: MIN_SAFE_START_M, max: APP_MAX_ALT_M, step: 1, unit: "len", key: "set:safestart", get: () => st().safeStartM ?? lastSafeStart ?? DEFAULT_SAFE_START_M, set: (v) => { st().safeStartM = v; lastSafeStart = v; }, hint: "Height above the takeoff point to climb straight up to before moving toward the first spot. Pick it above the tallest trees or buildings around the takeoff. Changing it turns the climb on." }),
+        this.check("Climb over takeoff first", () => st().safeStartM != null, (v) => { st().safeStartM = v ? (lastSafeStart ?? DEFAULT_SAFE_START_M) : null; },
+          "Before the first leg the drone climbs straight up over the takeoff to the first climb height (or the first spot's height if that's higher), then moves toward the first spot. Keeps it clear of trees around a small clearing.", "chk-safe-start"),
+        h("hr", {}),
+        this.select<"hover" | "returnHome">("End of route", [["hover", "Hover in place"], ["returnHome", "Return home"]], () => st().finishAction, (v) => { st().finishAction = v; }, "What the plan asks the drone to do after the last spot. The drone app may always choose to hover.", "sel-finish"),
+      ),
+    );
+  }
+
+  /** Everything else about the mission, below the review boundary. */
+  private moreSection(): HTMLElement {
+    const s = this.store;
+    const st = () => s.plan.settings;
+    const applyAll = btn("Use cruise speed for every shape", () => this.change((p) => { for (const it of p.items) it.speedMps = p.settings.speedMps; }, "speed-all"), "small");
+    return h("section", { class: "block", id: "more-block" },
+      h("h3", {}, "More settings"),
+      this.form(
+        this.text("Mission name", () => s.plan.name, (v) => { s.plan.name = v; }),
+        applyAll,
+        this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, unit: "len", key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, hint: "Longer legs get plain in-between spots. The drone app refuses legs over 100 m (328 ft)." }),
+        this.slider({ label: "Obstacle distance", min: 5, max: 200, step: 1, unit: "len", key: "set:obsbuf", get: () => st().obstacleBufferM ?? 30, set: (v) => { st().obstacleBufferM = v; }, hint: "Power lines, towers and buildings closer to the route than this count as in the way." }),
+        this.slider({ label: "Clearance above obstacles", min: 3, max: 60, step: 1, unit: "len", key: "set:obsclr", get: () => st().obstacleClearanceM ?? 15, set: (v) => { st().obstacleClearanceM = v; }, hint: "How far above an obstacle's top the drone must be when it's close." }),
+        ...((st().ignoredObstacles?.length ?? 0) > 0
+          ? [btn(`Clear ${st().ignoredObstacles!.length} obstacle override${st().ignoredObstacles!.length === 1 ? "" : "s"}`, () => this.change((p) => { p.settings.ignoredObstacles = []; }, "obs-clear"), "small")]
+          : []),
+      ),
     );
   }
 
   private itemsSection(): HTMLElement {
     const s = this.store;
     const list = h("ul", { class: "items" });
-    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Click New to pick a mission type, or use Add in the toolbar: Waypoints, Area map, Orbit, Patrol or Facade."));
+    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Pick a mission type from File > New mission, or draw one with the tools over the map: Spots, Scan, Orbit, Patrol or More > Facade."));
     s.plan.items.forEach((it, i) => {
       const sel = s.selection.itemId === it.id;
       const hidden = s.hidden.has(it.id);
@@ -213,7 +274,7 @@ export class Panel {
       name.addEventListener("click", () => s.select(it.id));
       name.addEventListener("dblclick", () => this.rename(it));
       const row = h("li", { class: `item${sel ? " sel" : ""}${hidden ? " hidden" : ""}`, "data-id": it.id },
-        h("span", { class: "item-icon", title: TYPE_LABEL[it.type] }, TYPE_ICON[it.type]),
+        h("span", { class: "item-icon", title: TYPE_LABEL[it.type] }, icon(TYPE_ICON[it.type], 18)),
         name,
         btn(hidden ? "◌" : "◉", () => { if (hidden) s.hidden.delete(it.id); else s.hidden.add(it.id); s.emit("view", "panel"); this.update(true); }, "icon", hidden ? "Show on map" : "Hide on map (it is still flown)"),
         btn("✎", () => this.rename(it), "icon", "Rename"),
@@ -224,7 +285,7 @@ export class Panel {
       if (i === 0 && s.plan.items.length > 1) row.title = "Flown first";
       list.append(row);
     });
-    return h("section", { class: "card" }, h("h3", {}, "Shapes ", h("small", {}, "(flown top to bottom)")), list);
+    return h("section", { class: "block", id: "shapes-block" }, h("h3", {}, "All shapes ", h("small", { class: "note" }, "flown top to bottom")), list);
   }
 
   /** Inline rename in the list (Electron has no window.prompt). Enter or clicking away keeps it, Esc cancels. */
@@ -261,15 +322,20 @@ export class Panel {
 
   private selectedSection(): HTMLElement {
     const it = this.store.selectedItem;
-    if (!it) return h("section", { class: "card muted" }, h("h3", {}, "Selected shape"), h("p", {}, "Click a shape on the map or in the list to change its settings."));
-    const body = h("section", { class: "card" }, h("h3", {}, `${TYPE_LABEL[it.type]}: ${it.name}`));
-    switch (it.type) {
-      case "waypoints": body.append(...this.waypointsControls(it)); break;
-      case "grid": body.append(...this.gridControls(it)); break;
-      case "orbit": body.append(...this.orbitControls(it)); break;
-      case "patrol": body.append(...this.patrolControls(it)); break;
-      case "facade": body.append(...this.facadeControls(it)); break;
-    }
+    const s = this.store;
+    if (!it) return h("section", { class: "block muted", id: "shape-block" }, h("h2", {}, "Shape"), h("p", { class: "note" }, "Click a shape on the map or in the list below to change its settings, or draw one with the tools over the map."));
+    const idx = s.plan.items.findIndex((x) => x.id === it.id);
+    const nSel = it.type === "waypoints" ? s.pointIds.length : 0;
+    // Several spots selected: the batch edit is the whole Shape tab (pack 07 P03); the rest follows below it.
+    const body = h("section", { class: "block", id: "shape-block" });
+    if (it.type === "waypoints" && nSel >= 2) body.append(this.batchCard(it));
+    body.append(
+      h("h2", {}, TYPE_LABEL[it.type], h("span", { class: "aside" }, `Shape ${idx + 1} of ${s.plan.items.length}`)),
+      h("p", { class: "note", title: "Double-click the name in the list below to rename it" }, it.name),
+    );
+    const controls = it.type === "waypoints" ? this.waypointsControls(it) : it.type === "grid" ? this.gridControls(it)
+      : it.type === "orbit" ? this.orbitControls(it) : it.type === "patrol" ? this.patrolControls(it) : this.facadeControls(it);
+    body.append(this.form(...controls));
     return body;
   }
 
@@ -282,13 +348,14 @@ export class Panel {
     const L = () => this.live(it);
     const out: HTMLElement[] = [];
     if (opts.agl !== false) {
-      out.push(this.slider({ label: "Height above ground", min: 5, max: 120, step: 1, key: `${it.id}:agl`, get: () => L().aglM, set: (v) => { L().aglM = v; }, show: fmtHeight, hint: "How high above the ground under each spot. 120 m (400 ft) is the US legal limit." }));
+      out.push(this.heightRef());
+      out.push(this.slider({ label: "Height", min: 5, max: 120, step: 1, key: `${it.id}:agl`, get: () => L().aglM, set: (v) => { L().aglM = v; }, unit: "len", hint: "With terrain follow: above the ground under each spot. Otherwise: above the takeoff point. 120 m (400 ft) is the US legal limit." }));
     }
-    out.push(this.slider({ label: "Speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, key: `${it.id}:speed`, get: () => L().speedMps, set: (v) => { L().speedMps = v; }, show: fmtSpeed }));
+    out.push(this.slider({ label: "Speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, key: `${it.id}:speed`, get: () => L().speedMps, set: (v) => { L().speedMps = v; }, unit: "speed" }));
     if (opts.gimbal !== false) {
       out.push(this.slider({
         label: "Camera tilt", min: -90, max: 0, step: 1, key: `${it.id}:gimbal`, get: () => L().gimbalPitchDeg, set: (v) => { L().gimbalPitchDeg = v; },
-        show: (v) => `${Math.round(v)}°${v <= -89.5 ? " (straight down)" : v >= -0.5 ? " (level)" : ""}`,
+        suffix: "°", note: (v) => (v <= -89.5 ? "Straight down" : v >= -0.5 ? "Level" : ""),
         hint: "Gimbal pitch: 0° looks at the horizon, -90° looks straight down.",
         disabled: () => { const x = L(); return x.type === "orbit" && x.autoGimbal; },
       }));
@@ -300,12 +367,11 @@ export class Panel {
     const L = () => this.live(it);
     const out: HTMLElement[] = [...this.common(it)];
     out.push(h("div", { class: "row gap" },
-      btn("Add points on the map", () => this.onAddPoints(it.id), "primary small"),
-      h("span", { class: "note" }, `${it.points.length} point${it.points.length === 1 ? "" : "s"}`),
+      btn("Add spots on the map", () => this.onAddPoints(it.id), "outline small"),
+      h("span", { class: "note" }, `${it.points.length} spot${it.points.length === 1 ? "" : "s"}`),
     ));
     out.push(this.pointsList(it));
     const nSel = this.store.pointIds.length;
-    if (nSel >= 2) out.push(this.batchCard(it));
     if (nSel >= 1) out.push(this.orderCard(it));
     out.push(this.aimCard(it));
     const idx = this.store.selection.point;
@@ -316,11 +382,11 @@ export class Panel {
       return out;
     }
     const P = (): PathPoint | undefined => L().points[idx];
-    const box = h("div", { class: "subcard" }, h("h4", {}, `Point ${idx + 1}`));
+    const box = h("div", { class: "subcard form" }, h("h4", {}, `Spot ${idx + 1}`));
     box.append(
-      this.optionalNumber("Height above ground (m)", `${Math.round(it.aglM)} (shape's)`, () => P()?.aglM, (v) => { const p = P(); if (!p) return; if (v === null) delete p.aglM; else p.aglM = v; }, 1, 120, "Blank uses the shape's height.", fmtHeight),
-      this.optionalNumber("Facing (degrees from north)", "follow the path", () => P()?.headingDeg ?? null, (v) => { const p = P(); if (!p) return; if (v === null) delete p.headingDeg; else p.headingDeg = ((v % 360) + 360) % 360; }, 0, 360, "Which way the drone points: 0 north, 90 east. Blank faces the direction of travel."),
-      this.optionalNumber("Camera tilt (degrees)", `${Math.round(it.gimbalPitchDeg)} (shape's)`, () => P()?.gimbalPitchDeg, (v) => { const p = P(); if (!p) return; if (v === null) delete p.gimbalPitchDeg; else p.gimbalPitchDeg = v; }, -90, 0, "0 level, -90 straight down. Blank uses the shape's tilt."),
+      this.optionalNumber("Height above ground", `${entryText("len", it.aglM)} (shape's)`, () => P()?.aglM, (v) => { const p = P(); if (!p) return; if (v === null) delete p.aglM; else p.aglM = v; }, 1, 120, "Blank uses the shape's height.", "len"),
+      this.optionalNumber("Facing", "follow the path", () => P()?.headingDeg ?? null, (v) => { const p = P(); if (!p) return; if (v === null) delete p.headingDeg; else p.headingDeg = ((v % 360) + 360) % 360; }, 0, 360, "Degrees from north: 0 north, 90 east. Blank faces the direction of travel.", undefined, "°"),
+      this.optionalNumber("Camera tilt", `${Math.round(it.gimbalPitchDeg)} (shape's)`, () => P()?.gimbalPitchDeg, (v) => { const p = P(); if (!p) return; if (v === null) delete p.gimbalPitchDeg; else p.gimbalPitchDeg = v; }, -90, 0, "0 level, -90 straight down. Blank uses the shape's tilt.", undefined, "°"),
     );
     const has = (t: Action["type"]) => !!P()?.actions?.some((a) => a.type === t);
     const setActions = (photo: boolean, hover: number, vStart: boolean, vStop: boolean) => {
@@ -337,7 +403,7 @@ export class Panel {
     box.append(
       h("h4", {}, "On arrival"),
       this.check("Take a photo", () => has("photo"), (v) => setActions(v, hoverS(), has("videoStart"), has("videoStop"))),
-      this.slider({ label: "Hover", min: 0, max: 60, step: 1, key: `${it.id}:${idx}:hover`, get: hoverS, set: (v) => setActions(has("photo"), v, has("videoStart"), has("videoStop")), show: (v) => (v > 0 ? `${v} s` : "none") }),
+      this.slider({ label: "Hover", min: 0, max: 60, step: 1, key: `${it.id}:${idx}:hover`, get: hoverS, set: (v) => setActions(has("photo"), v, has("videoStart"), has("videoStop")), suffix: "s", note: (v) => (v > 0 ? "" : "No hover") }),
       this.check("Start video", () => has("videoStart"), (v) => setActions(has("photo"), hoverS(), v, has("videoStop"))),
       this.check("Stop video", () => has("videoStop"), (v) => setActions(has("photo"), hoverS(), has("videoStart"), v)),
       h("div", { class: "row gap" },
@@ -383,7 +449,7 @@ export class Panel {
         if (e.video) acts.push(e.video === "start" ? "●rec" : e.video === "stop" ? "■rec" : "●■");
         row.replaceChildren(
           h("td", { class: "n" }, String(i + 1)),
-          h("td", { class: own(p.aglM) }, `${Math.round(e.aglM)} m`),
+          h("td", { class: own(p.aglM) }, fmtEntry("len", e.aglM)),
           h("td", { class: p.headingDeg == null ? "dflt" : "" }, e.headingDeg == null ? "path" : `${Math.round(e.headingDeg)}°`),
           h("td", { class: own(p.gimbalPitchDeg) }, `${Math.round(e.gimbalPitchDeg)}°`),
           h("td", { class: "acts" }, acts.join(" ") || "–"),
@@ -425,53 +491,64 @@ export class Panel {
       if (!Number.isFinite(v)) { errors.push(`${label} isn't a number`); return undefined; }
       return v;
     };
-    edit.setAglM = num(d.setAgl, "Height");
-    edit.offsetAglM = num(d.offsetAgl, "Raise / lower");
+    const len = (v: number | undefined) => (v === undefined ? undefined : fromEntry("len", v));
+    edit.setAglM = len(num(d.setAgl, "Height"));
+    edit.offsetAglM = len(num(d.offsetAgl, "Raise or lower"));
     if (edit.offsetAglM === 0) edit.offsetAglM = undefined;
     if (d.headingMode === "follow") edit.heading = "follow";
     else if (d.headingMode === "set") { const v = num(d.heading, "Facing"); if (v === undefined && !errors.length) errors.push("type a facing in degrees"); else edit.heading = v; }
     edit.gimbalPitchDeg = num(d.gimbal, "Camera tilt");
-    edit.speedMps = num(d.speed, "Speed");
+    const spd = num(d.speed, "Speed");
+    edit.speedMps = spd === undefined ? undefined : fromEntry("speed", spd);
     if (d.photo) edit.photo = d.photo;
     edit.hoverS = num(d.hover, "Hover");
     return { edit, error: errors.length ? `Can't preview: ${errors.join("; ")}.` : null };
   }
 
+  /** Batch edit (pack 07 P03): count above the form, blank fields keep each spot's value, a change preview, one undo step. */
   private batchCard(it: WaypointsItem): HTMLElement {
     const d = this.draft;
-    const field = (key: keyof BatchDraft, label: string, placeholder: string, hint: string, opts: { min?: number; max?: number; step?: number } = {}) => {
-      const input = h("input", { type: "number", class: "num wide", id: `batch-${key}`, placeholder, min: opts.min, max: opts.max, step: opts.step ?? 1, value: String(d[key]) });
+    const s = this.store;
+    const field = (key: keyof BatchDraft, label: string, hint: string, unit: string, opts: { step?: number } = {}) => {
+      const input = h("input", { type: "number", id: `batch-${key}`, placeholder: "Unchanged", step: opts.step ?? 1, value: String(d[key]), "aria-label": label });
       input.addEventListener("input", () => { (d as unknown as Record<string, string>)[key] = input.value; this.active = "batch"; this.updatePreview(); });
-      return h("div", { class: "field" }, h("label", {}, label, tip(hint)), input);
+      return h("div", { class: "field half" }, h("label", {}, label, tip(hint)), h("div", { class: "box" }, input, h("span", { class: "unit" }, unit)));
     };
     const choice = <K extends "headingMode" | "photo">(key: K, label: string, options: [BatchDraft[K], string][]) => {
-      const sel = h("select", { id: `batch-${key}` });
+      const sel = h("select", { id: `batch-${key}`, "aria-label": label });
       for (const [v, t] of options) sel.append(h("option", { value: v }, t));
       sel.value = d[key];
       sel.addEventListener("change", () => { d[key] = sel.value as BatchDraft[K]; this.active = "batch"; this.updatePreview(); });
-      return h("div", { class: "field" }, h("label", {}, label), sel);
+      return h("div", { class: "field half" }, h("label", {}, label), sel);
     };
-    const preview = h("div", { class: "preview", id: "batch-preview" });
-    const apply = btn("Apply to selected points", () => this.applyBatchDraft(it), "primary small");
+    const x = this.live(it);
+    const order = x.points.map((p, i) => (p.id && s.pointIds.includes(p.id) ? i + 1 : 0)).filter((n) => n > 0);
+    const ids = order.length <= 6 ? order.join(" + ") : `${order.slice(0, 5).join(" + ")} + ${order.length - 5} more`;
+    const lu = entryUnit("len"), su = entryUnit("speed");
+    const preview = h("div", { class: "change-preview", id: "batch-preview" });
+    const apply = btn(`Apply to ${order.length} spots`, () => this.applyBatchDraft(it), "primary");
+    apply.prepend(icon("check", 18));
     apply.id = "batch-apply";
-    const clear = btn("Clear fields", () => { this.draft = { ...EMPTY_DRAFT }; this.active = null; this.update(true); }, "small");
+    const clear = btn("Clear", () => { this.draft = { ...EMPTY_DRAFT }; this.active = null; this.update(true); }, "", "Empty every field. Nothing in the route changes.");
+    clear.id = "batch-clear";
     this.pv.batch = preview;
     this.pv.batchApply = apply;
-    return h("div", { class: "subcard batch" },
-      h("h4", {}, `Change ${this.store.pointIds.length} selected points`),
-      h("p", { class: "note" }, "Leave a field blank to keep each point's own value. Nothing changes until you press Apply; Ctrl+Z undoes it in one step."),
-      h("div", { class: "grid2" },
-        field("setAgl", "Height above ground (m)", "unchanged", `Sets every selected point to this height (${BATCH_LIMITS.aglM[0]}–${BATCH_LIMITS.aglM[1]} m).`, { min: BATCH_LIMITS.aglM[0], max: BATCH_LIMITS.aglM[1] }),
-        field("offsetAgl", "Raise / lower (m)", "unchanged", "Adds this to each point's height: +10 raises by 10 m, -5 lowers by 5 m. Applied after Height when both are filled in."),
-        choice("headingMode", "Facing", [["", "unchanged"], ["set", "set to…"], ["follow", "follow the path"]]),
-        field("heading", "Facing (degrees from north)", d.headingMode === "set" ? "0–359" : "pick 'set to…'", "0 north, 90 east. Used when Facing is 'set to…'.", { min: 0, max: 359 }),
-        field("gimbal", "Camera tilt (°)", "unchanged", "0 level, -90 straight down.", { min: -90, max: 0 }),
-        field("speed", "Speed (m/s)", "unchanged", "Speed of the leg flown into each selected point (0.5–3 m/s, the drone app's cap).", { min: 0.5, max: 3, step: 0.1 }),
-        choice("photo", "Photo", [["", "unchanged"], ["add", "take a photo"], ["remove", "no photo"]]),
-        field("hover", "Hover (s)", "unchanged", "Seconds to hover on arrival; 0 removes the hover.", { min: 0, max: 60 }),
+    return h("div", { class: "batch", id: "batch-card" },
+      h("div", { class: "batch-head" }, h("h2", {}, `Edit ${order.length} spots`), h("span", { class: "batch-ids", title: "Selected spots, in flying order" }, ids)),
+      h("p", { class: "note" }, "Blank fields keep each original value."),
+      h("div", { class: "form" },
+        field("offsetAgl", "Raise or lower", `Adds this to each spot's height: +10 raises, -5 lowers. Applied after Height when both are filled in.`, lu),
+        field("speed", "Speed", `Speed of the leg flown into each spot (up to ${fmtEntry("speed", BATCH_LIMITS.speed[1])}, the drone app's cap).`, su, { step: 0.1 }),
+        field("gimbal", "Camera tilt", "0 level, -90 straight down.", "°"),
+        choice("photo", "On arrival", [["", "Unchanged"], ["add", "Take a photo"], ["remove", "No photo"]]),
+        field("setAgl", "Height", `Sets every spot to this height (${fmtEntry("len", BATCH_LIMITS.aglM[0])} to ${fmtEntry("len", BATCH_LIMITS.aglM[1])}).`, lu),
+        field("hover", "Hover", "Seconds to hover on arrival; 0 removes the hover.", "s"),
+        choice("headingMode", "Facing", [["", "Unchanged"], ["set", "Set to…"], ["follow", "Follow the path"]]),
+        field("heading", "Facing direction", "Degrees from north: 0 north, 90 east. Used when Facing is Set to…", "°"),
       ),
       preview,
-      h("div", { class: "row gap" }, apply, clear),
+      h("p", { class: "note" }, "Preview only. Undo as one change. Esc clears the fields without applying."),
+      h("div", { class: "batch-actions" }, clear, apply),
     );
   }
 
@@ -599,6 +676,25 @@ export class Panel {
     this.update(true);
   }
 
+  /** Aim (drawing bar): pick a camera target for the selected path. False when no path is selected. */
+  startAim(): boolean {
+    if (!this.store.selectedPath) return false;
+    this.active = "aim";
+    this.store.setTool({ kind: "target" });
+    return true;
+  }
+
+  /** Esc: empties the batch fields and drops the preview, applying nothing. True when there was something to clear. */
+  clearDraft(): boolean {
+    const had = Object.values(this.draft).some((v) => v !== "") || this.offsetDraft.n !== "" || this.offsetDraft.e !== "";
+    if (!had) return false;
+    this.draft = { ...EMPTY_DRAFT };
+    this.offsetDraft = { n: "", e: "" };
+    this.active = null;
+    this.update(true);
+    return true;
+  }
+
   /** Recomputes the multi-point previews (e.g. once ground heights have loaded). */
   refreshPreview(): void { this.updatePreview(); }
 
@@ -612,27 +708,45 @@ export class Panel {
     const ids = s.pointIds;
     const num = (i: number) => `#${i + 1}`;
 
-    // Batch fields
+    // Batch fields: old → new for every selected spot, and the proposed path for the dashed profile line.
     let batchIds: string[] = [];
+    let proposal: PathPoint[] | null = null;
     if (this.pv.batch) {
       const { edit, error } = this.parseDraft();
       let ok = false;
-      if (error) setText(this.pv.batch, h("span", { class: "bad" }, error));
-      else if (isEmptyEdit(edit)) setText(this.pv.batch, "Fill in a field to see what would change.");
+      const head = (right: string) => h("div", { class: "cp-head" }, h("span", {}, "Change preview"), h("span", { id: "batch-count" }, right));
+      if (error) setText(this.pv.batch, head(""), h("div", { class: "cp-warn" }, error));
+      else if (isEmptyEdit(edit)) setText(this.pv.batch, head(`0 of ${ids.length}`), h("div", { class: "note" }, "Fill in a field to see each spot's old and new values here."));
       else {
-        const r = applyBatch(x.points, ids, edit, x);
-        const changes = diffPoints(x.points, r.points, x);
-        batchIds = changes.map((c) => c.id);
-        ok = changes.length > 0;
-        const list = h("ul", { class: "changes" });
-        for (const c of changes.slice(0, PREVIEW_ROWS)) {
-          list.append(h("li", {}, h("b", {}, num(c.index)), " ", Object.entries(c.fields).map(([k, [a, b]]) => `${k} ${a} → ${b}`).join(" · ")));
+        const { rows, changedCount } = batchPreview(x.points, ids, edit, x);
+        batchIds = rows.filter((r) => r.changed.length).map((r) => r.id);
+        ok = changedCount > 0;
+        proposal = ok ? applyBatch(x.points, ids, edit, x).points : null;
+        const list = h("ul", { class: "cp-rows" });
+        const deg = (v: number) => `${Math.round(v)}°`;
+        for (const r of rows.slice(0, PREVIEW_ROWS)) {
+          const extra: string[] = [];
+          for (const k of r.changed) {
+            if (k === "gimbalPitchDeg") extra.push(`Tilt ${deg(r.after.gimbalPitchDeg)}`);
+            else if (k === "speedMps") extra.push(fmtEntry("speed", r.after.speedMps));
+            else if (k === "headingDeg") extra.push(r.after.headingDeg == null ? "Follow path" : `Face ${deg(r.after.headingDeg)}`);
+            else if (k === "photo") extra.push(r.after.photo ? "Photo" : "No photo");
+            else if (k === "hoverS") extra.push(r.after.hoverS > 0 ? `Hover ${Math.round(r.after.hoverS)} s` : "No hover");
+          }
+          const hChanged = r.changed.includes("aglM");
+          list.append(h("li", { class: r.changed.length ? "" : "same", "data-id": r.id },
+            h("span", { class: "cp-n" }, String(r.index + 1)),
+            h("span", {}, fmtEntry("len", r.before.aglM)),
+            h("span", { class: "cp-arrow" }, "›"),
+            h("span", { class: hChanged ? "cp-new" : "" }, fmtEntry("len", r.after.aglM)),
+            h("span", { class: "cp-extra" }, r.changed.length ? extra.join(" · ") : "No change"),
+          ));
         }
         setText(this.pv.batch,
-          h("div", {}, h("b", { id: "batch-count" }, `${changes.length} of ${ids.length} selected points change`), changes.length < ids.length ? ` (${ids.length - changes.length} already match)` : ""),
+          head(`${changedCount} of ${ids.length}`),
           list,
-          changes.length > PREVIEW_ROWS ? h("div", { class: "note" }, `…and ${changes.length - PREVIEW_ROWS} more`) : "",
-          r.clamped.length ? h("div", { class: "warn" }, `${r.clamped.length} point${r.clamped.length === 1 ? "" : "s"} held inside the drone app's limits (height ${BATCH_LIMITS.aglM[0]}–${BATCH_LIMITS.aglM[1]} m, tilt -90–0°, speed 0.5–3 m/s, hover up to 60 s).`) : "",
+          rows.length > PREVIEW_ROWS ? h("div", { class: "note" }, `…and ${rows.length - PREVIEW_ROWS} more`) : "",
+          rows.some((r) => r.clamped) ? h("div", { class: "cp-warn" }, `${rows.filter((r) => r.clamped).length} spot${rows.filter((r) => r.clamped).length === 1 ? "" : "s"} held inside the drone app's limits (height ${fmtEntry("len", BATCH_LIMITS.aglM[0])} to ${fmtEntry("len", BATCH_LIMITS.aglM[1])}, tilt -90 to 0°, speed up to ${fmtEntry("speed", BATCH_LIMITS.speed[1])}, hover up to 60 s).`) : "",
         );
       }
       if (this.pv.batchApply) this.pv.batchApply.disabled = !ok;
@@ -681,7 +795,7 @@ export class Panel {
       if (this.pv.aimApply) this.pv.aimApply.disabled = aims.length === 0;
     }
 
-    if (this.active === "batch" && batchIds.length) s.setPreview({ ids: batchIds });
+    if (this.active === "batch" && batchIds.length) s.setPreview({ ids: batchIds, proposal: proposal ? { itemId: x.id, points: proposal } : undefined });
     else if (this.active === "offset" && offIds.length) s.setPreview({ ids: offIds, ghosts });
     else if (this.active === "aim" && aimIds.length) s.setPreview({ ids: aimIds, aimLines });
     else s.setPreview(null);
@@ -690,17 +804,16 @@ export class Panel {
   private gridControls(it: GridItem): HTMLElement[] {
     const L = () => this.live(it);
     const drone = () => this.store.plan.drone;
-    const pct = (v: number) => `${Math.round(v)}%`;
     const out: HTMLElement[] = [...this.common(it)];
     out.push(
-      this.slider({ label: "Front overlap", min: 50, max: 95, step: 1, key: `${it.id}:front`, get: () => L().frontOverlapPct, set: (v) => { L().frontOverlapPct = v; }, show: pct, hint: "How much each photo overlaps the next one along a line. 70–80% suits most maps." }),
-      this.slider({ label: "Side overlap", min: 40, max: 95, step: 1, key: `${it.id}:side`, get: () => L().sideOverlapPct, set: (v) => { L().sideOverlapPct = v; }, show: pct, hint: "How much neighbouring flight lines overlap. 60–70% suits most maps." }),
+      this.slider({ label: "Front overlap", min: 50, max: 95, step: 1, key: `${it.id}:front`, get: () => L().frontOverlapPct, set: (v) => { L().frontOverlapPct = v; }, suffix: "%", hint: "How much each photo overlaps the next one along a line. 70–80% suits most maps." }),
+      this.slider({ label: "Side overlap", min: 40, max: 95, step: 1, key: `${it.id}:side`, get: () => L().sideOverlapPct, set: (v) => { L().sideOverlapPct = v; }, suffix: "%", hint: "How much neighbouring flight lines overlap. 60–70% suits most maps." }),
     );
-    const angle = this.slider({ label: "Line direction", min: 0, max: 179, step: 1, key: `${it.id}:angle`, get: () => L().angleDeg, set: (v) => { L().angleDeg = v; }, show: (v) => `${Math.round(v)}° from north`, hint: "Which way the flight lines run." });
+    const angle = this.slider({ label: "Line direction", min: 0, max: 179, step: 1, key: `${it.id}:angle`, get: () => L().angleDeg, set: (v) => { L().angleDeg = v; }, suffix: "°", note: () => "from north", hint: "Which way the flight lines run." });
     angle.append(btn("Fit to longest side", () => this.change(() => { L().angleDeg = longestSideAngle(L().polygon); }, `${it.id}:fit:${Math.random()}`), "small", "Run the lines along the area's longest edge: fewer turns."));
     out.push(
       angle,
-      this.slider({ label: "Margin", min: 0, max: 50, step: 1, key: `${it.id}:margin`, get: () => L().marginM, set: (v) => { L().marginM = v; }, show: fmtLength, hint: "Extra distance flown past the area's edge, so the edges are covered well." }),
+      this.slider({ label: "Margin", min: 0, max: 50, step: 1, key: `${it.id}:margin`, get: () => L().marginM, set: (v) => { L().marginM = v; }, unit: "len", hint: "Extra distance flown past the area's edge, so the edges are covered well." }),
       this.check("Crosshatch (second pass at 90°)", () => L().crosshatch, (v) => { L().crosshatch = v; }, "Flies the area twice, crossing at right angles. Better 3D models, twice the photos."),
     );
     const sizes = cameraSpec(drone()).photoWidthOptions;
@@ -709,7 +822,7 @@ export class Panel {
     }
 
     // Tree density, with the live numbers under it.
-    const tree = this.slider({ label: "Tree density", min: 0, max: 100, step: 1, key: `${it.id}:trees`, get: () => L().treeDensityPct ?? 0, set: (v) => { L().treeDensityPct = v; }, show: (v) => treeDensityLabel(v), hint: TREE_TIP });
+    const tree = this.slider({ label: "Tree density", min: 0, max: 100, step: 1, key: `${it.id}:trees`, get: () => L().treeDensityPct ?? 0, set: (v) => { L().treeDensityPct = v; }, suffix: "%", range: true, note: (v) => treeDensityLabel(v), hint: TREE_TIP });
     tree.classList.add("tree");
     tree.title = TREE_TIP;
     tree.append(h("div", { class: "ticks" }, ...["Open", "Light", "Medium", "Dense", "Very dense"].map((t) => h("span", {}, t))));
@@ -747,16 +860,16 @@ export class Panel {
     const out: HTMLElement[] = [];
     out.push(
       ...this.common(it, { gimbal: false }),
-      this.slider({ label: "Radius", min: 2, max: 300, step: 1, key: `${it.id}:radius`, get: () => L().radiusM, set: (v) => { L().radiusM = v; }, show: fmtLength, hint: "Distance from the centre. You can also drag the handle on the circle." }),
-      this.slider({ label: "Photo points", min: 3, max: 72, step: 1, key: `${it.id}:points`, get: () => L().points, set: (v) => { L().points = Math.round(v); }, show: (v) => `${Math.round(v)} (every ${Math.round(360 / Math.max(1, v))}°)` }),
+      this.slider({ label: "Radius", min: 2, max: 300, step: 1, key: `${it.id}:radius`, get: () => L().radiusM, set: (v) => { L().radiusM = v; }, unit: "len", hint: "Distance from the centre. You can also drag the handle on the circle." }),
+      this.slider({ label: "Photo points", min: 3, max: 72, step: 1, key: `${it.id}:points`, get: () => L().points, set: (v) => { L().points = Math.round(v); }, note: (v) => `Every ${Math.round(360 / Math.max(1, v))}°` }),
       this.select<string>("Direction", [["cw", "Clockwise"], ["ccw", "Counter-clockwise"]], () => (L().clockwise ? "cw" : "ccw"), (v) => { L().clockwise = v === "cw"; }),
-      this.slider({ label: "Start direction", min: 0, max: 359, step: 1, key: `${it.id}:start`, get: () => L().startAngleDeg, set: (v) => { L().startAngleDeg = v; }, show: (v) => `${Math.round(v)}° from north`, hint: "Where on the circle the first photo is taken." }),
-      this.slider({ label: "Height of the thing circled", min: 0, max: 100, step: 1, key: `${it.id}:target`, get: () => L().targetHeightM, set: (v) => { L().targetHeightM = v; }, show: fmtHeight, hint: "The camera aims at this height above the ground in the middle (for the auto-aim)." }),
+      this.slider({ label: "Start direction", min: 0, max: 359, step: 1, key: `${it.id}:start`, get: () => L().startAngleDeg, set: (v) => { L().startAngleDeg = v; }, suffix: "°", note: () => "from north", hint: "Where on the circle the first photo is taken." }),
+      this.slider({ label: "Height of the thing circled", min: 0, max: 100, step: 1, key: `${it.id}:target`, get: () => L().targetHeightM, set: (v) => { L().targetHeightM = v; }, unit: "len", hint: "The camera aims at this height above the ground in the middle (for the auto-aim)." }),
       this.check("Aim the camera at the centre automatically", () => L().autoGimbal, (v) => { L().autoGimbal = v; }),
     );
     const g = this.slider({
       label: "Camera tilt", min: -90, max: 0, step: 1, key: `${it.id}:gimbal`, get: () => (L().autoGimbal ? orbitGimbalDeg(L().aglM, L().targetHeightM, L().radiusM) : L().gimbalPitchDeg),
-      set: (v) => { L().gimbalPitchDeg = v; }, show: (v) => `${Math.round(v)}°${L().autoGimbal ? " (auto)" : ""}`, disabled: () => L().autoGimbal,
+      set: (v) => { L().gimbalPitchDeg = v; }, suffix: "°", note: () => (L().autoGimbal ? "Aimed at the centre automatically" : ""), disabled: () => L().autoGimbal,
       hint: "0° level, -90° straight down. Turn off auto-aim to set it yourself.",
     });
     out.push(g);
@@ -770,10 +883,10 @@ export class Panel {
       this.select<string>("Route", [["loop", "Loop: around the outline, back to the start"], ["open", "Out and back: to the end of the path and back"]],
         () => (L().closed ? "loop" : "open"), (v) => { L().closed = v === "loop"; },
         "A loop flies around the outline and back to point 1 each lap. Out and back flies to the last point and back again."),
-      this.slider({ label: "Laps", min: 1, max: PATROL_MAX_LAPS, step: 1, key: `${it.id}:laps`, get: () => L().laps, set: (v) => { L().laps = Math.round(v); }, show: (v) => `${Math.round(v)} lap${Math.round(v) === 1 ? "" : "s"}` }),
+      this.slider({ label: "Laps", min: 1, max: PATROL_MAX_LAPS, step: 1, key: `${it.id}:laps`, get: () => L().laps, set: (v) => { L().laps = Math.round(v); }, note: (v) => `${Math.round(v)} lap${Math.round(v) === 1 ? "" : "s"}` }),
       this.slider({
         label: "Photo every", min: 0, max: 200, step: 1, key: `${it.id}:photoEvery`, get: () => L().photoEveryM, set: (v) => { L().photoEveryM = Math.round(v); },
-        show: (v) => (v <= 0 ? "off" : `${fmtLength(v)} (and every corner)`),
+        unit: "len", note: (v) => (v <= 0 ? "Off: no photos" : "And at every corner"),
         hint: "0 takes no photos. Otherwise a photo spot about this far apart along the path, and one at every corner.",
       }),
       this.check("Record video for the whole patrol", () => L().video, (v) => { L().video = v; }, "Starts recording at the first spot and stops at the last one."),
@@ -817,14 +930,13 @@ export class Panel {
 
   private facadeControls(it: FacadeItem): HTMLElement[] {
     const L = () => this.live(it);
-    const pct = (v: number) => `${Math.round(v)}%`;
     return [
       ...this.common(it, { agl: false, gimbal: false }),
-      this.slider({ label: "Distance from the wall", min: 2, max: 100, step: 1, key: `${it.id}:dist`, get: () => L().distanceM, set: (v) => { L().distanceM = v; }, show: fmtLength }),
-      this.slider({ label: "Lowest height", min: 2, max: 120, step: 1, key: `${it.id}:min`, get: () => L().minAglM, set: (v) => { L().minAglM = v; }, show: fmtHeight, hint: "Height of the bottom row of photos, above the ground." }),
-      this.slider({ label: "Highest height", min: 2, max: 120, step: 1, key: `${it.id}:max`, get: () => L().maxAglM, set: (v) => { L().maxAglM = v; }, show: fmtHeight, hint: "Height of the top row of photos, above the ground." }),
-      this.slider({ label: "Overlap along the wall", min: 30, max: 95, step: 1, key: `${it.id}:front`, get: () => L().frontOverlapPct, set: (v) => { L().frontOverlapPct = v; }, show: pct }),
-      this.slider({ label: "Overlap between rows", min: 30, max: 95, step: 1, key: `${it.id}:side`, get: () => L().sideOverlapPct, set: (v) => { L().sideOverlapPct = v; }, show: pct }),
+      this.slider({ label: "Distance from the wall", min: 2, max: 100, step: 1, key: `${it.id}:dist`, get: () => L().distanceM, set: (v) => { L().distanceM = v; }, unit: "len" }),
+      this.slider({ label: "Lowest height", min: 2, max: 120, step: 1, key: `${it.id}:min`, get: () => L().minAglM, set: (v) => { L().minAglM = v; }, unit: "len", hint: "Height of the bottom row of photos, above the ground." }),
+      this.slider({ label: "Highest height", min: 2, max: 120, step: 1, key: `${it.id}:max`, get: () => L().maxAglM, set: (v) => { L().maxAglM = v; }, unit: "len", hint: "Height of the top row of photos, above the ground." }),
+      this.slider({ label: "Overlap along the wall", min: 30, max: 95, step: 1, key: `${it.id}:front`, get: () => L().frontOverlapPct, set: (v) => { L().frontOverlapPct = v; }, suffix: "%" }),
+      this.slider({ label: "Overlap between rows", min: 30, max: 95, step: 1, key: `${it.id}:side`, get: () => L().sideOverlapPct, set: (v) => { L().sideOverlapPct = v; }, suffix: "%" }),
       h("div", { class: "row gap" },
         btn("Fly the other side of the wall", () => this.change(() => { const x = L(); [x.start, x.end] = [x.end, x.start]; }, `${it.id}:swap:${Math.random()}`), "small"),
       ),

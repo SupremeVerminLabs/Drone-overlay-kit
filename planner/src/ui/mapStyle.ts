@@ -55,7 +55,7 @@ export function style(): StyleSpecification {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
-  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing", "edit", "sim"]) sources[id] = { type: "geojson", data: empty() };
+  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
 
   layers.push(
     {
@@ -93,11 +93,11 @@ export function style(): StyleSpecification {
     },
     {
       id: "plan-fill", type: "fill", source: "plan", filter: ["==", ["geometry-type"], "Polygon"],
-      paint: { "fill-color": "#4fc3f7", "fill-opacity": ["case", ["get", "sel"], 0.22, 0.1] },
+      paint: { "fill-color": "#19dfff", "fill-opacity": ["case", ["get", "sel"], 0.16, 0.08] },
     },
     {
       id: "plan-outline", type: "line", source: "plan", filter: ["in", ["get", "kind"], ["literal", ["area", "orbit"]]],
-      paint: { "line-color": ["case", ["get", "sel"], "#81d4fa", "#4fc3f7"], "line-width": ["case", ["get", "sel"], 2.5, 1.5] },
+      paint: { "line-color": "#19dfff", "line-width": ["case", ["get", "sel"], 3, 1.8] },
     },
     {
       id: "plan-standoff", type: "line", source: "plan", filter: ["==", ["get", "kind"], "standoff"],
@@ -120,12 +120,12 @@ export function style(): StyleSpecification {
     },
     {
       id: "route-takeoff", type: "line", source: "route", filter: ["==", ["get", "kind"], "takeoff"],
-      paint: { "line-color": "#ffffff", "line-width": 1.5, "line-opacity": 0.8, "line-dasharray": [3, 2] },
+      paint: { "line-color": "#ffda47", "line-width": 2.5, "line-opacity": 0.9 },
     },
     {
       id: "route-line", type: "line", source: "route", filter: ["==", ["get", "kind"], "leg"],
       layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": ["case", ["get", "sel"], "#fff176", "#fdd835"], "line-width": ["case", ["get", "sel"], 3.5, 2] },
+      paint: { "line-color": "#ffda47", "line-width": ["case", ["get", "sel"], 3.5, 2.5] },
     },
     {
       id: "spots", type: "circle", source: "spots",
@@ -192,6 +192,18 @@ export function style(): StyleSpecification {
       id: "boundary-out", type: "line", source: "boundary-out",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": "#ff1744", "line-width": 5, "line-opacity": 0.9 },
+    },
+  );
+  // The check last located from the Checks tab or the save review (ui/main.ts): the leg dashed in orange, its ends ringed.
+  layers.push(
+    {
+      id: "focus-line", type: "line", source: "focus", filter: ["==", ["geometry-type"], "LineString"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": "#ffae49", "line-width": 5, "line-dasharray": [1.4, 1.2] },
+    },
+    {
+      id: "focus-point", type: "circle", source: "focus", filter: ["==", ["geometry-type"], "Point"],
+      paint: { "circle-radius": 20, "circle-color": "rgba(255,174,73,0.12)", "circle-stroke-color": "#ffae49", "circle-stroke-width": 2.5 },
     },
   );
   return { version: 8, sources, layers };

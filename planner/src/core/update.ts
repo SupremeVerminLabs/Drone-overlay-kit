@@ -31,6 +31,30 @@ export function parseVersion(s: unknown): Version | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
+/**
+ * The running app's own version, which may be a test build such as "0.4.0-beta.2" (or carry "+build" metadata).
+ * base is its x.y.z; prerelease is true for a test build. null for anything that isn't a version at all.
+ */
+export function parseCurrentVersion(s: unknown): { base: Version; prerelease: boolean } | null {
+  if (typeof s !== "string") return null;
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(s.trim());
+  return m ? { base: [Number(m[1]), Number(m[2]), Number(m[3])], prerelease: m[4] !== undefined } : null;
+}
+
+/**
+ * Whether the stable release `newest` (x.y.z) should be offered to an app running `current`. Test builds are compared
+ * by their x.y.z base, and count as just below it (as in semver), so 0.4.0-beta.2 is offered 0.4.0 or anything newer
+ * but never an older stable such as 0.3.2. Pre-releases themselves are never offered (newestRelease skips them).
+ * false when either version can't be read.
+ */
+export function isNewerThanCurrent(newest: string, current: string): boolean {
+  const n = parseVersion(newest);
+  const c = parseCurrentVersion(current);
+  if (!n || !c) return false;
+  const d = compareVersions(n, c.base);
+  return d > 0 || (d === 0 && c.prerelease);
+}
+
 /** Negative when a is older than b, 0 when equal, positive when newer. */
 export function compareVersions(a: Version, b: Version): number {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
@@ -94,10 +118,8 @@ export function newestRelease(releases: unknown): UpdateInfo | null {
 
 /** The release to offer: the newest one if it is newer than current, else null. */
 export function pickUpdate(releases: unknown, current: string): UpdateInfo | null {
-  const cur = parseVersion(current);
   const n = newestRelease(releases);
-  if (!n || !cur) return null;
-  return compareVersions(parseVersion(n.version)!, cur) > 0 ? n : null;
+  return n && isNewerThanCurrent(n.version, current) ? n : null;
 }
 
 /** The SHA-256 for a file name in a SHA256SUMS.txt ("<hex>  name" or "<hex> *name"), lower case, or null. */

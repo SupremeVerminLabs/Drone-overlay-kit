@@ -1,6 +1,7 @@
-// "Heights & review boundary" card in the side panel: how heights are worked out, the state of the ground data and
-// exactly what is missing, the explicit "relative to launch" choice, terrain spots, each spot's heights, and the review
-// boundary (centre, radius, furthest planned point) with its circle and red out-of-bounds stretches on the map.
+// Two parts of the side panel. In the Checks tab, "Ground heights": how heights are worked out, the state of the ground
+// data and exactly what is missing, the explicit "relative to launch" choice, terrain spots and each spot's heights.
+// In the Mission tab, the review boundary (centre, radius, furthest planned point) with its circle and red
+// out-of-bounds stretches on the map. The boundary is a planning guide only; nothing can enforce it in flight.
 import "./review.css";
 import type { GeoJSONSource } from "maplibre-gl";
 import type { Feature, FeatureCollection } from "geojson";
@@ -11,7 +12,7 @@ import type { Computed } from "./compute";
 import type { Store } from "./state";
 import type { MapView } from "./map";
 import { btn, h, tip } from "./dom";
-import { ftToM, mToFt } from "./units";
+import { entryText, entryUnit, fromEntry, mToFt } from "./units";
 
 const MAX_ROWS = 300;
 
@@ -25,9 +26,10 @@ export class HeightsCard {
   private spotsNote = h("div", { class: "note" });
   private tableSummary = h("summary", {}, "Spot heights");
   private tableWrap = h("div", { class: "hc-table-wrap" });
-  private bChk = h("input", { type: "checkbox", id: "chk-boundary" });
-  private bFt = h("input", { type: "number", min: 5, max: 30000, step: 1, id: "inp-boundary-ft" });
-  private bM = h("span", { class: "note" });
+  private bChk = h("input", { type: "checkbox", id: "chk-boundary", class: "switch", role: "switch", "aria-label": "Review boundary" });
+  private bFt = h("input", { type: "number", step: 1, id: "inp-boundary-ft", "aria-label": "Boundary radius" });
+  private bUnit = h("span", { class: "unit" });
+  private bM = h("span", { class: "field-note" });
   private bCentre = h("div", { class: "note" });
   private bResult = h("div", { id: "boundary-result" });
   private picking = false;
@@ -37,7 +39,7 @@ export class HeightsCard {
   /** Shown briefly at the bottom of the map. */
   toast: (text: string) => void = () => {};
 
-  constructor(root: HTMLElement, private readonly store: Store, private readonly view: MapView) {
+  constructor(root: HTMLElement, private readonly store: Store, private readonly view: MapView, boundaryRoot: HTMLElement = document.createElement("div")) {
     this.launchBtn = btn("Plan heights relative to launch instead", () => this.onLaunchRelative(), "small danger",
       "Turns terrain follow off and recomputes the whole route. Every height is then measured from the takeoff point; hills are not allowed for.");
     this.launchBtn.id = "btn-launch-relative";
@@ -56,19 +58,19 @@ export class HeightsCard {
       }, "panel");
     });
     this.bFt.addEventListener("change", () => {
-      const ft = Number(this.bFt.value);
-      if (!Number.isFinite(ft) || ft <= 0) return;
-      this.store.change((p) => { if (p.settings.reviewBoundary) p.settings.reviewBoundary.radiusM = Math.min(20000, Math.max(1, ftToM(ft))); }, "panel", "hc:radius");
+      const v = Number(this.bFt.value);
+      if (!Number.isFinite(v) || v <= 0) return;
+      this.store.change((p) => { if (p.settings.reviewBoundary) p.settings.reviewBoundary.radiusM = Math.min(20000, Math.max(1, fromEntry("len", v))); }, "panel", "hc:radius");
     });
-    this.pickBtn = btn("Pick centre on map", () => this.pick(), "small", "Click the map to put the boundary's centre there");
-    const useTakeoff = btn("Use takeoff point", () => {
+    this.pickBtn = btn("Pick", () => this.pick(), "small", "Click the map to put the boundary's centre there");
+    const useTakeoff = btn("Takeoff", () => {
       const t = this.store.plan.takeoff;
       if (!t) { this.toast("Set the takeoff point first."); return; }
       this.setCentre(t);
     }, "small");
 
-    root.replaceChildren(h("details", { class: "card", open: true, id: "heights-card" },
-      h("summary", {}, "Heights & review boundary"),
+    root.replaceChildren(h("section", { class: "block", id: "heights-card" },
+      h("h3", {}, "Ground heights"),
       this.mode,
       this.state,
       this.missing,
@@ -80,16 +82,19 @@ export class HeightsCard {
       ),
       this.spotsNote,
       h("details", {}, this.tableSummary, this.tableWrap),
-      h("hr", { class: "hc-sep" }),
-      h("div", { class: "hc-row" },
-        h("label", {}, this.bChk, " Review boundary"),
-        tip("A circle you want the whole route to stay inside. Every leg is checked along its length (and an orbit's own circle too). It's a planning check only: nothing in the mission file can keep the drone inside in flight."),
+    ));
+    boundaryRoot.replaceChildren(h("section", { class: "block", id: "boundary-block" },
+      h("label", { class: "field switch" },
+        h("span", { class: "switch-label" }, "Review boundary",
+          tip("A circle you want the whole route to stay inside. Every leg is checked along its length (and an orbit's own circle too). It's a planning check only: nothing in the mission file can keep the drone inside in flight.")),
+        this.bChk),
+      h("div", { class: "form" },
+        h("div", { class: "field half" }, h("label", {}, "Radius"), h("div", { class: "box" }, this.bFt, this.bUnit), this.bM),
+        h("div", { class: "field half" }, h("label", {}, "Centre"), h("div", { class: "hc-row" }, useTakeoff, this.pickBtn)),
       ),
-      h("div", { class: "hc-row" }, h("label", {}, "Radius ", this.bFt, " ft "), this.bM),
-      h("div", { class: "hc-row" }, useTakeoff, this.pickBtn),
       this.bCentre,
       this.bResult,
-      h("p", { class: "note" }, "A planning boundary can't enforce containment in flight: watch the drone and be ready to take over."),
+      h("p", { class: "note" }, "Planning guide only. No flight restriction: watch the drone and be ready to take over."),
     ));
   }
 
@@ -108,7 +113,7 @@ export class HeightsCard {
     map.getCanvas().style.cursor = "crosshair";
     map.once("click", (e) => {
       this.picking = false;
-      this.pickBtn.textContent = "Pick centre on map";
+      this.pickBtn.textContent = "Pick";
       map.getCanvas().style.cursor = "";
       this.setCentre({ lat: e.lngLat.lat, lon: e.lngLat.lng });
     });
@@ -169,8 +174,10 @@ export class HeightsCard {
     this.bChk.checked = !!b;
     this.bFt.disabled = !b;
     this.pickBtn.disabled = !b;
-    if (b && document.activeElement !== this.bFt) this.bFt.value = String(Math.round(mToFt(b.radiusM) * 100) / 100);
-    this.bM.textContent = b ? `= ${b.radiusM.toFixed(2)} m` : "";
+    if (b && document.activeElement !== this.bFt) this.bFt.value = entryText("len", b.radiusM);
+    if (!b && document.activeElement !== this.bFt) this.bFt.value = "";
+    this.bUnit.textContent = entryUnit("len");
+    this.bM.textContent = b ? `= ${b.radiusM.toFixed(2)} m (${mToFt(b.radiusM).toFixed(1)} ft)` : "";
     this.bCentre.textContent = b ? `Centre ${b.center.lat.toFixed(6)}, ${b.center.lon.toFixed(6)}` : "Off. Turn it on to check how far the route goes from a centre point.";
     const res = c.boundary;
     this.bResult.replaceChildren();

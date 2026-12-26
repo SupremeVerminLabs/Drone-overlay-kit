@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { checksumFor, newestRelease, parseVersion, compareVersions, RELEASES_API, type UpdateInfo } from "../src/core/update";
+import { checksumFor, newestRelease, isNewerThanCurrent, RELEASES_API, type UpdateInfo } from "../src/core/update";
 
 const CHECK_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
@@ -54,8 +54,7 @@ export async function checkForUpdate(): Promise<UpdateCheck> {
     if (res.status === 403 || res.status === 429) return (lastCheck = { current, newest: null, available: false, error: "GitHub is limiting update checks right now. Try again in an hour." });
     if (!res.ok) return (lastCheck = { current, newest: null, available: false, error: `GitHub answered ${res.status} to the update check. Try again later.` });
     const newest = newestRelease(await res.json());
-    const cur = parseVersion(current);
-    const available = !!newest && !!cur && compareVersions(parseVersion(newest.version)!, cur) > 0;
+    const available = !!newest && isNewerThanCurrent(newest.version, current);
     return (lastCheck = { current, newest, available });
   } catch (e) {
     return (lastCheck = { current, newest: null, available: false, error: plainError(e, "check for updates") });

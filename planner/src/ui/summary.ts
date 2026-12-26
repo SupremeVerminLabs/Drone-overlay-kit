@@ -1,23 +1,25 @@
-// Mission summary (always visible) and the warnings list with the airspace disclaimer.
+// Mission summary (always on top of the left column, pack 07) and the Checks tab's warnings list with the airspace disclaimer.
 import type { Warning } from "../core/types";
 import { DISCLAIMER } from "../core/airspace";
 import { ELEVATION_SOURCE } from "../core/elevation";
 import { BATTERY_BUDGET_SHARE } from "../core/estimate";
 import type { Computed } from "./compute";
-import { fmtDistance, fmtDuration, fmtHeight } from "./units";
-import { btn, h, tip } from "./dom";
+import { fmtClockShort, fmtDistance, fmtDuration, fmtEntry, fmtShortDistance } from "./units";
+import { countIssues } from "../core/checks";
+import { icon } from "./icons";
+import { btn, h } from "./dom";
 
 const B4UFLY = "https://www.faa.gov/uas/getting_started/b4ufly";
 
 export class Summary {
   private stats: Record<string, HTMLElement> = {};
-  private bar = h("div", { class: "bar-fill" });
-  private barText = h("span", { class: "bar-text" });
-  private warnBadge = h("button", { type: "button", class: "warn-badge" });
+  private flagBadge = h("button", { type: "button", class: "flag-badge", id: "flag-badge", title: "Show the checks" });
   private list = h("ul", { class: "warnings" });
   private terrainEl = h("div", { class: "status-line" });
   private airEl = h("div", { class: "status-line" });
   onWarningClick: (w: Warning) => void = () => {};
+  /** The flags badge: open the Checks tab. */
+  onBadgeClick: () => void = () => {};
   /** Turn an obstacle override on (fly near it anyway) or off. */
   onObstacleOverride: (obstacleId: string, on: boolean) => void = () => {};
   /** A warning's own button (see Warning.action). */
@@ -27,29 +29,31 @@ export class Summary {
   private obstacleEl = h("div", { class: "status-line small" });
 
   constructor(summaryRoot: HTMLElement, warningsRoot: HTMLElement) {
-    const grid = h("dl", { class: "summary-grid" });
+    // Pack 07: spots, photos, distance, highest, app time, batteries, with a flags badge.
+    const grid = h("dl", { class: "sum-grid" });
     const add = (key: string, label: string, hint?: string) => {
-      const dd = h("dd", {}, "–");
+      const dd = h("dd", { id: `sum-${key}` }, "–");
       this.stats[key] = dd;
-      grid.append(h("dt", {}, label, hint ? tip(hint) : null), dd);
+      grid.append(h("div", { title: hint ?? "" }, h("dt", {}, label), dd));
     };
-    add("wps", "Waypoints");
+    add("spots", "Spots", "Route spots the drone app flies to, one reviewed leg each (includes the first climb and any spots added inside long legs).");
     add("photos", "Photos");
-    add("dist", "Distance");
-    add("app", "Drone app time", "Flying it one reviewed leg at a time, as the drone app does today.");
-    add("smooth", "Smooth flight time", "If the drone flew the whole route in one go at the planned speed, including climb, photos and the trip back.");
-    add("high", "Highest point", "Highest spot above the takeoff point (what the drone's altimeter shows).");
-    const battery = h("div", { class: "battery" },
-      h("div", { class: "bar", title: `Share of one battery's planning budget (${Math.round(BATTERY_BUDGET_SHARE * 100)}% of rated flight time, keeping a ${Math.round((1 - BATTERY_BUDGET_SHARE) * 100)}% reserve)` }, this.bar),
-      this.barText,
+    add("dist", "Distance", "Route length, takeoff to the last spot.");
+    add("high", "Highest¹", "Highest spot above the planned takeoff point (what the drone's altimeter shows).");
+    add("app", "App time", "Flying it one reviewed leg at a time, as the drone app does today.");
+    add("batt", "Batteries", "Batteries needed, planning on 70% of each (a 30% reserve).");
+    this.flagBadge.addEventListener("click", () => this.onBadgeClick());
+    summaryRoot.replaceChildren(
+      h("div", { class: "summary-head" }, h("h2", {}, "Mission summary"), this.flagBadge),
+      grid,
+      h("p", { class: "sum-note" }, "¹ Height above planned takeoff"),
     );
-    this.warnBadge.addEventListener("click", () => warningsRoot.scrollIntoView({ behavior: "smooth", block: "start" }));
-    summaryRoot.replaceChildren(h("div", { class: "summary-head" }, h("h3", {}, "Mission summary"), this.warnBadge), grid, battery);
 
     const disclaimer = h("p", { class: "disclaimer" }, DISCLAIMER, " ");
     disclaimer.append(btn("Open B4UFLY info", () => void this.openB4ufly(), "link"));
     warningsRoot.replaceChildren(
-      h("h3", {}, "Warnings"),
+      h("h3", {}, "Other checks"),
+      h("p", { class: "note" }, "Airspace, obstacles, limits and file checks. Rows with a spot show it on the map."),
       this.list,
       this.airEl,
       this.obstacleEl,
@@ -66,32 +70,34 @@ export class Summary {
 
   update(c: Computed): void {
     const s = this.stats;
-    s.wps.textContent = c.route.length.toLocaleString("en-US");
+    const n = c.route.length;
+    s.spots.textContent = n.toLocaleString("en-US");
     s.photos.textContent = c.est.photos.toLocaleString("en-US");
-    s.dist.textContent = fmtDistance(c.est.distanceM);
-    s.app.textContent = fmtDuration(c.est.appTimeS);
-    s.smooth.textContent = fmtDuration(c.est.continuousTimeS);
+    s.dist.textContent = n ? fmtShortDistance(c.est.distanceM) : "–";
+    s.dist.title = fmtDistance(c.est.distanceM);
     const high = c.route.reduce((m, w) => Math.max(m, w.altM), -Infinity);
-    s.high.textContent = c.route.length ? `${fmtHeight(high)} above takeoff` : "–";
-
-    const frac = c.route.length ? c.est.batteryFraction : 0;
-    this.bar.style.width = `${Math.min(100, frac * 100)}%`;
-    this.bar.className = `bar-fill ${frac > 1 ? "over" : frac > 0.8 ? "near" : "ok"}`;
-    this.barText.textContent = c.route.length
-      ? `${c.est.batteries} batter${c.est.batteries === 1 ? "y" : "ies"} · ${Math.round(frac * 100)}% of one battery`
-      : "Batteries: –";
+    s.high.textContent = n ? fmtEntry("len", high) : "–";
+    s.app.textContent = n ? fmtClockShort(c.est.appTimeS) : "–";
+    s.app.title = n ? `Drone app pace ${fmtDuration(c.est.appTimeS)} · smooth preview ${fmtDuration(c.est.continuousTimeS)}` : "";
+    const frac = n ? c.est.batteryFraction : 0;
+    s.batt.textContent = n ? `${c.est.batteries} est.` : "–";
+    s.batt.title = n ? `${Math.round(frac * 100)}% of one battery's planning budget (${Math.round(BATTERY_BUDGET_SHARE * 100)}% of rated flight time, keeping a ${Math.round((1 - BATTERY_BUDGET_SHARE) * 100)}% reserve)` : "";
 
     this.terrainEl.textContent = c.heights.text;
     this.terrainEl.classList.toggle("bad", c.heights.state === "unavailable" || c.heights.state === "incomplete");
 
-    const danger = c.warnings.filter((w) => w.level === "danger").length;
-    const caution = c.warnings.filter((w) => w.level === "caution").length;
-    this.warnBadge.textContent = danger ? `⚠ ${danger} problem${danger === 1 ? "" : "s"}` : caution ? `${caution} to check` : "✓ No problems found";
-    this.warnBadge.className = `warn-badge ${danger ? "danger" : caution ? "caution" : "ok"}`;
+    const counts = countIssues([...c.heightChecks, ...c.otherChecks]);
+    this.flagBadge.replaceChildren(
+      icon(counts.total ? "triangle" : "check", 18),
+      counts.total ? `${counts.total} check${counts.total === 1 ? "" : "s"}` : "No flags",
+    );
+    this.flagBadge.className = `flag-badge ${counts.danger ? "danger" : counts.caution ? "caution" : "ok"}`;
+    this.flagBadge.title = counts.total ? `${counts.danger} problem${counts.danger === 1 ? "" : "s"} and ${counts.caution} to check. Click to see them.` : "No problems or cautions found. This is a planning check, not a guarantee.";
 
+    const shown = c.warnings.filter((w) => w.kind !== "height");
     this.list.replaceChildren();
-    if (c.warnings.length === 0) this.list.append(h("li", { class: "ok" }, "No warnings found. This is a planning check, not a guarantee: look over the site yourself."));
-    for (const w of c.warnings) {
+    if (shown.length === 0) this.list.append(h("li", { class: "ok" }, "No other warnings found. This is a planning check, not a guarantee: look over the site yourself."));
+    for (const w of shown) {
       const li = h("li", { class: `${w.level}${w.waypoint !== undefined ? " clickable" : ""}`, title: w.waypoint !== undefined ? "Click to show it on the map" : "" }, w.text);
       if (w.waypoint !== undefined) li.addEventListener("click", () => this.onWarningClick(w));
       if (w.action === "launchRelative") {

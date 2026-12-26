@@ -3,10 +3,11 @@ name: Windows planner
 # DroneSurvey Planner (planner/): tests and a smoke run of the real app on Linux, then the Windows installer, smoke-tested
 # on Windows. On main, a new version number in planner/package.json publishes a release tagged planner-v<version> with the
 # installer and its SHA-256. The release is never marked "latest", so the APK's rolling releases are untouched.
+# On the planner/pack07 test branch (pack 07 redesign), a new version publishes a PRE-RELEASE instead, for testing only.
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, planner/pack07]
     paths: ["planner/**", ".github/workflows/planner.yml"]
   pull_request:
     paths: ["planner/**", ".github/workflows/planner.yml"]
@@ -138,3 +139,34 @@ jobs:
           EOF
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows)" \
             --notes-file notes.md --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt
+      - name: Publish a test pre-release for a new version (planner/pack07 branch only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/planner/pack07'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="planner-v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
+            exit 0
+          fi
+          cat > notes.md <<EOF
+          **Test build** of DroneSurvey Planner $VERSION for Windows (64-bit): the pack 07 redesign (header menus, drawing
+          tools over the map, Mission / Shape / Checks tabs, batch edit with a change preview, height checks that take you to
+          the spot, a new Review before saving, a bright-sun contrast option, and from beta.2 the built-in updater, which
+          offers a test build only a newer regular release). It is not merged into main and is marked
+          as a pre-release; the last regular release stays as it was.
+
+          Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
+          installer isn't signed: choose More info, then Run anyway. Check the download against SHA256SUMS.txt.
+
+          The planner only plans missions. It never connects to a drone, and nothing in it moves an aircraft or changes its
+          settings. Save a mission as a .dsmission file and open it in the DroneSurvey app (feature fork), which flies it
+          one reviewed leg at a time through its own safety locks. The .dsmission format is unchanged from 0.3.
+
+          Airspace shown is FAA public data for awareness only. Check B4UFLY or a LAANC provider before every flight.
+          See planner/docs/RELEASE-0.4.0.md for what changed and what differs from the design frames.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, test build)" \
+            --notes-file notes.md --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt

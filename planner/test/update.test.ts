@@ -1,6 +1,6 @@
 // Planner update check: which release is newest, where its files are, and the checksum lookup.
 import { describe, it, expect } from "vitest";
-import { checksumFor, compareVersions, expectedAssetUrl, newestRelease, parseVersion, pickUpdate, plainNotes } from "../src/core/update";
+import { checksumFor, compareVersions, expectedAssetUrl, isNewerThanCurrent, newestRelease, parseCurrentVersion, parseVersion, pickUpdate, plainNotes } from "../src/core/update";
 
 const R = "https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/download";
 function rel(v: string, extra: Record<string, unknown> = {}) {
@@ -41,6 +41,34 @@ describe("planner update check", () => {
     expect(pickUpdate(list, "0.3.1")).toBeNull();
     expect(pickUpdate(list, "0.4.0")).toBeNull();
     expect(pickUpdate("not a list", "0.3.0")).toBeNull();
+  });
+
+  it("reads a test build's own version by its x.y.z base", () => {
+    expect(parseCurrentVersion("0.4.0-beta.2")).toEqual({ base: [0, 4, 0], prerelease: true });
+    expect(parseCurrentVersion("0.3.2")).toEqual({ base: [0, 3, 2], prerelease: false });
+    expect(parseCurrentVersion("1.2.3+build.7")).toEqual({ base: [1, 2, 3], prerelease: false });
+    expect(parseCurrentVersion("v0.4.0-beta.2")).toBeNull();
+    expect(parseCurrentVersion("0.4-beta")).toBeNull();
+    expect(parseCurrentVersion(undefined)).toBeNull();
+  });
+
+  it("offers a test build only a stable release at or above its base, never an older one or another beta", () => {
+    // what GitHub lists today: stable 0.3.x plus the 0.4.0 test builds as pre-releases
+    const today = [apk, rel("0.3.0"), rel("0.3.1"), rel("0.3.2"), rel("0.4.0-beta.1", { prerelease: true }), rel("0.4.0-beta.2", { prerelease: true })];
+    expect(pickUpdate(today, "0.4.0-beta.2")).toBeNull();
+    expect(pickUpdate(today, "0.4.0-beta.1")).toBeNull();
+    expect(isNewerThanCurrent("0.3.2", "0.4.0-beta.2")).toBe(false);
+    // once 0.4.0 (or later) is out as a regular release, the test build is offered it
+    expect(pickUpdate([...today, rel("0.4.0")], "0.4.0-beta.2")?.version).toBe("0.4.0");
+    expect(pickUpdate([...today, rel("0.4.1")], "0.4.0-beta.2")?.version).toBe("0.4.1");
+    expect(isNewerThanCurrent("0.4.0", "0.4.0-beta.2")).toBe(true);
+    // a regular install is never offered a test build
+    expect(pickUpdate(today, "0.3.2")).toBeNull();
+    expect(pickUpdate(today, "0.3.1")?.version).toBe("0.3.2");
+    // unreadable versions offer nothing rather than throwing
+    expect(isNewerThanCurrent("0.4.0", "nonsense")).toBe(false);
+    expect(isNewerThanCurrent("0.4.0-beta.3", "0.3.2")).toBe(false);
+    expect(() => pickUpdate(today, "")).not.toThrow();
   });
 
   it("refuses a release whose files point anywhere but this repository's own downloads", () => {

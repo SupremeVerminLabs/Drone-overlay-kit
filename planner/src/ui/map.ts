@@ -8,6 +8,7 @@ import type { Zone } from "../core/airspace";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { bearingDeg, bbox, destination } from "../core/geo";
 import { parseLatLon } from "./units";
+import { icon } from "./icons";
 
 export { BASEMAPS, GEORGETOWN } from "./mapStyle";
 
@@ -22,7 +23,7 @@ export function circleRing(center: LatLon, radiusM: number, segments = 64): [num
 }
 
 class SearchControl implements maplibregl.IControl {
-  private el = document.createElement("div");
+  readonly el = document.createElement("div");
   constructor(private readonly go: (p: LatLon) => void) {}
   onAdd(): HTMLElement {
     this.el.className = "maplibregl-ctrl search-ctrl";
@@ -42,8 +43,32 @@ class SearchControl implements maplibregl.IControl {
   onRemove(): void { this.el.remove(); }
 }
 
+/** "Fit mission": zooms to everything in the plan (the expand button under zoom). */
+class FitControl implements maplibregl.IControl {
+  private el = document.createElement("div");
+  constructor(private readonly go: () => void) {}
+  onAdd(): HTMLElement {
+    this.el.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "fit-ctrl";
+    b.id = "btn-fit";
+    b.title = "Fit the mission on the map";
+    b.setAttribute("aria-label", "Fit the mission on the map");
+    b.append(icon("expand", 20));
+    b.addEventListener("click", () => this.go());
+    this.el.append(b);
+    return this.el;
+  }
+  onRemove(): void { this.el.remove(); }
+}
+
 export class MapView {
   readonly map: maplibregl.Map;
+  private search: SearchControl;
+  /** The expand button under zoom (set by main). */
+  onFit: () => void = () => {};
+  private climbMarker: maplibregl.Marker | null = null;
   readonly ready: Promise<void>;
   private loaded = false;
   private basemap = "usgsImagery";
@@ -58,10 +83,13 @@ export class MapView {
       attributionControl: { compact: false },
       doubleClickZoom: true,
     });
-    this.map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+    this.search = new SearchControl((p) => { this.flyTo(p, 16); this.search.el.classList.remove("open"); });
+    this.map.addControl(this.search, "top-right");
+    this.map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: false }), "top-right");
+    this.map.addControl(new FitControl(() => this.onFit()), "top-right");
     this.map.addControl(new maplibregl.ScaleControl({ unit: "imperial", maxWidth: 120 }), "bottom-left");
     this.map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-left");
-    this.map.addControl(new SearchControl((p) => this.flyTo(p, 16)), "top-left");
+
     this.map.dragRotate.disable();
     // Shift+drag selects path points (ui/draw.ts) instead of zooming to a box.
     this.map.boxZoom.disable();
@@ -229,6 +257,43 @@ export class MapView {
       fc.features.push({ type: "Feature", properties: { kind: "footprint", clipped }, geometry: { type: "Polygon", coordinates: [ring] } });
     }
     this.set("sim", fc);
+  }
+
+  /** Shows or hides the "go to lat, lon" box (the search button over the map). */
+  toggleSearch(): void {
+    const open = this.search.el.classList.toggle("open");
+    if (open) this.search.el.querySelector("input")?.focus();
+  }
+
+  /** The check last located: a leg dashed in orange, or a ring around one spot. null clears it. */
+  renderFocus(points: LatLon[] | null): void {
+    const fc = empty();
+    if (points && points.length >= 2) fc.features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(ll) } });
+    if (points && points.length === 1) fc.features.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: ll(points[0]) } });
+    this.set("focus", fc);
+  }
+
+  /** Pans and zooms to a few points (a leg or a spot), leaving room for the panels over the map. */
+  fitPoints(points: LatLon[], maxZoom = 18): void {
+    if (!points.length) return;
+    if (points.length === 1) { this.flyTo(points[0], Math.max(this.map.getZoom(), maxZoom)); return; }
+    const bb = bbox(points, 15);
+    if (!bb) return;
+    this.map.fitBounds([[bb.west, bb.south], [bb.east, bb.north]], { padding: { top: 120, bottom: 60, left: 80, right: 120 }, maxZoom, duration: 600 });
+  }
+
+  /** "Climb to 164 ft" above the takeoff when the mission starts with a straight climb; null hides it. */
+  setClimbTag(at: LatLon | null, text = ""): void {
+    if (!at) { this.climbMarker?.remove(); this.climbMarker = null; return; }
+    if (!this.climbMarker) {
+      const el = document.createElement("div");
+      el.className = "climb-tag";
+      el.id = "climb-tag";
+      this.climbMarker = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -34] }).setLngLat(ll(at)).addTo(this.map);
+    }
+    const el = this.climbMarker.getElement();
+    el.replaceChildren(icon("up", 16), document.createTextNode(text));
+    this.climbMarker.setLngLat(ll(at));
   }
 
   flyTo(p: LatLon, zoom?: number): void {

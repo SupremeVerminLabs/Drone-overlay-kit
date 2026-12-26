@@ -201,6 +201,8 @@ export interface Warning {
   waypoint?: number;
   /** A button the warning offers. "launchRelative": switch terrain follow off and recompute the whole route. */
   action?: "launchRelative";
+  /** Planner only: "height" = a ground-clearance or ground-data finding that core/checks.ts heightChecks also lists. */
+  kind?: "height";
 }
 
 export const MISSION_FORMAT = "dronesurvey-mission";

@@ -1,5 +1,5 @@
-// Planner updates in the window: the version label in the toolbar shows when a newer planner is out and opens the
-// update dialog. Checking is automatic and read-only; downloading and installing each need a click, and the file is
+// Planner updates in the window: File › Check for updates… and the version label (View menu) open the update dialog,
+// and an Update badge appears next to undo/redo in the header when a newer planner is out. Checking is automatic and read-only; downloading and installing each need a click, and the file is
 // checked against the release's SHA-256 on the Windows side before it can be started (electron/updater.ts).
 import "./updater.css";
 import type { UpdateCheckResult } from "../../electron/bridge";
@@ -15,8 +15,11 @@ export class Updater {
   private state: "idle" | "downloading" | "downloaded" | "installing" = "idle";
   private told = false;
 
-  /** beforeInstall: saves the draft right before the planner closes for the installer. */
-  constructor(private readonly label: HTMLElement, private readonly toast: (text: string, ms?: number) => void, private readonly beforeInstall: () => void = () => undefined) {
+  /**
+   * label: the version text (made clickable). badge: a hidden header button shown only when a newer version is out.
+   * beforeInstall: saves the draft right before the planner closes for the installer.
+   */
+  constructor(private readonly label: HTMLElement, private readonly toast: (text: string, ms?: number) => void, private readonly beforeInstall: () => void = () => undefined, private readonly badge: HTMLElement | null = null) {
     const p = window.planner;
     label.classList.add("updater-link");
     label.setAttribute("role", "button");
@@ -25,6 +28,7 @@ export class Updater {
     const open = () => void this.openDialog();
     label.addEventListener("click", open);
     label.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    badge?.addEventListener("click", open);
     if (!p) return;
     p.onUpdateProgress((f) => { if (this.progress) { if (f < 0) this.progress.removeAttribute("value"); else this.progress.value = f; } });
     setTimeout(() => void this.check(true), FIRST_CHECK_MS);
@@ -45,7 +49,17 @@ export class Updater {
       this.label.classList.add("update-available");
       this.label.textContent = `v${r.current} · Update to ${r.newest.version}`;
       this.label.title = `Planner ${r.newest.version} is available. Click to see what's new.`;
-      if (quiet && !this.told) { this.told = true; this.toast(`Planner ${r.newest.version} is available. Click "Update to ${r.newest.version}" at the top right to see what's new.`, 9000); }
+      if (this.badge) {
+        this.badge.hidden = false;
+        const t = this.badge.querySelector<HTMLElement>("#update-badge-text") ?? this.badge;
+        t.textContent = "Update";
+        this.badge.title = `Planner ${r.newest.version} is available. Click to see what's new. Nothing downloads until you click Download.`;
+      }
+      if (quiet && !this.told) { this.told = true; this.toast(`Planner ${r.newest.version} is available. Click Update (next to undo and redo) or File › Check for updates… to see what's new.`, 9000); }
+    } else if (this.badge && !r.error) {
+      this.badge.hidden = true;
+      this.label.classList.remove("update-available");
+      this.label.textContent = `v${r.current}`;
     }
     return r;
   }
@@ -80,7 +94,10 @@ export class Updater {
       return;
     }
     if (!r.available || !r.newest) {
-      body.replaceChildren(h("p", {}, `You have the newest planner, version ${r.current}.`));
+      const base = /^(\d+\.\d+\.\d+)-/.exec(r.current)?.[1];
+      body.replaceChildren(h("p", {}, base
+        ? `This is test build ${r.current}. The planner will offer regular release ${base} or newer when it is out; other test builds are on the release page.`
+        : `You have the newest planner, version ${r.current}.`));
       return;
     }
     this.showAvailable();
