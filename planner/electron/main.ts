@@ -6,6 +6,7 @@ import path from "node:path";
 import { runSmoke } from "./smoke";
 import { faaObstacles } from "./dof";
 import { osmObstacles } from "./overpass";
+import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
@@ -93,6 +94,11 @@ ipcMain.handle("planner:external", async (_e, url: string) => {
 // FAA obstacles: fetched here because aeronav.faa.gov sends no CORS headers. The bbox is checked in dof.ts.
 ipcMain.handle("planner:dof", (_e, bbox: unknown) => faaObstacles(bbox));
 ipcMain.handle("planner:osm", (_e, bbox: unknown) => osmObstacles(bbox));
+
+// Updates: check, download (only on the user's click) and install (only on a second click). See updater.ts.
+ipcMain.handle("planner:update-check", () => checkForUpdate());
+ipcMain.handle("planner:update-download", (e, version: unknown) => downloadUpdate(version, e.sender));
+ipcMain.handle("planner:update-install", (_e, version: unknown) => installUpdate(version));
 
 ipcMain.on("planner:ready", () => {
   rendererReady = true;

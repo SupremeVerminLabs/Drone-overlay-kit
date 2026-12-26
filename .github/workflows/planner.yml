@@ -91,6 +91,7 @@ jobs:
           Write-Output ("OSM obstacles: " + ($d.osmObstacles | ConvertTo-Json -Compress))
           Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
           Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
+          Write-Output ("Update check: " + ($d.updateCheck | ConvertTo-Json -Compress))
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash
@@ -119,7 +120,12 @@ jobs:
             echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
             exit 0
           fi
-          cat > notes.md <<EOF
+          # What's new comes first (from docs/RELEASE-<version>.md, without its title): the planner's updater shows it.
+          : > notes.md
+          if [ -f "docs/RELEASE-$VERSION.md" ]; then
+            { tail -n +2 "docs/RELEASE-$VERSION.md" | sed '/./,$!d'; echo; echo "---"; echo; } >> notes.md
+          fi
+          cat >> notes.md <<EOF
           DroneSurvey Planner $VERSION for Windows (64-bit).
 
           Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
