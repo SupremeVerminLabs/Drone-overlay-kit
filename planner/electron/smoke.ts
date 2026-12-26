@@ -80,7 +80,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.areaHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
     await js("[...document.querySelectorAll('#hint button')].find(b => b.textContent === 'Finish')?.click(); true");
     await wait(1500);
-    const photos = () => js<number>("Number((document.querySelectorAll('#summary .summary-grid dd')[1]?.textContent ?? '').replace(/,/g, ''))");
+    const photos = () => js<number>("Number((document.getElementById('sum-photos')?.textContent ?? '').replace(/,/g, ''))");
     const summaryText = () => js<string>("document.getElementById('summary').innerText");
     result.summaryBefore = await summaryText();
     await shot("02-area.png");
@@ -102,7 +102,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await wait(1000);
     }
     result.obstacleLines = (await js<string>("document.getElementById('warnings').innerText")).split("\n").filter((l) => /obstacle|power line|tower|building/i.test(l)).slice(0, 12);
-    const waypoints = () => js<number>("(() => { const dt = [...document.querySelectorAll('#summary dt')].find(d => d.textContent.trim().startsWith('Waypoints')); return Number((dt?.nextElementSibling?.textContent ?? '').replace(/,/g, '')); })()");
+    const waypoints = () => js<number>("Number((document.getElementById('sum-spots')?.textContent ?? '').replace(/,/g, ''))");
     // New, then "Orbit a pin": the hint asks for the takeoff first, then the pin.
     await js("document.getElementById('btn-new').click(); true");
     await wait(400);
@@ -115,7 +115,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await click(cx + 20, cy - 20);
     await wait(1500);
     result.orbitWaypoints = await waypoints();
-    result.orbitPanel = await js<string>("(document.querySelector('#panel section:last-of-type')?.innerText ?? '').slice(0, 400)");
+    result.orbitPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 400)");
     await shot("04-orbit.png");
     // New, then "Patrol an area": takeoff, four corners, Finish (loop).
     await js("document.getElementById('btn-new').click(); true");
@@ -138,7 +138,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await js("document.getElementById('hint-finish-loop')?.click(); true");
     await wait(1500);
     result.patrolWaypoints = await waypoints();
-    result.patrolPanel = await js<string>("(document.querySelector('#panel section:last-of-type')?.innerText ?? '').slice(0, 600)");
+    result.patrolPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 600)");
     await shot("06-patrol.png");
     // New, then "Waypoint mission": takeoff, four points, Done. Then Ctrl+click two markers, batch-raise them 10 m,
     // check only those two changed, aim at a target (preview only), and play the route for about 2 s.
@@ -180,8 +180,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.wpHeightsAfter = after;
       const changed = before.map((b, i) => (b !== after[i] ? i : -1)).filter((i) => i >= 0);
       result.wpChangedRows = changed;
-      result.wpBatchOk = changed.length === 2 && changed[0] === 1 && changed[1] === 2
-        && after[1] === `${parseInt(before[1], 10) + 10} m` && after[2] === `${parseInt(before[2], 10) + 10} m`;
+      // +10 in the entry unit (feet by default); the table shows the same unit.
+      const up10 = (b: string, a: string) => Math.abs(parseInt(a, 10) - parseInt(b, 10) - 10) <= 1 && a.replace(/[\d\s-]/g, "") === b.replace(/[\d\s-]/g, "");
+      result.wpBatchOk = changed.length === 2 && changed[0] === 1 && changed[1] === 2 && up10(before[1], after[1]) && up10(before[2], after[2]);
       await shot("08-batch-applied.png");
       // Aim at a target: pick it on the map; the preview lists the selected points (nothing is applied).
       await js("(() => { const d = document.querySelector('details.aim'); if (d) d.open = true; document.getElementById('aim-pick')?.click(); return true; })()");
@@ -224,7 +225,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     }
     // Export…: five labelled formats; Litchi and DJI WPML open a preview with the loss report (nothing is saved here).
     try {
-      await js("document.getElementById('btn-export')?.click(); true");
+      await js("document.getElementById('exp-all')?.click(); true");
       await wait(300);
       result.exportFormats = await js<string[]>("[...document.querySelectorAll('#interop-dialog .interop-format')].map(l => l.querySelector('b')?.textContent + ' | ' + l.querySelector('.interop-tag')?.textContent)");
       await js("(() => { const r = document.getElementById('interop-fmt-litchi'); r.checked = true; r.dispatchEvent(new Event('change')); [...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Next')?.click(); return true; })()");
@@ -280,7 +281,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.reviewAfterLaunch = (await js<string>("document.getElementById('save-review')?.innerText ?? ''")).slice(0, 1200);
       result.reviewButtonsAfterLaunch = await js<string[]>("[...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent)");
       await shot("12-save-review-launch.png");
-      await js("[...document.querySelectorAll('#save-review button')].find(b => b.textContent === 'Cancel')?.click(); true");
+      await js("document.getElementById('review-back')?.click(); true");
       await wait(300);
       result.reviewClosed = await js<boolean>("document.getElementById('save-review').hidden");
       result.testHeightsAfterLaunch = await js<string>("document.querySelector('#heights-card .note')?.innerText ?? ''");

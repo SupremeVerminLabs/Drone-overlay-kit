@@ -65,7 +65,7 @@ export class ModeChooser {
     const dialog = h("div", { class: "mode-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "mode-title" },
       close,
       h("h2", { id: "mode-title" }, "Start a mission"),
-      h("p", { class: "note" }, "Pick what you want to fly. You can change every setting afterwards, and add more shapes from the toolbar."),
+      h("p", { class: "note" }, "Pick what you want to fly. You can change every setting afterwards, and add more shapes with the drawing tools over the map."),
       grid,
       blank,
     );

@@ -14,6 +14,7 @@ import { areaM2 } from "../core/geo";
 import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
 import { retargetOrbitGimbals } from "../core/targeting";
+import { heightChecks, warningChecks, type Check } from "../core/checks";
 
 /** What the ground-height loader is doing (ui/terrain.ts). */
 export type TerrainLoaderStatus = "idle" | "loading" | "ready" | "partial" | "offline" | "tooBig";
@@ -60,6 +61,10 @@ export interface Computed {
   overridesToReview: string[];
   /** The safe start climb added before the first leg (climbM null when none). */
   safeStart: SafeStartResult;
+  /** Ground-data and clearance checks along the route, each with its place on the map (core/checks.ts). */
+  heightChecks: Check[];
+  /** Every other warning (not info) as a check row with its place on the map, when it names one. */
+  otherChecks: Check[];
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
@@ -172,10 +177,10 @@ export function computeMission(
   // Legs whose ground was looked up only in part: their clearance on the missing stretch is unknown.
   const partial = gaps.partialLegs.filter((l) => l.unsampledM >= 1);
   partial.slice(0, MAX_LISTED).forEach((l) => warnings.push({
-    level: "caution", waypoint: l.toIndex >= 0 ? l.toIndex : undefined,
+    level: "caution", kind: "height", waypoint: l.toIndex >= 0 ? l.toIndex : undefined,
     text: `No ground data under ${Math.round(l.unsampledM)} of ${Math.round(l.lengthM)} m of the leg from ${spotName(l.fromIndex, route.length)} to ${spotName(l.toIndex, route.length)}, so a ridge or gully there wouldn't show. Look at that stretch yourself.`,
   }));
-  if (partial.length > MAX_LISTED) warnings.push({ level: "caution", text: `${partial.length - MAX_LISTED} more legs have stretches with no ground data.` });
+  if (partial.length > MAX_LISTED) warnings.push({ level: "caution", kind: "height", text: `${partial.length - MAX_LISTED} more legs have stretches with no ground data.` });
 
   if (terrainSpots?.added) {
     warnings.push({ level: "info", text: `Added ${terrainSpots.added} terrain spot${terrainSpots.added === 1 ? "" : "s"} inside legs where the ground bends more than ${Math.round(terrainSpots.toleranceM)} m from a straight line, so the drone keeps closer to its height above the ground.` });
@@ -235,7 +240,9 @@ export function computeMission(
   }
 
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart };
+  const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
+  const otherChecks = warningChecks(warnings, route, plan.takeoff);
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks };
 }
 
 export interface GridStats {
