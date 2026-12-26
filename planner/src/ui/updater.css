@@ -12,3 +12,8 @@
 .updater-error { color: #ffcdd2; }
 .updater-note { color: var(--muted); font-size: 12px; }
 .updater-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+/* Header badge next to undo/redo, shown only when a newer planner is out (pack 07 header). */
+.update-badge { display: inline-flex; align-items: center; gap: 6px; color: #111; background: rgba(253, 216, 53, 0.95); border: 0; border-radius: var(--radius, 6px); padding: 6px 10px; margin-left: 4px; font-weight: 600; white-space: nowrap; }
+.update-badge[hidden] { display: none; }
+.update-badge:hover { background: #ffe066; }
+.menu-foot .version.update-available { padding: 0 5px; }

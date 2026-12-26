@@ -48,26 +48,46 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         }
     }
 
+    // pack 07: the view switch is in the bottom row (one tap each); Clean is explained once, keeps the flight actions, the
+    // warnings, battery and REC, and a tap on the left half of the picture goes back to Standard (right half: Survey)
     @Test fun videoViewSurveyAndCleanAndTiltAboveLevel() {
         launch()
         val app = Ds.app()
         try {
-            openOverlays()
-            compose.onNodeWithTag("video-view-SURVEY").performScrollTo().performClick(); compose.waitForIdle()
-            check(app.settings.settings.value.videoView == "SURVEY") { "the Survey view chip didn't select the survey view" }
-            compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("video-view-SURVEY").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "SURVEY") { "the Survey segment didn't select the survey view" }
             Ds.shot("ar4_survey_view")
-            openOverlays()
-            compose.onNodeWithTag("video-view-CLEAN").performScrollTo().performClick(); compose.waitForIdle()
-            check(app.settings.settings.value.videoView == "CLEAN") { "the Clean view chip didn't select the clean view" }
-            compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("video-view-CLEAN").performClick(); compose.waitForIdle()
+            // the first time, the way back is explained before Clean opens
+            compose.waitUntil(5_000) { tagged("clean-explain-ok").isNotEmpty() }
+            check(app.settings.settings.value.videoView == "SURVEY") { "Clean opened before its explanation was confirmed" }
+            Ds.shot("ar5a_clean_explained")
+            compose.onNodeWithTag("clean-explain-ok").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "CLEAN") { "confirming the explanation didn't select the clean view" }
             Ds.shot("ar5_clean_view")
-            // the demo gimbal goes above level now: level, then two taps up
+            // Clean: no rail, no bottom row, no top bar; flight actions, battery and the demo marking stay
+            check(tagged("view-switch").isEmpty() && tagged("zoom-bar").isEmpty() && tagged("tilt-scale").isEmpty()) { "Clean still shows the view switch, zoom or tilt" }
+            check(has("Land") || has("Take off")) { "Clean hides the flight actions" }
+            check(tagged("clean-status").isNotEmpty()) { "Clean hides the battery" }
+            check(has("DEMO / SIMULATED FLIGHT")) { "Clean hides the demo marking" }
+            // the left half of the picture goes back to Standard; nothing is sent to the drone
+            compose.onNodeWithTag("clean-exit-left").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "STANDARD") { "a tap on the left half didn't go back to Standard" }
+            // second time: straight in, and the right half goes to Survey
+            compose.onNodeWithTag("video-view-CLEAN").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "CLEAN") { "Clean wasn't direct the second time" }
+            compose.onNodeWithTag("clean-exit-right").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "SURVEY") { "a tap on the right half didn't go to Survey" }
+            compose.onNodeWithTag("video-view-STANDARD").performClick(); compose.waitForIdle()
+            // the demo gimbal goes above level now: level, then two taps up; the tilt scale shows the value
             compose.onNodeWithContentDescription("Level the camera").performClick()
             compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: -1.0) == 0.0 }
             compose.onNodeWithContentDescription("Tilt camera up").performClick(); compose.waitForIdle()
             compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: 0.0) > 0.0 }
             check(Ds.demoDrone().telemetry.value.gimbalUpLimitDeg > 0.0) { "the demo gimbal reports no upward range" }
+            compose.waitForIdle()
+            check(tagged("tilt-zero").isNotEmpty()) { "the tilt scale has no zero mark" }
+            Ds.shot("ar6_tilt_above_level")
         } finally {
             app.settings.update { it.copy(videoView = "STANDARD") }
         }

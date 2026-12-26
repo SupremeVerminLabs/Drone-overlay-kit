@@ -42,24 +42,9 @@ fun ArLayersPanel(
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
         Gap(6.dp)
-        // what is drawn over the video at all: as before, plus the survey viewport, or nothing
-        Caption("Video view")
-        Row(Modifier.fillMaxWidth().testTag("video-view"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (v in VideoView.entries) {
-                val on = v == view
-                val p = LocalPalette.current
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised)
-                    .border(1.5.dp, if (on) p.accent else p.border, RoundedCornerShape(8.dp)).clickable { onView(v) }.testTag("video-view-${v.name}"),
-                    contentAlignment = Alignment.Center) {
-                    Text((if (on) "✓ " else "") + v.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Text(when (view) {
-            VideoView.STANDARD -> "Pins, airports, zone lines, centre cross and grid."
-            VideoView.SURVEY -> "Adds a compass tape, the horizon with a pitch ladder, and tilt and height above ground."
-            VideoView.CLEAN -> "Nothing over the picture. The flight buttons and warnings stay."
-        }, color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        // the view itself (Standard / Survey / Clean) is switched from the bottom row of the flying screen (pack 07)
+        Text("Video view: ${view.label} · change it with Standard, Survey and Clean at the bottom left.",
+            color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
         PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins; off hides every overlay below too",
             modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)

@@ -10,6 +10,9 @@ import { APP_MAX_WAYPOINTS } from "../core/types";
 import type { Computed } from "./compute";
 import { fmtHeight } from "./units";
 import { btn, h } from "./dom";
+import { icon } from "./icons";
+import type { Check } from "../core/checks";
+import { checkRow } from "./checksPanel";
 
 /** A .dsmission file as it was opened, kept to compare against before saving over it. */
 export interface OpenedOriginal {
@@ -40,6 +43,10 @@ export interface ReviewModel {
   saveAsNew: boolean;
   /** The file a save would write (null when blocked). */
   file: MissionFileJson | null;
+  /** Every problem and caution with its place on the map and what it means (height checks first). */
+  checks: Check[];
+  /** "North Bench.dsmission / Mavic Air 2 / Heights above ground". */
+  crumbs: string[];
 }
 
 const DRONE_NAME: Record<Plan["drone"], string> = { MAVIC_AIR_2: "DJI Mavic Air 2", MINI_2: "DJI Mini 2" };
@@ -115,7 +122,9 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   }
   const saveAsNew = !!opened && (differences.length > 0 || lost.length > 0);
   const defaultName = originalName ? (saveAsNew ? `${originalName} (edited)` : originalName) : baseName;
-  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file };
+  const checks = [...c.heightChecks, ...c.otherChecks].filter((x) => x.level !== "info");
+  const crumbs = [`${defaultName}.dsmission`, DRONE_NAME[plan.drone].replace(/^DJI /, ""), plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
+  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs };
 }
 
 export interface ReviewHandlers {
@@ -123,23 +132,35 @@ export interface ReviewHandlers {
   onLaunchRelative: () => void;
   /** Save with this suggested name (the save dialog still asks). */
   onSave: (file: MissionFileJson, defaultName: string) => void;
+  /** A check row was clicked: the review closes and the map shows that place. */
+  onLocate?: (c: Check) => void;
 }
 
-/** The review dialog over the map. */
+/** The review dialog over the map (pack 07 P05): every check with its place and consequence, actions pinned. */
 export class SaveReview {
   private readonly el: HTMLElement;
+  private readonly crumbs: HTMLElement;
   private readonly body: HTMLElement;
   private readonly buttons: HTMLElement;
+  private readonly footNote: HTMLElement;
+  /** Where keyboard focus was before the review opened; it goes back there on close. */
+  private returnFocus: HTMLElement | null = null;
 
   constructor(parent: HTMLElement) {
+    this.crumbs = h("p", { class: "review-crumbs" });
     this.body = h("div", { class: "review-body" });
     this.buttons = h("div", { class: "review-buttons" });
+    this.footNote = h("span", { class: "review-foot-note" }, "Saves a plan to this PC only.");
+    const close = h("button", { type: "button", class: "icon-btn review-close", title: "Back to map (Esc)", "aria-label": "Close" }, icon("close", 26));
+    close.addEventListener("click", () => this.close());
     const dialog = h("div", { class: "review-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "review-title" },
-      h("h2", { id: "review-title" }, "Review before saving"),
+      h("div", { class: "review-head" }, h("h2", { id: "review-title" }, "Review before saving"), close),
+      this.crumbs,
       this.body,
-      this.buttons,
+      h("div", { class: "review-foot" }, this.footNote, this.buttons),
     );
     this.el = h("div", { class: "review-overlay", id: "save-review", hidden: true }, dialog);
+    this.el.addEventListener("click", (e) => { if (e.target === this.el) this.close(); });
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && this.visible) { e.preventDefault(); e.stopImmediatePropagation(); this.close(); }
     }, true);
@@ -147,9 +168,17 @@ export class SaveReview {
   }
 
   get visible(): boolean { return !this.el.hidden; }
-  close(): void { this.el.hidden = true; }
+  close(): void {
+    if (this.el.hidden) return;
+    this.el.hidden = true;
+    const f = this.returnFocus;
+    this.returnFocus = null;
+    if (f && document.contains(f)) f.focus();
+  }
 
   show(m: ReviewModel, handlers: ReviewHandlers): void {
+    if (this.el.hidden) this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.crumbs.replaceChildren(...m.crumbs.flatMap((c, i) => (i ? [h("span", { class: "sep" }, "/"), h("span", {}, c)] : [h("span", {}, c)])));
     const b = this.body;
     b.replaceChildren();
     if (m.refused) {
@@ -161,7 +190,27 @@ export class SaveReview {
         h("p", {}, "Your draft is kept as it is. Wait for the ground heights to load, or choose to plan every height relative to the launch point instead. That turns terrain follow off and recomputes the whole route; nothing is converted spot by spot."),
       ));
     }
-    b.append(h("ul", { class: "review-lines" }, ...m.lines.map((l) => h("li", { class: l.level }, l.text))));
+
+    // Every check, each with its place; clicking one goes back to the map there.
+    const n = m.checks.length;
+    const heightN = m.checks.filter((c) => !c.warning).length;
+    const label = n === 0 ? "No checks to review" : heightN === n ? `${n} height check${n === 1 ? "" : "s"}` : `${n} check${n === 1 ? "" : "s"}`;
+    b.append(h("div", { class: "review-section-head" },
+      h("h3", { class: n ? "warn" : "ok" }, label),
+      n && handlers.onLocate ? h("span", { class: "note" }, "Select a check to return to the map") : null,
+    ));
+    if (n) {
+      const list = h("div", { class: "review-checks" });
+      for (const c of m.checks.slice(0, 200)) {
+        const row = reviewRow(c, handlers.onLocate ? (x) => { this.close(); handlers.onLocate?.(x); } : null);
+        list.append(row);
+      }
+      if (n > 200) list.append(h("p", { class: "note" }, `…and ${n - 200} more. Fix the first ones and review again.`));
+      b.append(list);
+    }
+
+    // What the file is and how it was worked out.
+    b.append(h("ul", { class: "review-lines" }, ...m.lines.map((l) => h("li", { class: l.level }, icon(l.level === "info" ? "info" : "triangle", 18), h("span", {}, l.text)))));
     if (m.originalName) {
       if (m.differences.length || m.lost.length) {
         b.append(h("h3", {}, `Compared with "${m.originalName}" as it was opened`));
@@ -172,29 +221,48 @@ export class SaveReview {
         b.append(h("p", { class: "note" }, `Same route, settings and estimate as "${m.originalName}" as it was opened.`));
       }
     }
+
     this.buttons.replaceChildren();
-    const cancel = btn("Cancel", () => this.close(), "", "Close without saving (Esc)");
+    const back = btn("Back to map", () => this.close(), "", "Close without saving (Esc)");
+    back.prepend(icon("left", 18));
+    back.id = "review-back";
+    const withChecks = n ? ` with ${n} check${n === 1 ? "" : "s"}` : "";
     if (m.refused) {
-      this.buttons.append(cancel);
+      this.buttons.append(back);
     } else if (m.blocked) {
       this.buttons.append(
+        back,
         btn("Plan heights relative to launch instead", () => handlers.onLaunchRelative(), "danger", "Turns terrain follow off and recomputes the whole route. Every height is then measured from the takeoff point; hills are not allowed for."),
-        cancel,
       );
     } else if (m.file) {
       const file = m.file;
       const save = (name: string) => () => { this.close(); handlers.onSave(file, name); };
       if (m.saveAsNew && m.originalName) {
-        this.buttons.append(
-          btn("Save as a new file…", save(m.defaultName), "primary", `Suggests "${m.defaultName}" so the original stays as it was.`),
-          btn("Save over the original…", save(m.originalName), "", "Suggests the original name; Windows asks before replacing it."),
-          cancel,
-        );
+        const asNew = btn(`Save as a new file${withChecks}…`, save(m.defaultName), "primary", `Suggests "${m.defaultName}" so the original stays as it was.`);
+        asNew.prepend(icon("save", 18));
+        this.buttons.append(back, btn("Save over the original…", save(m.originalName), "", "Suggests the original name; Windows asks before replacing it."), asNew);
       } else {
-        this.buttons.append(btn("Save…", save(m.defaultName), "primary"), cancel);
+        const one = btn(`Save${withChecks}`, save(m.defaultName), "primary", "Opens the save dialog for a .dsmission file");
+        one.prepend(icon("save", 18));
+        this.buttons.append(back, one);
       }
     }
     this.el.hidden = false;
-    this.buttons.querySelector<HTMLButtonElement>("button")?.focus();
+    (this.buttons.querySelector<HTMLButtonElement>("button.primary") ?? this.buttons.querySelector<HTMLButtonElement>("button"))?.focus();
   }
+}
+
+/** A review row: where, what was found and what it means. */
+function reviewRow(c: Check, onClick: ((c: Check) => void) | null): HTMLElement {
+  const row = checkRow(c, onClick);
+  row.classList.add("review-row");
+  const text = row.querySelector(".ck-text");
+  if (text) {
+    text.replaceChildren(
+      h("span", { class: "ck-title" }, c.title ? `${c.detail}` : c.detail),
+      c.consequence ? h("span", { class: "ck-detail" }, c.consequence) : "",
+    );
+    text.before(h("span", { class: "ck-where" }, c.title ? `${c.where} · ${c.title}` : c.where));
+  }
+  return row;
 }

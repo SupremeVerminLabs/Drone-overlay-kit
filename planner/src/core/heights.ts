@@ -145,6 +145,8 @@ export interface ProfileSample {
   droneM: number;
   /** True at a route spot or the takeoff (an end of a leg), false at a point looked up between two ends. */
   endpoint: boolean;
+  /** At an endpoint: its 0-based route index, -1 for the takeoff. */
+  spot?: number;
 }
 
 /** Samples along the whole route, every stepM metres plus every spot, for a height chart. */
@@ -154,7 +156,7 @@ export function profile(route: RouteWaypoint[], takeoff: LatLon | null, elev: El
   const takeoffGround = takeoff ? groundAt(elev, takeoff) : null;
   const base = takeoffGround ?? 0;
   const step = stepM > 0 ? stepM : 10;
-  const out: ProfileSample[] = [{ distM: 0, groundM: groundAt(elev, ns[0].p), droneM: base + ns[0].altM, endpoint: true }];
+  const out: ProfileSample[] = [{ distM: 0, groundM: groundAt(elev, ns[0].p), droneM: base + ns[0].altM, endpoint: true, spot: ns[0].index }];
   let dist = 0;
   for (let i = 1; i < ns.length; i++) {
     const a = ns[i - 1];
@@ -163,7 +165,7 @@ export function profile(route: RouteWaypoint[], takeoff: LatLon | null, elev: El
     const n = Math.max(1, Math.ceil(len / step));
     for (let j = 1; j <= n; j++) {
       const t = j / n;
-      out.push({ distM: dist + len * t, groundM: groundAt(elev, lerp(a.p, b.p, t)), droneM: base + a.altM + (b.altM - a.altM) * t, endpoint: j === n });
+      out.push({ distM: dist + len * t, groundM: groundAt(elev, lerp(a.p, b.p, t)), droneM: base + a.altM + (b.altM - a.altM) * t, endpoint: j === n, ...(j === n ? { spot: b.index } : {}) });
     }
     dist += len;
   }

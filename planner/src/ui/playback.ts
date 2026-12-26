@@ -1,12 +1,14 @@
-// Playback bar under the map: plays the route as the drone app would fly it (or at the planned speed), with a drone
-// marker, the camera's ground footprint and live numbers. Purely visual: it never talks to a drone.
+// Playback in the height profile's header (pack 07): Play, playback rate and pace (app pace or smooth preview), a scrub
+// bar under the header and live numbers in the profile's footer. Plays the route as the drone app would fly it (or at
+// the planned speed), with a drone marker and the camera's ground footprint. Purely visual: it never talks to a drone.
 import maplibregl from "maplibre-gl";
 import type { DroneKind, ElevationFn, LatLon, RouteWaypoint } from "../core/types";
 import { buildTimeline, cameraFootprint, stateAt, type Pace, type SimState, type Timeline } from "../core/simulate";
 import { fromLocal } from "../core/geo";
 import type { MapView } from "./map";
 import { btn, h } from "./dom";
-import { M_TO_FT } from "./units";
+import { fmtClockShort, fmtEntry } from "./units";
+import { icon } from "./icons";
 
 const SPEEDS = [1, 2, 5, 10, 30, 60];
 
@@ -15,7 +17,7 @@ function clock(s: number): string {
   const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
   return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
 }
-const both = (m: number) => `${Math.round(m)} m (${Math.round(m * M_TO_FT)} ft)`;
+const both = (m: number) => fmtEntry("len", m);
 
 export class Playback {
   private route: RouteWaypoint[] = [];
@@ -39,10 +41,12 @@ export class Playback {
   private readout: HTMLElement;
   private paceSel: HTMLSelectElement;
 
-  constructor(private readonly root: HTMLElement, private readonly view: MapView) {
-    this.playBtn = btn("▶ Play", () => this.toggle(), "primary small", "Play the route on the map (a preview only: nothing is sent to a drone)");
+  constructor(private readonly root: HTMLElement, private readonly view: MapView, controls: HTMLElement = root, readout?: HTMLElement) {
+    this.playBtn = btn("Play", () => this.toggle(), "outline", "Play the route on the map (a preview only: nothing is sent to a drone)");
     this.playBtn.id = "pb-play";
-    const stop = btn("■", () => this.stop(), "small", "Stop and hide the preview");
+    const stop = btn("", () => this.stop(), "icon-btn boxed", "Stop and hide the preview");
+    stop.append(icon("stop", 18));
+    stop.setAttribute("aria-label", "Stop preview");
     stop.id = "pb-stop";
     this.scrub = h("input", { type: "range", min: 0, max: 1000, step: 1, value: 0, id: "pb-scrub", "aria-label": "Playback position" });
     this.scrub.addEventListener("input", () => {
@@ -50,12 +54,12 @@ export class Playback {
       this.t = (Number(this.scrub.value) / 1000) * this.tl.totalS;
       this.render();
     });
-    const speedSel = h("select", { id: "pb-speed", title: "Playback speed" });
-    for (const s of SPEEDS) speedSel.append(h("option", { value: s }, `×${s}`));
+    const speedSel = h("select", { id: "pb-speed", title: "Playback rate", "aria-label": "Playback rate" });
+    for (const s of SPEEDS) speedSel.append(h("option", { value: s }, `${s}×`));
     speedSel.value = String(this.speed);
     speedSel.addEventListener("change", () => { this.speed = Number(speedSel.value) || 1; });
-    this.paceSel = h("select", { id: "pb-pace", title: "How the timing is worked out" });
-    this.paceSel.append(h("option", { value: "app" }, "Drone app pace"), h("option", { value: "planned" }, "Planned speed"));
+    this.paceSel = h("select", { id: "pb-pace", title: "How the timing is worked out", "aria-label": "Pace" });
+    this.paceSel.append(h("option", { value: "app" }, "App pace"), h("option", { value: "planned" }, "Smooth preview"));
     this.paceSel.addEventListener("change", () => {
       const frac = this.tl.totalS > 0 ? this.t / this.tl.totalS : 0;
       this.pace = this.paceSel.value === "planned" ? "planned" : "app";
@@ -63,12 +67,14 @@ export class Playback {
       this.t = frac * this.tl.totalS;
       this.render();
     });
-    this.paceSel.title = "Drone app pace: each leg at 2 m/s across or 1 m/s up and down, then 15 s per spot plus hovers (the app's own estimate). Planned speed: each leg at its planned speed, 2 s per photo plus hovers; stops at the last spot.";
-    this.readout = h("span", { class: "pb-readout", id: "pb-readout" });
-    root.replaceChildren(
-      h("div", { class: "pb-row" }, this.playBtn, stop, this.scrub, speedSel, this.paceSel),
-      this.readout,
-    );
+    this.paceSel.title = "App pace: each leg at 2 m/s across or 1 m/s up and down, then 15 s per spot plus hovers (the drone app's own estimate). Smooth preview: each leg at its planned speed, 2 s per photo plus hovers; stops at the last spot.";
+    this.readout = readout ?? h("span", { class: "pb-readout", id: "pb-readout" });
+    if (controls === root) {
+      root.replaceChildren(h("div", { class: "pb-row" }, this.playBtn, stop, this.scrub, speedSel, this.paceSel), this.readout);
+    } else {
+      controls.replaceChildren(this.playBtn, stop, speedSel, this.paceSel);
+      root.replaceChildren(this.scrub);
+    }
     this.render();
   }
 
@@ -85,6 +91,12 @@ export class Playback {
   private rebuild(): void {
     this.tl = buildTimeline(this.route, this.takeoff, this.drone, this.pace);
     this.t = Math.min(this.t, this.tl.totalS);
+    // Both times show while the pace list is open.
+    const other = buildTimeline(this.route, this.takeoff, this.drone, this.pace === "app" ? "planned" : "app");
+    const app = this.pace === "app" ? this.tl.totalS : other.totalS, smooth = this.pace === "app" ? other.totalS : this.tl.totalS;
+    const [a, b] = [...this.paceSel.options];
+    if (a) a.textContent = this.route.length ? `App pace · ${fmtClockShort(app)}` : "App pace";
+    if (b) b.textContent = this.route.length ? `Smooth preview · ${fmtClockShort(smooth)}` : "Smooth preview";
   }
 
   private toggle(): void {
@@ -127,10 +139,10 @@ export class Playback {
     const empty = tl.totalS <= 0;
     this.playBtn.disabled = empty;
     this.scrub.disabled = empty;
-    this.playBtn.textContent = this.playing ? "❚❚ Pause" : "▶ Play";
+    this.playBtn.replaceChildren(icon(this.playing ? "hold" : "play", 18), this.playing ? "Pause" : "Play");
     if (document.activeElement !== this.scrub) this.scrub.value = String(empty ? 0 : Math.round((this.t / tl.totalS) * 1000));
     if (empty) {
-      this.readout.textContent = "Playback: add a shape to preview the flight.";
+      this.readout.textContent = "Preview only · add a shape to play it";
       this.hideMap();
       return;
     }
@@ -156,19 +168,19 @@ export class Playback {
   }
 
   private readoutParts(s: SimState): (string | Node)[] {
+    const clockText = `${clock(s.t)} / ${clock(s.totalS)}`;
+    if (!this.shown) return [h("span", { class: "note" }, "Preview only"), " · ", clockText];
     const total = this.tl.spots;
-    const where = s.phase === "done" ? `Finished at spot ${total}` : s.phase === "spot" ? `At spot ${s.spot + 1} of ${total}` : `Flying to spot ${s.spot + 1} of ${total}`;
+    const where = s.phase === "done" ? `Finished at spot ${total}` : s.phase === "spot" ? `At spot ${s.spot + 1} of ${total}` : `To spot ${s.spot + 1} of ${total}`;
     const agl = this.agl(s);
     const batt = s.batteryUsed * 100;
     const parts: (string | Node)[] = [
-      h("b", {}, where), " · ",
-      `${clock(s.t)} / ${clock(s.totalS)} (${clock(s.remainingS)} left)`, " · ",
-      agl != null ? `${both(agl)} above ground` : "ground not loaded", " · ",
-      `${both(s.altM)} above launch`, " · ",
-      h("span", { class: batt > 100 ? "bad" : "" }, `battery ${Math.round(batt)}% used`),
+      where, " · ",
+      agl != null ? `${both(agl)} above ground` : `${both(s.altM)} above launch`, " · ",
+      h("span", { class: batt > 100 ? "bad" : "" }, `battery ${Math.round(batt)}%`),
     ];
     if (s.hoverLeftS > 0) parts.push(" · ", `hovering ${Math.ceil(s.hoverLeftS)} s`);
-    parts.push(" · ", h("span", { class: "note" }, "preview only"));
+    parts.push(" · ", h("span", { class: "note" }, "Preview only"), " · ", clockText, ` (${clock(s.remainingS)} left)`);
     return parts;
   }
 

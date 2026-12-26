@@ -30,6 +30,13 @@ Altitude review with blocked saves when ground data is missing, terrain spots in
 review boundary, interchange checks before overwriting an opened mission, multi-select batch editing, aim-at-target
 camera preview, route playback, and Litchi CSV / DJI WPML KMZ import and export. See docs/RELEASE-0.3.0.md.
 
+## 0.4 (test builds): pack 07 redesign
+
+File / Edit / View menus, drawing tools grouped over the map, a layer picker, the mission summary always on top with
+Mission / Shape / Checks tabs, exact number boxes in feet/mph or metres/m/s, a batch edit with a change preview and a
+dashed proposal on the profile, height checks that take you to the spot, a new Review before saving, and a bright-sun
+contrast option. Same file format. See docs/RELEASE-0.4.0.md, including what differs from the design frames.
+
 ## Install
 
 Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.

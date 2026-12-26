@@ -43,6 +43,8 @@ data class AppSettings(
     val surveySave: Boolean = true,
     /** Survey strip on the flying screen (position, heights, camera angles). Showing it doesn't change logging. */
     val surveyStrip: Boolean = false,
+    /** Clean view's way back (tap the left or right half of the picture) has been explained once (pack 07 frame 03). */
+    val cleanExplained: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -75,6 +77,7 @@ class SettingsStore(context: Context) {
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
             cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
             surveySave = o.optBoolean("surveySave", true), surveyStrip = o.optBoolean("surveyStrip", false),
+            cleanExplained = o.optBoolean("cleanExplained", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -82,7 +85,7 @@ class SettingsStore(context: Context) {
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
-        .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip)
+        .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
 }
 
 /** The framing grids the camera settings panel offers, with their labels. */

@@ -11,73 +11,173 @@
   </head>
   <body>
     <div id="app">
-      <header id="toolbar">
-        <div class="brand">
-          <span class="brand-name">DroneSurvey Planner</span>
-          <span id="doc-title" class="doc-title"></span>
+      <!-- Header: File, Edit and View menus, undo/redo, the mission title, the planning profile, Export and Review & save. -->
+      <header id="toolbar" class="appbar">
+        <div class="brand" title="DroneSurvey Planner plans missions only. It never connects to a drone.">
+          <span class="brand-mark" data-icon="layers" data-icon-size="30"></span>
+          <span class="brand-words"><span class="brand-name">DroneSurvey</span><span class="brand-sub">PLANNER</span></span>
         </div>
 
-        <div class="tgroup" aria-label="File">
-          <button type="button" id="btn-new" title="Start a new mission: pick Scan, Orbit, Patrol, Waypoints or Blank (Ctrl+N)">New</button>
-          <button type="button" id="btn-open" title="Open a .dsmission, .kml or .kmz file (Ctrl+O)">Open</button>
-          <button type="button" id="btn-save" class="primary" title="Save the mission for the drone app (.dsmission, Ctrl+S)">Save mission</button>
-          <button type="button" id="btn-export" title="Export the mission: DroneSurvey mission (flight file), KML/KMZ overlay, Litchi CSV or DJI WPML KMZ (interchange)">Export…</button>
-          <button type="button" id="btn-kml" hidden title="Export the route and shapes for Google Earth (.kml)">Export KML</button>
-          <button type="button" id="btn-kmz" hidden title="Export the route and shapes as a zipped KML (.kmz)">Export KMZ</button>
-          <button type="button" id="btn-import" title="Add shapes from a KML, KMZ, DJI WPML KMZ or Litchi CSV file to this mission">Import…</button>
+        <nav class="menus" aria-label="Menus">
+          <div class="menu" id="menu-file">
+            <button type="button" class="menu-btn" id="btn-file" aria-haspopup="menu" aria-expanded="false">File<span class="chev" data-icon="down" data-icon-size="16"></span></button>
+            <div class="menu-pop" role="menu" hidden>
+              <button type="button" role="menuitem" id="btn-new" data-icon="file">New mission…<kbd>Ctrl+N</kbd></button>
+              <button type="button" role="menuitem" id="btn-open" data-icon="folder">Open…<kbd>Ctrl+O</kbd></button>
+              <button type="button" role="menuitem" id="btn-import" data-icon="import" title="Add shapes from a KML, KMZ, DJI WPML KMZ or Litchi CSV file to this mission">Import…</button>
+              <hr />
+              <button type="button" role="menuitem" id="btn-saveas" data-icon="save" title="Review the checks, then save a .dsmission file for the drone app">Save as…<kbd>Ctrl+S</kbd></button>
+              <hr />
+              <button type="button" role="menuitem" id="btn-updates" data-icon="import" title="See whether a newer planner is out. Nothing downloads until you click Download.">Check for updates…</button>
+            </div>
+          </div>
+          <div class="menu" id="menu-edit">
+            <button type="button" class="menu-btn" id="btn-edit" aria-haspopup="menu" aria-expanded="false">Edit<span class="chev" data-icon="down" data-icon-size="16"></span></button>
+            <div class="menu-pop" role="menu" hidden>
+              <button type="button" role="menuitem" id="edit-undo" data-icon="undo">Undo<kbd>Ctrl+Z</kbd></button>
+              <button type="button" role="menuitem" id="edit-redo" data-icon="undo" class="flip-icon">Redo<kbd>Ctrl+Y</kbd></button>
+              <hr />
+              <button type="button" role="menuitem" id="edit-select-all" data-icon="check" title="Select every spot of the selected path">Select all spots<kbd>Ctrl+A</kbd></button>
+              <button type="button" role="menuitem" id="edit-select-none" data-icon="close">Clear selection<kbd>Esc</kbd></button>
+              <button type="button" role="menuitem" id="edit-batch" data-icon="edit" title="Change the selected spots together (Shape tab)">Edit selected spots…</button>
+              <button type="button" role="menuitem" id="edit-delete" data-icon="delete">Delete selected<kbd>Del</kbd></button>
+            </div>
+          </div>
+          <div class="menu" id="menu-view">
+            <button type="button" class="menu-btn" id="btn-view" aria-haspopup="menu" aria-expanded="false">View<span class="chev" data-icon="down" data-icon-size="16"></span></button>
+            <div class="menu-pop" role="menu" hidden>
+              <label class="menu-check"><input type="checkbox" id="tog-sun" /><span data-icon="sun">Bright sun contrast</span></label>
+              <label class="menu-check"><input type="checkbox" id="tog-profile" checked /><span data-icon="profile">Height profile</span></label>
+              <hr />
+              <label class="menu-check"><input type="radio" name="units" id="units-imperial" value="imperial" /><span data-icon="ruler">Feet and mph</span></label>
+              <label class="menu-check"><input type="radio" name="units" id="units-metric" value="metric" /><span data-icon="ruler">Metres and m/s</span></label>
+              <hr />
+              <button type="button" role="menuitem" id="view-fit" data-icon="expand">Fit mission on map</button>
+              <div class="menu-foot"><span id="version" class="version"></span> · plans only, never connects to a drone</div>
+            </div>
+          </div>
+        </nav>
+
+        <div class="undo-group">
+          <button type="button" class="icon-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" data-icon="undo" data-icon-size="22"></button>
+          <button type="button" class="icon-btn flip-icon" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo" data-icon="undo" data-icon-size="22"></button>
+        </div>
+        <button type="button" id="update-badge" class="update-badge" data-icon="import" hidden title="A newer planner is out. Click to see what's new."><span id="update-badge-text">Update</span></button>
+
+        <div class="doc" id="doc">
+          <span id="doc-title" class="doc-title" title="Rename in the Mission tab">Untitled</span>
+          <span id="doc-state" class="doc-state"></span>
         </div>
 
-        <div class="tgroup" aria-label="Add">
-          <span class="tlabel">Add:</span>
-          <button type="button" id="tool-waypoints" data-tool="waypoints" title="Click the map to add path points">Waypoints</button>
-          <button type="button" id="tool-area" data-tool="area" title="Click the corners of an area to map it with a photo grid">Area map</button>
-          <button type="button" id="tool-orbit" data-tool="orbit" title="Circle around something, taking photos">Orbit</button>
-          <button type="button" id="tool-patrol" data-tool="patrol" title="Fly around an outline or along a path, lap after lap">Patrol</button>
-          <button type="button" id="tool-facade" data-tool="facade" title="Photograph the side of a wall or building">Facade</button>
-          <button type="button" id="tool-takeoff" data-tool="takeoff" title="Set where you'll launch from">Set takeoff</button>
-        </div>
-
-        <div class="tgroup">
-          <label class="tsel" title="Which drone the photo spacing is worked out for">
-            <span class="tlabel">Drone</span>
-            <select id="sel-drone">
+        <div class="app-actions">
+          <label class="drone-pick boxed" title="Planning profile: the camera that photo spacing and overlap are worked out for. Choosing one never connects to a drone.">
+            <span data-icon="flight" data-icon-size="20"></span>
+            <select id="sel-drone" aria-label="Planning profile">
               <option value="MAVIC_AIR_2">Mavic Air 2</option>
               <option value="MINI_2">Mini 2</option>
             </select>
           </label>
-          <label class="tsel" title="Background map">
-            <span class="tlabel">Map</span>
-            <select id="sel-basemap"></select>
-          </label>
-          <label class="ttoggle" title="Show FAA airspace (LAANC grid and no-fly security areas)"><input type="checkbox" id="tog-airspace" checked /> Airspace</label>
-          <label class="ttoggle" title="Show and check known obstacles: power lines, towers and tall buildings (FAA obstacle file and OpenStreetMap)"><input type="checkbox" id="tog-obstacles" checked /> Obstacles</label>
-          <label class="ttoggle" title="Show the height profile under the map"><input type="checkbox" id="tog-profile" checked /> Profile</label>
+          <div class="menu" id="menu-export">
+            <button type="button" class="menu-btn boxed" id="btn-export" aria-haspopup="menu" aria-expanded="false"><span data-icon="export"></span>Export<span class="chev" data-icon="down" data-icon-size="16"></span></button>
+            <div class="menu-pop right" role="menu" hidden>
+              <button type="button" role="menuitem" id="exp-litchi" title="Litchi Mission Hub waypoint CSV (third-party planner)">Litchi CSV…</button>
+              <button type="button" role="menuitem" id="exp-wpml" title="DJI WPML KMZ (interchange; check every height before using it)">DJI WPML (KMZ)…</button>
+              <hr />
+              <button type="button" role="menuitem" id="btn-kml" title="The route and shapes for Google Earth (.kml)">KML overlay…</button>
+              <button type="button" role="menuitem" id="btn-kmz" title="The route and shapes as a zipped KML (.kmz)">KMZ overlay…</button>
+              <hr />
+              <button type="button" role="menuitem" id="exp-all" title="Every export format, each labelled with what it is for">All formats…</button>
+            </div>
+          </div>
+          <button type="button" id="btn-save" class="primary big" data-icon="save" title="Review every check, then save a .dsmission file for the drone app (Ctrl+S)">Review &amp; save</button>
         </div>
-
-        <span class="spacer"></span>
-        <span id="version" class="version"></span>
       </header>
 
       <div id="main">
         <aside id="side">
-          <div id="summary" class="card summary"></div>
+          <section id="summary" class="summary" aria-label="Mission summary"></section>
+          <nav class="tabs" role="tablist" aria-label="Side panel">
+            <button type="button" role="tab" id="tab-mission" data-pane="pane-mission">Mission</button>
+            <button type="button" role="tab" id="tab-shape" data-pane="pane-shape">Shape</button>
+            <button type="button" role="tab" id="tab-checks" data-pane="pane-checks">Checks<span id="checks-count" class="tab-count"></span></button>
+          </nav>
           <div id="side-scroll">
-            <div id="panel"></div>
-            <section id="warnings" class="card"></section>
+            <div id="pane-mission" class="pane" role="tabpanel" aria-labelledby="tab-mission">
+              <div id="mission-settings"></div>
+              <div id="boundary-host"></div>
+              <div id="mission-more"></div>
+            </div>
+            <div id="pane-shape" class="pane" role="tabpanel" aria-labelledby="tab-shape" hidden>
+              <div id="panel"></div>
+            </div>
+            <div id="pane-checks" class="pane" role="tabpanel" aria-labelledby="tab-checks" hidden>
+              <div id="checks"></div>
+              <section id="warnings" class="block"></section>
+              <div id="heights-host"></div>
+            </div>
           </div>
         </aside>
 
         <div id="map-wrap">
-          <div id="map"></div>
-          <div id="hint" class="hint"></div>
-          <div id="toast" class="toast" role="status" aria-live="polite"></div>
-          <div id="playback" class="playback" aria-label="Flight playback (preview only)"></div>
+          <div id="map-area">
+            <div id="map"></div>
+
+            <!-- Drawing tools, grouped over the map. -->
+            <div id="drawbar" class="drawbar" role="toolbar" aria-label="Draw on the map">
+              <button type="button" id="tool-takeoff" data-tool="takeoff" data-icon="home" title="Set where you'll launch from">Takeoff</button>
+              <button type="button" id="tool-waypoints" data-tool="waypoints" data-icon="waypoint" title="Click the map to add spots to fly to">Spots</button>
+              <button type="button" id="tool-area" data-tool="area" data-icon="scan" title="Click the corners of an area to map it with a photo grid">Scan</button>
+              <button type="button" id="tool-orbit" data-tool="orbit" data-icon="orbit" title="Circle around something, taking photos">Orbit</button>
+              <button type="button" id="tool-patrol" data-tool="patrol" data-icon="patrol" title="Fly around an outline or along a path, lap after lap">Patrol</button>
+              <div class="menu" id="menu-more">
+                <button type="button" class="menu-btn" id="tool-more" data-icon="down" aria-haspopup="menu" aria-expanded="false" title="More shapes">More</button>
+                <div class="menu-pop" role="menu" hidden>
+                  <button type="button" role="menuitem" id="tool-facade" data-tool="facade" data-icon="grid" title="Photograph the side of a wall or building">Facade (wall scan)</button>
+                  <button type="button" role="menuitem" id="tool-test" data-icon="ruler" title="A small pattern of known size around a point, to check heights and the boundary on the ground">Test pattern</button>
+                </div>
+              </div>
+              <span class="sep" aria-hidden="true"></span>
+              <button type="button" id="tool-aim" data-tool="target" data-icon="aim" title="Pick a target for the camera to look at, from the selected path's spots">Aim</button>
+            </div>
+
+            <!-- Map layers: imagery, airspace, obstacles. -->
+            <div id="layerpick" class="layerpick">
+              <div class="menu">
+                <button type="button" class="menu-btn boxed" id="btn-layers" aria-haspopup="menu" aria-expanded="false" title="Map layers: imagery, airspace and obstacles"><span data-icon="layers"></span><span id="layer-label" class="layer-label">Map</span><span class="chev" data-icon="down" data-icon-size="16"></span></button>
+                <div class="menu-pop right layer-pop" role="menu" hidden>
+                  <div class="menu-head">Imagery</div>
+                  <select id="sel-basemap" aria-label="Background map"></select>
+                  <div class="menu-head">Overlays</div>
+                  <label class="menu-check"><input type="checkbox" id="tog-airspace" checked /><span data-icon="shield">Airspace (FAA, for awareness)</span></label>
+                  <label class="menu-check"><input type="checkbox" id="tog-obstacles" checked /><span data-icon="flag">Known obstacles</span></label>
+                  <p class="menu-note">Obstacles shown on the map are also checked against the route. Turning them off skips that check.</p>
+                </div>
+              </div>
+              <button type="button" class="icon-btn boxed" id="btn-search" title="Go to a latitude and longitude" aria-label="Go to a latitude and longitude" data-icon="search" data-icon-size="22"></button>
+            </div>
+
+            <div id="map-chip" class="map-chip" hidden></div>
+            <div id="hint" class="hint"></div>
+            <div id="toast" class="toast" role="status" aria-live="polite"></div>
+          </div>
+
+          <!-- Height profile: the header owns collapse, Play, playback rate and pace. -->
           <div id="profile" class="profile">
             <div class="profile-head">
-              <button type="button" id="profile-toggle" class="link">Height profile ▾</button>
-              <span class="profile-note"></span>
+              <button type="button" id="profile-toggle" class="profile-title" aria-expanded="true" title="Collapse or expand the height profile">Height profile</button>
+              <span id="profile-ref" class="profile-ref"></span>
+              <span class="legend" id="profile-legend">
+                <span class="lg route">Route</span><span class="lg ground">Ground</span><span class="lg spot">Spot</span><span class="lg check" id="lg-check" hidden>Check</span><span class="lg nodata" id="lg-nodata" hidden>No data</span><span class="lg proposal" id="lg-proposal" hidden>Proposed</span>
+              </span>
+              <span class="spacer"></span>
+              <div id="playback-controls" class="pb-controls"></div>
             </div>
+            <div id="playback" class="playback" aria-label="Flight playback (preview only)"></div>
             <canvas></canvas>
+            <div class="profile-foot">
+              <span class="profile-note-wrap"><span data-icon="info" data-icon-size="16"></span><span class="profile-note"></span></span>
+              <span id="pb-readout" class="pb-readout"></span>
+            </div>
           </div>
         </div>
       </div>

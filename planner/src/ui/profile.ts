@@ -1,32 +1,93 @@
-// Height profile strip under the map: ground (brown), the drone's path, red marks where it passes within 10 m of the
-// sampled ground, and grey hatching where no ground data was found (so a gap never reads as clear ground).
+// Height profile under the map (pack 07): the route's height above the takeoff, the sampled ground under it, the
+// route spots (H = takeoff), legs with a height check in orange, hatched spans where no ground data was found (the
+// ground trace is never joined across a gap, so a gap can't read as clear ground), a batch edit's proposed heights as a
+// dashed line, and the check last located on the map as a band.
 import type { ElevationFn, LatLon, RouteWaypoint } from "../core/types";
 import { profile, type ProfileSample } from "../core/heights";
-import { MIN_CLEARANCE_M } from "../core/warnings";
-import { M_TO_FT, fmtDistance } from "./units";
+import type { Check, CheckLocation } from "../core/checks";
+import { entryUnit, fmtShortDistance, toEntry } from "./units";
+
+/** Most spot labels on the distance axis before it switches to distances. */
+const MAX_SPOT_LABELS = 24;
+
+function css(name: string, fallback: string): string {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+/**
+ * For each sample, the route spot that ends the leg it lies on (the next endpoint at or after it), so a leg can be
+ * coloured. Exported for tests.
+ */
+export function legEnds(s: Pick<ProfileSample, "endpoint" | "spot">[]): number[] {
+  const out = new Array<number>(s.length);
+  let next = -2;
+  for (let i = s.length - 1; i >= 0; i--) {
+    if (s[i].endpoint && s[i].spot !== undefined) next = s[i].spot as number;
+    out[i] = next;
+  }
+  return out;
+}
 
 export class ProfileStrip {
   private samples: ProfileSample[] = [];
+  private proposal: ProfileSample[] | null = null;
   private canvas: HTMLCanvasElement;
   private note: HTMLElement;
+  private noteWrap: HTMLElement | null;
   private groundKnown = false;
+  private base = 0;
   private step = 10;
+  private takeoff: LatLon | null = null;
+  private elev: ElevationFn | null = null;
+  private checkLegs = new Set<string>();
+  private focus: CheckLocation | null = null;
 
   constructor(private readonly root: HTMLElement) {
     this.canvas = root.querySelector("canvas") as HTMLCanvasElement;
     this.note = root.querySelector(".profile-note") as HTMLElement;
+    this.noteWrap = root.querySelector(".profile-note-wrap");
     new ResizeObserver(() => this.draw()).observe(this.canvas);
   }
 
-  update(route: RouteWaypoint[], takeoff: LatLon | null, elev: ElevationFn | null): void {
+  private sample(route: RouteWaypoint[]): ProfileSample[] {
+    return route.length ? profile(route, this.takeoff, this.elev, this.step) : [];
+  }
+
+  update(route: RouteWaypoint[], takeoff: LatLon | null, elev: ElevationFn | null, checks: Check[] = []): void {
     // Long routes: sample every 10 m but never more than about 3000 samples.
     let total = 0;
     for (let i = 1; i < route.length; i++) total += Math.hypot(route[i].lat - route[i - 1].lat, (route[i].lon - route[i - 1].lon) * Math.cos((route[i].lat * Math.PI) / 180)) * 111320;
-    const step = Math.max(10, total / 3000);
-    this.step = step;
-    this.samples = route.length ? profile(route, takeoff, elev, step) : [];
-    this.groundKnown = this.samples.some((s) => s.groundM != null) && !!takeoff && !!elev && elev(takeoff) != null;
+    this.step = Math.max(10, total / 3000);
+    this.takeoff = takeoff;
+    this.elev = elev;
+    this.samples = this.sample(route);
+    const tg = takeoff && elev ? elev(takeoff) : null;
+    this.groundKnown = this.samples.some((s) => s.groundM != null) && tg != null && Number.isFinite(tg);
+    this.base = this.groundKnown ? (tg as number) : 0;
+    this.checkLegs = new Set(checks
+      .filter((c) => c.location?.kind === "leg" && c.level !== "info" && !c.id.startsWith("gap:"))
+      .map((c) => `${c.location!.from}:${c.location!.to}`));
     this.draw();
+  }
+
+  /** A batch edit's proposed route (dashed), or null to clear it. */
+  setProposal(route: RouteWaypoint[] | null): void {
+    this.proposal = route && route.length ? this.sample(route) : null;
+    this.root.querySelector<HTMLElement>("#lg-proposal")?.toggleAttribute("hidden", !this.proposal);
+    this.draw();
+  }
+
+  /** The check last located on the map, shown as a band (null clears it). */
+  setFocus(loc: CheckLocation | null): void {
+    this.focus = loc;
+    this.draw();
+  }
+
+  private setNote(text: string, warn = false): void {
+    this.note.textContent = text;
+    this.note.title = text;
+    this.noteWrap?.classList.toggle("warn", warn);
   }
 
   draw(): void {
@@ -42,112 +103,174 @@ export class ProfileStrip {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, hgt);
     const s = this.samples;
+    const refEl = this.root.querySelector<HTMLElement>("#profile-ref");
+    if (refEl) refEl.textContent = "Above takeoff";
+    const gaps = this.groundKnown && s.some((p) => p.groundM == null);
+    this.root.querySelector<HTMLElement>("#lg-nodata")?.toggleAttribute("hidden", !gaps);
+    this.root.querySelector<HTMLElement>("#lg-check")?.toggleAttribute("hidden", this.checkLegs.size === 0);
     if (s.length < 2) {
-      this.note.textContent = "The height profile appears once the route has two or more spots.";
+      this.setNote("The height profile appears once the route has two or more spots.");
       return;
     }
-    const gaps = s.filter((p) => p.groundM == null).length;
-    this.note.textContent = this.groundKnown
-      ? `Brown: ground (sampled every ${Math.round(this.step)} m). Yellow: drone. Dots: route spots. Red: within 10 m (33 ft) of the sampled ground.${gaps ? " Grey hatching: no ground data (unknown, not clear)." : ""} Trees, wires and buildings aren't in the ground data.`
-      : "Ground heights aren't loaded, so only the drone's height above takeoff is shown. Nothing about the ground is checked here.";
+    if (this.proposal) this.setNote("Dashed line shows the proposed heights. Apply to update the route.");
+    else if (gaps) this.setNote("Hatched spans have no ground samples. Clearance is unknown.", true);
+    else if (!this.groundKnown) this.setNote("Ground heights aren't loaded, so only the route's height above takeoff is shown. Nothing about the ground is checked here.", true);
+    else this.setNote(`Sampled ground (every ${Math.round(this.step)} m) excludes trees, wires and buildings.`);
 
-    const padL = 56, padR = 46, padT = 8, padB = 18;
+    const text = css("--text", "#fff"), divider = css("--divider", "#345166");
+    const route = css("--preview", "#ffda47"), primary = css("--primary", "#70f2df"), warning = css("--warning", "#ffae49");
+    const groundFill = css("--ground", "#27493f"), groundEdge = css("--ground-edge", "#a7cbb9");
+
+    const padL = 64, padR = 26, padT = 12, padB = 26;
     const maxD = s[s.length - 1].distM || 1;
-    let lo = Infinity, hi = -Infinity;
-    for (const p of s) {
-      lo = Math.min(lo, p.droneM, p.groundM ?? Infinity);
-      hi = Math.max(hi, p.droneM, p.groundM ?? -Infinity);
+    const rel = (m: number) => m - this.base;
+    let lo = 0, hi = -Infinity;
+    for (const p of [...s, ...(this.proposal ?? [])]) {
+      hi = Math.max(hi, rel(p.droneM));
+      if (p.groundM != null && this.groundKnown) { lo = Math.min(lo, rel(p.groundM)); hi = Math.max(hi, rel(p.groundM)); }
     }
-    if (hi - lo < 10) { hi += 5; lo -= 5; }
-    const span = hi - lo;
-    lo -= span * 0.08; hi += span * 0.08;
+    if (hi - lo < 10) hi = lo + 10;
+    hi += (hi - lo) * 0.12;
     const X = (d: number) => padL + ((w - padL - padR) * d) / maxD;
     const Y = (m: number) => padT + ((hgt - padT - padB) * (hi - m)) / (hi - lo);
+    const yBottom = Y(lo);
+    const unit = entryUnit("len");
+    const perM = toEntry("len", 1);
 
-    // Grid lines and labels: feet on the left, metres on the right.
-    ctx.font = "11px system-ui, sans-serif";
-    ctx.fillStyle = "#9aa7b4";
-    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    // Height grid in the entry unit, dashed.
+    ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = text;
+    ctx.strokeStyle = divider;
     ctx.lineWidth = 1;
-    const stepFt = niceStep(((hi - lo) * M_TO_FT) / 4);
-    for (let ft = Math.ceil((lo * M_TO_FT) / stepFt) * stepFt; ft <= hi * M_TO_FT; ft += stepFt) {
-      const y = Y(ft / M_TO_FT);
+    const stepU = niceStep(((hi - lo) * perM) / 4);
+    ctx.setLineDash([4, 5]);
+    for (let u = Math.ceil((lo * perM) / stepU) * stepU; u <= hi * perM; u += stepU) {
+      const y = Y(u / perM);
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
       ctx.textAlign = "right";
-      ctx.fillText(`${Math.round(ft)} ft`, padL - 4, y + 4);
-      ctx.textAlign = "left";
-      ctx.fillText(`${Math.round(ft / M_TO_FT)} m`, w - padR + 4, y + 4);
+      ctx.fillText(`${Math.round(u)} ${unit}`, padL - 8, y + 4);
     }
-    ctx.textAlign = "right";
-    ctx.fillText(fmtDistance(maxD), w - padR, hgt - 4);
-    ctx.textAlign = "left";
-    ctx.fillText("0", padL, hgt - 4);
+    ctx.setLineDash([]);
 
-    // Ground.
-    if (this.groundKnown) {
-      ctx.beginPath();
-      let started = false;
-      let lastX = padL;
-      for (const p of s) {
-        if (p.groundM == null) continue;
-        const x = X(p.distM), y = Y(p.groundM);
-        if (!started) { ctx.moveTo(x, hgt - padB); ctx.lineTo(x, y); started = true; } else ctx.lineTo(x, y);
-        lastX = x;
-      }
-      if (started) {
-        ctx.lineTo(lastX, hgt - padB);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(141, 98, 60, 0.85)";
-        ctx.fill();
+    // Focus band: the check last located on the map.
+    const endpointX = new Map<number, number>();
+    for (const p of s) if (p.endpoint && p.spot !== undefined && !endpointX.has(p.spot)) endpointX.set(p.spot, X(p.distM));
+    if (this.focus) {
+      const a = endpointX.get(this.focus.from), b = endpointX.get(this.focus.to);
+      if (a !== undefined && b !== undefined) {
+        ctx.fillStyle = "rgba(112, 242, 223, 0.12)";
+        const x0 = Math.min(a, b), x1 = Math.max(a, b);
+        ctx.fillRect(x0 - 5, padT, Math.max(10, x1 - x0 + 10), yBottom - padT);
       }
     }
 
-    // Drone line.
-    ctx.beginPath();
-    s.forEach((p, i) => (i === 0 ? ctx.moveTo(X(p.distM), Y(p.droneM)) : ctx.lineTo(X(p.distM), Y(p.droneM))));
-    ctx.strokeStyle = "#fdd835";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // No ground data: grey hatching from the bottom up to the drone line, so it can't be mistaken for clear ground.
     if (this.groundKnown) {
-      const gap = (i: number) => s[i].groundM == null;
-      ctx.save();
-      ctx.fillStyle = "rgba(160,160,160,0.22)";
-      ctx.strokeStyle = "rgba(200,200,200,0.45)";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < s.length; i++) {
-        if (!gap(i)) continue;
-        let j = i;
-        while (j + 1 < s.length && gap(j + 1)) j++;
-        const x0 = X(s[Math.max(0, i - 1)].distM + (i > 0 ? (s[i].distM - s[i - 1].distM) / 2 : 0));
-        const x1 = X(j + 1 < s.length ? s[j].distM + (s[j + 1].distM - s[j].distM) / 2 : s[j].distM);
-        const w0 = Math.max(2, x1 - x0);
-        ctx.fillRect(x0, padT, w0, hgt - padT - padB);
-        ctx.beginPath();
-        for (let x = x0 - (hgt - padT - padB); x < x0 + w0; x += 7) {
-          const a = Math.max(x, x0), b = Math.min(x + (hgt - padT - padB), x0 + w0);
-          ctx.moveTo(a, hgt - padB - (a - x)); ctx.lineTo(b, hgt - padB - (b - x));
+      // Ground: one filled run per stretch with data; never joined across a gap.
+      let run: ProfileSample[] = [];
+      const flush = () => {
+        if (run.length >= 2) {
+          ctx.beginPath();
+          ctx.moveTo(X(run[0].distM), yBottom);
+          for (const p of run) ctx.lineTo(X(p.distM), Y(rel(p.groundM as number)));
+          ctx.lineTo(X(run[run.length - 1].distM), yBottom);
+          ctx.closePath();
+          ctx.fillStyle = groundFill;
+          ctx.fill();
+          ctx.beginPath();
+          run.forEach((p, i) => (i === 0 ? ctx.moveTo(X(p.distM), Y(rel(p.groundM as number))) : ctx.lineTo(X(p.distM), Y(rel(p.groundM as number)))));
+          ctx.strokeStyle = groundEdge;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
         }
+        run = [];
+      };
+      for (const p of s) { if (p.groundM == null) flush(); else run.push(p); }
+      flush();
+
+      // No ground data: amber hatching over the whole height, labelled.
+      for (let i = 0; i < s.length; i++) {
+        if (s[i].groundM != null) continue;
+        let j = i;
+        while (j + 1 < s.length && s[j + 1].groundM == null) j++;
+        const x0 = X(i > 0 ? (s[i - 1].distM + s[i].distM) / 2 : s[i].distM);
+        const x1 = X(j + 1 < s.length ? (s[j].distM + s[j + 1].distM) / 2 : s[j].distM);
+        const bw = Math.max(3, x1 - x0), top = padT, bh = yBottom - padT;
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 174, 73, 0.10)";
+        ctx.fillRect(x0, top, bw, bh);
+        ctx.beginPath();
+        ctx.rect(x0, top, bw, bh);
+        ctx.clip();
+        ctx.beginPath();
+        for (let x = x0 - bh; x < x0 + bw; x += 8) { ctx.moveTo(x, yBottom); ctx.lineTo(x + bh, top); }
+        ctx.strokeStyle = "rgba(255, 174, 73, 0.45)";
+        ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.restore();
+        if (bw > 56) {
+          ctx.fillStyle = warning;
+          ctx.textAlign = "center";
+          ctx.fillText("No data", x0 + bw / 2, yBottom - 20);
+        }
         i = j;
       }
-      ctx.restore();
     }
 
-    // Route spots (the ends of legs) on the drone line.
-    ctx.fillStyle = "#fff8c4";
-    for (const p of s) if (p.endpoint) ctx.fillRect(X(p.distM) - 1.5, Y(p.droneM) - 1.5, 3, 3);
+    // Route, with legs that have a height check in orange.
+    const ends = legEnds(s);
+    let from = s[0].spot ?? -1;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = "round";
+    for (let i = 1; i < s.length; i++) {
+      const checked = this.checkLegs.has(`${from}:${ends[i]}`);
+      ctx.beginPath();
+      ctx.moveTo(X(s[i - 1].distM), Y(rel(s[i - 1].droneM)));
+      ctx.lineTo(X(s[i].distM), Y(rel(s[i].droneM)));
+      ctx.strokeStyle = checked ? warning : route;
+      ctx.stroke();
+      if (s[i].endpoint && s[i].spot !== undefined) from = s[i].spot as number;
+    }
 
-    // Close to the ground (skip the takeoff climb at the very start).
-    if (this.groundKnown) {
-      ctx.fillStyle = "#ff3b30";
-      for (let i = 1; i < s.length; i++) {
-        const p = s[i];
-        if (p.groundM == null) continue;
-        if (p.droneM - p.groundM < MIN_CLEARANCE_M && p.distM > 15) {
-          ctx.fillRect(X(p.distM) - 1.5, Y(p.droneM) - 6, 3, 12);
-        }
+    // Proposed heights (batch edit preview): dashed, with a square at each spot.
+    if (this.proposal && this.proposal.length > 1) {
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = primary;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      this.proposal.forEach((p, i) => (i === 0 ? ctx.moveTo(X(p.distM), Y(rel(p.droneM))) : ctx.lineTo(X(p.distM), Y(rel(p.droneM)))));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const p of this.proposal) if (p.endpoint) ctx.strokeRect(X(p.distM) - 4, Y(rel(p.droneM)) - 4, 8, 8);
+    }
+
+    // Spots: dots on the route; a spot ending a checked leg in orange.
+    const checkedEnds = new Set([...this.checkLegs].map((k) => Number(k.split(":")[1])));
+    for (const p of s) {
+      if (!p.endpoint) continue;
+      ctx.beginPath();
+      ctx.arc(X(p.distM), Y(rel(p.droneM)), 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = p.spot !== undefined && checkedEnds.has(p.spot) ? warning : primary;
+      ctx.fill();
+    }
+
+    // Distance axis: spot labels (H = takeoff) when there are few, else distances.
+    ctx.fillStyle = text;
+    const spots = s.filter((p) => p.endpoint && p.spot !== undefined);
+    if (spots.length <= MAX_SPOT_LABELS) {
+      ctx.textAlign = "center";
+      let lastX = -Infinity;
+      for (const p of spots) {
+        const x = X(p.distM);
+        if (x - lastX < 18) continue;
+        ctx.fillText(p.spot === -1 ? "H" : String((p.spot as number) + 1), x, hgt - 7);
+        lastX = x;
+      }
+    } else {
+      const n = 4;
+      for (let k = 0; k <= n; k++) {
+        const d = (maxD * k) / n;
+        ctx.textAlign = k === 0 ? "left" : k === n ? "right" : "center";
+        ctx.fillText(fmtShortDistance(d), X(d), hgt - 7);
       }
     }
   }

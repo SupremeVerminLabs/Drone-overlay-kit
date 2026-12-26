@@ -218,6 +218,41 @@ export function diffPoints(before: PathPoint[], after: PathPoint[], d: ItemDefau
   return out;
 }
 
+/** One row of the batch "Change preview": a selected point's flown values before and after, as numbers. */
+export interface BatchPreviewRow {
+  id: string;
+  /** 0-based position in the path. */
+  index: number;
+  before: Effective;
+  after: Effective;
+  /** Which values change: aglM, headingDeg, gimbalPitchDeg, speedMps, photo, hoverS. */
+  changed: (keyof Effective)[];
+  /** True when a value was held inside the drone app's limits. */
+  clamped: boolean;
+}
+
+/**
+ * Old → new for every selected point (in path order), whether or not it changes, so the preview can say
+ * "2 of 3 change". Blank fields (undefined in the edit) keep each point's own value. Nothing is applied.
+ */
+export function batchPreview(points: PathPoint[], ids: Iterable<string>, edit: BatchEdit, d: ItemDefaults): { rows: BatchPreviewRow[]; changedCount: number } {
+  const sel = new Set(ids);
+  const r = applyBatch(points, sel, edit, d);
+  const clamped = new Set(r.clamped);
+  const keys: (keyof Effective)[] = ["aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "photo", "hoverS"];
+  const rows: BatchPreviewRow[] = [];
+  points.forEach((p, index) => {
+    if (!p.id || !sel.has(p.id)) return;
+    const before = effective(p, d), after = effective(r.points[index], d);
+    const changed = keys.filter((k) => {
+      const a = before[k], b = after[k];
+      return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) > 1e-6 : a !== b;
+    });
+    rows.push({ id: p.id, index, before, after, changed, clamped: clamped.has(p.id) });
+  });
+  return { rows, changedCount: rows.filter((x) => x.changed.length > 0).length };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Sequence and position operations
 // ---------------------------------------------------------------------------------------------------------------

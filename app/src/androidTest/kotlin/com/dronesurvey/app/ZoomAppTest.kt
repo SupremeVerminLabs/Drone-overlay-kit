@@ -38,9 +38,12 @@ class ZoomAppTest : DemoAppTestBase() {
         // on screen without opening anything
         waitFor("zoom buttons on screen") { exists("zoom-bar") && exists("zoom-4") }
         // and still there in every place Vermin found it hidden: each video view, the big map, and with a panel open
+        // (pack 07: Clean is the fully clean option and hides the zoom with the rest of the controls on purpose, see
+        // ArOverlaysAppTest; it must come back as soon as Clean is left)
         for (v in listOf("SURVEY", "CLEAN", "STANDARD")) {
             compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = v) } }
-            waitFor("zoom buttons in the $v video view") { exists("zoom-bar") && exists("zoom-2") }
+            if (v == "CLEAN") waitFor("zoom buttons hidden in the fully clean view") { !exists("zoom-bar") }
+            else waitFor("zoom buttons in the $v video view") { exists("zoom-bar") && exists("zoom-2") }
         }
         tap("pip-map")
         waitFor("zoom buttons with the map full screen") { exists("zoom-bar") && exists("zoom-4") }

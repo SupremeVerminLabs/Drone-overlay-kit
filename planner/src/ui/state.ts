@@ -189,6 +189,8 @@ export interface EditPreview {
   ghosts?: LatLon[];
   /** Aim lines from points to a target; clamped = the target is above the drone (tilt held level). */
   aimLines?: { from: LatLon; to: LatLon; clamped: boolean }[];
+  /** A batch edit's proposed path (nothing applied), for the dashed line on the height profile. */
+  proposal?: { itemId: string; points: PathPoint[] };
 }
 export type ChangeSource = "panel" | "map" | "drag" | "undo" | "file" | "other";
 export type Listener = (kind: ChangeKind, source: ChangeSource) => void;

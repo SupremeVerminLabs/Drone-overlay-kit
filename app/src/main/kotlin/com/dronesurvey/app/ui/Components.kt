@@ -38,11 +38,14 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -237,4 +240,162 @@ fun Caption(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun Gap(h: Dp = 8.dp) = Spacer(Modifier.height(h))
+
+
+// ---------------------------------------------------------------------------------------------------------------- pack 07
+
+/**
+ * One line of text at the largest size from [maxSp] down to [minSp] that fits its width, so a value at a large phone font
+ * size shrinks a little instead of being cut off. Sizes are in sp, so they still follow the phone's font scale.
+ */
+@Composable
+fun FitText(
+    text: String, color: Color, maxSp: Float, modifier: Modifier = Modifier, minSp: Float = maxSp * 0.7f,
+    weight: FontWeight = FontWeight.Bold, align: androidx.compose.ui.text.style.TextAlign? = null,
+    /** A test tag for the text itself (a tag in [modifier] goes on the box round it). */
+    textTag: String? = null,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val base = androidx.compose.material3.LocalTextStyle.current
+        val maxPx = constraints.maxWidth
+        val sp = remember(text, maxPx, base, maxSp, minSp) {
+            var s = maxSp
+            if (maxPx != androidx.compose.ui.unit.Constraints.Infinity) {
+                while (s > minSp && measurer.measure(text, base.merge(androidx.compose.ui.text.TextStyle(fontSize = s.sp, fontWeight = weight)), maxLines = 1, softWrap = false).size.width > maxPx) s -= 0.5f
+            }
+            s.coerceAtLeast(minSp)
+        }
+        Text(text, color = color, fontSize = sp.sp, fontWeight = weight, maxLines = 1, softWrap = false, textAlign = align,
+            modifier = (if (align != null) Modifier.fillMaxWidth() else Modifier).let { if (textTag != null) it.testTag(textTag) else it })
+    }
+}
+
+/**
+ * A column that shows whole children a page at a time (tokens-07 "bodyOverflow": page at complete rows), instead of scrolling
+ * part of a sentence out of sight. Every child is measured at the column's width; children are packed into pages that fit the
+ * column's height; only the children of [page] are placed. [onPages] gets the number of pages after each measure. A child
+ * taller than a whole page gets a page of its own and is cut at the bottom, so keep children short (one paragraph or row).
+ * With no height limit everything is one page.
+ */
+@Composable
+fun PagedColumn(
+    page: Int, onPages: (Int) -> Unit, modifier: Modifier = Modifier, gap: Dp = 6.dp, onTooTall: () -> Unit = {},
+    /** Asked to show another page: TalkBack's scroll gesture (and a test's scroll) turns pages. */
+    onPage: (Int) -> Unit = {}, content: @Composable () -> Unit,
+) {
+    val pagesCb by rememberUpdatedState(onPages)
+    val tallCb by rememberUpdatedState(onTooTall)
+    val pageCb by rememberUpdatedState(onPage)
+    val count = remember { intArrayOf(1) }
+    val scrollable = modifier.clipToBounds().semantics {
+        scrollBy { _, y ->
+            when {
+                y > 0f && page < count[0] - 1 -> { pageCb(page + 1); true }
+                y < 0f && page > 0 -> { pageCb(page - 1); true }
+                else -> false
+            }
+        }
+    }
+    androidx.compose.ui.layout.Layout(content, scrollable) { measurables, constraints ->
+        val maxH = constraints.maxHeight
+        val bounded = maxH != androidx.compose.ui.unit.Constraints.Infinity
+        val child = androidx.compose.ui.unit.Constraints(minWidth = 0, maxWidth = constraints.maxWidth, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val placeables = measurables.map { it.measure(child) }
+        val g = gap.roundToPx()
+        val pages = ArrayList<ArrayList<Int>>()
+        var cur = ArrayList<Int>(); var h = 0
+        placeables.forEachIndexed { i, pl ->
+            val add = if (cur.isEmpty()) pl.height else g + pl.height
+            if (cur.isNotEmpty() && bounded && h + add > maxH) { pages += cur; cur = arrayListOf(i); h = pl.height } else { cur += i; h += add }
+        }
+        if (cur.isNotEmpty() || pages.isEmpty()) pages += cur
+        count[0] = pages.size
+        pagesCb(pages.size)
+        if (bounded && placeables.any { it.height > maxH }) tallCb()
+        val shown = pages[page.coerceIn(0, pages.size - 1)]
+        val contentH = shown.sumOf { placeables[it].height } + g * (shown.size - 1).coerceAtLeast(0)
+        val w = if (constraints.maxWidth != androidx.compose.ui.unit.Constraints.Infinity) constraints.maxWidth else (placeables.maxOfOrNull { it.width } ?: 0)
+        val height = if (bounded) contentH.coerceIn(constraints.minHeight, maxH) else contentH.coerceAtLeast(constraints.minHeight)
+        layout(w, height) {
+            var y = 0
+            for (i in shown) { placeables[i].placeRelative(0, y); y += placeables[i].height + g }
+        }
+    }
+}
+
+
+/**
+ * The centre sheet (tokens-07 "sheet": 456 x 242 dp, 456 x 206 with a warning): a fixed title row, an optional fixed [top]
+ * part (tabs), a body that pages at whole children ("1 OF 2" in the title row, a tap goes to the next page), and a [footer]
+ * that never moves (the hold bar lives there, so a hold always sits with what it does). [side] is an optional fixed column on
+ * the left of the body (the menu's categories). [pageKey] starts the body at page 1 again when it changes.
+ */
+@Composable
+fun PagedSheet(
+    title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, icon: ImageVector? = null,
+    tag: String? = null, tagColor: Color? = null, pageKey: Any? = null, gap: Dp = 6.dp,
+    top: (@Composable () -> Unit)? = null, side: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val p = LocalPalette.current
+    var page by remember(pageKey) { mutableStateOf(0) }
+    var pages by remember(pageKey) { mutableStateOf(1) }
+    // a single child taller than a whole page (very large text) can't page: then the body scrolls instead of cutting it off
+    var scroll by remember(pageKey) { mutableStateOf(false) }
+    val shownPage = if (page >= pages) 0 else page
+    val shape = RoundedCornerShape(10.dp)
+    androidx.compose.ui.layout.Layout(
+        modifier = modifier.clip(shape).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, shape),
+        content = {
+            // ---- title row ----
+            Column {
+                Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(22.dp), tint = p.accent)
+                    Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
+                    if (pages > 1 && !scroll) Row(Modifier.heightIn(min = 46.dp).clickable { page = (shownPage + 1) % pages }.testTag("sheet-page")
+                        .semantics(mergeDescendants = true) { contentDescription = "Page ${shownPage + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("${shownPage + 1} OF $pages", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Icon(DsIcons.Right, null, Modifier.padding(start = 2.dp).size(16.dp), tint = p.accent)
+                    }
+                    if (onClose != null) Box(Modifier.size(46.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                        Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
+                    }
+                }
+                Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.divider))
+                if (top != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)) { top() }
+            }
+            // ---- body ----
+            Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (footer == null) 10.dp else 6.dp)) {
+                if (side != null) side()
+                if (scroll) Box(Modifier.weight(1f)) {
+                    val state = rememberScrollState()
+                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+                    // more below: a small hint, since a scrolled body has no page count
+                    if (state.canScrollForward) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f)),
+                        contentAlignment = Alignment.Center) { Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent) }
+                }
+                else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = content)
+            }
+            // ---- footer ----
+            if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }
+        },
+    ) { ms, c ->
+        val loose = c.copy(minWidth = c.maxWidth.takeIf { it != androidx.compose.ui.unit.Constraints.Infinity } ?: 0, minHeight = 0)
+        val head = ms[0].measure(loose.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        val foot = ms.getOrNull(2)?.measure(loose.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        val fixed = head.height + (foot?.height ?: 0)
+        val bodyMax = if (c.maxHeight == androidx.compose.ui.unit.Constraints.Infinity) androidx.compose.ui.unit.Constraints.Infinity else (c.maxHeight - fixed).coerceAtLeast(0)
+        val body = ms[1].measure(loose.copy(maxHeight = bodyMax))
+        val w = maxOf(head.width, body.width, foot?.width ?: 0)
+        val h = (fixed + body.height).coerceIn(c.minHeight, c.maxHeight)
+        layout(w, h) {
+            head.placeRelative(0, 0)
+            body.placeRelative(0, head.height)
+            foot?.placeRelative(0, h - foot.height)
+        }
+    }
+}
 

@@ -55,6 +55,11 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Polygon", properties: { kind: "footprint", clipped: false } },
     { type: "Polygon", properties: { kind: "footprint", clipped: true } },
   ],
+  // The check last located (pack 07): a leg or one spot.
+  focus: [
+    { type: "LineString", properties: {} },
+    { type: "Point", properties: {} },
+  ],
 };
 
 describe("map style", () => {

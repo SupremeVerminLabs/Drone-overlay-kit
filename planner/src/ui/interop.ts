@@ -77,9 +77,9 @@ function dialogShell(title: string): { dlg: HTMLDialogElement; body: HTMLElement
 }
 
 /** Shows the Export… dialog. */
-export function openExportDialog(deps: ExportDeps): void {
+export function openExportDialog(deps: ExportDeps, initial?: "litchi" | "wpml"): void {
   const { body, foot } = dialogShell("Export");
-  let choice: FormatId = "mission";
+  let choice: FormatId = initial ?? "mission";
   const list = h("div", { class: "interop-formats", role: "radiogroup" });
   for (const f of EXPORT_FORMATS) {
     const input = h("input", { type: "radio", name: "interop-format", value: f.id, id: `interop-fmt-${f.id}` });
@@ -110,6 +110,8 @@ export function openExportDialog(deps: ExportDeps): void {
     if (choice === "litchi") showLitchiPreview(deps, c);
     else await showWpmlPreview(deps, c);
   }
+  // Export > Litchi CSV or DJI WPML: straight to that format's preview (Back returns to the list).
+  if (initial) void next();
 }
 
 /** Export blocked: terrain follow is on but the heights can't all be set against the ground. */

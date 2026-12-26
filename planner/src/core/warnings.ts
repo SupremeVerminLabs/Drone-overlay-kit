@@ -29,9 +29,10 @@ const spot = (index: number) => (index < 0 ? "takeoff" : `spot ${index + 1}`);
 const legName = (c: { fromIndex: number; toIndex: number }) => `the leg from ${spot(c.fromIndex)} to ${spot(c.toIndex)}`;
 
 /** Adds one line per problem, up to MAX_LISTED, then one line saying how many more. */
-function listed(out: Warning[], level: Warning["level"], lines: { text: string; waypoint?: number }[], more: (n: number) => string) {
-  lines.slice(0, MAX_LISTED).forEach((l) => out.push({ level, text: l.text, waypoint: l.waypoint }));
-  if (lines.length > MAX_LISTED) out.push({ level, text: more(lines.length - MAX_LISTED) });
+function listed(out: Warning[], level: Warning["level"], lines: { text: string; waypoint?: number }[], more: (n: number) => string, kind?: Warning["kind"]) {
+  const k = kind ? { kind } : {};
+  lines.slice(0, MAX_LISTED).forEach((l) => out.push({ level, text: l.text, waypoint: l.waypoint, ...k }));
+  if (lines.length > MAX_LISTED) out.push({ level, text: more(lines.length - MAX_LISTED), ...k });
 }
 
 /** Every warning for a mission. elevKnown says whether ground heights could be looked up. */
@@ -81,12 +82,12 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
   const inGround = clearances.filter((c) => c.minClearanceM != null && c.minClearanceM < 0);
   listed(out, "danger",
     inGround.map((c) => ({ waypoint: c.toIndex, text: `The route goes into the ground on ${legName(c)} (${fmtHeight(-(c.minClearanceM as number))} below the surface at its lowest sampled point). Fly higher there or add a spot to go over.` })),
-    (n) => `${n} more legs go into the ground.`);
+    (n) => `${n} more legs go into the ground.`, "height");
   // The takeoff leg starts on the ground, so it only gets the "into the ground" check.
   const close = clearances.filter((c) => c.fromIndex !== -1 && c.minClearanceM != null && c.minClearanceM >= 0 && c.minClearanceM < MIN_CLEARANCE_M);
   listed(out, "caution",
     close.map((c) => ({ waypoint: c.toIndex, text: `${cap(legName(c))} passes only ${fmtHeight(c.minClearanceM as number)} above the ground at its lowest sampled point. Watch for trees and wires.` })),
-    (n) => `${n} more legs pass under ${fmtHeight(MIN_CLEARANCE_M)} above the ground.`);
+    (n) => `${n} more legs pass under ${fmtHeight(MIN_CLEARANCE_M)} above the ground.`, "height");
 
   const long: { waypoint: number; text: string }[] = [];
   for (let i = 0; i < route.length; i++) {
