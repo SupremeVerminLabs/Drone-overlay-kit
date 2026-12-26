@@ -24,10 +24,16 @@ enum class MissionActionType(val json: String, val label: String) {
     HOVER("hover", "hover"),
     VIDEO_START("videoStart", "start video"),
     VIDEO_STOP("videoStop", "stop video"),
+    /** Tilt the gimbal before the next action (MISSION_FORMAT.md additions). Shown to the pilot like the others. */
+    GIMBAL("gimbal", "tilt the camera"),
 }
 
-data class MissionAction(val type: MissionActionType, val seconds: Double? = null) {
-    val label: String get() = if (type == MissionActionType.HOVER && seconds != null) String.format(Locale.US, "hover %.0f s", seconds) else type.label
+data class MissionAction(val type: MissionActionType, val seconds: Double? = null, val pitchDeg: Double? = null) {
+    val label: String get() = when {
+        type == MissionActionType.HOVER && seconds != null -> String.format(Locale.US, "hover %.0f s", seconds)
+        type == MissionActionType.GIMBAL && pitchDeg != null -> String.format(Locale.US, "tilt the camera to %.0f°", pitchDeg)
+        else -> type.label
+    }
 }
 
 data class MissionTakeoff(val position: LatLon, val groundM: Double?)
@@ -63,6 +69,12 @@ data class MissionWaypoint(
     val gimbalPitchDeg: Double = -90.0,
     val actions: List<MissionAction> = emptyList(),
     val item: Int? = null,
+    /** The POI this spot's heading and tilt were worked out to face (MISSION_FORMAT.md additions), or null. */
+    val poiId: String? = null,
+    /** Index into [Mission.parts], or null when the file doesn't say. */
+    val part: Int? = null,
+    /** One photo of a panorama, or null. */
+    val pano: MissionPano? = null,
 ) {
     val takesPhoto: Boolean get() = actions.any { it.type == MissionActionType.PHOTO }
     val hoverSeconds: Double get() = actions.filter { it.type == MissionActionType.HOVER }.sumOf { it.seconds ?: 0.0 }
@@ -93,6 +105,11 @@ data class Mission(
     val items: List<MissionItem> = emptyList(),
     /** One line per action the app didn't know and left out. */
     val skipped: List<String> = emptyList(),
+    /** Points of interest, the pilot's own planning zones and the battery parts (MISSION_FORMAT.md additions). */
+    val pois: List<MissionPoi> = emptyList(),
+    val zones: List<MissionZone> = emptyList(),
+    /** As the file gives them; [partsOrWhole] is what the screens use. */
+    val parts: List<MissionPart> = emptyList(),
 ) {
     /** Straight-line length from the planned takeoff through every waypoint in order, metres. */
     val distanceM: Double get() = (listOf(takeoff.position) + route.map { it.position }).zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
@@ -172,7 +189,11 @@ object MissionFormat {
             @Suppress("UNCHECKED_CAST")
             MissionItem(m["type"] as? String ?: "", (m["name"] as? String)?.take(80) ?: "Shape ${i + 1}", m.mapKeys { k -> k.key.toString() } as Map<String, Any?>)
         }
-        return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped)
+        val pois = MissionExtras.pois(o["pois"], skipped)
+        val zones = MissionExtras.zones(o["zones"], skipped)
+        val parts = MissionExtras.parts(o["parts"], route.size, skipped)
+        return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
+            pois, zones, parts)
     }
 
     private fun waypoint(i: Int, w: Any?, defSpeed: Double, skipped: MutableList<String>): MissionWaypoint {
@@ -194,6 +215,11 @@ object MissionFormat {
             val known = MissionActionType.entries.firstOrNull { it.json == type }
             when {
                 known == null -> skipped += "Waypoint $n: skipped an action the app doesn't know (${type?.let { "\"${it.take(30)}\"" } ?: "no type"})."
+                known == MissionActionType.GIMBAL -> {
+                    val pd = (am?.get("pitchDeg") as? Number)?.toDouble()
+                    if (pd == null || !pd.isFinite() || pd < -90 || pd > 0) skipped += "Waypoint $n: skipped a camera tilt with no usable angle (-90 to 0)."
+                    else actions += MissionAction(known, pitchDeg = pd)
+                }
                 known == MissionActionType.HOVER -> {
                     val s = (am?.get("seconds") as? Number)?.toDouble()
                     if (s == null || !s.isFinite() || s < 0 || s > 600) skipped += "Waypoint $n: skipped a hover with no usable time."
@@ -203,11 +229,13 @@ object MissionFormat {
             }
         }
         val item = (m["item"] as? Number)?.toInt()
+        val poiId = (m["poiId"] as? String)?.take(80)
+        val part = (m["part"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it == Math.floor(it) }?.toInt()
         return MissionWaypoint(i, pos, alt, num(m, "aglM", "Waypoint $n's height above ground"), num(m, "groundM", "Waypoint $n's ground height"),
-            speed, heading, pitch, actions, item)
+            speed, heading, pitch, actions, item, poiId, part, MissionExtras.pano(m["pano"]))
     }
 
-    private fun position(m: Map<*, *>): LatLon? {
+    internal fun position(m: Map<*, *>): LatLon? {
         val lat = (m["lat"] as? Number)?.toDouble() ?: return null
         val lon = (m["lon"] as? Number)?.toDouble() ?: return null
         if (!lat.isFinite() || !lon.isFinite() || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null
@@ -238,9 +266,19 @@ object MissionFormat {
         root["route"] = m.route.map { w ->
             linkedMapOf<String, Any?>("index" to w.index, "lat" to w.position.lat, "lon" to w.position.lon, "altM" to w.altM, "aglM" to w.aglM, "groundM" to w.groundM,
                 "speedMps" to w.speedMps, "headingDeg" to w.headingDeg, "gimbalPitchDeg" to w.gimbalPitchDeg,
-                "actions" to w.actions.map { a -> linkedMapOf<String, Any?>("type" to a.type.json).apply { if (a.type == MissionActionType.HOVER) put("seconds", a.seconds) } },
-                "item" to w.item)
+                "actions" to w.actions.map { a -> linkedMapOf<String, Any?>("type" to a.type.json).apply {
+                    if (a.type == MissionActionType.HOVER) put("seconds", a.seconds)
+                    if (a.type == MissionActionType.GIMBAL) put("pitchDeg", a.pitchDeg)
+                } },
+                "item" to w.item).apply {
+                w.poiId?.let { put("poiId", it) }
+                w.part?.let { put("part", it) }
+                w.pano?.let { put("pano", linkedMapOf<String, Any?>("group" to it.group, "shot" to it.shot, "of" to it.of)) }
+            }
         }
+        if (m.pois.isNotEmpty()) root["pois"] = m.pois.map { MissionExtras.write(it) }
+        if (m.zones.isNotEmpty()) root["zones"] = m.zones.map { MissionExtras.write(it) }
+        if (m.parts.isNotEmpty()) root["parts"] = m.parts.map { MissionExtras.write(it) }
         root["plan"] = linkedMapOf<String, Any?>("items" to m.items.map { it.raw })
         return MissionJson.write(root)
     }
@@ -542,7 +580,12 @@ object MissionDemo {
             "drone" to "MAVIC_AIR_2", "takeoff" to linkedMapOf<String, Any?>("lat" to home.lat, "lon" to home.lon, "groundM" to null),
             "settings" to linkedMapOf<String, Any?>("speedMps" to 2.0, "terrainFollow" to false, "finishAction" to "hover"),
             "estimate" to linkedMapOf<String, Any?>("distanceM" to 200, "flightTimeS" to 180, "photos" to 4, "batteries" to 1),
-            "route" to route,
+            "route" to route.mapIndexed { i, w -> w.apply { put("part", if (i < 3) 0 else 1); if (i == 2) put("poiId", "poi-1") } },
+            // the format's additions (MISSION_FORMAT.md): a point of interest, a planning zone and two battery parts
+            "pois" to listOf(linkedMapOf<String, Any?>("id" to "poi-1", "name" to "Demo adit", "lat" to at(0.0, 10.0).lat, "lon" to at(0.0, 10.0).lon, "groundM" to null, "heightM" to 2.0)),
+            "zones" to listOf(linkedMapOf<String, Any?>("id" to "zone-1", "name" to "Demo houses", "kind" to "noFly", "shape" to "circle",
+                "center" to linkedMapOf<String, Any?>("lat" to at(45.0, 0.0).lat, "lon" to at(45.0, 0.0).lon), "radiusM" to 15.0, "floorM" to null, "ceilingM" to null)),
+            "parts" to listOf(linkedMapOf<String, Any?>("index" to 0, "name" to "Part 1", "from" to 0, "to" to 2), linkedMapOf<String, Any?>("index" to 1, "name" to "Part 2", "from" to 3, "to" to 4)),
             "plan" to linkedMapOf<String, Any?>("items" to listOf(linkedMapOf<String, Any?>("type" to "grid", "name" to "Demo square",
                 "polygon" to corners.map { linkedMapOf<String, Any?>("lat" to it.lat, "lon" to it.lon) }))),
         )

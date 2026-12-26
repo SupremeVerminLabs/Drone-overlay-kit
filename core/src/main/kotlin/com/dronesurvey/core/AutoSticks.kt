@@ -572,6 +572,11 @@ class AutoStickGuard(
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {
+        s.turnToYawDeg?.let { want ->
+            // a turn in place previews its turn only
+            val yaw = lastT.aircraftYawDeg ?: return StickCommand(yawDegS = LegSupervisor.TURN_DEG_S)
+            return StickCommand(yawDegS = (1.0 * Geo.norm180(want - yaw)).coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
+        }
         val yaw = lastT.aircraftYawDeg ?: return StickCommand(forwardMs = LegSupervisor.SPEED_MS)
         val err = Geo.norm180(s.bearingDeg - yaw)
         return if (kotlin.math.abs(err) > LegSupervisor.FACE_DEG) StickCommand(yawDegS = (1.0 * err).coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
