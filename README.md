@@ -11,6 +11,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
 - **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON. Never uploaded.
+- **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
+  at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
+  is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
 - **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
 - **Switch with DJI Fly mid-flight:** the DJI Fly ⇄ button hands the remote to DJI Fly; come back from Recents and
   DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.
@@ -47,7 +50,7 @@ What needs testing on a real drone: [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md)
 ## Code layout
 
 - `core/` pure Kotlin, unit-tested: camera field of view and ground footprint, AR projection, KML/KMZ reader, map layer
-  addresses, flight safety rules, demo flight.
+  addresses, flight safety rules, demo flight, mission files and the planner's QR transfer (`MissionTransfer.kt`).
 - `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
 
 Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Lidar Map.

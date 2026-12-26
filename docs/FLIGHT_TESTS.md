@@ -219,6 +219,13 @@ return-home button always win.
 
 M1. **Open a planner mission (bench, props off):** Menu › Open mission › pick the .dsmission file saved from the planner.
     The review lists its warnings, legs and takeoff; nothing moves. Close it and open it again: same review.
+M1b. **Scan from planner (bench, props off, no drone needed):** planner › File › Send to phone; phone on the same Wi-Fi
+    (or the PC's hotspot): Missions › **Scan from planner**. The first time, Android asks for the camera: allow it. Point at
+    the QR code: the sheet says it's getting the file, then opens the same review as M1, with the same name. Then check the
+    refusals, each with a plain message and nothing opened: put the phone on mobile data only and scan ("couldn't reach the
+    planner"); close the planner's window and scan the old code again ("isn't sending that mission any more"); scan any
+    other QR code, like a web link ("isn't from the planner's Send to phone window" or "points outside your local network").
+    Cancel the scanner with Back: nothing changes. Turn the phone upright while scanning: the scanner turns with it.
 M2. **Takeoff check:** with the drone powered at the planned takeoff, the review says the takeoff matches; move 30 m away and
     it offers Fly to spot 1 by hand or a takeoff shift. Pick neither and check nothing is sent.
 M3. **Route on screen:** Start the route. The map shows the takeoff, the route and the next spot; the lead-to-spot card

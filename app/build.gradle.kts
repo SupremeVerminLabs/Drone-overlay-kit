@@ -104,6 +104,7 @@ dependencies {
 
     implementation(libs.androidx.appcompat)            // DJI layouts use app:srcCompat
     implementation(libs.androidx.constraintlayout)     // and ConstraintLayout attributes
+    implementation(libs.zxing.android.embedded)        // Scan from planner: QR scanner screen (docs/MISSION_TRANSFER.md)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
