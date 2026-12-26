@@ -121,7 +121,7 @@ fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, onPick: (VideoVie
     val shape = RoundedCornerShape(8.dp)
     val widths = listOf(82f, 72f, 62f)
     Row(modifier.width(Pack07.VIEW_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .padding(3.dp).testTag("view-switch"), verticalAlignment = Alignment.CenterVertically) {
+        .testTag("view-switch").padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
         VideoView.entries.forEachIndexed { i, v ->
             val on = v == view
             if (i > 0 && !on && VideoView.entries[i - 1] != view) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
@@ -202,7 +202,7 @@ fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier,
     val pending = if (enabled) z.pending else null
     val shape = RoundedCornerShape(8.dp)
     Row(modifier.width(Pack07.RAIL_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .padding(3.dp).testTag("zoom-bar"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        .testTag("zoom-bar").padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
         ZoomFlow.FACTORS.forEach { f ->
             val v = f.toDouble()
             val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
@@ -251,21 +251,24 @@ fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact
     }
     val note = z.note
     val shape = RoundedCornerShape(8.dp)
-    Column(modifier.width(Pack07.RAIL_W).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .clickable(enabled = note != null && linked) { showWhy = !showWhy }.testTag("zoom-source")
-        .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(l.top, l.bottom).joinToString(", ") }
-        .padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (showWhy && note != null && !compact) {
-            Text(note, color = p.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("zoom-note"))
-        } else {
-            // the crop warning stays even in the one-line form
-            val top = if (compact && cropping) l.top + " · rec " + "%.0f".format(ZoomFlow.recordedFactor(cam) ?: 1.0) + "x" else l.top
-            FitText(top, l.color, if (compact) 11f else 13.5f, minSp = 8.5f, align = TextAlign.Center, textTag = if (l.note) "zoom-note" else null)
-            if (!compact && l.bottom != null) FitText(l.bottom, p.text, 11.5f, minSp = 9f, align = TextAlign.Center,
-                textTag = if (l.top == "Full frame" || l.top.startsWith("Camera zoom ·") || l.top == "Waiting for video") "camera-readout" else null)
+    // the tap target for the drone's note is a layer over the tile, not the tile itself, so the tile's lines keep their own
+    // test tags and TalkBack reads them as they are
+    Box(modifier.width(Pack07.RAIL_W).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape).testTag("zoom-source")) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (showWhy && note != null && !compact) {
+                Text(note, color = p.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("zoom-note"))
+            } else {
+                // the crop warning stays even in the one-line form
+                val top = if (compact && cropping) l.top + " · rec " + "%.0f".format(ZoomFlow.recordedFactor(cam) ?: 1.0) + "x" else l.top
+                FitText(top, l.color, if (compact) 11f else 13.5f, minSp = 8.5f, align = TextAlign.Center, textTag = if (l.note) "zoom-note" else null)
+                if (!compact && l.bottom != null) FitText(l.bottom, p.text, 11.5f, minSp = 9f, align = TextAlign.Center,
+                    textTag = if (l.top == "Full frame" || l.top.startsWith("Camera zoom ·") || l.top == "Waiting for video") "camera-readout" else null)
+            }
         }
+        if (note != null && linked) Box(Modifier.matchParentSize().clickable { showWhy = !showWhy }
+            .semantics { contentDescription = if (showWhy) "Hide the drone's note" else "Why: $note" })
     }
 }
 

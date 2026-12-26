@@ -77,6 +77,7 @@ fun HoldPanel(
         FlightAction.RETURN_HOME -> DsIcons.Home; else -> DsIcons.Drone
     }
     PagedSheet(check.action.label + "?", onClose = onCancel, modifier = modifier.testTag("hold-panel"), icon = icon, pageKey = check.confirmText,
+        tag = if (demo) "PRETEND DRONE" else null, tagColor = p.demo,
         footer = {
             Column {
                 val (line, color) = when {
@@ -139,11 +140,11 @@ fun MenuPanel(
         MenuCategory.MAP -> listOf(
             MenuItem(DsIcons.Layers, "Map layers", onClick = onLayers),
             MenuItem(DsIcons.File, "KML / KMZ files", onClick = onKml),
-            MenuItem(DsIcons.Pin, "AR pins on video", checked = arOn, onClick = onToggleAr),
+            MenuItem(DsIcons.Pin, "AR pins", checked = arOn, onClick = onToggleAr),
             // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
-            MenuItem(DsIcons.Survey, "Camera overlays", "Airports and DJI zones", tag = "menu-ar-layers", onClick = onArLayers),
+            MenuItem(DsIcons.Survey, "Camera overlays", "Airports, zones", tag = "menu-ar-layers", onClick = onArLayers),
             MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
-            MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "DJI zones, read-only info", tag = "menu-flyzones", onClick = onFlyZones),
+            MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
         )
         MenuCategory.TOOLS -> listOf(
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
@@ -156,7 +157,7 @@ fun MenuPanel(
         MenuCategory.FLIGHT -> listOfNotNull(
             MenuItem(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · each move waits for you" else "Off", tag = "menu-sticks", onClick = onSticks),
             MenuItem(DsIcons.Video, "Demo mode", "A pretend flight", checked = demo, onClick = onToggleDemo),
-            MenuItem(DsIcons.Switch, "Free the remote for DJI Fly", "When I switch to DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
+            MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
         )
         MenuCategory.APP -> listOf(

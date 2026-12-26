@@ -452,9 +452,10 @@ private fun FlyScreenBody(app: AppState) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val col = leftColumn(maxHeight, sorted.isNotEmpty(), flightActionCount(t, switching), mapMain)
+            // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
             val previewMod = Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + Pack07.EDGE)
-                .size(Pack07.COLUMN_W, col.previewH).clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-                .graphicsLayer { alpha = if (clean) 0f else 1f }
+                .size(Pack07.COLUMN_W, col.previewH).graphicsLayer { alpha = if (clean) 0f else 1f }
+                .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
@@ -649,6 +650,19 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // a return or landing in progress says so in the lower centre (frame 09), beside its Stop in the flight column
+            if ((t.goingHome || t.landing) && t.connected && centreFree && !clean && !stripShown && !guideShown) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
+                    Row(Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp).testTag("progress-chip"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(if (t.goingHome) DsIcons.Home else DsIcons.Land, null, Modifier.size(20.dp), tint = p.text)
+                        Text(if (t.goingHome) "Returning home" + (t.distanceFromHomeM?.let { " · " + Units.distance(it) } ?: "")
+                            else "Landing" + (t.heightM?.let { " · " + Units.ft(it) + " up" } ?: ""),
+                            color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+
             // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
             val tg = target
             if (tg != null && centreFree && !clean) {
@@ -740,7 +754,9 @@ private fun FlyScreenBody(app: AppState) {
                 shownNotice = null
             }
             shownNotice?.let { msg ->
-                if (laneFree) ToastLane(msg, Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop + tapeShift).widthIn(max = minOf(456.dp, centreW)))
+                // beside the demo label, never under it
+                if (laneFree) ToastLane(msg, Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop + tapeShift)
+                    .widthIn(max = if (settings.demo) (centreW - 200.dp).coerceAtLeast(Pack07.TOAST_W) else minOf(456.dp, centreW)))
             }
 
             // ---- the middle: the open panel, between the flight column and the rail, above the bottom row ----

@@ -370,7 +370,13 @@ fun PagedSheet(
             // ---- body ----
             Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (footer == null) 10.dp else 6.dp)) {
                 if (side != null) side()
-                if (scroll) Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+                if (scroll) Box(Modifier.weight(1f)) {
+                    val state = rememberScrollState()
+                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+                    // more below: a small hint, since a scrolled body has no page count
+                    if (state.canScrollForward) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f)),
+                        contentAlignment = Alignment.Center) { Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent) }
+                }
                 else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = content)
             }
             // ---- footer ----
