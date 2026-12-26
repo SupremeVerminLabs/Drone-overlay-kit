@@ -71,8 +71,11 @@ fun ZoomNote(cam: CameraState, modifier: Modifier = Modifier) {
             .clickable(enabled = note != null) { showWhy = !showWhy }.padding(horizontal = 6.dp, vertical = 3.dp).testTag("zoom-note"))
 }
 
-/** Width of the zoom buttons, so the numbers strip can end before them (pack 07 frame 01: bottom right, under the rail). */
-val ZOOM_BAR_W = 150.dp
+/**
+ * Width of the zoom buttons: the right rail's own width (pack 07 frame 01 puts them bottom right, under the rail), so the
+ * numbers strip keeps its full width and still fits its values at the largest font size (U03).
+ */
+val ZOOM_BAR_W = 114.dp
 
 /**
  * The 1x / 2x / 4x buttons, always on the flight screen (pack 07 frames 01 and 06): bottom right, beside the numbers, in
@@ -85,8 +88,8 @@ fun ZoomBar(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, o
     val shown = if (enabled) ZoomFlow.factor(cam) else null
     val pending = if (enabled) cam.zoom.pending else null
     Row(modifier.width(ZOOM_BAR_W).height(54.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f))
-        .border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(3.dp).testTag("zoom-bar"),
-        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        .border(1.5.dp, p.border, RoundedCornerShape(8.dp)).padding(2.dp).testTag("zoom-bar"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         ZoomFlow.FACTORS.forEach { f ->
             val v = f.toDouble()
             val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05

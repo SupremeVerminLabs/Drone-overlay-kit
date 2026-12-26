@@ -488,7 +488,7 @@ private fun FlyScreenBody(app: AppState) {
             // it ends before the right rail (pack 06 frames 15, 27), so the rail's lowest buttons never sit on it, and before the
             // zoom buttons at the bottom right (pack 07 frame 01)
             Box(Modifier.align(Alignment.BottomEnd)) {
-                TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = maxOf(RIGHT_RAIL_W, RIGHT_RAIL_END + ZOOM_BAR_W) + 8.dp, bottom = EDGE).fillMaxWidth().heightIn(min = STRIP_H))
+                TelemetryStrip(t, Modifier.padding(start = RAIL_START + PREVIEW_W + 19.dp, end = RIGHT_RAIL_W + 8.dp, bottom = EDGE).fillMaxWidth().heightIn(min = STRIP_H))
             }
             // ---- digital zoom: 1x / 2x / 4x at the bottom right beside the numbers, always (pack 07 frames 01 and 06): in every
             // video view, on the big map, with a panel open, during a guide. Dimmed, not hidden, until a camera is linked ----
