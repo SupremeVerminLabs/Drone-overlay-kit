@@ -216,7 +216,8 @@ fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier,
                 .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { !enabled -> ", camera offline"; isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
-                Text("${f}×", color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                // shrinks rather than clips at the phone's largest font sizes (U03; main's #58 narrowed its zoom row for the same reason)
+                FitText("${f}×", fg, 17f, minSp = 10f)
             }
         }
     }

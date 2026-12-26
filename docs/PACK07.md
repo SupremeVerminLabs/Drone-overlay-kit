@@ -10,6 +10,10 @@ never the main `latest` release. Merging into main waits for Vermin's yes.
 
 - **Right rail is 163 dp, not 156.** The camera column stays 60 dp wide so the camera tile keeps pack 06's glove size
   (60 x 48 dp, checked by a test); the zoom strip and zoom source match the rail's width. The centre gets 7 dp less.
+- **Zoom vs main's #58.** Main puts its own 1x / 2x / 4x row bottom right in every state, Clean view included. Here the
+  bottom row's zoom strip stays where it was and shows in every state too (big map, panels, warning list, guides, field
+  builder tapping; dimmed with no camera), and its labels shrink rather than clip at large font sizes, but Clean view still
+  hides it, because Clean is the fully clean option. ZoomAppTest checks both.
 - **Stop return home and Stop landing are immediate taps** (frames 08, 09), sent once per tap with the button disabled
   while the drone answers. Before, they opened a hold panel. Take off, Land, Return home and Confirm landing keep their
   one-second hold panel exactly as before; a tap on them only opens it.

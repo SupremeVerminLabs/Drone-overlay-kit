@@ -26,6 +26,7 @@ import { HeightsCard } from "./ui/heightsCard";
 import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
 import { overrideNote } from "./ui/compute";
 import { pickTestPattern } from "./ui/testPatternPick";
+import { Updater } from "./ui/updater";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -299,6 +300,8 @@ profToggle.addEventListener("change", () => setProfile(profToggle.checked));
 $("profile-toggle").addEventListener("click", () => setProfile(profileEl.classList.contains("collapsed")));
 
 $("version").textContent = `v${appVersion()}`;
+const updater = new Updater($("version"), toast, () => store.autosave());
+(window as unknown as { __plannerUpdater?: Updater }).__plannerUpdater = updater; // for the smoke check
 
 // ------------------------------------------------------------------ mission modes
 

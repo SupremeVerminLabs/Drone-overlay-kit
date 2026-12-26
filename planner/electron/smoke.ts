@@ -316,6 +316,33 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     // OpenStreetMap obstacles for the same area, through the Windows side (count only; errors recorded, never fatal).
     result.osmObstacles = await js<unknown>("window.planner.osmObstacles({ west: -120.88, south: 38.88, east: -120.80, north: 38.94 }).then(r => ({ server: r.server, error: r.error, elements: r.json && Array.isArray(r.json.elements) ? r.json.elements.length : null }))");
     if (bad.count !== 0 || !bad.error) errors.push("faaObstacles accepted an area over 2 degrees");
+    // Update check, through the Windows side, against the real GitHub releases. Offline is fine; it must answer
+    // cleanly, and when it reaches GitHub it must find a planner release with its installer and checksum.
+    const upd = await js<{ current?: string; newest?: string | null; available?: boolean; error?: string; notes?: number; threw?: string }>(`(async () => {
+      try {
+        const u = window.__plannerUpdater;
+        if (!u) return { threw: "updater missing" };
+        const r = await Promise.race([u.check(), new Promise((res) => setTimeout(() => res({ current: "?", newest: null, available: false, error: "smoke: no answer in 60 s" }), 60000))]);
+        const label = document.getElementById("version");
+        return { current: r.current, newest: r.newest ? r.newest.version : null, available: r.available, error: r.error, notes: r.newest ? r.newest.notes.length : 0, label: label ? label.textContent : null };
+      } catch (e) { return { threw: String(e) }; }
+    })()`);
+    result.updateCheck = upd;
+    if (upd.threw) errors.push(`update check threw: ${upd.threw}`);
+    else if (!upd.error && !upd.newest) errors.push("the update check reached GitHub but found no planner release with an installer and checksum");
+    else if (upd.current !== app.getVersion()) errors.push(`update check reported version ${String(upd.current)}`);
+    // The update window as it looks when a newer version is out (made-up release, shown only; nothing downloads).
+    result.updaterDialog = await js<unknown>(`(() => {
+      const u = window.__plannerUpdater;
+      u.last = { current: "0.3.0", available: true, newest: { version: "0.3.9", tag: "planner-v0.3.9", notes: "Updates built in\\n\\n- Example notes for the smoke check.", publishedAt: "2026-12-26T00:00:00Z", installerName: "x.exe", installerUrl: "", installerBytes: 110000000, sumsUrl: "", pageUrl: "" } };
+      u.showAvailable();
+      const d = document.getElementById("updater-dialog");
+      return { open: !!d && d.open, action: document.getElementById("updater-action")?.textContent, notes: document.getElementById("updater-notes")?.textContent };
+    })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    await shot("30-updater.png");
+    await js<unknown>(`(() => { document.getElementById("updater-dialog")?.close(); window.__plannerUpdater.last = null; return true; })()`);
+    if (!(result.updaterDialog as { open?: boolean })?.open) errors.push("the update window didn't open");
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }

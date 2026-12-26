@@ -13,6 +13,10 @@ const bridge: PlannerBridge = {
   openExternal: (url: string) => ipcRenderer.invoke("planner:external", url),
   faaObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:dof", bbox),
   osmObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:osm", bbox),
+  checkForUpdate: () => ipcRenderer.invoke("planner:update-check"),
+  downloadUpdate: (version: string) => ipcRenderer.invoke("planner:update-download", version),
+  installUpdate: (version: string) => ipcRenderer.invoke("planner:update-install", version),
+  onUpdateProgress: (cb: (fraction: number) => void) => { ipcRenderer.on("planner:update-progress", (_e, f: number) => cb(f)); },
 };
 
 contextBridge.exposeInMainWorld("planner", bridge);

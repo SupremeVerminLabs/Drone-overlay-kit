@@ -1,6 +1,9 @@
 // The only things the page can ask the Windows side to do. Kept small on purpose (contextIsolation, sandbox).
 import type { BBox } from "../src/core/geo";
 import type { Obstacle } from "../src/core/obstacleTypes";
+import type { UpdateInfo } from "../src/core/update";
+
+export interface UpdateCheckResult { current: string; newest: UpdateInfo | null; available: boolean; error?: string }
 
 export type FileKind = "mission" | "kml" | "kmz";
 /** Every kind the Windows dialogs know, including the interchange formats (Litchi CSV). */
@@ -33,6 +36,14 @@ export interface PlannerBridge {
   faaObstacles(bbox: BBox): Promise<FaaObstaclesResult>;
   /** OpenStreetMap obstacles (raw Overpass JSON) for an area, fetched on the Windows side. */
   osmObstacles(bbox: BBox): Promise<{ json?: unknown; error?: string; server?: string }>;
+  /** Reads the planner releases on GitHub. Never rejects. */
+  checkForUpdate(): Promise<UpdateCheckResult>;
+  /** Downloads the newer installer from the last check and checks its SHA-256. Only on the user's click. */
+  downloadUpdate(version: string): Promise<{ ok: boolean; version?: string; error?: string }>;
+  /** Starts the downloaded, checked installer and closes the planner. Only on the user's click. */
+  installUpdate(version: string): Promise<{ ok: boolean; error?: string }>;
+  /** Download progress, 0..1 (-1 when the size isn't known). */
+  onUpdateProgress(cb: (fraction: number) => void): void;
 }
 
 declare global {
