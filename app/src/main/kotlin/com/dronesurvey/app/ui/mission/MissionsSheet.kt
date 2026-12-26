@@ -153,7 +153,6 @@ private fun PlanReview(
             MStatCol("Batteries", m.estimate?.batteries?.toString() ?: "Unknown", Modifier.weight(1.1f), tag = "plan-batteries")
         }
         Gap(6.dp)
-        if (message != null) { Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")); Gap(6.dp) }
         if (running && session != null) {
             MNote("${session.doneCount} of ${session.total} spots done", session.targetSpot?.let { s ->
                 "Next: spot ${s.index + 1} · ${Units.ft(s.heightM)} above takeoff" + (m.route.getOrNull(s.index)?.let { " · ${it.actionsLabel}" } ?: "") },
@@ -168,6 +167,7 @@ private fun PlanReview(
         }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
+        if (message != null) { Gap(6.dp); Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")) }
         if (session != null && !running) {
             Gap(6.dp)
             Text("A scan is running. End it in Scan an area before using this mission.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -270,7 +270,7 @@ private fun TakeoffMovedSheet(modifier: Modifier, shift: TakeoffShift, onFlyByHa
                     Text("Use heights as planned", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Gap(4.dp)
                     val gate = remember { HoldGate(1500L) }
-                    HoldBar("Hold to override · 1.5 s", gate, shift.ref, Modifier.fillMaxWidth().testTag("takeoff-override")) { onOverride(); gate.result(null) }
+                    HoldBar("Hold 1.5 s to override", gate, shift.ref, Modifier.fillMaxWidth().testTag("takeoff-override")) { onOverride(); gate.result(null) }
                 }
             }
             Gap(8.dp)

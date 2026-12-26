@@ -15,7 +15,7 @@ MissionState), wired into FlyScreen and the map. Mission core logic (Mission, Fi
 AutoSticks, StickAuthority) is unchanged; the screens only read it.
 
 - **Override hold is 1.5 s, not 1 s (frames 32-33).** The takeoff override already used a 1.5-second hold. A shorter hold
-  would loosen a safety lock, so it stays 1.5 s and says so on the bar ("Hold to override · 1.5 s").
+  would loosen a safety lock, so it stays 1.5 s and says so on the bar ("Hold 1.5 s to override").
 - **Hold bars keep the app's existing teal hold bar.** Astra's override bar is brown/amber. The hold gesture (release,
   sliding off, losing focus or a changed key cancels it) lives in one shared component; copying it to recolour it would risk
   two versions drifting apart. The amber card around it still marks the override.
