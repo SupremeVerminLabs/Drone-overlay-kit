@@ -28,7 +28,13 @@ data class LegSpec(
     val startHeightM: Double,
     /** Fingerprint of the plan the leg was reviewed against: any change cancels the leg. */
     val planRevision: Int,
+    /**
+     * A turn-and-shoot spot (MISSION_FORMAT.md): the heading to turn to in place, with no move across or up and down. Null for
+     * an ordinary leg. Same review, holds, warning and stops as any leg; only the motion is a turn.
+     */
+    val turnToYawDeg: Double? = null,
 ) {
+    val turnInPlace: Boolean get() = turnToYawDeg != null
     val distanceM: Double get() = Geo.distanceM(start, target)
     val bearingDeg: Double get() = Geo.bearingDeg(start, target)
 }
@@ -110,6 +116,20 @@ object LegSupervisor {
     /** No closer by this much in [PROGRESS_WINDOW_MS] while flying forward: not converging. */
     const val PROGRESS_M = 0.5
     const val PROGRESS_WINDOW_MS = 6_000L
+    /** A turn in place is done once the nose is within this of the spot's heading. */
+    const val TURN_DONE_DEG = 3.0
+    /** Turning: no nearer the heading by this much in [PROGRESS_WINDOW_MS]: not turning. */
+    const val TURN_PROGRESS_DEG = 2.0
+
+    /**
+     * The leg to [spot] from where the drone is. A turn-and-shoot spot ([MissionExtras.isTurnSpot] after [prev]) with the drone
+     * already within [MIN_LEG_M] across and [ARRIVE_HEIGHT_M] up or down of it is a turn in place to the spot's heading;
+     * anything else is an ordinary leg (which flies to the spot first).
+     */
+    fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int): LegSpec {
+        val turn = MissionExtras.isTurnSpot(prev, spot) && Geo.distanceM(pos, spot.position) < MIN_LEG_M && abs(heightM - spot.heightM) < ARRIVE_HEIGHT_M
+        return LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, heightM, planRevision, if (turn) Geo.norm360(spot.yawDeg) else null)
+    }
 
     /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */
     fun review(spec: LegSpec, spot: ScanSpot?, envelope: FlightEnvelope?, t: Telemetry, requireTerrain: Boolean): List<String> {
@@ -122,7 +142,16 @@ object LegSupervisor {
         if (spot != null && requireTerrain && !spot.groundKnown) p += "Ground height under this spot is unknown (no lidar), so the height can't be trusted."
         if (spec.targetHeightM < AutoStickGuard.MIN_HEIGHT_M) p += String.format(Locale.US, "The spot is below the %.0f ft floor.", AutoStickGuard.MIN_HEIGHT_M * 3.28084)
         if (spec.targetHeightM > AutoStickGuard.MAX_HEIGHT_M) p += "The spot is above 400 ft."
-        if (pos != null) {
+        if (pos != null && spec.turnInPlace) {
+            // a turn in place: the drone must be over the spot already, and must start inside the boundary; nothing moves across
+            val d = Geo.distanceM(pos, spec.target)
+            if (d >= MIN_LEG_M || abs((h ?: 0.0) - spec.targetHeightM) >= ARRIVE_HEIGHT_M) p += "A turn-in-place shot needs the drone over its spot (within ${Units.ft(MIN_LEG_M)} across)."
+            val yaw = t.aircraftYawDeg
+            if (yaw == null || !yaw.isFinite()) p += "The drone's heading isn't known."
+            else if (abs(Geo.norm180(spec.turnToYawDeg!! - yaw)) <= TURN_DONE_DEG) p += "Already facing this shot's heading."
+            if (envelope == null) p += "No flight boundary: the scan area is missing."
+            else if (!envelope.contains(pos)) p += "The drone is outside the flight boundary."
+        } else if (pos != null) {
             val d = Geo.distanceM(pos, spec.target)
             if (d > MAX_LEG_M) p += String.format(Locale.US, "The spot is %s away; legs are %s at most in this build.", Units.ft(d), Units.ft(MAX_LEG_M))
             if (d < MIN_LEG_M && abs((h ?: 0.0) - spec.targetHeightM) < ARRIVE_HEIGHT_M) p += "Already at the spot."
@@ -149,6 +178,7 @@ object LegSupervisor {
         val yaw = t.aircraftYawDeg?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's heading was lost.")
         val d = Geo.distanceM(pos, spec.target)
         val dh = spec.targetHeightM - h
+        if (spec.turnToYawDeg != null) return turnStep(spec, spec.turnToYawDeg, pos, yaw, d, dh, nowMs, startMs, progress)
         // corridor: distance off the straight start→spot line (C04)
         val cross = crossTrackM(spec.start, spec.target, pos)
         if (cross > CORRIDOR_M) return LegStep(StickCommand.ZERO, d, dh, fault = String.format(Locale.US, "Drifted %s off the path.", Units.ft(cross)))
@@ -191,6 +221,19 @@ object LegSupervisor {
         return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = "Flying to the spot")
     }
 
+    /** A turn in place: only the heading moves; drifting off the spot, no turning progress or the time budget cancel it. */
+    private fun turnStep(spec: LegSpec, want: Double, pos: LatLon, yaw: Double, d: Double, dh: Double, nowMs: Long, startMs: Long, progress: Progress): LegStep {
+        val moved = Geo.distanceM(spec.start, pos)
+        if (moved > CORRIDOR_M) return LegStep(StickCommand.ZERO, d, dh, fault = String.format(Locale.US, "Drifted %s off the spot while turning.", Units.ft(moved)))
+        val budgetMs = ((180.0 / TURN_DEG_S + 25.0) * 1000).toLong()
+        if (nowMs - startMs > budgetMs) return LegStep(StickCommand.ZERO, d, dh, fault = "The turn took too long.")
+        val err = Geo.norm180(want - yaw)
+        if (abs(err) <= TURN_DONE_DEG) return LegStep(StickCommand.ZERO, d, dh, arrive = true, phase = "Facing the shot")
+        if (!progress.turnOk(nowMs, abs(err))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not turning.")
+        val rate = (1.0 * err).let { if (abs(it) < 2.0) 2.0 * kotlin.math.sign(it) else it }.coerceIn(-TURN_DEG_S, TURN_DEG_S)
+        return LegStep(StickCommand(yawDegS = rate).clamped(), d, dh, phase = "Turning in place")
+    }
+
     /** Distance of [p] from the straight line through [a] and [b] (as a segment), metres. */
     fun crossTrackM(a: LatLon, b: LatLon, p: LatLon): Double {
         val (bx, by) = Geo.toEastNorth(a, b); val (px, py) = Geo.toEastNorth(a, p)
@@ -206,8 +249,16 @@ object LegSupervisor {
         private var bestM = Double.MAX_VALUE
         private var hSince = 0L
         private var bestH = Double.MAX_VALUE
-        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d }
+        /** Starts the closing-in watch again (and, at the start of a run, the turn watch with it). */
+        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) bestTurn = Double.MAX_VALUE }
         fun heightReset() { bestH = Double.MAX_VALUE }
+        private var tSince = 0L
+        private var bestTurn = Double.MAX_VALUE
+        /** [errDeg] = heading still to turn. Fails after [PROGRESS_WINDOW_MS] without getting [TURN_PROGRESS_DEG] nearer. */
+        fun turnOk(nowMs: Long, errDeg: Double): Boolean {
+            if (bestTurn == Double.MAX_VALUE || errDeg < bestTurn - TURN_PROGRESS_DEG) { tSince = nowMs; bestTurn = errDeg; return true }
+            return nowMs - tSince < PROGRESS_WINDOW_MS
+        }
         /** [dh] = height still to go, metres. Fails after [PROGRESS_WINDOW_MS] without getting [PROGRESS_M] nearer. */
         fun heightOk(nowMs: Long, dh: Double): Boolean {
             if (bestH == Double.MAX_VALUE || dh < bestH - PROGRESS_M) { hSince = nowMs; bestH = dh; return true }

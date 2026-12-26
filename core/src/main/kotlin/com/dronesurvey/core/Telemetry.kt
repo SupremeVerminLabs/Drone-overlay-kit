@@ -33,6 +33,12 @@ data class Telemetry(
     val batteryPct: Int? = null,
     val batteryLow: Boolean = false,
     val batteryCritical: Boolean = false,
+    /** DJI's smart return-home (low battery) state, read only: see [LowBattery]. */
+    val smartRth: SmartRth = SmartRth.UNKNOWN,
+    /** Seconds left before the drone starts its low-battery return home; only while [smartRth] is counting down. */
+    val smartRthCountdownSec: Int? = null,
+    /** The battery the drone says it needs to fly home, percent, when it reports it. */
+    val rthBatteryNeededPct: Int? = null,
     val gimbalPitchDeg: Double? = null,
     /**
      * True when [gimbalPitchDeg] is an angle the gimbal itself reported. False when it is the last tilt the app asked for
