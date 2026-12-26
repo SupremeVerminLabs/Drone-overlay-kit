@@ -219,6 +219,8 @@ object DjiDrone : DroneSource {
     override val remoteBusy: StateFlow<Boolean> = _remoteBusy
     /** Virtual sticks and the signal-loss setting (DjiSticks), used only by automated sticks after the pilot arms and starts a move. */
     override val sticks: StickLink get() = DjiSticks
+    /** The flight controller of the drone linked now, for DjiSticks. */
+    internal fun flightControllerNow(): FlightController? = aircraft?.flightController
     private fun linked(): Boolean = runCatching { DJISDKManager.getInstance().product != null }.getOrDefault(false)
     private fun usb(): UsbManager? = appContext?.getSystemService(Context.USB_SERVICE) as? UsbManager
     /** The plugged-in DJI remote, if any (Android lists it as a USB accessory). */
