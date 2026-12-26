@@ -7,6 +7,7 @@ import { runSmoke } from "./smoke";
 import { faaObstacles } from "./dof";
 import { osmObstacles } from "./overpass";
 import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
+import { startSend, stopSend } from "./transfer";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
@@ -59,7 +60,7 @@ function createWindow() {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   void win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   if (process.env.PLANNER_SMOKE) win.webContents.once("did-finish-load", () => void runSmoke(win!, process.env.PLANNER_SMOKE!));
-  win.on("closed", () => { win = null; rendererReady = false; });
+  win.on("closed", () => { win = null; rendererReady = false; stopSend(); });
 }
 
 ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
@@ -100,6 +101,10 @@ ipcMain.handle("planner:update-check", () => checkForUpdate());
 ipcMain.handle("planner:update-download", (e, version: unknown) => downloadUpdate(version, e.sender));
 ipcMain.handle("planner:update-install", (_e, version: unknown) => installUpdate(version));
 
+// Send to phone: share the open mission on the local network for 10 minutes (transfer.ts, docs/MISSION_TRANSFER.md).
+ipcMain.handle("planner:send-start", (_e, name: unknown, data: unknown) => startSend(name, data));
+ipcMain.handle("planner:send-stop", () => { stopSend(); });
+
 ipcMain.on("planner:ready", () => {
   rendererReady = true;
   if (pendingOpen) { const f = pendingOpen; pendingOpen = null; void deliverOpen(f); }
@@ -118,4 +123,5 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());
+  app.on("will-quit", () => stopSend());
 }

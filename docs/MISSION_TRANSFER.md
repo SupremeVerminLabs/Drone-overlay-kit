@@ -16,8 +16,10 @@ Saving a file and opening it with **Open mission** keeps working as before; this
 
 - The planner starts a small HTTP server in its main process on a random free port, listening on the PC's private IPv4
   addresses only. It serves exactly one path, `GET /m/<token>/<file-name>.dsmission`, where `<token>` is 128 random bits
-  (32 hex characters). Every other path, method or token gets 404. The server stops when the window closes, after 10
-  minutes, or when the planner quits. Several phones may download during that time.
+  (32 lowercase hex characters) and `<file-name>` is the mission's name made safe for a URL: letters, digits, `-` and `_`
+  only, 1 to 64 characters (anything else becomes `-`; an empty name becomes `mission`). Every other path, method or
+  token gets 404. The server stops when the window closes, after 10 minutes, or when the planner quits. Several phones
+  may download during that time.
 - The QR code holds one URL: `http://<private-ipv4>:<port>/m/<token>/<file-name>.dsmission#v=1&sha256=<64 hex>&size=<bytes>`.
   The part after `#` is never sent to the server; it tells the phone what to expect. With more than one network address the
   window lets the pilot pick which one the code uses.

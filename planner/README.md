@@ -23,6 +23,10 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
 - **Airspace:** FAA LAANC grid ceilings and national-security no-fly areas from FAA public data, for awareness only.
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
+- **Send to phone** (File menu, Ctrl+Shift+P): after the same review as Save, shows a QR code; the DroneSurvey app scans
+  it and downloads the mission over your own Wi-Fi (or the PC's hotspot) for the next 10 minutes. Windows may ask once
+  whether the planner may use private networks: allow it. Saving the file and copying it still works.
+  ([how it works](../docs/MISSION_TRANSFER.md))
 
 ## 0.3 additions
 
@@ -52,6 +56,7 @@ npm test           # unit tests (core maths, files, UI helpers)
 npm run dist:win   # Windows installer (on Windows)
 ```
 
-`src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Setting `PLANNER_SMOKE=<dir>`
-runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
+`src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Send to phone: the QR
+encoder is `src/core/qr.ts` (written here, no package), the URL rules `src/core/transfer.ts`, the small file server
+`electron/transfer.ts`. Setting `PLANNER_SMOKE=<dir>` runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
 Windows).

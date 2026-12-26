@@ -4,10 +4,38 @@
 // host, and writes screenshots plus a JSON result. Being offline is fine; NAIP failing while other hosts work is not.
 import { app, BrowserWindow } from "electron";
 import { promises as fs } from "node:fs";
+import http from "node:http";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { isNewerThanCurrent } from "../src/core/update";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** Plain GET from the main process, as the phone does (the part after # is never sent). */
+function httpGet(url: string): Promise<{ status: number; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url.split("#")[0], (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+      res.on("error", reject);
+    });
+    req.setTimeout(10000, () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+  });
+}
+
+/** Fetches a Send to phone URL and checks the body against the SHA-256 and size in its fragment. */
+async function fetchTransfer(url: string): Promise<{ status: number; size: number; shaOk: boolean; sizeOk: boolean; error?: string }> {
+  const frag = new URLSearchParams(url.split("#")[1] ?? "");
+  try {
+    const r = await httpGet(url);
+    return { status: r.status, size: r.body.length, shaOk: sha256(r.body) === frag.get("sha256"), sizeOk: String(r.body.length) === frag.get("size") };
+  } catch (e) {
+    return { status: 0, size: 0, shaOk: false, sizeOk: false, error: (e as Error).message };
+  }
+}
 
 export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void> {
   const errors: string[] = [];
@@ -319,6 +347,20 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await js("document.getElementById('review-back')?.click(); true");
       await wait(300);
       result.reviewClosed = await js<boolean>("document.getElementById('save-review').hidden");
+      // File › Send to phone: the same review, then the QR window; fetch the mission back from the code's URL.
+      await js("document.getElementById('btn-send').click(); true");
+      await wait(700);
+      result.sendReview = await js<{ shown: boolean; title: string; buttons: string[] }>("(() => ({ shown: !document.getElementById('save-review').hidden, title: document.getElementById('review-title')?.textContent ?? '', buttons: [...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent) }))()");
+      await js("document.getElementById('review-send')?.click(); true");
+      for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-dialog')?.open")); i++) await wait(250);
+      result.sendDialog = await js<{ open: boolean; url: string; qrPx: number; countdown: string; picker: boolean; text: string }>("(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, url: c?.dataset.url ?? '', qrPx: c?.width ?? 0, countdown: document.getElementById('send-countdown')?.textContent ?? '', picker: !!document.getElementById('send-address'), text: (d?.innerText ?? '').slice(0, 900) }; })()");
+      await shot("12c-send-to-phone.png");
+      const sendUrl = (result.sendDialog as { url: string }).url;
+      if (sendUrl) result.sendFetch = await fetchTransfer(sendUrl);
+      await js("document.getElementById('send-stop')?.click(); true");
+      await wait(400);
+      result.sendClosed = await js<boolean>("!document.getElementById('send-dialog')");
+      if (sendUrl) result.sendAfterStop = await fetchTransfer(sendUrl);
       result.testHeightsAfterLaunch = await js<string>("document.querySelector('#heights-card .note')?.innerText ?? ''");
       await shot("13-heights-launch-relative.png");
       // Bright sun contrast (View menu).
@@ -375,6 +417,24 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     else if (!upd.error && !upd.newest) errors.push("the update check reached GitHub but found no planner release with an installer and checksum");
     else if (upd.current !== app.getVersion()) errors.push(`update check reported version ${String(upd.current)}`);
     else if (upd.available && !isNewerThanCurrent(String(upd.newest), app.getVersion())) errors.push(`the update check offered ${String(upd.newest)} to ${app.getVersion()}`);
+    // Send to phone through the Windows side: share made-up bytes, fetch them back, check the SHA-256, stop.
+    try {
+      const bytes = new TextEncoder().encode(JSON.stringify({ smoke: "send to phone", at: Date.now() }));
+      const sent = await js<{ urls: string[]; sha256: string; size: number; expiresAt: number; error?: string }>(`window.planner.sendToPhone("Smoke test (send)", new Uint8Array([${Array.from(bytes).join(",")}]))`);
+      const bridge: Record<string, unknown> = { urls: sent.urls, error: sent.error, shaMatchesBytes: sent.sha256 === sha256(bytes), size: sent.size, minutes: Math.round((sent.expiresAt - Date.now()) / 60000) };
+      if (sent.urls.length) {
+        const url = sent.urls[0];
+        bridge.urlShape = /^http:\/\/(10|172|192)\.[0-9.]+:[0-9]+\/m\/[0-9a-f]{32}\/Smoke-test-send\.dsmission#v=1&sha256=[0-9a-f]{64}&size=[0-9]+$/.test(url);
+        bridge.fetch = await fetchTransfer(url);
+        const other = url.replace(/\/m\/[0-9a-f]{32}\//, `/m/${"0".repeat(32)}/`);
+        bridge.wrongToken = (await fetchTransfer(other)).status;
+        await js("window.planner.stopSending()");
+        bridge.afterStop = await fetchTransfer(url);
+      }
+      result.sendBridge = bridge;
+    } catch (e) {
+      errors.push(`send to phone (bridge) threw: ${(e as Error).message}`);
+    }
     // In the pack 07 header the updater lives in File › Check for updates… (opens the window) and an Update badge next to undo/redo
     // that shows only when a newer planner is out.
     result.updateHeader = await js<{ item: boolean; badgeShown: boolean; opened: boolean }>(`(() => {
@@ -413,6 +473,25 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (!(result.updaterDialog as { open?: boolean })?.open) errors.push("the update window didn't open");
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
+  }
+  // Send to phone. A runner without a private IPv4 address can't share; that's recorded, not a failure.
+  const sb = result.sendBridge as { urls?: string[]; error?: string; shaMatchesBytes?: boolean; minutes?: number; urlShape?: boolean; fetch?: { status: number; shaOk: boolean; sizeOk: boolean }; wrongToken?: number; afterStop?: { status: number } } | undefined;
+  if (sb?.urls?.length) {
+    if (!sb.shaMatchesBytes) errors.push("send to phone: the SHA-256 from the Windows side doesn't match the bytes sent");
+    if (sb.minutes !== 10) errors.push(`send to phone: sharing lasts ${String(sb.minutes)} minutes (expected 10)`);
+    if (!sb.urlShape) errors.push(`send to phone: URL doesn't have the contract's shape: ${sb.urls[0]}`);
+    if (sb.fetch?.status !== 200 || !sb.fetch.shaOk || !sb.fetch.sizeOk) errors.push(`send to phone: fetching the mission back failed: ${JSON.stringify(sb.fetch)}`);
+    if (sb.wrongToken !== 404) errors.push(`send to phone: a wrong token got ${String(sb.wrongToken)} (expected 404)`);
+    if (sb.afterStop?.status !== 0) errors.push(`send to phone: still served after Stop: ${JSON.stringify(sb.afterStop)}`);
+    const sr = result.sendReview as { shown?: boolean; title?: string; buttons?: string[] } | undefined;
+    if (!sr?.shown || !/sending/.test(sr.title ?? "") || !sr.buttons?.some((b) => /^Send to phone/.test(b))) errors.push(`File › Send to phone didn't open the review with a Send button: ${JSON.stringify(sr)}`);
+    const sd = result.sendDialog as { open?: boolean; url?: string; qrPx?: number; countdown?: string } | undefined;
+    if (!sd?.open || !sd.url || !(Number(sd.qrPx) > 100) || !/^(10:00|9:5\d)$/.test(sd.countdown ?? "")) errors.push(`the Send to phone window: ${JSON.stringify(sd)}`);
+    const sf = result.sendFetch as { status?: number; shaOk?: boolean; sizeOk?: boolean } | undefined;
+    if (sf?.status !== 200 || !sf.shaOk || !sf.sizeOk) errors.push(`send to phone: the mission from the window's code didn't download intact: ${JSON.stringify(sf)}`);
+    if (result.sendClosed !== true || (result.sendAfterStop as { status?: number } | undefined)?.status !== 0) errors.push("Stop sharing didn't close the window and stop the server");
+  } else if (sb && !sb.error) {
+    errors.push("send to phone: no URLs and no reason");
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");

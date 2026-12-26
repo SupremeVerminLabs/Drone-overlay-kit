@@ -84,9 +84,14 @@ export function missionJson(plan: Plan, c: Computed): MissionFileJson {
   return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
 }
 
+/** The exact bytes a mission file is written as (Save and Send to phone both use this). */
+export function missionBytes(file: MissionFileJson): Uint8Array {
+  return enc.encode(serializeMission(file));
+}
+
 /** Writes a mission file through the save dialog, suggesting defaultName. Returns the saved name, or null when cancelled. */
 export async function writeMission(file: MissionFileJson, defaultName: string): Promise<string | null> {
-  return writeFile(defaultName, "mission", enc.encode(serializeMission(file)));
+  return writeFile(defaultName, "mission", missionBytes(file));
 }
 
 export async function saveMission(plan: Plan, c: Computed): Promise<string | null> {
