@@ -58,6 +58,8 @@ class MissionDemoTest {
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)
         compose.onNodeWithText("Menu").performClick(); idle(400)
+        // pack 07 menu: missions are under Tools (and on the top bar's Missions button)
+        compose.onNodeWithTag("menu-cat-tools").performClick(); idle(200)
         compose.onNodeWithTag("menu-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
         compose.onNodeWithTag("mission-panel").assertExists()
         shot("m1_mission_empty")

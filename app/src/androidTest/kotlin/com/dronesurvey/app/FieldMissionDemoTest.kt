@@ -74,6 +74,8 @@ class FieldMissionDemoTest {
         compose.runOnUiThread { Ds.app().fieldMissions.reset(); runCatching { Ds.app().scan.end() }; Ds.app().missions.close() }
         idle(400)
         compose.onNodeWithText("Menu").performClick(); idle(400)
+        // pack 07 menu: missions are under Tools (and on the top bar's Missions button)
+        compose.onNodeWithTag("menu-cat-tools").performClick(); idle(200)
         compose.onNodeWithTag("menu-new-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
         compose.onNodeWithTag("field-panel").assertExists()
     }
