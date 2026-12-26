@@ -91,6 +91,7 @@ jobs:
           Write-Output ("OSM obstacles: " + ($d.osmObstacles | ConvertTo-Json -Compress))
           Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
           Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
+          Write-Output ("Update check: " + ($d.updateCheck | ConvertTo-Json -Compress))
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash
