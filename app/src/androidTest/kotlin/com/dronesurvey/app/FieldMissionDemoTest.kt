@@ -61,6 +61,8 @@ class FieldMissionDemoTest {
     private fun idle(ms: Long = 600) { compose.waitForIdle(); Thread.sleep(ms) }
     private fun has(text: String) = compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun textOf(tag: String): String = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }?.joinToString { it.text } ?: ""
 
     /** The demo drone's home (or position), where the demo mission is built. */
     private fun demoHome(): LatLon {
@@ -73,10 +75,9 @@ class FieldMissionDemoTest {
         // the app (and so the builder) lives as long as the test process: start from the four modes, with no mission open
         compose.runOnUiThread { Ds.app().fieldMissions.reset(); runCatching { Ds.app().scan.end() }; Ds.app().missions.close() }
         idle(400)
-        compose.onNodeWithText("Menu").performClick(); idle(400)
-        // pack 07 menu: missions are under Tools (and on the top bar's Missions button)
-        compose.onNodeWithTag("menu-cat-tools").performClick(); idle(200)
-        compose.onNodeWithTag("menu-new-mission", useUnmergedTree = true).performScrollTo().performClick(); idle()
+        // pack 07: Missions on the top bar, then New field mission (frame 17 to 21)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-new", useUnmergedTree = true).performClick(); idle()
         compose.onNodeWithTag("field-panel").assertExists()
     }
 
@@ -103,20 +104,50 @@ class FieldMissionDemoTest {
         tapMap(Geo.fromEastNorth(home, 0.0, 20.0), Geo.fromEastNorth(home, 20.0, 20.0), Geo.fromEastNorth(home, 20.0, 40.0))
         compose.waitUntil(5_000) { has("3 points") }
         shot("f2_builder_tapping")
+        // pack 07 frames 23-24: a selected point offers Move and Delete; Move proposes a place and only Set location commits it
+        compose.runOnUiThread { f.select(1) }
+        idle(500)
+        compose.onNodeWithTag("field-point-move", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("field-point-delete", useUnmergedTree = true).assertExists()
+        shot("f2b_point_selected")
+        compose.onNodeWithTag("field-point-move", useUnmergedTree = true).performClick(); idle(400)
+        assertEquals(FieldTap.MOVE, f.tap.value)
+        val before = f.draft.value.waypoints[1].position
+        // the proposed place alone changes nothing; Cancel leaves the point where it was
+        compose.onNodeWithTag("field-move-cancel", useUnmergedTree = true).performClick(); idle(400)
+        assertEquals(before, f.draft.value.waypoints[1].position)
+        assertEquals(FieldTap.POINTS, f.tap.value)
+        compose.runOnUiThread { f.select(null) }
+        idle(300)
         compose.onNodeWithTag("field-tap-done", useUnmergedTree = true).performClick(); idle(1500)
         compose.onNodeWithTag("field-panel").assertExists()
         compose.waitUntil(5_000) { hasTag("field-summary") }
         // three tapped points plus the safe start climb straight above the takeoff (on by default)
         assertTrue("the route summary should count 4 spots and 3 photos", has("4 spots · 3 photos"))
         assertTrue("the safe start note should show", has("Safe start: the drone climbs straight up"))
+        // the waypoint settings as whole cells beside the mini map (frame 28)
+        compose.onNodeWithTag("field-edit-points", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("field-cell-height", useUnmergedTree = true).assertExists()
         shot("f3_builder_route")
+        // a cell opens its value with the reference beside it
+        compose.onNodeWithTag("field-cell-height", useUnmergedTree = true).performClick(); idle(500)
+        compose.onNodeWithTag("field-cell-value", useUnmergedTree = true).assertExists()
+        assertTrue(has("above the ground") || has("above the takeoff"))
+        shot("f3b_cell_editor")
+        compose.onNodeWithTag("field-cell-done", useUnmergedTree = true).performClick(); idle(500)
+        // Start over asks before discarding the draft
+        compose.onNodeWithTag("field-reset", useUnmergedTree = true).performClick(); idle(400)
+        compose.onNodeWithTag("field-reset-keep", useUnmergedTree = true).performClick(); idle(400)
+        assertTrue("Keep editing must keep the draft", has("4 spots · 3 photos"))
 
         compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") }
         idle(800)
         shot("f4_field_review")
-        val missing = listOf("4 · 3 photos", "DroneSurvey app").filterNot { has(it) }
+        val missing = listOf("DroneSurvey app", "FIELD MISSION").filterNot { has(it) }
         assertTrue("The review is missing: $missing", missing.isEmpty())
+        assertEquals("4", textOf("plan-spots"))
+        assertEquals("3", textOf("plan-photos"))
         // planned at the demo drone's home: no takeoff decision
         if (hasTag("takeoff-decision")) {
             val app = Ds.app()
@@ -155,9 +186,16 @@ class FieldMissionDemoTest {
         // automated legs are refused until a choice is made
         assertTrue(Ds.app().missions.takeoff.value.choice == com.dronesurvey.core.TakeoffChoice.NONE)
 
+        assertTrue(has("LEGS LOCKED"))
         compose.onNodeWithTag("takeoff-fly-first", useUnmergedTree = true).performScrollTo().performClick(); idle(1500)
+        // flying by hand: the approach card in the route slot, across and up or down to spot 1, and the settle time
+        compose.onNodeWithTag("approach-card", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("takeoff-readout", useUnmergedTree = true).assertExists()
-        assertTrue(has("Spot 1:") || has("Waiting for the drone's position"))
+        assertTrue(has("Spot 1:") || has("Waiting for the drone's position") || has("In range"))
+        assertTrue(has("/ 2.0 s"))
+        // choosing to fly by hand starts nothing: automated legs stay refused until the drone has held spot 1
+        assertTrue(Ds.app().missions.takeoff.value.choice == com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST)
+        assertTrue(!Ds.app().missions.takeoff.value.confirmed)
         shot("f6_fly_to_first")
 
         compose.runOnUiThread { Ds.app().missions.close(); Ds.app().fieldMissions.reset() }
