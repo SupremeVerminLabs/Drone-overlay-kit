@@ -169,7 +169,8 @@ K7. **More:** Save to SD card / Internal (Air 2 only), Histogram on (a small gra
     Video standard (may be refused; note which). Grid lines are drawn by the app.
 K8. **Refusals:** any change the drone refuses shows the drone's message in a short pop-up and the row keeps the old value.
     Note each one.
-K10. **Digital zoom:** the 1x / 2x / 4x buttons sit over the picture, above the numbers, with nothing to open first.
+K10. **Digital zoom:** the 1x / 2x / 4x buttons sit at the bottom right beside the numbers, with nothing to open first, in
+    every video view (Standard, Survey, Clean), on the big map and with a panel open; dimmed until the camera links.
     Mavic Air 2: DJI's SDK 4 has no zoom for the Air 2, so every factor is a crop of the live view: the picture should enlarge
     at once, the line above the buttons should say "View crop", the camera view on the map should shrink to match, and AR pins
     should spread out to stay on their spots. A recording made at "4x" is not zoomed (only the view is).
