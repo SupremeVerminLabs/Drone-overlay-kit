@@ -90,6 +90,16 @@ class FieldMissionDemoTest {
     @Test fun makesAWaypointMissionAndReachesTheReview() {
         Thread.sleep(6000)
         val home = demoHome()
+        // Ground heights off: with the emulator online, live USGS answers decide whether the route follows the ground and
+        // whether the demo home's ground matches the planned takeoff's, so the same build passed at one hour and showed a
+        // takeoff decision at the next. This test is about the builder and the review, planned above the takeoff (the
+        // takeoff check itself is covered by aFarTakeoffAsksForTheTakeoffDecision and core's TakeoffShift tests).
+        val offline = Mk.goOffline()
+        try { waypointMissionToReview(home) } finally { Mk.goOnline() }
+        Mk.log("field review test ran with the emulator offline: $offline")
+    }
+
+    private fun waypointMissionToReview(home: LatLon) {
         openBuilder()
         shot("f1_builder_modes")
         compose.onNodeWithTag("field-mode-waypoints", useUnmergedTree = true).performClick(); idle(1500)
@@ -141,7 +151,16 @@ class FieldMissionDemoTest {
         assertTrue("Keep editing must keep the draft", has("4 spots · 3 photos"))
 
         compose.onNodeWithTag("field-review", useUnmergedTree = true).performClick()
-        compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") }
+        runCatching { compose.waitUntil(10_000) { hasTag("mission-panel") && has("Waypoint mission") } }
+        if (!(hasTag("mission-panel") && has("Waypoint mission"))) {
+            // say what the screen and the mission state were, so a failure here can be told apart from a slow emulator
+            shot("f4x_review_missing")
+            val app = Ds.app()
+            val r = f.result.value
+            throw AssertionError("Review didn't open the mission: panel ${hasTag("mission-panel")}; field message '${f.message.value}'; " +
+                "missions message '${app.missions.message.value}'; open ${app.missions.open.value?.fileName}; result mission ${r?.mission != null}, " +
+                "problem '${r?.problem}', terrainFollow ${r?.terrainFollow}; field-message '${textOf("field-message")}'")
+        }
         idle(800)
         shot("f4_field_review")
         val missing = listOf("DroneSurvey app", "FIELD MISSION").filterNot { has(it) }
