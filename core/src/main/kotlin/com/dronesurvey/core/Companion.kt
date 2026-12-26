@@ -271,7 +271,7 @@ class CameraHandoff {
 
 /** Telemetry for the second phone: what its screen shows, 5 times a second. */
 object TelemetryWire {
-    fun encode(t: Telemetry, zoom: String?, zoomSteps: List<String>, nowMs: Long): CompanionFrame.Json = CompanionWire.msg("tel",
+    fun encode(t: Telemetry, zoom: String?, zoomSteps: List<String>, nowMs: Long, crop: Double = 1.0): CompanionFrame.Json = CompanionWire.msg("tel",
         "ms" to nowMs, "c" to t.connected, "m" to t.model.name, "mn" to t.modelName,
         "la" to t.position?.lat, "lo" to t.position?.lon, "h" to t.heightM?.let { r1(it) },
         "hla" to t.home?.lat, "hlo" to t.home?.lon, "y" to t.aircraftYawDeg?.let { r1(it) },
@@ -281,7 +281,7 @@ object TelemetryWire {
         "ul" to t.uplinkPct, "dl" to t.downlinkPct, "gh" to t.goingHome, "ld" to t.landing,
         "cm" to t.cameraMode.name, "rec" to t.recording, "rs" to t.recordingSec, "ft" to t.flightTimeSec,
         "w" to t.windWarning, "tl" to t.flightTimeLeftSec,
-        "z" to zoom, "zs" to zoomSteps,
+        "z" to zoom, "zs" to zoomSteps, "zc" to crop,
     )
 
     fun decode(m: Map<String, Any?>): Telemetry {
@@ -304,6 +304,8 @@ object TelemetryWire {
     }
 
     fun zoom(m: Map<String, Any?>): String? = Msg.str(m, "z")
+    /** The main phone's view crop (1 = none): the copied video is the uncropped picture, so the second phone crops it the same way. */
+    fun crop(m: Map<String, Any?>): Double = (Msg.num(m, "zc") ?: 1.0).coerceIn(1.0, 8.0)
     fun zoomSteps(m: Map<String, Any?>): List<String> = (m["zs"] as? List<*>)?.mapNotNull { it as? String }?.take(20).orEmpty()
 
     private fun r1(d: Double) = (d * 10).roundToLong() / 10.0

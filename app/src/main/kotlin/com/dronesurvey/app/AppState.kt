@@ -78,6 +78,12 @@ class AppState(private val context: Context) {
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })
 
+    // ---- second phone (docs/COMPANION.md): sharing this phone's flight, or watching another phone's ----
+    /** This phone as the main phone: shares video and telemetry, lends the camera, takes pins and suggested paths. Never flies. */
+    val companion = com.dronesurvey.app.companion.CompanionHost(this)
+    /** This phone as the second phone: watches another phone's flight. */
+    val companionClient = com.dronesurvey.app.companion.CompanionClient()
+
     init {
         missions.log = { line -> sticks.record(line) }
         DjiDrone.start(context)

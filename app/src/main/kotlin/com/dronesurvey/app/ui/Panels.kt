@@ -133,6 +133,7 @@ fun MenuPanel(
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
     onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
     onAirports: () -> Unit = {},
+    onCompanion: () -> Unit = {}, companionNote: String? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -152,6 +153,8 @@ fun MenuPanel(
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
+            // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
+            MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(

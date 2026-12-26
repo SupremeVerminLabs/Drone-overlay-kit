@@ -1,0 +1,239 @@
+package com.dronesurvey.app.companion
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import com.dronesurvey.app.BuildConfig
+import com.dronesurvey.core.CameraHandoff
+import com.dronesurvey.core.CameraHolder
+import com.dronesurvey.core.CompanionFrame
+import com.dronesurvey.core.CompanionMode
+import com.dronesurvey.core.CompanionWire
+import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.Msg
+import com.dronesurvey.core.PairInfo
+import com.dronesurvey.core.PathRequest
+import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.TelemetryWire
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/** A path this phone sent, and what the pilot did with it. */
+data class SentPath(val request: PathRequest, val state: String = "sending", val why: String? = null)
+
+/** What the second phone's screen shows. */
+data class ClientView(
+    /** True from Join until the person leaves: the app shows the second phone screen instead of the flying screen. */
+    val active: Boolean = false,
+    val connecting: Boolean = false,
+    val connected: Boolean = false,
+    val main: String? = null,
+    val mode: CompanionMode = CompanionMode.VIEW,
+    val holder: CameraHolder = CameraHolder.MAIN,
+    val why: String? = null,
+    val telemetry: Telemetry = Telemetry(),
+    val zoom: String? = null,
+    val zoomSteps: List<String> = emptyList(),
+    val crop: Double = 1.0,
+    val frame: Bitmap? = null,
+    /** When the last frame arrived (elapsed realtime), for the frame age readout. */
+    val frameAtMs: Long = 0,
+    val fps: Double? = null,
+    val delayMs: Long? = null,
+    val pins: List<Pair<LatLon, String>> = emptyList(),
+    val path: SentPath? = null,
+    /** A line from the main phone or about the link. */
+    val note: String? = null,
+    val noteSeq: Int = 0,
+    val error: String? = null,
+)
+
+/**
+ * The second phone's side of the link (docs/COMPANION.md). It watches, asks for the camera, sends camera asks the main
+ * phone may refuse, drops pins and suggests paths. It has no way to send a flight command: the main phone would ignore one.
+ */
+class CompanionClient {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _view = MutableStateFlow(ClientView())
+    val view: StateFlow<ClientView> = _view
+
+    @Volatile private var socket: Socket? = null
+    @Volatile private var out: DataOutputStream? = null
+    private var job: Job? = null
+    private var lastPair: PairInfo? = null
+    @Volatile private var lastRx = 0L
+    private var lastTiltSentMs = 0L
+
+    /** Shows the join screen (no link yet). */
+    fun open() = _view.update { ClientView(active = true) }
+
+    /** Leaves the second phone screen. */
+    fun leave() { disconnect("Left."); _view.value = ClientView() }
+
+    fun connect(pair: PairInfo) {
+        disconnect(null)
+        lastPair = pair
+        _view.update { it.copy(active = true, connecting = true, connected = false, error = null) }
+        job = scope.launch {
+            val opened = withContext(Dispatchers.IO) { dial(pair) }
+            if (opened == null) {
+                _view.update { it.copy(connecting = false, error = "Couldn't reach ${pair.addresses.joinToString(" or ")}. Are both phones on the same Wi-Fi, or this one on the main phone's hotspot?") }
+                return@launch
+            }
+            val (s, input, o) = opened
+            socket = s; out = o
+            val first = withContext(Dispatchers.IO) { runCatching { s.soTimeout = 5_000; CompanionWire.read(input) as? CompanionFrame.Json }.getOrNull() }
+            if (first?.type != "welcome") {
+                val why = first?.let { Msg.str(it.msg, "why") } ?: "The main phone didn't answer."
+                close(); _view.update { it.copy(connecting = false, error = why) }; return@launch
+            }
+            s.soTimeout = 0
+            lastRx = SystemClock.elapsedRealtime()
+            _view.update { it.copy(connecting = false, connected = true, main = Msg.str(first.msg, "main"), mode = CompanionMode.of(Msg.str(first.msg, "mode")) ?: CompanionMode.VIEW,
+                holder = CameraHolder.MAIN, why = null, error = null) }
+            launch(Dispatchers.IO) { readLoop(s, input) }
+            // ping every second; no message for 3 s: the link is lost
+            while (isActive && socket === s) {
+                send(CompanionWire.msg("ping", "ms" to System.currentTimeMillis()))
+                delay(1_000)
+                if (SystemClock.elapsedRealtime() - lastRx > CameraHandoff.LINK_TIMEOUT_MS) { lost("Lost the main phone."); break }
+            }
+        }
+    }
+
+    private data class Opened(val s: Socket, val input: DataInputStream, val out: DataOutputStream)
+
+    private fun dial(p: PairInfo): Opened? {
+        for (a in p.addresses) {
+            val s = Socket()
+            val ok = runCatching { s.connect(InetSocketAddress(a, p.port), 3_000); s.tcpNoDelay = true }.isSuccess
+            if (!ok) { runCatching { s.close() }; continue }
+            val o = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 16 * 1024))
+            val i = DataInputStream(BufferedInputStream(s.getInputStream(), 128 * 1024))
+            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME)) }.isFailure) {
+                runCatching { s.close() }; continue
+            }
+            return Opened(s, i, o)
+        }
+        return null
+    }
+
+    private suspend fun readLoop(s: Socket, input: DataInputStream) {
+        var count = 0; var since = SystemClock.elapsedRealtime()
+        try {
+            while (socket === s) {
+                val f = CompanionWire.read(input) ?: break
+                lastRx = SystemClock.elapsedRealtime()
+                when (f) {
+                    is CompanionFrame.Video -> {
+                        val bmp = BitmapFactory.decodeByteArray(f.jpeg, 0, f.jpeg.size) ?: continue
+                        count++
+                        val now = SystemClock.elapsedRealtime()
+                        val fps = if (now - since >= 2_000) (count * 1000.0 / (now - since)).also { count = 0; since = now } else null
+                        withContext(Dispatchers.Main) { _view.update { it.copy(frame = bmp, frameAtMs = now, fps = fps ?: it.fps) } }
+                    }
+                    is CompanionFrame.Json -> withContext(Dispatchers.Main) { onMessage(f.msg) }
+                }
+            }
+        } catch (e: Exception) { Log.i("DroneSurvey/Companion", "read ended: ${e.message}") }
+        withContext(Dispatchers.Main) { if (socket === s) lost("Lost the main phone.") }
+    }
+
+    private fun onMessage(m: Map<String, Any?>) {
+        when (Msg.str(m, "t")) {
+            "tel" -> _view.update { it.copy(telemetry = TelemetryWire.decode(m), zoom = TelemetryWire.zoom(m), zoomSteps = TelemetryWire.zoomSteps(m), crop = TelemetryWire.crop(m)) }
+            "ping" -> send(CompanionWire.msg("pong", "echo" to Msg.num(m, "ms")))
+            "pong" -> Msg.num(m, "echo")?.toLong()?.let { sent -> _view.update { it.copy(delayMs = ((System.currentTimeMillis() - sent) / 2).coerceAtLeast(0)) } }
+            "mode" -> _view.update { it.copy(mode = CompanionMode.of(Msg.str(m, "mode")) ?: it.mode) }
+            "camera" -> _view.update {
+                val h = if (Msg.str(m, "holder") == "second") CameraHolder.SECOND else CameraHolder.MAIN
+                val why = Msg.str(m, "why")
+                it.copy(holder = h, why = why, note = if (h == CameraHolder.MAIN && it.holder == CameraHolder.SECOND) why ?: "The main pilot took the camera." else it.note,
+                    noteSeq = if (h != it.holder) it.noteSeq + 1 else it.noteSeq)
+            }
+            "toast" -> _view.update { it.copy(note = Msg.str(m, "text"), noteSeq = it.noteSeq + 1) }
+            "path_state" -> _view.update { v ->
+                val p = v.path
+                if (p == null || p.request.id != Msg.str(m, "id")) v else v.copy(path = p.copy(state = Msg.str(m, "state") ?: p.state, why = Msg.str(m, "why")))
+            }
+            "bye" -> lost(Msg.str(m, "why") ?: "The main phone stopped sharing.")
+            else -> {}
+        }
+    }
+
+    private fun send(f: CompanionFrame.Json) {
+        val o = out ?: return
+        scope.launch(Dispatchers.IO) { runCatching { CompanionWire.write(o, f) } }
+    }
+
+    // ---------------------------------------------------------------- asks (the main phone decides)
+
+    fun takeCamera() = send(CompanionWire.msg("take"))
+    fun giveBack() = send(CompanionWire.msg("release"))
+
+    /** Gimbal tilt; at most 8 a second while a finger drags (the main phone also limits it). */
+    fun tilt(deg: Double, force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastTiltSentMs < 125) return
+        lastTiltSentMs = now
+        send(CompanionWire.msg("tilt", "deg" to deg, "ms" to System.currentTimeMillis()))
+    }
+
+    fun zoom(value: String) = send(CompanionWire.msg("zoom", "value" to value, "ms" to System.currentTimeMillis()))
+    fun shoot() = send(CompanionWire.msg("shoot", "ms" to System.currentTimeMillis()))
+    fun record(on: Boolean) = send(CompanionWire.msg("rec", "on" to on, "ms" to System.currentTimeMillis()))
+    fun cameraMode(photo: Boolean) = send(CompanionWire.msg("cammode", "mode" to if (photo) "photo" else "video", "ms" to System.currentTimeMillis()))
+
+    fun pin(p: LatLon, label: String) {
+        send(CompanionWire.msg("pin", "lat" to p.lat, "lon" to p.lon, "label" to label.take(40)))
+        _view.update { it.copy(pins = (it.pins + (p to label)).takeLast(50)) }
+    }
+
+    fun sendPath(points: List<LatLon>, aglM: Double, note: String) {
+        val r = PathRequest("p" + System.currentTimeMillis().toString(36), points.take(PathRequest.MAX_POINTS), aglM, "this phone", note.take(120))
+        send(r.toMsg())
+        _view.update { it.copy(path = SentPath(r, "sending")) }
+    }
+
+    fun clearPath() = _view.update { it.copy(path = null) }
+    fun clearNote() = _view.update { it.copy(note = null) }
+
+    fun reconnect() { lastPair?.let { connect(it) } }
+
+    private fun lost(why: String) {
+        close()
+        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, error = why) }
+    }
+
+    private fun disconnect(why: String?) {
+        if (socket != null) {
+            val o = out
+            scope.launch(Dispatchers.IO) { if (o != null) runCatching { CompanionWire.write(o, CompanionWire.msg("bye", "why" to (why ?: "Left."))) } }
+        }
+        close()
+    }
+
+    private fun close() {
+        val s = socket
+        socket = null; out = null
+        job?.cancel(); job = null
+        if (s != null) scope.launch(Dispatchers.IO) { delay(200); runCatching { s.close() } }
+    }
+}

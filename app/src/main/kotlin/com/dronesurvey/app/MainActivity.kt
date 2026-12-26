@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,7 +43,13 @@ class MainActivity : ComponentActivity() {
         }
         askPermissions()
         handleUsb(intent)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { FlyScreen(app) } }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                // a phone joined to another phone as its second phone shows that screen instead of the flying screen
+                val second by app.companionClient.view.collectAsState()
+                if (second.active) com.dronesurvey.app.ui.WithPalette(app) { com.dronesurvey.app.companion.CompanionScreen(app) } else FlyScreen(app)
+            }
+        }
     }
 
     // Switching to DJI Fly and back: let go of the remote when this app leaves the screen, take it back when it returns.
@@ -63,6 +71,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // automated sticks never run while the app isn't on screen (stops and locks on the next tick)
         if (!isChangingConfigurations) app.sticks.appLeft()
+        // nor does a second phone keep the camera while this app is off screen (docs/COMPANION.md)
+        if (!isChangingConfigurations) app.companion.appLeft()
         // off screen the app never asks for the remote, so it can't take it from DJI Fly
         DjiDrone.setOnScreen(false)
         // the phone's GPS is only needed while the app is on screen; onStart turns it back on

@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.zxing.core)                    // second phone: the pairing QR
+    implementation(libs.play.services.code.scanner)    // second phone: scanning it
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)
