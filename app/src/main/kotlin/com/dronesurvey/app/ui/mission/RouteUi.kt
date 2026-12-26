@@ -256,7 +256,7 @@ fun LegSheet(
         pos != null && h != null -> LegShape.of(pos, h, spot.position, spot.heightM)
         else -> null
     }
-    MSheet("Leg to spot $n", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
+    MSheet("Leg to spot $n of ${session.total}", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
         tag = if (manual) "MANUAL ONLY" else "DEMO / ONE LEG", tagColor = if (manual) p.accent else p.demo,
         footer = { LegFooter(v, manual, onTurnOn, onArm, onDisarm, onStartLeg, onClearLock, onOpenSticks, onClose) }) {
         if (leg != null) LegProfile(leg, "Now", "Spot $n")
@@ -264,7 +264,6 @@ fun LegSheet(
         Gap(6.dp)
         Text("Arrive at ${Units.ft(spot.heightM)} · Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}", color = p.text, fontSize = 14.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("leg-arrival"))
-        Text("Spot $n of ${session.total} · heights above takeoff", color = p.secondary, fontSize = 12.sp)
         if (manual) {
             Gap(6.dp)
             MNote("Automated legs only fly the demo drone in this build.", "Fly this leg by hand. The preview is never sent.", icon = MIcons.Lock,
