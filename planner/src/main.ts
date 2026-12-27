@@ -5,7 +5,8 @@ import "./ui/styles.css";
 import type { LatLon, Warning } from "./core/types";
 import type { OpenedFile } from "../electron/bridge";
 import { defaultPlan, type MissionFileJson } from "./core/missionFile";
-import { bearingDeg, destination } from "./core/geo";
+import { destination } from "./core/geo";
+import { shapeExtentPoints } from "./core/shapes";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
 import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
@@ -104,12 +105,10 @@ function planPoints(): LatLon[] {
     else if (it.type === "waypoints") pts.push(...it.points);
     else if (it.type === "orbit") pts.push(it.center, ...[0, 90, 180, 270].map((b) => destination(it.center, b, it.radiusM + 20)));
     else if (it.type === "patrol") pts.push(...it.path);
-    else {
-      // The facade route runs beside the wall, distanceM away on the left (start → end).
-      const along = bearingDeg(it.start, it.end), d = it.distanceM + 20;
-      pts.push(it.start, it.end, destination(it.start, along - 90, d), destination(it.end, along - 90, d));
-    }
+    // The facade route runs beside the wall (or round a tower), corridors cover a strip: 20 m more all round.
+    else pts.push(...shapeExtentPoints(it, 20));
   }
+  for (const p of store.plan.pois ?? []) pts.push(p);
   return pts;
 }
 
@@ -216,6 +215,7 @@ store.on((kind, source) => {
 });
 
 panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
+panel.onAddInspectionSpots = (itemId) => draw.start({ kind: "inspection", itemId });
 
 // ------------------------------------------------------------------ tabs, chips, locating checks
 
@@ -325,6 +325,8 @@ summary.onRaiseItem = (itemIndex, aglM) => {
     it.aglM = Math.max(it.aglM, aglM);
     if (it.type === "waypoints") for (const pt of it.points) if (pt.aglM !== undefined && pt.aglM < aglM) pt.aglM = aglM;
     if (it.type === "facade") { it.minAglM = Math.max(it.minAglM, aglM); it.maxAglM = Math.max(it.maxAglM, it.minAglM); }
+    if (it.type === "orbit" && it.endAglM !== undefined) it.endAglM = Math.max(it.endAglM, aglM);
+    if (it.type === "inspection") for (const pt of it.points) pt.aglM = Math.max(pt.aglM, aglM);
   }, "panel");
 };
 summary.onWarningClick = (w) => {
@@ -391,6 +393,11 @@ const TOOLS: Record<string, () => Tool> = {
   patrol: () => ({ kind: "patrol", points: [] }),
   facade: () => ({ kind: "facade", start: null }),
   takeoff: () => ({ kind: "takeoff" }),
+  tower: () => ({ kind: "tower" }),
+  corridor: () => ({ kind: "corridor", points: [] }),
+  panorama: () => ({ kind: "panorama" }),
+  inspection: () => ({ kind: "inspection", itemId: null }),
+  poi: () => ({ kind: "poi" }),
 };
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tool]")];
 for (const b of toolButtons) {
@@ -711,6 +718,10 @@ function deleteSelection(): void {
     store.deleteSelectedPoints(); // every selected point, one undo step
   } else if (it.type === "waypoints" && pt !== null) {
     store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(pt, 1); }, "other");
+  } else if (it.type === "inspection" && pt !== null && it.points.length > 1) {
+    // One inspection spot (the shape keeps at least one).
+    store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "inspection") x.points.splice(pt, 1); }, "other");
+    store.select(it.id, null);
   } else {
     panel.deleteItem(it);
   }

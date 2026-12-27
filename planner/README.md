@@ -41,6 +41,34 @@ Mission / Shape / Checks tabs, exact number boxes in feet/mph or metres/m/s, a b
 dashed proposal on the profile, height checks that take you to the spot, a new Review before saving, and a bright-sun
 contrast option. Same file format. See docs/RELEASE-0.4.0.md, including what differs from the design frames.
 
+## 0.5 (beta): more shapes and points of interest
+
+All in the drawing bar's **More** menu and the Shape tab. Every new shape is saved as plain spots the drone app already
+flies (the shape settings are kept too, so the planner can open and change it again). See "Additions for the
+Dronelink-style features" in [docs/MISSION_FORMAT.md](docs/MISSION_FORMAT.md).
+
+- **Orbits:** laps (1 to 10), part of the circle (30 to 360°, flown back and forth with more than one lap), and a
+  spiral: an end radius and/or end height that the drone reaches evenly as it goes round. Can face a point of interest
+  instead of the centre.
+- **Corridor:** draw a line along a road, stream or power line (or turn an imported KML line or a path into one with
+  "Make a corridor from this line"). Set the strip width or the number of passes (1 to 9), height, overlaps and camera
+  tilt; passes run side by side, each the other way from the last, with photo spacing from the front overlap.
+- **Panorama:** 360° (rows at 0, -30 and -60° with 8 photos each, plus one straight down: 25 photos), 180° (5 level photos
+  45° apart, centred on a direction) or custom rows. Each photo is a turn in place over the spot with a short hover; the
+  Shape tab shows the photo count and the time.
+- **Oblique area grid:** tilt the camera 10 to 45° off straight down, either for the one pass or as the usual 3D set (a
+  straight-down pass and four tilted passes facing north, east, south and west). Spacing for the tilted passes is
+  stretched for the tilt (photo spacing by 1/cos², line spacing by 1/cos, so about the asked overlap at the middle of
+  each photo), and each tilted pass is moved back by height × tan(tilt) so the camera looks at the area.
+- **Inspection spots:** spots with several photos each, every photo with its own direction and camera tilt (up to 12);
+  the drone turns in place between them. The first photo can face a point of interest.
+- **Tower (round facade):** rows of level photos all the way round a tower, tank or headframe, out from its surface.
+- **Points of interest:** drop a ◆ pin, name it and set how high above the ground to aim. Path spots ("Face a point of
+  interest", for one spot or the selected spots), orbits and inspection spots keep the camera on it; the facing is
+  worked out again whenever a spot or the pin moves, using real ground heights when they are loaded.
+- Turn-and-shoot spots (panorama and inspection photos) never get terrain spots or long-leg spots between them. Height
+  checks, known obstacles, airspace, terrain follow and KML / Litchi / WPML export all use the expanded route.
+
 ## Install
 
 Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.

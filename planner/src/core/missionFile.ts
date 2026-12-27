@@ -1,7 +1,7 @@
 // Reading and writing .dsmission files (docs/MISSION_FORMAT.md), plus the starting plan and starting shapes.
 import type {
   Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem,
-  PlanExtras, ReviewBoundary, RouteWaypoint, WaypointsItem,
+  PlanExtras, Poi, ReviewBoundary, RouteWaypoint, WaypointsItem,
 } from "./types";
 import { parseBoundary } from "./boundary";
 import { DEFAULT_SAFE_START_M, parseSafeStart } from "./safeStart";
@@ -10,6 +10,10 @@ import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
 import { cameraSpec } from "./camera";
 import { PATROL_MAX_LAPS } from "./generate";
+import {
+  circleFacadeEnds, EXTRA_ITEM_FIELDS, isNewShapeType, NEW_SHAPE_DEFAULTS, newShapeItem, parseNewShape, parsePointPoi, parsePois,
+  parseRouteTags, parseShapeExtras, writePois, writeRouteTags,
+} from "./shapeFile";
 
 export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)";
 
@@ -37,7 +41,9 @@ function newId(type: string): string {
   return `${type}-${idCounter}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const TYPE_NAMES: Record<PlanItem["type"], string> = { waypoints: "Path", grid: "Area grid", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
+const TYPE_NAMES: Record<PlanItem["type"], string> = {
+  waypoints: "Path", grid: "Area grid", orbit: "Orbit", patrol: "Patrol", facade: "Facade", corridor: "Corridor", panorama: "Panorama", inspection: "Inspection",
+};
 
 /** Default numbers for each shape (also used to fill gaps in older files). */
 const DEFAULTS = {
@@ -46,6 +52,7 @@ const DEFAULTS = {
   orbit: { aglM: 40, speedMps: 3, gimbalPitchDeg: -90, radiusM: 30, points: 12, clockwise: true, targetHeightM: 0, startAngleDeg: 0, autoGimbal: true },
   patrol: { aglM: 40, speedMps: 3, gimbalPitchDeg: -30, closed: true, laps: 1, photoEveryM: 0, video: true },
   facade: { aglM: 5, speedMps: 3, gimbalPitchDeg: 0, distanceM: 15, minAglM: 5, maxAglM: 30, frontOverlapPct: 70, sideOverlapPct: 60 },
+  ...NEW_SHAPE_DEFAULTS,
 } as const;
 
 /** A sensible starting shape of the given type, placed around `at`. */
@@ -70,6 +77,10 @@ export function newItem(type: PlanItem["type"], at: LatLon, drone: DroneKind): P
     case "facade":
       // 40 m wall running west to east through `at`; the drone stands on its north side.
       return { id, name, type, ...DEFAULTS.facade, start: destination(at, 270, 20), end: destination(at, 90, 20) };
+    case "corridor":
+    case "panorama":
+    case "inspection":
+      return newShapeItem(type, id, name, at);
   }
 }
 
@@ -102,6 +113,7 @@ export interface MissionFileJson {
   estimate: { distanceM: number; flightTimeS: number; photos: number; batteries: number };
   route: RouteWaypoint[];
   plan: { items: PlanItem[] };
+  pois?: Poi[];
 }
 
 /**
@@ -163,6 +175,7 @@ const r1m = (b: ReviewBoundary) => ({ center: { lat: r7(b.center.lat), lon: r7(b
  */
 export function buildMissionFile(
   plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
+  poiGround?: (p: LatLon) => number | null,
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
   if (route.length > APP_MAX_WAYPOINTS) throw new Error(tooManySpotsText(route.length));
@@ -212,8 +225,10 @@ export function buildMissionFile(
       gimbalPitchDeg: r2(w.gimbalPitchDeg),
       actions: roundDeep(w.actions),
       item: w.item,
+      ...writeRouteTags(w),
     })),
     plan: { ...((plan.extras?.plan ?? {}) as object), items: roundDeep(plan.items) },
+    ...(plan.pois?.length ? { pois: writePois(plan.pois, poiGround) } : {}),
   };
   // Unknown top-level fields first, so a known field always wins.
   return { ...((plan.extras?.top ?? {}) as object), ...known } as MissionFileJson;
@@ -255,7 +270,7 @@ function parseItemKnown(v: unknown, i: number): PlanItem {
   if (!isObj(v)) bad("not an object");
   const o = v as Obj;
   const type = o.type;
-  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "patrol" && type !== "facade") bad(`unknown type "${String(type)}"`);
+  if (type !== "waypoints" && type !== "grid" && type !== "orbit" && type !== "patrol" && type !== "facade" && !isNewShapeType(type)) bad(`unknown type "${String(type)}"`);
   const t = type as PlanItem["type"];
   const d = DEFAULTS[t];
   const base = {
@@ -277,6 +292,8 @@ function parseItemKnown(v: unknown, i: number): PlanItem {
         if (Array.isArray(p.actions)) q.actions = parseActions(p.actions);
         if (typeof p.id === "string" && p.id) q.id = p.id.slice(0, 64);
         if (typeof p.speedMps === "number" && Number.isFinite(p.speedMps)) q.speedMps = Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, p.speedMps));
+        const poiId = parsePointPoi(p);
+        if (poiId) q.poiId = poiId;
         return keepUnknown(q, p, KNOWN_POINT_FIELDS);
       });
       const item: WaypointsItem = { ...base, type: t, points };
@@ -319,14 +336,19 @@ function parseItemKnown(v: unknown, i: number): PlanItem {
     }
     case "facade": {
       const g = DEFAULTS.facade;
-      if (!isLatLon(o.start) || !isLatLon(o.end)) bad("its wall start or end is missing");
+      const ends = isLatLon(o.start) && isLatLon(o.end) ? { start: o.start as LatLon, end: o.end as LatLon } : circleFacadeEnds(o);
+      if (!ends) bad("its wall start or end is missing");
       const item: FacadeItem = {
-        ...base, type: t, start: ll(o.start as LatLon), end: ll(o.end as LatLon),
+        ...base, type: t, start: ll(ends!.start), end: ll(ends!.end),
         distanceM: num(o.distanceM, g.distanceM), minAglM: num(o.minAglM, g.minAglM), maxAglM: num(o.maxAglM, g.maxAglM),
         frontOverlapPct: num(o.frontOverlapPct, g.frontOverlapPct), sideOverlapPct: num(o.sideOverlapPct, g.sideOverlapPct),
       };
       return item;
     }
+    case "corridor":
+    case "panorama":
+    case "inspection":
+      return parseNewShape(t, o, base, bad);
   }
 }
 
@@ -334,12 +356,15 @@ function parseItemKnown(v: unknown, i: number): PlanItem {
 const KNOWN_BASE_FIELDS = ["type", "id", "name", "aglM", "speedMps", "gimbalPitchDeg"];
 export const KNOWN_ITEM_FIELDS: Record<PlanItem["type"], string[]> = {
   waypoints: [...KNOWN_BASE_FIELDS, "points"],
-  grid: [...KNOWN_BASE_FIELDS, "polygon", "frontOverlapPct", "sideOverlapPct", "angleDeg", "marginM", "crosshatch", "treeDensityPct", "photoWidthPx"],
-  orbit: [...KNOWN_BASE_FIELDS, "center", "radiusM", "points", "clockwise", "targetHeightM", "startAngleDeg", "autoGimbal"],
+  grid: [...KNOWN_BASE_FIELDS, "polygon", "frontOverlapPct", "sideOverlapPct", "angleDeg", "marginM", "crosshatch", "treeDensityPct", "photoWidthPx", ...EXTRA_ITEM_FIELDS.grid],
+  orbit: [...KNOWN_BASE_FIELDS, "center", "radiusM", "points", "clockwise", "targetHeightM", "startAngleDeg", "autoGimbal", ...EXTRA_ITEM_FIELDS.orbit],
   patrol: [...KNOWN_BASE_FIELDS, "path", "closed", "laps", "photoEveryM", "video"],
-  facade: [...KNOWN_BASE_FIELDS, "start", "end", "distanceM", "minAglM", "maxAglM", "frontOverlapPct", "sideOverlapPct"],
+  facade: [...KNOWN_BASE_FIELDS, "start", "end", "distanceM", "minAglM", "maxAglM", "frontOverlapPct", "sideOverlapPct", ...EXTRA_ITEM_FIELDS.facade],
+  corridor: [...KNOWN_BASE_FIELDS, ...EXTRA_ITEM_FIELDS.corridor],
+  panorama: [...KNOWN_BASE_FIELDS, ...EXTRA_ITEM_FIELDS.panorama],
+  inspection: [...KNOWN_BASE_FIELDS, ...EXTRA_ITEM_FIELDS.inspection],
 };
-export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions"];
+export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions", "poiId"];
 
 /** Copies the fields of `src` this planner doesn't know onto `out` (a known field always wins), so a save keeps them. */
 function keepUnknown<T extends object>(out: T, src: unknown, known: string[]): T {
@@ -351,7 +376,13 @@ function keepUnknown<T extends object>(out: T, src: unknown, known: string[]): T
 
 function parseItem(v: unknown, i: number): PlanItem {
   const item = parseItemKnown(v, i);
+  if (isObj(v)) parseShapeExtras(item, v);
   return keepUnknown(item, v, KNOWN_ITEM_FIELDS[item.type]);
+}
+
+/** A shape from file JSON (as parseMissionFile reads it), for other readers such as the KML import. Throws when damaged. */
+export function itemFromJson(v: unknown, i = 0): PlanItem {
+  return parseItem(v, i);
 }
 
 /** Mission settings with defaults for anything missing or unusable. */
@@ -386,7 +417,7 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 }
 
 /** Top-level, settings and plan fields this planner reads or writes. Anything else in an opened file is kept as is. */
-export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan"];
+export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
   "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM",
@@ -443,6 +474,8 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
     settings: parseSettings(v.settings),
     items,
   };
+  const pois = parsePois(v.pois);
+  if (pois?.length) plan.pois = pois;
   const extras = parseExtras(v.extras);
   if (extras) plan.extras = extras;
   return { plan, dropped };
@@ -500,11 +533,14 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
         gimbalPitchDeg: clampGimbal(num(o.gimbalPitchDeg, -90)),
         actions: parseActions(o.actions),
         item: num(o.item, 0),
+        ...parseRouteTags(o),
       });
     });
   }
 
   const plan: Plan = { name: str(j.name, "") || "Opened mission", drone, takeoff: ll(j.takeoff), settings, items };
+  const pois = parsePois(j.pois);
+  if (pois?.length) plan.pois = pois;
   const extras = extrasOf(j);
   if (extras) plan.extras = extras;
   return { plan, route };
