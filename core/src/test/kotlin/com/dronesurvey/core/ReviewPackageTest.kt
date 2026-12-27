@@ -103,7 +103,7 @@ class ReviewPackageTest {
     }
 
     @Test fun refusesThingsThatAreNotReviewCopies() {
-        val f = File.createTempFile("x", ".dsreview"); f.writeText("hello"); f.deleteOnExit()
+        val f = File.createTempFile("notzip", ".dsreview"); f.writeText("hello"); f.deleteOnExit()
         refused(f, "not a .dsreview zip")
         refused(copy(mapOf("other.txt" to byteArrayOf(1))), "review.json is missing")
         refused(copy(mapOf("review.json" to json().replace("dronesurvey-review", "something-else").toByteArray())), "format")
