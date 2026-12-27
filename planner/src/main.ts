@@ -54,7 +54,6 @@ if (sunOn) document.documentElement.dataset.theme = "sun";
 const store = new Store();
 const restored = store.restoreAutosave();
 store.plan.settings.elevationSource = store.plan.settings.elevationSource || ELEVATION_SOURCE;
-syncElevationSource();
 
 const view = new MapView($("map"), GEORGETOWN, 14);
 const draw = new Draw(view, store, $("hint"));
@@ -831,6 +830,7 @@ window.addEventListener("beforeunload", () => store.autosave());
 
 // ------------------------------------------------------------------ start
 
+syncElevationSource(); // a restored plan made with a ground model that isn't loaded now
 updateTitle();
 updateToolButtons();
 draw.toolChanged();
