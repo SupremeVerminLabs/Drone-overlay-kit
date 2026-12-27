@@ -75,6 +75,28 @@ Dronelink-style features" in [docs/MISSION_FORMAT.md](docs/MISSION_FORMAT.md).
 - Turn-and-shoot spots (panorama and inspection photos) never get terrain spots or long-leg spots between them. Height
   checks, known obstacles, airspace, terrain follow and KML / Litchi / WPML export all use the expanded route.
 
+
+Also in 0.5: your own zones, split by battery and lidar ground models, in the Mission tab and the File menu; the file format additions are in docs/MISSION_FORMAT.md ("Additions for the
+Dronelink-style features").
+
+- **Your zones:** draw no-fly and keep-in zones as an outline (click the corners) or a circle (centre, then edge), or add
+  the polygons of a KML file as zones. Each can have a floor and a ceiling above the ground. The route is checked against
+  them like known obstacles: one row per zone in the Checks tab, every leg that breaks it, "Raise shape" when flying over
+  a no-fly zone's ceiling (or above a keep-in zone's floor) fixes it, and an override saved as `zone:<id>`. A keep-in
+  zone needs every spot, every leg and the takeoff inside it. On the map a no-fly zone is filled and dashed, a keep-in
+  zone is a solid unfilled line, and each is labelled. They're planning checks only: the drone doesn't know about them.
+- **Split by battery:** cuts the route into parts that each fit one battery (the drone's planning time, 70 % of its rated
+  flight time, unless you type your own), with an optional climb over the takeoff at the start of every part and a way
+  out at that height. A part never starts inside a turn-and-shoot or panorama group. Parts are coloured and labelled on
+  the map, divided on the height profile, listed with their spots, time and photos, and saved as `parts` with a `part` on
+  every spot. You land and swap batteries between parts; the drone app shows "Part n of N" and never flies parts by itself.
+  A part that a whole battery can't even reach is flagged.
+- **File › Load ground model…:** a single-band GeoTIFF of ground heights (float32, int16 or uint16; uncompressed, Deflate
+  or LZW; strips or tiles) in latitude/longitude (EPSG:4326, NAD83) or a UTM zone on NAD83 or WGS 84 (for example
+  EPSG:26910, 6339 or 32610). Anything else is refused with what to do about it. Its heights are used where it covers and
+  the online tiles everywhere else; its edge is drawn dashed on the map, spots outside it are flagged, and its name is
+  saved as the file's elevation source. The model itself isn't saved: load it again after reopening the plan.
+
 ## Install
 
 Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.

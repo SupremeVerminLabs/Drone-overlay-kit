@@ -14,6 +14,8 @@ import {
   circleFacadeEnds, EXTRA_ITEM_FIELDS, isNewShapeType, NEW_SHAPE_DEFAULTS, newShapeItem, parseNewShape, parsePointPoi, parsePois,
   parseRouteTags, parseShapeExtras, writePois, writeRouteTags,
 } from "./shapeFile";
+import { parseZones, writeZones } from "./zones";
+import { MAX_PART_S, MIN_PART_S, partsOfRoute } from "./split";
 
 export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)";
 
@@ -198,6 +200,7 @@ export function buildMissionFile(
   if (s.reviewBoundary) settings.reviewBoundary = r1m(s.reviewBoundary);
   if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
   if (s.safeStartM !== undefined) settings.safeStartM = s.safeStartM === null ? null : r2(s.safeStartM);
+  if (s.batterySplit) settings.batterySplit = { flightTimeS: s.batterySplit.flightTimeS == null ? null : Math.round(s.batterySplit.flightTimeS), climbEachPart: s.batterySplit.climbEachPart };
   const known = {
     format: MISSION_FORMAT,
     version: MISSION_VERSION,
@@ -226,12 +229,19 @@ export function buildMissionFile(
       actions: roundDeep(w.actions),
       item: w.item,
       ...writeRouteTags(w),
+      ...(w.part !== undefined ? { part: w.part } : {}),
     })),
     plan: { ...((plan.extras?.plan ?? {}) as object), items: roundDeep(plan.items) },
     ...(plan.pois?.length ? { pois: writePois(plan.pois, poiGround) } : {}),
   };
+  // Split by battery and the pilot's zones (docs/MISSION_FORMAT.md additions): written only when there are any.
+  const parts = partsOfRoute(route, plan.takeoff, plan.drone, s.speedMps);
+  if (!parts) for (const w of known.route) delete (w as { part?: number }).part;
+  const additions: { parts?: object[]; zones?: object[] } = {};
+  if (parts) additions.parts = parts;
+  if (plan.zones?.length) additions.zones = writeZones(plan.zones);
   // Unknown top-level fields first, so a known field always wins.
-  return { ...((plan.extras?.top ?? {}) as object), ...known } as MissionFileJson;
+  return { ...((plan.extras?.top ?? {}) as object), ...known, ...additions } as MissionFileJson;
 }
 
 /** The file's text: 2-space indented JSON. */
@@ -406,7 +416,16 @@ function parseSettings(v: unknown): MissionSettings {
     obstacleOverrideNotes: parseNotes(s.obstacleOverrideNotes),
     // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
     safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
+    ...(() => { const b = parseBatterySplit(s.batterySplit); return b !== undefined ? { batterySplit: b } : {}; })(),
   };
+}
+
+/** Split by battery settings from saved JSON; anything unusable = off. */
+function parseBatterySplit(v: unknown): MissionSettings["batterySplit"] {
+  if (!isObj(v)) return undefined;
+  const t = v.flightTimeS;
+  const flightTimeS = typeof t === "number" && Number.isFinite(t) ? Math.min(MAX_PART_S, Math.max(MIN_PART_S, t)) : null;
+  return { flightTimeS, climbEachPart: v.climbEachPart === true };
 }
 
 function parseNotes(v: unknown): Record<string, string> | undefined {
@@ -417,10 +436,10 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 }
 
 /** Top-level, settings and plan fields this planner reads or writes. Anything else in an opened file is kept as is. */
-export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois"];
+export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
-  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM",
+  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM", "batterySplit",
 ];
 export const KNOWN_PLAN_FIELDS = ["items"];
 
@@ -476,6 +495,8 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
   };
   const pois = parsePois(v.pois);
   if (pois?.length) plan.pois = pois;
+  const zones = parseZones(v.zones);
+  if (zones.length) plan.zones = zones;
   const extras = parseExtras(v.extras);
   if (extras) plan.extras = extras;
   return { plan, dropped };
@@ -534,6 +555,7 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
         actions: parseActions(o.actions),
         item: num(o.item, 0),
         ...parseRouteTags(o),
+        ...(typeof o.part === "number" && Number.isInteger(o.part) && o.part >= 0 ? { part: o.part } : {}),
       });
     });
   }
@@ -541,6 +563,8 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
   const plan: Plan = { name: str(j.name, "") || "Opened mission", drone, takeoff: ll(j.takeoff), settings, items };
   const pois = parsePois(j.pois);
   if (pois?.length) plan.pois = pois;
+  const zones = parseZones(j.zones);
+  if (zones.length) plan.zones = zones;
   const extras = extrasOf(j);
   if (extras) plan.extras = extras;
   return { plan, route };

@@ -118,6 +118,27 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await wait(300);
     result.missionTab = await js<{ visible: boolean; safeStart: boolean; text: string; climbTag: string }>("(() => ({ visible: !document.getElementById('pane-mission').hidden, safeStart: !!document.getElementById('chk-safe-start')?.checked, text: (document.getElementById('mission-block')?.innerText ?? '').slice(0, 400), climbTag: document.getElementById('climb-tag')?.innerText ?? '' }))()");
     await shot("02b-mission-tab.png");
+    // Your zones: a no-fly circle drawn over the area is checked against the route; split by battery cuts it in parts.
+    try {
+      await js("[...document.querySelectorAll('#zones-block button')].find(b => b.textContent === 'No-fly circle')?.click(); true");
+      await wait(200);
+      result.zoneHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
+      await click(cx + sx(40), cy + sy(30));
+      await click(cx + sx(90), cy + sy(40));
+      await wait(1200);
+      result.zoneRows = await js<number>("document.querySelectorAll('#zone-list .zone-row').length");
+      result.zoneTags = await js<number>("document.querySelectorAll('.zone-tag').length");
+      result.zoneWarning = (await js<string>("document.getElementById('warnings').innerText")).split("\n").filter((l) => /no-fly zone/.test(l)).slice(0, 2);
+      await js("document.getElementById('chk-split')?.click(); true");
+      await wait(600);
+      await js("(() => { const m = document.getElementById('split-minutes'); if (!m) return false; m.value = '2'; m.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await wait(1500);
+      result.splitParts = await js<number>("document.querySelectorAll('#part-list li').length");
+      result.partTags = await js<number>("document.querySelectorAll('.part-tag').length");
+      await shot("02c-zones-split.png");
+    } catch (e) {
+      errors.push(`zones/split smoke: ${(e as Error).message}`);
+    }
     await js("document.getElementById('tab-shape')?.click(); true");
     await wait(200);
     const setTrees = (v: number) => js<boolean>(`(() => { const s = [...document.querySelectorAll('#panel input[type=range]')].find(i => i.closest('.tree')); if (!s) return false; s.value = '${v}'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -543,6 +564,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     errors.push("send to phone: no URLs and no reason");
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
+  if (result.zoneRows !== 1 || result.zoneTags !== 1) errors.push(`drawing a no-fly circle made ${String(result.zoneRows)} zone rows and ${String(result.zoneTags)} labels (expected 1 each)`);
+  if (!(Array.isArray(result.zoneWarning) && result.zoneWarning.length > 0)) errors.push("a no-fly circle over the area didn't show a no-fly zone warning");
+  if (!(Number(result.splitParts) > 1) || Number(result.partTags) !== Number(result.splitParts) - 1) errors.push(`split by battery at 2 min gave ${String(result.splitParts)} parts and ${String(result.partTags)} part labels`);
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
   if (!(Number(result.orbitWaypoints) > 0)) errors.push("no waypoints after starting an orbit from the mission chooser");
   if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");

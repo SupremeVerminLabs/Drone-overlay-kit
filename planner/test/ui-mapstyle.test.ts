@@ -22,6 +22,11 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "Point", properties: { id: "osm:node/1", overridden: false } },
     { type: "Point", properties: { id: "osm:way/2", overridden: true } },
   ],
+  zones: [
+    { type: "Polygon", properties: { id: "zone-1", kind: "noFly", hit: true } },
+    { type: "Polygon", properties: { id: "zone-2", kind: "keepIn", hit: false } },
+  ],
+  groundmodel: [{ type: "LineString", properties: {} }],
   plan: [
     { type: "Polygon", properties: { itemId: "a", sel: true, kind: "area" } },
     { type: "Polygon", properties: { itemId: "b", sel: false, kind: "orbit" } },
@@ -33,6 +38,7 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
   route: [
     { type: "LineString", properties: { kind: "takeoff" } },
     { type: "LineString", properties: { kind: "leg", item: 0, sel: true } },
+    { type: "LineString", properties: { kind: "leg", item: 1, sel: false, part: 2 } },
   ],
   spots: [
     { type: "Point", properties: { photo: true, sel: false, index: 3, item: 0 } },
