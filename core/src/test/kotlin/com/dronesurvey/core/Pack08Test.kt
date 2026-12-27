@@ -51,14 +51,15 @@ class Pack08Test {
         assertEquals(PartState.DONE, Pack08.partState(p1, prog))
         assertEquals(PartState.NEXT, Pack08.partState(p2, prog))
         assertEquals(PartState.LATER, Pack08.partState(p3, prog))
-        // done 1-10 and 50-60: part 1 carries on at 11, part 2 has some done
+        // done 1-10 and 50-60: resume carries on after the last done spot (61, in part 2); part 1 is part done
         val gaps = MissionProgress("k", "Ridge loop", 120, ((0..9) + (49..59)).associateWith { 1L })
-        assertEquals(PartState.NEXT, Pack08.partState(p1, gaps))
-        assertEquals(PartState.PARTLY, Pack08.partState(p2, gaps))
+        assertEquals(PartState.PARTLY, Pack08.partState(p1, gaps))
+        assertEquals(PartState.NEXT, Pack08.partState(p2, gaps))
+        assertEquals(PartState.LATER, Pack08.partState(p3, gaps))
     }
 
     @Test fun nearbyChipsStayInsideTheRoute() {
-        assertEquals(37..44, Pack08.nearby(41, 120))
+        assertEquals(38..45, Pack08.nearby(41, 120))
         assertEquals(1..8, Pack08.nearby(2, 120))
         assertEquals(113..120, Pack08.nearby(120, 120))
         assertEquals(1..5, Pack08.nearby(3, 5))
