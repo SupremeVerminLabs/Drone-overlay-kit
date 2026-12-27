@@ -60,6 +60,12 @@
             </intent-filter>
             <meta-data android:name="android.hardware.usb.action.USB_ACCESSORY_ATTACHED" android:resource="@xml/accessory_filter" />
         </activity>
+        <!-- Scan from planner (docs/MISSION_TRANSFER.md): the QR scanner's screen turns with the phone. It asks for the camera
+             itself only if the app hasn't already. -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="android:screenOrientation" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

@@ -144,6 +144,8 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
 }
 
 export interface ReviewHandlers {
+  /** "save" (default) writes a file; "send" shares it with the phone by QR code (File › Send to phone). Same checks. */
+  purpose?: "save" | "send";
   /** "Plan heights relative to launch instead": switch terrain follow off; the review is then rebuilt. */
   onLaunchRelative: () => void;
   /** Save with this suggested name (the save dialog still asks). */
@@ -161,6 +163,7 @@ export class SaveReview {
   private readonly body: HTMLElement;
   private readonly buttons: HTMLElement;
   private readonly footNote: HTMLElement;
+  private readonly title: HTMLElement;
   /** Where keyboard focus was before the review opened; it goes back there on close. */
   private returnFocus: HTMLElement | null = null;
 
@@ -169,10 +172,11 @@ export class SaveReview {
     this.body = h("div", { class: "review-body" });
     this.buttons = h("div", { class: "review-buttons" });
     this.footNote = h("span", { class: "review-foot-note" }, "Saves a plan to this PC only.");
+    this.title = h("h2", { id: "review-title" }, "Review before saving");
     const close = h("button", { type: "button", class: "icon-btn review-close", title: "Back to map (Esc)", "aria-label": "Close" }, icon("close", 26));
     close.addEventListener("click", () => this.close());
     const dialog = h("div", { class: "review-dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "review-title" },
-      h("div", { class: "review-head" }, h("h2", { id: "review-title" }, "Review before saving"), close),
+      h("div", { class: "review-head" }, this.title, close),
       this.crumbs,
       this.body,
       h("div", { class: "review-foot" }, this.footNote, this.buttons),
@@ -196,11 +200,14 @@ export class SaveReview {
 
   show(m: ReviewModel, handlers: ReviewHandlers): void {
     if (this.el.hidden) this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const sending = handlers.purpose === "send";
+    this.title.textContent = sending ? "Review before sending to the phone" : "Review before saving";
+    this.footNote.textContent = sending ? "Shares the plan on your own network for 10 minutes." : "Saves a plan to this PC only.";
     this.crumbs.replaceChildren(...m.crumbs.flatMap((c, i) => (i ? [h("span", { class: "sep" }, "/"), h("span", {}, c)] : [h("span", {}, c)])));
     const b = this.body;
     b.replaceChildren();
     if (m.refused) {
-      b.append(h("div", { class: "review-block" }, h("b", {}, "Can't save this mission."), h("p", {}, m.refused)));
+      b.append(h("div", { class: "review-block" }, h("b", {}, sending ? "Can't send this mission." : "Can't save this mission."), h("p", {}, m.refused)));
     } else if (m.blocked && m.aboveObstacles) {
       b.append(h("div", { class: "review-block" },
         h("b", {}, "Can't save a flight file yet: heights are set above obstacles, but the obstacle heights aren't complete."),
@@ -209,7 +216,7 @@ export class SaveReview {
       ));
     } else if (m.blocked) {
       b.append(h("div", { class: "review-block" },
-        h("b", {}, "Can't save a flight file yet: terrain follow is on, but the heights can't all be set against the ground."),
+        h("b", {}, `Can't ${sending ? "send" : "save"} a flight file yet: terrain follow is on, but the heights can't all be set against the ground.`),
         h("ul", {}, ...m.blockLines.map((t) => h("li", {}, t))),
         h("p", {}, "Your draft is kept as it is. Wait for the ground heights to load, or choose to plan every height relative to the launch point instead. That turns terrain follow off and recomputes the whole route; nothing is converted spot by spot."),
       ));
@@ -240,14 +247,14 @@ export class SaveReview {
         b.append(h("h3", {}, `Compared with "${m.originalName}" as it was opened`));
         b.append(h("ul", { class: "review-diff" }, ...m.differences.map((d) => h("li", {}, d.text))));
         if (m.lost.length) b.append(h("p", { class: "review-lost" }, "Would be lost: ", ...m.lost.map((t) => h("span", {}, t, " "))));
-        b.append(h("p", { class: "note" }, "Saving over the original would replace the route the drone app flies. Save as a new file keeps the original as it is."));
+        if (!sending) b.append(h("p", { class: "note" }, "Saving over the original would replace the route the drone app flies. Save as a new file keeps the original as it is."));
       } else if (!m.blocked) {
         b.append(h("p", { class: "note" }, `Same route, settings and estimate as "${m.originalName}" as it was opened.`));
       }
     }
 
     this.buttons.replaceChildren();
-    const back = btn("Back to map", () => this.close(), "", "Close without saving (Esc)");
+    const back = btn("Back to map", () => this.close(), "", sending ? "Close without sending (Esc)" : "Close without saving (Esc)");
     back.prepend(icon("left", 18));
     back.id = "review-back";
     const withChecks = n ? ` with ${n} check${n === 1 ? "" : "s"}` : "";
@@ -267,7 +274,12 @@ export class SaveReview {
     } else if (m.file) {
       const file = m.file;
       const save = (name: string) => () => { this.close(); handlers.onSave(file, name); };
-      if (m.saveAsNew && m.originalName) {
+      if (sending) {
+        const send = btn(`Send to phone${withChecks}…`, save(m.defaultName), "primary", "Shows the mission as a QR code (or a series of codes) for the DroneSurvey app, or a Wi-Fi link for bigger missions");
+        send.prepend(icon("phone", 18));
+        send.id = "review-send";
+        this.buttons.append(back, send);
+      } else if (m.saveAsNew && m.originalName) {
         const asNew = btn(`Save as a new file${withChecks}…`, save(m.defaultName), "primary", `Suggests "${m.defaultName}" so the original stays as it was.`);
         asNew.prepend(icon("save", 18));
         this.buttons.append(back, btn("Save over the original…", save(m.originalName), "", "Suggests the original name; Windows asks before replacing it."), asNew);

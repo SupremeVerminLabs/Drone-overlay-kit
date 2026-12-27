@@ -81,7 +81,7 @@ export function baseName(plan: Plan): string {
 
 /** The mission file a save would write right now. Throws HeightsIncompleteError when terrain follow can't be applied. */
 export function missionJson(plan: Plan, c: Computed): MissionFileJson {
-  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM, surfaceSaveInfo(c));
+  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM, undefined, surfaceSaveInfo(c));
 }
 
 /** What the save needs to know about the obstacle heights (above-obstacles mode), or null in ground mode. */
@@ -90,9 +90,14 @@ export function surfaceSaveInfo(c: Computed): SurfaceSaveInfo | null {
   return r ? { blocked: r.blocked, lines: r.blockLines, sources: c.surface?.sources ?? [] } : null;
 }
 
+/** The exact bytes a mission file is written as (Save and Send to phone both use this). */
+export function missionBytes(file: MissionFileJson): Uint8Array {
+  return enc.encode(serializeMission(file));
+}
+
 /** Writes a mission file through the save dialog, suggesting defaultName. Returns the saved name, or null when cancelled. */
 export async function writeMission(file: MissionFileJson, defaultName: string): Promise<string | null> {
-  return writeFile(defaultName, "mission", enc.encode(serializeMission(file)));
+  return writeFile(defaultName, "mission", missionBytes(file));
 }
 
 export async function saveMission(plan: Plan, c: Computed): Promise<string | null> {

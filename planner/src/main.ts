@@ -4,8 +4,9 @@
 import "./ui/styles.css";
 import type { LatLon, Warning } from "./core/types";
 import type { OpenedFile } from "../electron/bridge";
-import { defaultPlan } from "./core/missionFile";
-import { bearingDeg, destination } from "./core/geo";
+import { defaultPlan, type MissionFileJson } from "./core/missionFile";
+import { destination } from "./core/geo";
+import { shapeExtentPoints } from "./core/shapes";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
 import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
@@ -18,7 +19,7 @@ import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
 import { computeMission, type Computed } from "./ui/compute";
-import { appVersion, baseName, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
+import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
@@ -42,6 +43,12 @@ import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
 import { cameraSpec } from "./core/camera";
 import { distanceM } from "./core/geo";
 import { buildMissionFile } from "./core/missionFile";
+import { SendDialog } from "./ui/sendPhone";
+import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
+import { MissionExtras } from "./ui/missionExtras";
+import { GeoTiffError, GroundModel, groundModelNameOf, readGeoTiff, withGroundModel } from "./core/geotiff";
+import { polygonZone, zoneRing } from "./core/zones";
+import { importKml } from "./core/kml";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -69,10 +76,28 @@ const chooser = new ModeChooser($("map-wrap"));
 const playback = new Playback($("playback"), view, $("playback-controls"), $("pb-readout"));
 const heightsCard = new HeightsCard($("heights-host"), store, view, $("boundary-host"));
 const saveReview = new SaveReview($("app"));
+const sendDialog = new SendDialog();
+const extras = new MissionExtras($("extras-host"), store);
 /** The .dsmission file as it was opened, to compare with before saving over it (null for a new or imported plan). */
 let openedOriginal: OpenedOriginal | null = null;
 
 let computed: Computed = computeMission(store.plan, null, []);
+
+// ------------------------------------------------------------------ ground model (File › Load ground model…)
+
+/** A lidar ground model the pilot loaded (core/geotiff.ts). Not saved in the file; settings.elevationSource names it. */
+let groundModel: GroundModel | null = null;
+/** The ground model an opened plan names when it isn't the one loaded now. */
+let missingModel: string | null = null;
+/** Ground heights: the loaded ground model where it covers, the online tiles elsewhere. */
+function elevFn() { return withGroundModel(groundModel, terrain.cache.lookupFn()); }
+
+/** Keeps settings.elevationSource true to what is used now, remembering a model an opened plan names but isn't loaded. */
+function syncElevationSource(): void {
+  const named = groundModelNameOf(store.plan.settings.elevationSource);
+  missingModel = named && named !== groundModel?.name ? named : null;
+  store.plan.settings.elevationSource = groundModel ? groundModel.sourceLabel : ELEVATION_SOURCE;
+}
 
 const terrain = new Terrain((loadedNew) => {
   summary.setTerrainStatus(terrain.statusText());
@@ -121,17 +146,18 @@ function planPoints(): LatLon[] {
     else if (it.type === "waypoints") pts.push(...it.points);
     else if (it.type === "orbit") pts.push(it.center, ...[0, 90, 180, 270].map((b) => destination(it.center, b, it.radiusM + 20)));
     else if (it.type === "patrol") pts.push(...it.path);
-    else {
-      // The facade route runs beside the wall, distanceM away on the left (start → end).
-      const along = bearingDeg(it.start, it.end), d = it.distanceM + 20;
-      pts.push(it.start, it.end, destination(it.start, along - 90, d), destination(it.end, along - 90, d));
-    }
+    // The facade route runs beside the wall (or round a tower), corridors cover a strip: 20 m more all round.
+    else pts.push(...shapeExtentPoints(it, 20));
   }
+  for (const p of store.plan.pois ?? []) pts.push(p);
   return pts;
 }
 
 function runCompute(): void {
   clearTimeout(computeTimer);
+  // The file always names the ground heights in use now (an undo can bring back an older text).
+  const src = groundModel ? groundModel.sourceLabel : groundModelNameOf(store.plan.settings.elevationSource) ? ELEVATION_SOURCE : null;
+  if (src) store.plan.settings.elevationSource = src;
   const extra: Warning[] = [];
   if (terrain.status === "tooBig") extra.push({ level: "caution", text: "Area too large for terrain data at once: ground heights aren't loaded, so hills aren't accounted for. Make the area smaller or split it into several missions." });
   const zones = airspace.enabled ? airspace.zones : [];
@@ -141,21 +167,26 @@ function runCompute(): void {
     const what = obstacles.missing.includes("OpenStreetMap") ? "OpenStreetMap (power lines, towers and tall buildings)" : "the FAA obstacle file (towers and other tall structures)";
     extra.push({ level: "caution", text: `Only some known obstacles are checked: ${what} couldn't be loaded. The planner tries again a minute after your next change. Look over the area yourself.` });
   }
-  computed = computeMission(store.plan, terrain.cache.lookupFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
-    { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts) }, surfaceInfo());
+  computed = computeMission(store.plan, elevFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
+    { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts), groundModel: groundModel ? { name: groundModel.name, covers: (p) => groundModel!.covers(p) } : undefined }, surfaceInfo());
   heightsCard.update(computed);
   view.renderObstacles(obstacles.enabled ? obstacles.obstacles : [], computed.conflicts);
+  view.renderZones(store.plan.zones ?? [], new Set(computed.zoneConflicts.filter((c) => !c.overridden).map((c) => c.zoneId)));
+  const later = computed.parts.slice(1);
+  view.setPartTags(later.map((p) => ({ at: computed.route[p.from], text: p.name })).filter((t) => !!t.at));
+  profileStrip.setParts(later.map((p) => p.from));
+  extras.update(computed);
   view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
   summary.update(computed);
   checksPanel.update(computed);
   const issues = countIssues([...computed.heightChecks, ...computed.otherChecks]);
   $("checks-count").textContent = issues.total ? String(issues.total) : "";
-  profileStrip.update(computed.route, store.plan.takeoff, terrain.cache.lookupFn(), computed.heightChecks);
+  profileStrip.update(computed.route, store.plan.takeoff, elevFn(), computed.heightChecks);
   updateSurfaceProfile();
   updateProposal();
   const climb = computed.safeStart?.climbM;
   view.setClimbTag(climb != null && store.plan.takeoff ? store.plan.takeoff : null, climb != null ? `Climb to ${fmtEntry("len", climb)}` : "");
-  playback.update(computed.route, store.plan.takeoff, store.plan.drone, terrain.cache.lookupFn());
+  playback.update(computed.route, store.plan.takeoff, store.plan.drone, elevFn());
   panel.refreshPreview(); // aim previews use the ground heights that just loaded
   if (fetchPending) {
     fetchPending = false;
@@ -235,6 +266,7 @@ store.on((kind, source) => {
 });
 
 panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
+panel.onAddInspectionSpots = (itemId) => draw.start({ kind: "inspection", itemId });
 
 // ------------------------------------------------------------------ tabs, chips, locating checks
 
@@ -310,7 +342,7 @@ function updateProposal(): void {
   const it = plan.items.find((x) => x.id === pv.itemId);
   if (!it || it.type !== "waypoints") { profileStrip.setProposal(null); return; }
   it.points = JSON.parse(JSON.stringify(pv.points));
-  profileStrip.setProposal(computeMission(plan, terrain.cache.lookupFn(), [], [], [], undefined, surfaceInfo()).route);
+  profileStrip.setProposal(computeMission(plan, elevFn(), [], [], [], undefined, surfaceInfo()).route);
 }
 
 /** Above-obstacles mode: the surface within the buffer under the profile's drone line (samples capped for long routes). */
@@ -321,7 +353,7 @@ function updateSurfaceProfile(): void {
   let total = 0;
   for (let i = 1; i < r.length; i++) total += distanceM(r[i - 1], r[i]);
   const opts = { ...surfaceOptions(p.settings), stepM: Math.max(4, total / 1500) };
-  const samples = surfaceProfile(r, p.takeoff, terrain.cache.lookupFn(), surfaceLoader.model, opts);
+  const samples = surfaceProfile(r, p.takeoff, elevFn(), surfaceLoader.model, opts);
   profileStrip.setSurface(samples, p.takeoff ? distanceM(p.takeoff, r[0]) : 0);
 }
 
@@ -341,7 +373,7 @@ async function saveCameraCheck(): Promise<void> {
   const p = store.plan;
   if (!p.takeoff) { toast("Set the takeoff point first: the camera check is planned from it."); return; }
   const pts = computed.route.length ? computed.route.map((w) => ({ lat: w.lat, lon: w.lon })) : planPoints();
-  const elev = terrain.cache.lookupFn();
+  const elev = elevFn();
   const check = planCameraCheck(pts, p.takeoff, elev, surfaceLoader.model, { ...surfaceOptions(p.settings), hfovDeg: cameraSpec(p.drone).diagonalFovDeg });
   if (!check) { toast("Draw the plan first: the camera check circles its middle."); return; }
   const mission = cameraCheckMission(p, check);
@@ -364,7 +396,7 @@ panel.onCameraCheck = () => void saveCameraCheck();
 async function addCameraPhotos(): Promise<void> {
   const p = store.plan;
   if (!p.takeoff) { toast("Set the takeoff point first: the photo heights are measured from it."); return; }
-  const o = await importCameraPhotos(surfaceLoader.model, terrain.cache.lookupFn(), p.takeoff, (t) => toast(t, 4000));
+  const o = await importCameraPhotos(surfaceLoader.model, elevFn(), p.takeoff, (t) => toast(t, 4000));
   if (o.cancelled) return;
   runCompute();
   window.alert(["Camera check photos", "", ...cameraImportText(o)].join("\n"));
@@ -380,7 +412,7 @@ function planLaunchRelative(): void {
 summary.onWarningAction = (a) => { if (a === "launchRelative") planLaunchRelative(); };
 heightsCard.onLaunchRelative = planLaunchRelative;
 heightsCard.toast = (t) => toast(t);
-panel.elevation = () => terrain.cache.lookupFn();
+panel.elevation = () => elevFn();
 
 summary.onObstacleOverride = (id, on) => {
   store.change((p) => {
@@ -393,7 +425,8 @@ summary.onObstacleOverride = (id, on) => {
     if (on && c) notes[id] = overrideNote(c, computed.route, p); else delete notes[id];
     p.settings.obstacleOverrideNotes = notes;
   }, "panel");
-  toast(on ? "Override set: this obstacle no longer counts as a problem. It's saved in the mission file." : "Override removed.");
+  const what = id.startsWith("zone:") ? "zone" : "obstacle";
+  toast(on ? `Override set: this ${what} no longer counts as a problem. It's saved in the mission file.` : "Override removed.");
 };
 summary.onRaiseItem = (itemIndex, aglM) => {
   store.change((p) => {
@@ -402,6 +435,8 @@ summary.onRaiseItem = (itemIndex, aglM) => {
     it.aglM = Math.max(it.aglM, aglM);
     if (it.type === "waypoints") for (const pt of it.points) if (pt.aglM !== undefined && pt.aglM < aglM) pt.aglM = aglM;
     if (it.type === "facade") { it.minAglM = Math.max(it.minAglM, aglM); it.maxAglM = Math.max(it.maxAglM, it.minAglM); }
+    if (it.type === "orbit" && it.endAglM !== undefined) it.endAglM = Math.max(it.endAglM, aglM);
+    if (it.type === "inspection") for (const pt of it.points) pt.aglM = Math.max(pt.aglM, aglM);
   }, "panel");
 };
 summary.onWarningClick = (w) => {
@@ -468,6 +503,11 @@ const TOOLS: Record<string, () => Tool> = {
   patrol: () => ({ kind: "patrol", points: [] }),
   facade: () => ({ kind: "facade", start: null }),
   takeoff: () => ({ kind: "takeoff" }),
+  tower: () => ({ kind: "tower" }),
+  corridor: () => ({ kind: "corridor", points: [] }),
+  panorama: () => ({ kind: "panorama" }),
+  inspection: () => ({ kind: "inspection", itemId: null }),
+  poi: () => ({ kind: "poi" }),
 };
 const toolButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tool]")];
 for (const b of toolButtons) {
@@ -644,6 +684,7 @@ async function handleOpened(file: OpenedFile, importOnly = false): Promise<void>
       if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
       if (!confirmDiscard()) return;
       store.replace(opened.plan, file.name, false);
+      syncElevationSource();
       const o = opened as { json?: unknown; route?: OpenedOriginal["route"] };
       openedOriginal = o.json !== undefined ? { fileName: file.name, json: o.json, route: o.route ?? [] } : null;
       view.fitPlan(store.plan);
@@ -666,13 +707,14 @@ async function importFile(): Promise<void> {
   if (f) await handleOpened(f, true);
 }
 
-async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
+/** Save (and, with purpose "send", File › Send to phone): the same checks and review either way. */
+async function save(kind: "mission" | "kml" | "kmz", purpose: "save" | "send" = "save"): Promise<void> {
   runCompute(); // make sure the route matches the plan right now
   if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
   try {
     if (kind === "mission") {
       if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
-      openSaveReview();
+      openSaveReview(purpose);
     } else {
       const name = kind === "kml" ? await saveKml(store.plan, computed) : await saveKmz(store.plan, computed);
       if (name) toast(`Exported ${name}.`);
@@ -686,15 +728,16 @@ async function save(kind: "mission" | "kml" | "kmz"): Promise<void> {
  * The save review: drone, heights, ground data, boundary, problems and (for an opened file) every difference from it.
  * Blocked while terrain follow can't be applied; the only way on then is the explicit "relative to launch" choice.
  */
-function openSaveReview(): void {
+function openSaveReview(purpose: "save" | "send" = "save"): void {
   runCompute();
   const builtFrom = store.snapshot();
   const m = reviewModel(store.plan, computed, openedOriginal, baseName(store.plan), () => missionJson(store.plan, computed));
   saveReview.show(m, {
+    purpose,
     onLocate: locate,
-    onLaunchRelative: () => { planLaunchRelative(); openSaveReview(); },
-    onGroundMode: () => { planGroundMode(); openSaveReview(); },
-    onSave: (file, name) => void (async () => {
+    onLaunchRelative: () => { planLaunchRelative(); openSaveReview(purpose); },
+    onGroundMode: () => { planGroundMode(); openSaveReview(purpose); },
+    onSave: purpose === "send" ? (file, name) => sendMission(file, name) : (file, name) => void (async () => {
       try {
         const saved = await writeMission(file, name);
         if (!saved) return;
@@ -708,11 +751,27 @@ function openSaveReview(): void {
   });
 }
 
+/** File › Send to phone: runs the save review first (a blocked save blocks the send), then shares the reviewed file. */
+function sendToPhone(): void {
+  void save("mission", "send");
+}
+
+/** Sends the exact bytes Save would write: one code, a code series, the Wi-Fi link or a saved file (docs/MISSION_TRANSFER.md). */
+function sendMission(file: MissionFileJson, name: string): void {
+  const bytes = missionBytes(file);
+  if (bytes.length > TRANSFER_MAX_BYTES) {
+    window.alert(`This mission is ${formatBytes(bytes.length)}, too big to send to the phone (it takes up to ${formatBytes(TRANSFER_MAX_BYTES)}).\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
+    return;
+  }
+  void sendDialog.open({ fileName: name, missionName: store.plan.name.trim() || name, spots: file.route.length, data: bytes, onSaveFile: () => void save("mission") });
+}
+
 $("btn-new").addEventListener("click", newMission);
 $("btn-open").addEventListener("click", () => void openFile());
 $("btn-import").addEventListener("click", () => void importFile());
 $("btn-save").addEventListener("click", () => void save("mission"));
 $("btn-saveas").addEventListener("click", () => void save("mission"));
+$("btn-send").addEventListener("click", sendToPhone);
 $("btn-kml").addEventListener("click", () => void save("kml"));
 $("btn-kmz").addEventListener("click", () => void save("kmz"));
 const exportDeps = {
@@ -741,11 +800,91 @@ $("edit-batch").addEventListener("click", () => {
 $("edit-delete").addEventListener("click", () => deleteSelection());
 window.planner?.onOpenFile((f) => void handleOpened(f));
 
+// ------------------------------------------------------------------ zones, ground model (Mission tab extras)
+
+extras.groundModel = () => {
+  if (!groundModel) return null;
+  const pts = [...(store.plan.takeoff ? [store.plan.takeoff] : []), ...computed.route];
+  const outside = (computed.outsideGroundModel?.spots.length ?? 0) + (computed.outsideGroundModel?.takeoff ? 1 : 0);
+  return { name: groundModel.name, pixelM: groundModel.pixelM, filled: groundModel.filled, minM: groundModel.minM, maxM: groundModel.maxM, crsLabel: groundModel.grid.crs.label, outside, total: pts.length };
+};
+extras.missingModelName = () => missingModel;
+extras.onDrawZone = (zoneKind, shape) => { chooser.hide(); draw.start({ kind: "zone", zoneKind, shape, corners: [] }); };
+extras.onShowZone = (z) => view.fitPoints(zoneRing(z, 16), 18);
+draw.onZoneAdded = () => { setTab("pane-mission"); requestAnimationFrame(() => $("zones-block")?.scrollIntoView({ block: "nearest" })); };
+
+/** A hidden file box for the pickers that read a file's bytes in the page (no main-process help needed). */
+function pickLocal(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
+    input.addEventListener("cancel", () => resolve(null), { once: true });
+    input.click();
+  });
+}
+
+async function loadGroundModel(): Promise<void> {
+  const f = await pickLocal(".tif,.tiff");
+  if (!f) return;
+  toast(`Reading ${f.name}…`, 20000);
+  try {
+    const grid = await readGeoTiff(new Uint8Array(await f.arrayBuffer()));
+    const model = new GroundModel(f.name, grid);
+    if (!(model.filled > 0)) { window.alert(`${f.name} has no ground heights in it (every pixel is "no data").`); return; }
+    groundModel = model;
+    view.renderGroundModel(model.outline());
+    store.change((p) => { p.settings.elevationSource = model.sourceLabel; }, "other");
+    missingModel = null;
+    const pts = [...(store.plan.takeoff ? [store.plan.takeoff] : []), ...computed.route];
+    const any = pts.some((p) => model.covers(p));
+    if (!pts.length) view.fitPoints(model.outline(4), 16);
+    toast(pts.length && !any
+      ? `Loaded ${f.name}, but it doesn't cover this mission: the online tiles are still used everywhere. Its edge is the dashed line on the map.`
+      : `Loaded ${f.name}. Its heights are used where it covers (dashed edge on the map), the online tiles elsewhere.`, 8000);
+    runCompute();
+  } catch (e) {
+    window.alert(e instanceof GeoTiffError ? `Couldn't load ${f.name}:\n${e.message}` : `Couldn't load ${f.name}:\n${(e as Error).message || String(e)}`);
+  }
+}
+
+function removeGroundModel(): void {
+  if (!groundModel) return;
+  groundModel = null;
+  view.renderGroundModel(null);
+  store.change((p) => { p.settings.elevationSource = ELEVATION_SOURCE; }, "other");
+  toast("Ground model removed: the online ground tiles are used everywhere.");
+}
+
+async function importZoneOutline(): Promise<void> {
+  const f = await pickLocal(".kml");
+  if (!f) return;
+  try {
+    const result = importKml(await f.text(), new DOMParser());
+    const outlines = result.items.filter((it) => it.type === "grid" && it.polygon.length >= 3);
+    if (!outlines.length) { window.alert(`No outlines (polygons) found in ${f.name}. Lines and points can't be zones.`); return; }
+    const zones = outlines.map((it) => polygonZone(it.name || "Imported zone", "noFly", it.type === "grid" ? it.polygon : []));
+    store.change((p) => { p.zones = [...(p.zones ?? []), ...zones]; }, "file");
+    setTab("pane-mission");
+    view.fitPoints(zones.flatMap((z) => z.polygon ?? []), 17);
+    toast(`Added ${zones.length} no-fly zone${zones.length === 1 ? "" : "s"} from ${f.name}. Change any to keep-in in the Mission tab.`, 7000);
+  } catch (e) {
+    window.alert(`Couldn't read ${f.name}:\n${(e as Error).message}`);
+  }
+}
+
+extras.onLoadGroundModel = () => void loadGroundModel();
+extras.onRemoveGroundModel = removeGroundModel;
+extras.onImportZone = () => void importZoneOutline();
+$("btn-ground").addEventListener("click", () => void loadGroundModel());
+
 // ------------------------------------------------------------------ keyboard
 
 window.addEventListener("keydown", (e) => {
   const ctrl = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
+  if (ctrl && e.shiftKey && k === "p") { e.preventDefault(); sendToPhone(); return; }
   if (ctrl && k === "s") { e.preventDefault(); void save("mission"); return; }
   if (ctrl && k === "o") { e.preventDefault(); void openFile(); return; }
   if (ctrl && k === "n") { e.preventDefault(); newMission(); return; }
@@ -757,7 +896,7 @@ window.addEventListener("keydown", (e) => {
 
 // Esc with a batch edit filled in: drop the preview without applying it (before Esc clears the selection).
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !saveReview.visible && !chooser.visible && panel.clearDraft()) { e.preventDefault(); e.stopImmediatePropagation(); }
+  if (e.key === "Escape" && !saveReview.visible && !sendDialog.visible && !chooser.visible && panel.clearDraft()) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 
 /** Delete key and Edit > Delete selected: the selected spots (one undo step), else the selected shape. */
@@ -769,6 +908,10 @@ function deleteSelection(): void {
     store.deleteSelectedPoints(); // every selected point, one undo step
   } else if (it.type === "waypoints" && pt !== null) {
     store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(pt, 1); }, "other");
+  } else if (it.type === "inspection" && pt !== null && it.points.length > 1) {
+    // One inspection spot (the shape keeps at least one).
+    store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "inspection") x.points.splice(pt, 1); }, "other");
+    store.select(it.id, null);
   } else {
     panel.deleteItem(it);
   }
@@ -778,6 +921,7 @@ window.addEventListener("beforeunload", () => store.autosave());
 
 // ------------------------------------------------------------------ start
 
+syncElevationSource(); // a restored plan made with a ground model that isn't loaded now
 updateTitle();
 updateToolButtons();
 draw.toolChanged();

@@ -49,6 +49,7 @@ const PATHS: Record<string, string> = {
   "land": "<path d=\"M12 3V16M6 10L12 16L18 10M3 21H21\"/>",
   "delete": "<path d=\"M3 6H21M9 3H15M6 6L7 21H17L18 6M10 10V17M14 10V17\"/>",
   "grid": "<path d=\"M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z\"/>",
+  "phone": "<path d=\"M7 2H17V22H7ZM11 18.5H13\"/>",
 };
 
 export type IconName = keyof typeof PATHS;

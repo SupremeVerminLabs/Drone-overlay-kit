@@ -1,0 +1,230 @@
+// The Mission tab's extra blocks: split by battery (with a summary per part), the pilot's own no-fly and keep-in zones
+// (draw, rename, change kind, floor and ceiling, size, delete), and the ground model loaded from a GeoTIFF.
+// The logic lives in core/split.ts, core/zones.ts and core/geotiff.ts; this file only shows it and edits the plan.
+import type { Plan, PlanZone } from "../core/types";
+import type { Computed } from "./compute";
+import type { Store } from "./state";
+import { btn, h, tip } from "./dom";
+import { entryText, entryUnit, fmtClockShort, fmtEntry, fromEntry } from "./units";
+import { defaultPartTimeS, MAX_PART_S, MIN_PART_S } from "../core/split";
+import { MAX_ZONE_HEIGHT_M, MAX_ZONE_RADIUS_M, MIN_ZONE_RADIUS_M, ZONE_DISCLAIMER, zoneHeightText, zoneOverrideId } from "../core/zones";
+
+/** What main tells this panel about the loaded ground model (null when none is loaded). */
+export interface GroundModelInfo {
+  name: string;
+  pixelM: number;
+  filled: number;
+  minM: number;
+  maxM: number;
+  crsLabel: string;
+  /** Route spots (and the takeoff) the model doesn't cover: the online tiles are used there. */
+  outside: number;
+  total: number;
+}
+
+export class MissionExtras {
+  /** Start drawing a zone on the map. */
+  onDrawZone: (kind: PlanZone["kind"], shape: PlanZone["shape"]) => void = () => {};
+  /** Pan and zoom to a zone. */
+  onShowZone: (z: PlanZone) => void = () => {};
+  /** File picker for a KML outline to add as a zone. */
+  onImportZone: () => void = () => {};
+  onLoadGroundModel: () => void = () => {};
+  onRemoveGroundModel: () => void = () => {};
+  groundModel: () => GroundModelInfo | null = () => null;
+  /** The ground model an opened plan was made with, when it isn't the one loaded now (null otherwise). */
+  missingModelName: () => string | null = () => null;
+  private last: Computed | null = null;
+  private pending = false;
+
+  constructor(private readonly root: HTMLElement, private readonly store: Store) {
+    // A rebuild waits while the pilot is typing in one of these boxes, and happens when they leave it.
+    root.addEventListener("focusout", () => setTimeout(() => { if (this.pending && !this.typing()) this.render(); }, 0));
+  }
+
+  private typing(): boolean {
+    const a = document.activeElement;
+    return !!a && this.root.contains(a) && a.tagName === "INPUT" && ["text", "number"].includes((a as HTMLInputElement).type);
+  }
+
+  update(c: Computed | null = this.last): void {
+    this.last = c;
+    if (this.typing()) { this.pending = true; return; }
+    this.render();
+  }
+
+  private change(fn: (p: Plan) => void, key: string): void {
+    this.store.change(fn, "panel", key);
+  }
+
+  private render(): void {
+    this.pending = false;
+    this.root.replaceChildren(this.splitBlock(), this.zonesBlock(), this.groundBlock());
+  }
+
+  // ---------------------------------------------------------------- split by battery
+
+  private splitBlock(): HTMLElement {
+    const plan = this.store.plan;
+    const bs = plan.settings.batterySplit ?? null;
+    const def = defaultPartTimeS(plan.drone);
+    const on = h("input", { type: "checkbox", class: "switch", role: "switch", id: "chk-split", "aria-label": "Split by battery" }) as HTMLInputElement;
+    on.checked = !!bs;
+    on.addEventListener("change", () => this.change((p) => {
+      p.settings.batterySplit = on.checked ? { flightTimeS: null, climbEachPart: true } : null;
+    }, `split:${Math.random()}`));
+    const block = h("section", { class: "block", id: "split-block" },
+      h("h3", {}, "Split by battery"),
+      h("label", { class: "field switch" }, h("span", { class: "switch-label" }, "Split into one part per battery",
+        tip("Cuts the route into parts that each fit one battery, keeping a 30% reserve. You land and swap the battery between parts. The drone app shows \"Part n of N\" and can start from any part's first spot; it never flies parts by itself.")), on),
+    );
+    if (!bs) return block;
+
+    const mins = h("input", { type: "number", min: MIN_PART_S / 60, max: MAX_PART_S / 60, step: 1, id: "split-minutes", placeholder: String(Math.round(def / 60)), "aria-label": "Flight time per battery in minutes" }) as HTMLInputElement;
+    if (bs.flightTimeS != null) mins.value = String(Math.round(bs.flightTimeS / 60));
+    mins.addEventListener("change", () => {
+      const t = mins.value.trim();
+      const v = Number(t);
+      this.change((p) => {
+        if (!p.settings.batterySplit) return;
+        p.settings.batterySplit = { ...p.settings.batterySplit, flightTimeS: t === "" || !Number.isFinite(v) ? null : Math.min(MAX_PART_S, Math.max(MIN_PART_S, v * 60)) };
+      }, "split:min");
+    });
+    const climb = h("input", { type: "checkbox", class: "switch", role: "switch", id: "chk-split-climb", "aria-label": "Climb over takeoff at each part" }) as HTMLInputElement;
+    climb.checked = bs.climbEachPart;
+    climb.addEventListener("change", () => this.change((p) => {
+      if (p.settings.batterySplit) p.settings.batterySplit = { ...p.settings.batterySplit, climbEachPart: climb.checked };
+    }, `split:climb:${Math.random()}`));
+    block.append(
+      h("div", { class: "form" },
+        h("div", { class: "field half" },
+          h("label", {}, "Flight time per battery", tip(`Blank = this drone's planning time: ${Math.round(def / 60)} min (70% of its rated flight time). Lower it for old batteries, cold or wind.`)),
+          h("div", { class: "box" }, mins, h("span", { class: "unit" }, "min"))),
+        h("label", { class: "field switch" }, h("span", { class: "switch-label" }, "Climb over takeoff at each part",
+          tip("Each part after the first starts with the same straight climb over the takeoff as the first one, then flies out at that height.")), climb),
+      ),
+    );
+
+    const c = this.last;
+    const parts = c?.parts ?? [];
+    if (!c || !c.route.length) block.append(h("p", { class: "note" }, "Parts appear once there is a route."));
+    else if (!parts.length) block.append(h("p", { class: "note", id: "split-one" }, `The whole route fits one battery (${fmtClockShort(c.est.appTimeS)} at the drone app's pace).`));
+    else {
+      const over = new Set([...(c.split?.overBudget ?? []), ...(c.split?.tooFar ?? [])]);
+      const list = h("ul", { class: "part-list", id: "part-list" });
+      for (const p of parts) {
+        list.append(h("li", { class: over.has(p.index + 1) ? "over" : "" },
+          h("strong", {}, p.name),
+          h("span", {}, `spots ${p.from + 1}–${p.to + 1}`),
+          h("span", {}, fmtClockShort(p.estimate.flightTimeS)),
+          h("span", {}, `${p.estimate.photos} photo${p.estimate.photos === 1 ? "" : "s"}`),
+        ));
+      }
+      block.append(list, h("p", { class: "note" }, "Times are from the takeoff through each part's last spot. The return home is in the 30% reserve."));
+    }
+    return block;
+  }
+
+  // ---------------------------------------------------------------- zones
+
+  private zonesBlock(): HTMLElement {
+    const zones = this.store.plan.zones ?? [];
+    const conflicts = new Map((this.last?.zoneConflicts ?? []).map((c) => [c.zoneId, c]));
+    const tools = h("div", { class: "zone-tools" },
+      btn("No-fly area", () => this.onDrawZone("noFly", "polygon"), "small", "Click the corners of an area the route must stay out of"),
+      btn("No-fly circle", () => this.onDrawZone("noFly", "circle"), "small", "Click the centre, then the edge"),
+      btn("Keep-in area", () => this.onDrawZone("keepIn", "polygon"), "small", "Click the corners of an area every spot and leg must stay inside"),
+      btn("Keep-in circle", () => this.onDrawZone("keepIn", "circle"), "small", "Click the centre, then the edge"),
+    );
+    const imp = btn("Add an outline from a KML file…", () => this.onImportZone(), "small wide", "Each polygon in the file becomes a no-fly zone (change it to keep-in below)");
+    imp.id = "btn-zone-kml";
+    const list = h("ul", { class: "zone-list", id: "zone-list" });
+    if (!zones.length) list.append(h("li", { class: "note" }, "No zones yet."));
+    for (const z of zones) list.append(this.zoneRow(z, conflicts.get(z.id)));
+    return h("section", { class: "block", id: "zones-block" },
+      h("h3", {}, "Your zones ", tip("Areas you mark yourself: a no-fly zone the route must stay out of, or a keep-in zone it must stay inside. A floor or ceiling (above the ground) limits a zone to a band of heights.")),
+      h("p", { class: "note" }, ZONE_DISCLAIMER),
+      tools, imp, list,
+    );
+  }
+
+  private zoneRow(z: PlanZone, conflict: { overridden: boolean } | undefined): HTMLElement {
+    const edit = (fn: (x: PlanZone) => void, key: string) => this.change((p) => {
+      const x = p.zones?.find((y) => y.id === z.id);
+      if (x) fn(x);
+    }, `zone:${z.id}:${key}`);
+    const name = h("input", { type: "text", value: z.name, "aria-label": "Zone name", maxlength: 80 }) as HTMLInputElement;
+    name.addEventListener("change", () => { const v = name.value.trim(); if (v) edit((x) => { x.name = v.slice(0, 80); }, "name"); });
+    const kind = h("select", { "aria-label": "Zone kind" }, h("option", { value: "noFly" }, "No-fly"), h("option", { value: "keepIn" }, "Keep-in")) as HTMLSelectElement;
+    kind.value = z.kind;
+    kind.addEventListener("change", () => edit((x) => { x.kind = kind.value === "keepIn" ? "keepIn" : "noFly"; }, "kind"));
+
+    const lenBox = (label: string, value: number | null, min: number, max: number, set: (v: number | null) => void, blank: string, allowBlank = true) => {
+      const input = h("input", { type: "number", step: 1, placeholder: blank, "aria-label": label }) as HTMLInputElement;
+      if (value != null) input.value = entryText("len", value);
+      input.addEventListener("change", () => {
+        const t = input.value.trim();
+        if (t === "") { if (allowBlank) set(null); return; }
+        const v = Number(t);
+        if (Number.isFinite(v)) set(Math.min(max, Math.max(min, fromEntry("len", v))));
+      });
+      return h("label", {}, `${label} (${entryUnit("len")})`, input);
+    };
+    const nums = h("div", { class: "zone-nums" },
+      lenBox("Floor", z.floorM, 0, MAX_ZONE_HEIGHT_M, (v) => edit((x) => { x.floorM = v; if (v != null && x.ceilingM != null && x.ceilingM <= v) x.ceilingM = null; }, "floor"), "ground"),
+      lenBox("Ceiling", z.ceilingM, 1, MAX_ZONE_HEIGHT_M, (v) => edit((x) => { x.ceilingM = v != null && x.floorM != null && v <= x.floorM ? null : v; }, "ceiling"), "none"),
+    );
+    if (z.shape === "circle") nums.append(lenBox("Radius", z.radiusM ?? MIN_ZONE_RADIUS_M, MIN_ZONE_RADIUS_M, MAX_ZONE_RADIUS_M, (v) => { if (v != null) edit((x) => { x.radiusM = v; }, "radius"); }, "", false));
+
+    const overrideId = zoneOverrideId(z.id);
+    const status = conflict
+      ? conflict.overridden ? "You accepted this zone (override). See the Checks tab." : "⚠ The route breaks this zone. See the Checks tab."
+      : this.last?.route.length ? "The route keeps to this zone." : "";
+    const del = btn("Delete", () => {
+      if (!window.confirm(`Delete "${z.name}"? (Ctrl+Z brings it back.)`)) return;
+      this.change((p) => {
+        p.zones = (p.zones ?? []).filter((x) => x.id !== z.id);
+        if (!p.zones.length) delete p.zones;
+        p.settings.ignoredObstacles = (p.settings.ignoredObstacles ?? []).filter((id) => id !== overrideId);
+      }, `zone:del:${z.id}`);
+    }, "small danger");
+    return h("li", { class: `zone-row${conflict && !conflict.overridden ? " hit" : ""}`, "data-zone": z.id },
+      h("div", { class: "zone-head" },
+        h("span", { class: `zone-badge ${z.kind === "noFly" ? "nofly" : "keepin"}` }, z.kind === "noFly" ? "No-fly" : "Keep-in"),
+        name, kind),
+      nums,
+      h("div", { class: "field-note" }, `${z.shape === "circle" ? `Circle, ${fmtEntry("len", z.radiusM ?? 0)} radius` : `Outline, ${z.polygon?.length ?? 0} corners`}, ${zoneHeightText(z, (m) => fmtEntry("len", m))}. ${status}`),
+      h("div", { class: "zone-head" }, btn("Show on map", () => this.onShowZone(z), "small"), del),
+    );
+  }
+
+  // ---------------------------------------------------------------- ground model
+
+  private groundBlock(): HTMLElement {
+    const g = this.groundModel();
+    const block = h("section", { class: "block", id: "ground-block" },
+      h("h3", {}, "Ground model ", tip("A lidar ground model you have (a single-band GeoTIFF of ground heights, in latitude/longitude or a UTM zone). It's used for every height where it covers, and the online tiles everywhere else. It isn't saved in the mission file; its name is.")),
+    );
+    if (!g) {
+      const named = this.missingModelName();
+      if (named) block.append(h("p", { class: "note warn", id: "ground-missing" }, `This plan was made with the ground model "${named}", which isn't loaded now, so the online tiles are used. Load it again to use it.`));
+      else block.append(h("p", { class: "note" }, "Using the online ground tiles (USGS 3DEP in the US)."));
+      const b = btn("Load ground model…", () => this.onLoadGroundModel(), "small");
+      b.id = "btn-load-ground";
+      block.append(b);
+      return block;
+    }
+    const named = this.missingModelName();
+    if (named) block.append(h("p", { class: "note warn", id: "ground-missing" }, `This plan was made with the ground model "${named}"; "${g.name}" is used now.`));
+    block.append(
+      h("p", { class: "note", id: "ground-info" },
+        `${g.name}: ${g.crsLabel}, ${fmtEntry("len", g.pixelM)} pixels, heights ${fmtEntry("len", g.minM)} to ${fmtEntry("len", g.maxM)} above sea level, ${Math.round(g.filled * 100)}% of its area has data.`),
+      h("p", { class: g.outside ? "note warn" : "note", id: "ground-cover" },
+        g.total === 0 ? "Add a takeoff point and a route to see what it covers."
+          : g.outside ? `${g.outside} of ${g.total} points (takeoff and spots) are outside it: the online tiles are used there. Its edge is the dashed line on the map.`
+            : `It covers the takeoff and all ${g.total - 1} spots.`),
+      h("div", { class: "zone-head" }, btn("Load another…", () => this.onLoadGroundModel(), "small"), btn("Remove", () => this.onRemoveGroundModel(), "small danger")),
+    );
+    return block;
+  }
+}

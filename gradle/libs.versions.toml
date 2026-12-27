@@ -19,6 +19,8 @@ testExtJunit = "1.2.1"
 # DJI's SDK has layouts that use these two (it doesn't declare them itself)
 appcompat = "1.7.0"
 constraintlayout = "2.2.1"
+# Scan from planner: the QR scanner screen (Apache 2; brings com.google.zxing:core)
+zxingEmbedded = "4.3.0"
 
 [libraries]
 dji-sdk = { module = "com.dji:dji-sdk", version.ref = "djiSdk" }
@@ -30,6 +32,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }
+zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

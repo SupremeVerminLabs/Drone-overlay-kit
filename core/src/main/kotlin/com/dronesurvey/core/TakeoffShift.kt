@@ -125,9 +125,13 @@ object TakeoffCheck {
         else -> 0.0
     }
 
-    /** Where the drone is against spot 1 with heights moved by [offsetM]; null without a position, height or route. */
-    fun firstSpot(m: Mission, offsetM: Double, t: Telemetry): FirstSpotGuide? {
-        val first = m.route.firstOrNull() ?: return null
+    /**
+     * Where the drone is against the route's start spot with heights moved by [offsetM]; null without a position, height or
+     * route. [startIndex] is spot 1 (0) on a fresh start, or the spot a resume or "Start from spot" begins at: the takeoff check
+     * then works exactly as for a fresh start, against that spot.
+     */
+    fun firstSpot(m: Mission, offsetM: Double, t: Telemetry, startIndex: Int = 0): FirstSpotGuide? {
+        val first = m.route.getOrNull(startIndex.coerceIn(0, maxOf(0, m.route.size - 1))) ?: return null
         val pos = t.position?.takeIf { it.valid } ?: return null
         val h = t.heightM?.takeIf { it.isFinite() } ?: return null
         val target = first.altM + offsetM
@@ -140,12 +144,12 @@ object TakeoffCheck {
      * Moves the decision on with the latest read-backs: a choice is dropped (asked again) when the compared point moved far
      * before a confirmation; option A is confirmed once the drone has held within reach of spot 1 for [HOLD_MS].
      */
-    fun update(state: TakeoffState, m: Mission, s: TakeoffShift?, t: Telemetry, nowMs: Long): TakeoffState {
+    fun update(state: TakeoffState, m: Mission, s: TakeoffShift?, t: Telemetry, nowMs: Long, startIndex: Int = 0): TakeoffState {
         if (state.choice == TakeoffChoice.NONE || state.confirmed) return state
         val at = state.decidedAt
         if (s != null && at != null && Geo.distanceM(s.at, at) > REASK_M) return TakeoffState()
         if (state.choice != TakeoffChoice.FLY_TO_FIRST) return state
-        val g = firstSpot(m, offsetM(state, s), t)
+        val g = firstSpot(m, offsetM(state, s), t, startIndex)
         if (g == null || !g.within || !t.flying) return if (state.withinSinceMs == null) state else state.copy(withinSinceMs = null)
         val since = state.withinSinceMs ?: nowMs
         return if (nowMs - since >= HOLD_MS) state.copy(confirmed = true, offsetM = offsetM(state, s), withinSinceMs = since)
@@ -156,12 +160,12 @@ object TakeoffCheck {
      * Why automated legs are refused because of the takeoff, or null when the takeoff check doesn't stand in the way. This
      * only ever adds a refusal; it never lifts any other lock.
      */
-    fun block(s: TakeoffShift?, state: TakeoffState): String? = when {
+    fun block(s: TakeoffShift?, state: TakeoffState, startIndex: Int = 0): String? = when {
         s == null -> "The drone's home point and position aren't known yet, so the mission's takeoff can't be checked."
         !s.needsDecision && state.choice != TakeoffChoice.FLY_TO_FIRST -> null
         state.choice == TakeoffChoice.NONE -> "The drone isn't where this mission expects to take off. Choose in Open mission: fly to the first spot by hand, or override."
         state.choice == TakeoffChoice.FLY_TO_FIRST && !state.confirmed ->
-            "Fly to the mission's first spot by hand first (within ${Units.ft(SPOT_HORIZONTAL_M)} across and ${Units.ft(SPOT_VERTICAL_M)} up or down, held 2 s). Automated legs stay off until then."
+            "Fly to ${if (startIndex == 0) "the mission's first spot" else "spot ${startIndex + 1}, where this run starts,"} by hand first (within ${Units.ft(SPOT_HORIZONTAL_M)} across and ${Units.ft(SPOT_VERTICAL_M)} up or down, held 2 s). Automated legs stay off until then."
         else -> null
     }
 

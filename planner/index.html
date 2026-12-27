@@ -25,8 +25,10 @@
               <button type="button" role="menuitem" id="btn-new" data-icon="file">New mission…<kbd>Ctrl+N</kbd></button>
               <button type="button" role="menuitem" id="btn-open" data-icon="folder">Open…<kbd>Ctrl+O</kbd></button>
               <button type="button" role="menuitem" id="btn-import" data-icon="import" title="Add shapes from a KML, KMZ, DJI WPML KMZ or Litchi CSV file to this mission">Import…</button>
+              <button type="button" role="menuitem" id="btn-ground" data-icon="layers" title="Use your own lidar ground model (a single-band GeoTIFF) for ground heights where it covers">Load ground model…</button>
               <hr />
               <button type="button" role="menuitem" id="btn-saveas" data-icon="save" title="Review the checks, then save a .dsmission file for the drone app">Save as…<kbd>Ctrl+S</kbd></button>
+              <button type="button" role="menuitem" id="btn-send" data-icon="phone" title="Review the checks, then show a QR code the DroneSurvey app scans to download this mission over your Wi-Fi">Send to phone…<kbd>Ctrl+Shift+P</kbd></button>
               <hr />
               <button type="button" role="menuitem" id="btn-updates" data-icon="import" title="See whether a newer planner is out. Nothing downloads until you click Download.">Check for updates…</button>
             </div>
@@ -105,6 +107,7 @@
             <div id="pane-mission" class="pane" role="tabpanel" aria-labelledby="tab-mission">
               <div id="mission-settings"></div>
               <div id="boundary-host"></div>
+              <div id="extras-host"></div>
               <div id="mission-more"></div>
             </div>
             <div id="pane-shape" class="pane" role="tabpanel" aria-labelledby="tab-shape" hidden>
@@ -133,6 +136,11 @@
                 <button type="button" class="menu-btn" id="tool-more" data-icon="down" aria-haspopup="menu" aria-expanded="false" title="More shapes">More</button>
                 <div class="menu-pop" role="menu" hidden>
                   <button type="button" role="menuitem" id="tool-facade" data-tool="facade" data-icon="grid" title="Photograph the side of a wall or building">Facade (wall scan)</button>
+                  <button type="button" role="menuitem" id="tool-tower" data-tool="tower" data-icon="orbit" title="Photograph all the way round a tower, tank or headframe, row by row">Tower (round facade)</button>
+                  <button type="button" role="menuitem" id="tool-corridor" data-tool="corridor" data-icon="map" title="Map a strip along a road, stream or power line with parallel passes">Corridor</button>
+                  <button type="button" role="menuitem" id="tool-panorama" data-tool="panorama" data-icon="photo" title="Stop at one spot and turn to take a 360 or 180 panorama">Panorama</button>
+                  <button type="button" role="menuitem" id="tool-inspection" data-tool="inspection" data-icon="aim" title="Spots with several photos each, from the angles you set">Inspection spots</button>
+                  <button type="button" role="menuitem" id="tool-poi" data-tool="poi" data-icon="flag" title="Mark a point of interest that spots, orbits and inspection spots can face">Point of interest</button>
                   <button type="button" role="menuitem" id="tool-test" data-icon="ruler" title="A small pattern of known size around a point, to check heights and the boundary on the ground">Test pattern</button>
                 </div>
               </div>

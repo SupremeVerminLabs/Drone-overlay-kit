@@ -26,6 +26,16 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
 - **Airspace:** FAA LAANC grid ceilings and national-security no-fly areas from FAA public data, for awareness only.
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
+- **Send to phone** (File menu, Ctrl+Shift+P): after the same review as Save, the window picks how to send and says why:
+  - **One code** when the whole mission fits in one QR code. No Wi-Fi or internet needed.
+  - **Series of codes** for bigger missions (up to 120 codes): numbered codes shown in turn, 4 a second, looping, with
+    "code n of N", **Pause** and **Slower** (2, then 1 a second). The phone collects the parts in any order. No network needed.
+  - **Same Wi-Fi link** for missions too big for codes: the code holds a one-time address and the phone downloads the file
+    from the PC over your Wi-Fi (or the PC's hotspot) for the next 10 minutes. Windows may ask once whether the planner may
+    use private networks: allow it. Only in the Windows app.
+  - **Save file**, with the steps to copy it to the phone.
+  You can switch method with the buttons at the top; each window shows the mission's name, spots and size. The phone checks
+  the file's size and SHA-256 before it opens it. ([how it works](../docs/MISSION_TRANSFER.md))
 
 ## 0.3 additions
 
@@ -39,6 +49,56 @@ File / Edit / View menus, drawing tools grouped over the map, a layer picker, th
 Mission / Shape / Checks tabs, exact number boxes in feet/mph or metres/m/s, a batch edit with a change preview and a
 dashed proposal on the profile, height checks that take you to the spot, a new Review before saving, and a bright-sun
 contrast option. Same file format. See docs/RELEASE-0.4.0.md, including what differs from the design frames.
+
+## 0.5 (beta): more shapes and points of interest
+
+All in the drawing bar's **More** menu and the Shape tab. Every new shape is saved as plain spots the drone app already
+flies (the shape settings are kept too, so the planner can open and change it again). See "Additions for the
+Dronelink-style features" in [docs/MISSION_FORMAT.md](docs/MISSION_FORMAT.md).
+
+- **Orbits:** laps (1 to 10), part of the circle (30 to 360°, flown back and forth with more than one lap), and a
+  spiral: an end radius and/or end height that the drone reaches evenly as it goes round. Can face a point of interest
+  instead of the centre.
+- **Corridor:** draw a line along a road, stream or power line (or turn an imported KML line or a path into one with
+  "Make a corridor from this line"). Set the strip width or the number of passes (1 to 9), height, overlaps and camera
+  tilt; passes run side by side, each the other way from the last, with photo spacing from the front overlap.
+- **Panorama:** 360° (rows at 0, -30 and -60° with 8 photos each, plus one straight down: 25 photos), 180° (5 level photos
+  45° apart, centred on a direction) or custom rows. Each photo is a turn in place over the spot with a short hover; the
+  Shape tab shows the photo count and the time.
+- **Oblique area grid:** tilt the camera 10 to 45° off straight down, either for the one pass or as the usual 3D set (a
+  straight-down pass and four tilted passes facing north, east, south and west). Spacing for the tilted passes is
+  stretched for the tilt (photo spacing by 1/cos², line spacing by 1/cos, so about the asked overlap at the middle of
+  each photo), and each tilted pass is moved back by height × tan(tilt) so the camera looks at the area.
+- **Inspection spots:** spots with several photos each, every photo with its own direction and camera tilt (up to 12);
+  the drone turns in place between them. The first photo can face a point of interest.
+- **Tower (round facade):** rows of level photos all the way round a tower, tank or headframe, out from its surface.
+- **Points of interest:** drop a ◆ pin, name it and set how high above the ground to aim. Path spots ("Face a point of
+  interest", for one spot or the selected spots), orbits and inspection spots keep the camera on it; the facing is
+  worked out again whenever a spot or the pin moves, using real ground heights when they are loaded.
+- Turn-and-shoot spots (panorama and inspection photos) never get terrain spots or long-leg spots between them. Height
+  checks, known obstacles, airspace, terrain follow and KML / Litchi / WPML export all use the expanded route.
+
+
+Also in 0.5: your own zones, split by battery and lidar ground models, in the Mission tab and the File menu; the file format additions are in docs/MISSION_FORMAT.md ("Additions for the
+Dronelink-style features").
+
+- **Your zones:** draw no-fly and keep-in zones as an outline (click the corners) or a circle (centre, then edge), or add
+  the polygons of a KML file as zones. Each can have a floor and a ceiling above the ground. The route is checked against
+  them like known obstacles: one row per zone in the Checks tab, every leg that breaks it, "Raise shape" when flying over
+  a no-fly zone's ceiling (or above a keep-in zone's floor) fixes it, and an override saved as `zone:<id>`. A keep-in
+  zone needs every spot, every leg and the takeoff inside it. On the map a no-fly zone is filled and dashed, a keep-in
+  zone is a solid unfilled line, and each is labelled. They're planning checks only: the drone doesn't know about them.
+- **Split by battery:** cuts the route into parts that each fit one battery (the drone's planning time, 70 % of its rated
+  flight time, unless you type your own), with an optional climb over the takeoff at the start of every part and a way
+  out at that height. A part never starts inside a turn-and-shoot or panorama group. Parts are coloured and labelled on
+  the map, divided on the height profile, listed with their spots, time and photos, and saved as `parts` with a `part` on
+  every spot. You land and swap batteries between parts; the drone app shows "Part n of N" and never flies parts by itself.
+  A part that a whole battery can't even reach is flagged.
+- **File › Load ground model…:** a single-band GeoTIFF of ground heights (float32, int16 or uint16; uncompressed, Deflate
+  or LZW; strips or tiles) in latitude/longitude (EPSG:4326, NAD83) or a UTM zone on NAD83 or WGS 84 (for example
+  EPSG:26910, 6339 or 32610). Anything else is refused with what to do about it. Its heights are used where it covers and
+  the online tiles everywhere else; its edge is drawn dashed on the map, spots outside it are flagged, and its name is
+  saved as the file's elevation source. The model itself isn't saved: load it again after reopening the plan.
 
 ## Install
 
@@ -55,6 +115,8 @@ npm test           # unit tests (core maths, files, UI helpers)
 npm run dist:win   # Windows installer (on Windows)
 ```
 
-`src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Setting `PLANNER_SMOKE=<dir>`
-runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
+`src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Send to phone: the QR
+encoder is `src/core/qr.ts` (written here, no package), the codes that carry the mission itself (format DSQ1: raw
+DEFLATE, base64url, one code or a series, the method pick) `src/core/qrSeries.ts`, the URL rules `src/core/transfer.ts`,
+the small file server `electron/transfer.ts`. Setting `PLANNER_SMOKE=<dir>` runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
 Windows).

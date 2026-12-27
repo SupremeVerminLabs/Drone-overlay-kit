@@ -91,25 +91,31 @@ export function aimPoints(
 }
 
 /**
- * Orbit auto-aim with real ground heights: for every spot of an orbit whose camera is aimed automatically, sets the
- * tilt to look at the orbit's target (targetHeightM above the ground at the centre). Spots without known ground keep
- * the flat-ground tilt generate.ts gave them. Returns a new route; the input is not changed.
- * Wire it in after applyHeights (see the report): route = retargetOrbitGimbals(applyHeights(...), plan, elev).
+ * Camera aim with real ground heights: every spot that generate.ts aimed at something (an orbit's centre with auto-aim,
+ * or a point of interest: the spot's `aim`) gets its tilt worked out again from its real height and the real ground at
+ * the aim point (the POI's own groundM when the elevation data has none there). Headings don't depend on heights and are
+ * kept. Spots without known ground keep the flat-ground tilt. Returns a new route; the input is not changed.
+ * Wired in after applyHeights: route = retargetAims(applyHeights(...), plan, elev).
  */
-export function retargetOrbitGimbals(route: RouteWaypoint[], plan: Plan, elev: ElevationFn | null): RouteWaypoint[] {
+export function retargetAims(route: RouteWaypoint[], plan: Plan, elev: ElevationFn | null): RouteWaypoint[] {
   if (!elev || !plan.takeoff) return route;
   const tg = elev(plan.takeoff);
   if (tg == null) return route;
-  const centreGround = new Map<number, number | null>();
+  const grounds = new Map<string, number | null>();
   return route.map((w) => {
-    const it = plan.items[w.item];
-    if (!it || it.type !== "orbit" || !it.autoGimbal) return w;
-    // Only the orbit's own spots on the circle (not plain spots added on a long leg into it).
-    if (Math.abs(distanceM(w, it.center) - it.radiusM) > 0.5) return w;
-    if (!centreGround.has(w.item)) centreGround.set(w.item, elev(it.center));
-    const cg = centreGround.get(w.item) ?? null;
+    const aim = w.aim;
+    if (!aim) return w;
+    const key = `${aim.at.lat},${aim.at.lon}`;
+    if (!grounds.has(key)) {
+      const g = elev(aim.at);
+      grounds.set(key, g != null && Number.isFinite(g) ? g : aim.groundM ?? null);
+    }
+    const cg = grounds.get(key) ?? null;
     if (cg == null) return w;
-    const a = aimAt(w, w.altM, tg, { at: it.center, heightM: it.targetHeightM }, cg);
+    const a = aimAt(w, w.altM, tg, { at: aim.at, heightM: aim.heightM }, cg);
     return { ...w, gimbalPitchDeg: a.pitchDeg };
   });
 }
+
+/** The older name: orbit auto-aim is one case of retargetAims. */
+export const retargetOrbitGimbals = retargetAims;

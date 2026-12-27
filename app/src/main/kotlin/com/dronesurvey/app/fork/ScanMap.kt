@@ -30,6 +30,9 @@ data class ScanMapData(
     val selectedLabel: String? = null,
     val ghost: LatLon? = null,
     val proposed: LatLon? = null,
+    /** A mission's points of interest (place, name) and the pilot's planning zones (MISSION_FORMAT.md additions). */
+    val pois: List<Pair<LatLon, String>> = emptyList(),
+    val zones: List<com.dronesurvey.core.MissionZone> = emptyList(),
 ) {
     companion object {
         fun of(session: ScanSession, drone: LatLon?) = ScanMapData(session.plan.area, true, session.plan.spots, session.done.keys, session.targetSpot, drone)
@@ -53,6 +56,15 @@ fun scanGeoJson(d: ScanMapData): String {
         is com.dronesurvey.core.MissionShape.Area -> if (sh.ring.size >= 3) f += feat(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray((sh.ring + sh.ring.first()).map { coord(it) }))), "shape")
         is com.dronesurvey.core.MissionShape.Line -> if (sh.points.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(sh.points.map { coord(it) })), "shape")
     }
+    // planning zones under the route: no-fly dashed with a fill, keep-in a solid outline, each named "Planning zone · No-fly: …"
+    // so it reads by line style and words as well as colour, and never as a drone geofence
+    for (z in d.zones) {
+        val ring = z.ring()
+        if (ring.size < 3) continue
+        val k = if (z.kind == com.dronesurvey.core.ZoneKind.NO_FLY) "zone-nofly" else "zone-keepin"
+        f += feat(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray((ring + ring.first()).map { coord(it) }))), k)
+        z.labelAt()?.let { at -> f += pt(at, "zone-label").also { it.getJSONObject("properties").put("label", z.mapLabel) } }
+    }
     val path = listOfNotNull(d.takeoff) + d.route
     if (d.numbered && d.takeoff != null && d.route.isNotEmpty()) {
         // the first leg dashed (takeoff to spot 1), the rest solid
@@ -60,6 +72,7 @@ fun scanGeoJson(d: ScanMapData): String {
         if (d.route.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(d.route.map { coord(it) })), "route")
     } else if (path.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(path.map { coord(it) })), "route")
     d.takeoff?.let { f += pt(it, "takeoff") }
+    for ((at, name) in d.pois) f += pt(at, "poi").also { it.getJSONObject("properties").put("label", "POI · $name") }
     if (d.takeoff != null && d.safeStartLabel != null) f += pt(d.takeoff, "safe").also { it.getJSONObject("properties").put("label", d.safeStartLabel) }
     if (!d.closed) d.area.forEachIndexed { i, c -> f += numbered(c, "corner", i + 1) }
     d.ghost?.let { f += pt(it, "ghost") }

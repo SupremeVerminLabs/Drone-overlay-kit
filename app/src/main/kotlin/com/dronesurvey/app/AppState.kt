@@ -78,6 +78,10 @@ class AppState(private val context: Context) {
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })
 
+    /** The drone's own low-battery return home countdown, shown and spoken (read only; core/LowBattery.kt). */
+    val lowBatteryWatch = com.dronesurvey.app.fork.LowBatteryWatch(context, scope, telemetry)
+    val lowBattery: StateFlow<com.dronesurvey.core.LowBatteryAlert?> get() = lowBatteryWatch.alert
+
     init {
         missions.log = { line -> sticks.record(line) }
         DjiDrone.start(context)

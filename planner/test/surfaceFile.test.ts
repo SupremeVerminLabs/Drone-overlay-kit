@@ -82,7 +82,7 @@ describe("computeMission in above-obstacles mode", () => {
     expect(c.surfaceReport?.blockLines.some((l) => /^Leg from spot 1 to spot \d+: no lidar under \d+ of \d+ m \(near 38\.9/.test(l))).toBe(true);
     expect(c.warnings.some((w) => w.level === "caution" && /unknown, not clear/.test(w.text))).toBe(true);
     let err: unknown = null;
-    try { buildMissionFile(plan(), c.route, c.est, "t", "2026-12-27T00:00:00Z", c.takeoffGroundM, saveInfo(c)); } catch (e) { err = e; }
+    try { buildMissionFile(plan(), c.route, c.est, "t", "2026-12-27T00:00:00Z", c.takeoffGroundM, undefined, saveInfo(c)); } catch (e) { err = e; }
     expect(err instanceof SurfaceIncompleteError).toBe(true);
     expect(err instanceof HeightsIncompleteError).toBe(true);
     expect((err as SurfaceIncompleteError).lines.some((l) => /no lidar under/.test(l))).toBe(true);
@@ -122,7 +122,7 @@ describe("computeMission in above-obstacles mode", () => {
     expect(c.heights.blocked).toBe(true);
     expect(c.surfaceReport?.blocked).toBe(true);
     let err: unknown = null;
-    try { buildMissionFile(plan(), c.route, c.est, "t", "x", c.takeoffGroundM, saveInfo(c)); } catch (e) { err = e; }
+    try { buildMissionFile(plan(), c.route, c.est, "t", "x", c.takeoffGroundM, undefined, saveInfo(c)); } catch (e) { err = e; }
     expect(err instanceof SurfaceIncompleteError).toBe(true);
     expect((err as SurfaceIncompleteError).lines[0]).toMatch(/No ground height at the takeoff point/);
   });
@@ -147,7 +147,7 @@ describe("saving and reading an above-obstacles file", () => {
     p.settings.surfaceClearanceM = 12;
     p.settings.surfaceGrowthMPerYear = 0.3;
     const c = computeMission(p, elev, [], [], [], undefined, info(m));
-    const f = buildMissionFile(p, c.route, c.est, "0.4.0", "2026-12-27T00:00:00Z", c.takeoffGroundM, saveInfo(c));
+    const f = buildMissionFile(p, c.route, c.est, "0.4.0", "2026-12-27T00:00:00Z", c.takeoffGroundM, undefined, saveInfo(c));
     expect(f.settings.terrainFollow).toBe(true);
     expect(f.settings.heightMode).toBe("obstacles");
     expect(f.settings.surfaceClearanceM).toBe(12);

@@ -47,6 +47,8 @@ export class ProfileStrip {
   private surface: SurfaceProfileSample[] | null = null;
   /** Distance from the profile's start (the takeoff) to the surface samples' start (the first spot). */
   private surfaceOffsetM = 0;
+  /** Split by battery: route indexes where parts 2, 3… start (drawn as dashed dividers with "Part n"). */
+  private partStarts: number[] = [];
 
   constructor(private readonly root: HTMLElement) {
     this.canvas = root.querySelector("canvas") as HTMLCanvasElement;
@@ -80,6 +82,13 @@ export class ProfileStrip {
   setProposal(route: RouteWaypoint[] | null): void {
     this.proposal = route && route.length ? this.sample(route) : null;
     this.root.querySelector<HTMLElement>("#lg-proposal")?.toggleAttribute("hidden", !this.proposal);
+    this.draw();
+  }
+
+  /** Where each battery-split part after the first starts (route indexes); empty clears the dividers. */
+  setParts(starts: number[]): void {
+    if (starts.join() === this.partStarts.join()) return;
+    this.partStarts = starts.slice();
     this.draw();
   }
 
@@ -335,6 +344,23 @@ export class ProfileStrip {
       ctx.arc(X(p.distM), Y(rel(p.droneM)), 4.5, 0, Math.PI * 2);
       ctx.fillStyle = p.spot !== undefined && checkedEnds.has(p.spot) ? warning : primary;
       ctx.fill();
+    }
+
+    // Split by battery: a dashed divider and "Part n" where each later part starts.
+    if (this.partStarts.length) {
+      ctx.save();
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = text;
+      ctx.lineWidth = 1;
+      ctx.textAlign = "left";
+      ctx.fillStyle = text;
+      this.partStarts.forEach((start, k) => {
+        const x = endpointX.get(start);
+        if (x === undefined) return;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, yBottom); ctx.stroke();
+        ctx.fillText(`Part ${k + 2}`, x + 4, padT + 12);
+      });
+      ctx.restore();
     }
 
     // Distance axis: spot labels (H = takeoff) when there are few, else distances.
