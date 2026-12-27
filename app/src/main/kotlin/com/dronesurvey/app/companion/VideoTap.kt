@@ -54,13 +54,13 @@ object VideoTap {
         val c = Canvas(b)
         val t = app.telemetry.value
         val tilt = t.gimbalPitchDeg ?: 0.0
-        // level camera: horizon in the middle; tilted down it rises, about 6 px a degree
-        val y = (h / 2f - tilt.toFloat() * 6f).coerceIn(0f, h.toFloat())
+        // level camera: horizon in the middle; tilted down it rises, about 3 px a degree
+        val y = (h / 2f - tilt.toFloat() * 3f).coerceIn(0f, h.toFloat())
         c.drawRect(0f, 0f, w.toFloat(), y, sky)
         c.drawRect(0f, y, w.toFloat(), h.toFloat(), ground)
-        c.drawText("DEMO: no camera, a drawn picture", 16f, 32f, text)
+        c.drawText("DEMO: no camera, a drawn picture", 16f, h / 2f - 40f, text)
         val line = String.format(Locale.US, "Tilt %.0f°  ·  %s up  ·  %s", tilt, t.heightM?.let { Units.ft(it) } ?: "—", java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()))
-        c.drawText(line, 16f, h - 20f, text)
+        c.drawText(line, 16f, h / 2f - 10f, text)
         return b
     }
 }

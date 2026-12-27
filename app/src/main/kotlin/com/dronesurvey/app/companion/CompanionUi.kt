@@ -111,20 +111,21 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 // M2: QR, address and code on the left, the modes on the right
                 val pair = v.pair
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(132.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.width(118.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
-                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(124.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
+                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(118.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
                             filterQuality = FilterQuality.None)
-                        else Box(Modifier.size(124.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                        else Box(Modifier.size(118.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
                             Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
                         }
-                        if (pair != null) {
-                            Text(pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-code"))
-                        }
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Use the same Wi-Fi on both phones, or join this phone's hotspot on the second phone.", color = p.text, fontSize = 12.sp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (pair != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-code"))
+                            Text("  " + (pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "no address yet"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("Same Wi-Fi on both phones, or the second phone on this phone's hotspot.", color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp)
                         for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
                     }
                 }
@@ -151,21 +152,19 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
 @Composable
 private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
-    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(shape).background(if (on) p.selected else p.raised)
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(shape).background(if (on) p.selected else p.raised)
         .border(1.5.dp, if (on) p.accent else p.border, shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp)
         .testTag("companion-mode-${m.wire}").semantics(mergeDescendants = true) { contentDescription = m.label + if (on) ", selected" else "" },
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
-        Column(Modifier.padding(start = 10.dp)) {
-            Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(when (m) {
-                CompanionMode.VIEW -> "Video, map, pins and suggested paths."
-                CompanionMode.SHARED -> "Also tilt the gimbal and change zoom."
-                CompanionMode.FULL -> "Also take photos, record and switch modes."
-            }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+        Text("  " + when (m) {
+            CompanionMode.VIEW -> "Video, map, pins, paths"
+            CompanionMode.SHARED -> "Also tilt and zoom"
+            CompanionMode.FULL -> "Also photo, video, mode"
+        }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

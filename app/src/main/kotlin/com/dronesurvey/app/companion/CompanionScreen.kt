@@ -236,7 +236,7 @@ private fun WatchView(app: AppState, v: ClientView) {
                             else -> {}
                         }
                     }
-                    val age = if (v.frameAtMs > 0) (now - v.frameAtMs) / 1000.0 else null
+                    val age = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
                     val (ageText, stale) = frameAgeText(age)
                     SpChip(ageText, DsIcons.Video, Modifier.testTag("companion-frame-age"), tint = if (stale) p.caution else p.text, border = if (stale) p.caution else null)
                 }
@@ -267,7 +267,7 @@ private fun WatchView(app: AppState, v: ClientView) {
 
                 // ---- right: tilt, (camera), zoom, give back ----
                 if (v.mode.camera) {
-                    Row(Modifier.align(Alignment.TopEnd).padding(top = 94.dp, end = 8.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).padding(top = 50.dp, end = 8.dp)) {
                         Box(contentAlignment = Alignment.Center) {
                             Row(horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP), modifier = Modifier.graphicsLayer { alpha = if (hasCam) 1f else 0.45f }) {
                                 TiltScale(t.gimbalPitchDeg, t.gimbalPitchReported, t.gimbalUpLimitDeg)
