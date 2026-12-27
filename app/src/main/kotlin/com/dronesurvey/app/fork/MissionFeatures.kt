@@ -161,6 +161,9 @@ class MissionFeatures(
 
     fun clearMessage() { _message.value = null }
 
+    /** A plain line for the Missions sheet (the toast lane stays hidden while a sheet is open). */
+    fun note(text: String) { _message.value = text }
+
     /** Opens the last mission again from its kept copy (the same review and checks as opening the file). */
     fun openRecent() = scope.launch {
         val name = _recent.value ?: return@launch
@@ -194,6 +197,23 @@ class MissionFeatures(
             } catch (e: Exception) {
                 _message.value = "Couldn't read that mission: ${e.message}"
             }
+        }
+    }
+
+    /**
+     * Scan from planner without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ1): a mission read from one QR code or a series,
+     * already checked against its size and SHA-256 (core/MissionQr.kt), opens in exactly the same reader and review as a file
+     * picked from storage. Nothing is sent to the drone.
+     */
+    fun openReceived(text: String, name: String) = scope.launch {
+        if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return@launch }
+        try {
+            use(text, name)
+            _message.value = "Received from planner · checked. ${_message.value.orEmpty()}".trim()
+        } catch (e: MissionException) {
+            _message.value = e.message
+        } catch (e: Exception) {
+            _message.value = "Couldn't read that mission: ${e.message}"
         }
     }
 

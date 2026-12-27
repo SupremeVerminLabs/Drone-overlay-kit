@@ -353,8 +353,19 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.sendReview = await js<{ shown: boolean; title: string; buttons: string[] }>("(() => ({ shown: !document.getElementById('save-review').hidden, title: document.getElementById('review-title')?.textContent ?? '', buttons: [...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent) }))()");
       await js("document.getElementById('review-send')?.click(); true");
       for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-dialog')?.open")); i++) await wait(250);
+      // the mission in the code itself (format DSQ1, one code or a series), no network needed
+      const sendState = "(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, method: document.getElementById('send-content')?.dataset.method ?? '', code: c?.dataset.text ?? '', qrPx: c?.width ?? 0, reason: document.getElementById('send-reason')?.textContent ?? '', facts: document.getElementById('send-facts')?.textContent ?? '', part: document.getElementById('send-part')?.textContent ?? '' }; })()";
+      type SendState = { open: boolean; method: string; code: string; qrPx: number; reason: string; facts: string; part: string };
+      const s1 = await js<SendState>(sendState);
+      await wait(800);
+      const s2 = await js<SendState>(sendState);
+      result.sendCodes = { ...s1, partLater: s2.part, codeLater: s2.code.slice(0, 12) };
+      await shot("12c-send-to-phone-codes.png");
+      // the pilot can still switch to the Wi-Fi link
+      await js("document.getElementById('send-method-wifi')?.click(); true");
+      for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-countdown')")); i++) await wait(250);
       result.sendDialog = await js<{ open: boolean; url: string; qrPx: number; countdown: string; picker: boolean; text: string }>("(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, url: c?.dataset.url ?? '', qrPx: c?.width ?? 0, countdown: document.getElementById('send-countdown')?.textContent ?? '', picker: !!document.getElementById('send-address'), text: (d?.innerText ?? '').slice(0, 900) }; })()");
-      await shot("12c-send-to-phone.png");
+      await shot("12d-send-to-phone-wifi.png");
       const sendUrl = (result.sendDialog as { url: string }).url;
       if (sendUrl) result.sendFetch = await fetchTransfer(sendUrl);
       await js("document.getElementById('send-stop')?.click(); true");
@@ -474,6 +485,13 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }
+  // Send to phone: the review, then the mission as codes (no network needed, so checked on every runner).
+  const sr = result.sendReview as { shown?: boolean; title?: string; buttons?: string[] } | undefined;
+  if (!sr?.shown || !/sending/.test(sr.title ?? "") || !sr.buttons?.some((b) => /^Send to phone/.test(b))) errors.push(`File › Send to phone didn't open the review with a Send button: ${JSON.stringify(sr)}`);
+  const sc = result.sendCodes as { open?: boolean; method?: string; code?: string; qrPx?: number; reason?: string; facts?: string; part?: string; partLater?: string } | undefined;
+  if (!sc?.open || !(sc.method === "single" || sc.method === "series") || !/^DSQ1:[1-9][0-9]*\/[1-9][0-9]*:[0-9a-f]{64}:[1-9][0-9]*:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]+$/.test(sc.code ?? "")
+    || !(Number(sc.qrPx) > 100) || !/code/.test(sc.reason ?? "") || !/\d+ spots?/.test(sc.facts ?? "")) errors.push(`the Send to phone window didn't show the mission as codes: ${JSON.stringify(sc)}`);
+  else if (sc.method === "series" && (!/^code \d+ of \d+$/.test(sc.part ?? "") || sc.part === sc.partLater)) errors.push(`the code series didn't move on: ${JSON.stringify(sc)}`);
   // Send to phone. A runner without a private IPv4 address can't share; that's recorded, not a failure.
   const sb = result.sendBridge as { urls?: string[]; error?: string; shaMatchesBytes?: boolean; minutes?: number; urlShape?: boolean; fetch?: { status: number; shaOk: boolean; sizeOk: boolean }; wrongToken?: number; afterStop?: { status: number } } | undefined;
   if (sb?.urls?.length) {
@@ -483,8 +501,6 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (sb.fetch?.status !== 200 || !sb.fetch.shaOk || !sb.fetch.sizeOk) errors.push(`send to phone: fetching the mission back failed: ${JSON.stringify(sb.fetch)}`);
     if (sb.wrongToken !== 404) errors.push(`send to phone: a wrong token got ${String(sb.wrongToken)} (expected 404)`);
     if (sb.afterStop?.status !== 0) errors.push(`send to phone: still served after Stop: ${JSON.stringify(sb.afterStop)}`);
-    const sr = result.sendReview as { shown?: boolean; title?: string; buttons?: string[] } | undefined;
-    if (!sr?.shown || !/sending/.test(sr.title ?? "") || !sr.buttons?.some((b) => /^Send to phone/.test(b))) errors.push(`File › Send to phone didn't open the review with a Send button: ${JSON.stringify(sr)}`);
     const sd = result.sendDialog as { open?: boolean; url?: string; qrPx?: number; countdown?: string } | undefined;
     if (!sd?.open || !sd.url || !(Number(sd.qrPx) > 100) || !/^(10:00|9:5\d)$/.test(sd.countdown ?? "")) errors.push(`the Send to phone window: ${JSON.stringify(sd)}`);
     const sf = result.sendFetch as { status?: number; shaOk?: boolean; sizeOk?: boolean } | undefined;

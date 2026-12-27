@@ -46,7 +46,7 @@ class MissionDemoTest {
         override fun after() = clean()
     }
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
+    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.CAMERA)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
     private fun shot(name: String) {
@@ -61,6 +61,39 @@ class MissionDemoTest {
     private fun textOf(tag: String): String = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }?.joinToString { it.text } ?: ""
     private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Scan from planner (docs/MISSION_TRANSFER.md). While the demo drone flies, the scanner doesn't open and the Missions sheet
+     * says to land first. On the ground it opens the in-app scanner sheet: target frame, "Point at the QR code on your PC", the
+     * light and Close. The CI emulator has no back camera, so the sheet must stay up and say the camera couldn't start. No code
+     * is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
+     */
+    @Test fun scanFromPlannerIsGroundOnlyAndOpensTheScanner() {
+        Thread.sleep(6000)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        if (Ds.app().telemetry.value.flying) {
+            compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick(); idle()
+            assertTrue("the scanner opened in the air", !hasTag("qr-scan-panel"))
+            assertTrue("no ground-only note on the Missions sheet", has("Land first"))
+        }
+        // put the demo drone on the ground
+        Ds.withSim { sim ->
+            Ds.field(sim, "phase").set(sim, com.dronesurvey.core.DemoSim.Phase.GROUND)
+            Ds.field(sim, "height").set(sim, 0.0)
+        }
+        compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
+        idle()
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { hasTag("qr-scan-panel") }
+        assertTrue(has("Point at the QR code on your PC"))
+        assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
+        idle(2500)
+        shot("m0_qr_scanner")
+        assertTrue("the scanner sheet closed by itself", hasTag("qr-scan-panel"))
+        compose.onNodeWithTag("qr-close", useUnmergedTree = true).performClick(); idle()
+        compose.waitUntil(5_000) { hasTag("mission-panel") }
+        assertTrue("the scanner didn't close back to Missions", !hasTag("qr-scan-panel"))
+    }
 
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)

@@ -33,7 +33,7 @@ import type { Check } from "./core/checks";
 import { countIssues } from "./core/checks";
 import { fmtEntry, getUnits, setUnits, type UnitSystem } from "./ui/units";
 import { Updater } from "./ui/updater";
-import { SendDialog, SEND_NEEDS_APP } from "./ui/sendPhone";
+import { SendDialog } from "./ui/sendPhone";
 import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -634,18 +634,17 @@ function openSaveReview(purpose: "save" | "send" = "save"): void {
 
 /** File › Send to phone: runs the save review first (a blocked save blocks the send), then shares the reviewed file. */
 function sendToPhone(): void {
-  if (!window.planner) { window.alert(SEND_NEEDS_APP); return; }
   void save("mission", "send");
 }
 
-/** Shares the exact bytes Save would write (docs/MISSION_TRANSFER.md). */
+/** Sends the exact bytes Save would write: one code, a code series, the Wi-Fi link or a saved file (docs/MISSION_TRANSFER.md). */
 function sendMission(file: MissionFileJson, name: string): void {
   const bytes = missionBytes(file);
   if (bytes.length > TRANSFER_MAX_BYTES) {
-    window.alert(`This mission is ${formatBytes(bytes.length)}, too big to send by QR code (the phone takes up to ${formatBytes(TRANSFER_MAX_BYTES)}).\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
+    window.alert(`This mission is ${formatBytes(bytes.length)}, too big to send to the phone (it takes up to ${formatBytes(TRANSFER_MAX_BYTES)}).\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
     return;
   }
-  void sendDialog.open(name, store.plan.name.trim() || name, bytes);
+  void sendDialog.open({ fileName: name, missionName: store.plan.name.trim() || name, spots: file.route.length, data: bytes, onSaveFile: () => void save("mission") });
 }
 
 $("btn-new").addEventListener("click", newMission);
