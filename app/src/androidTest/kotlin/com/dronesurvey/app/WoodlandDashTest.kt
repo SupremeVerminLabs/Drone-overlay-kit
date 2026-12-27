@@ -13,7 +13,9 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         compose.waitUntil(8000) { has("SIM ", true) }
         compose.onNodeWithText("Inspect").performClick()
-        compose.onNodeWithText("Resume").assertIsDisplayed()
+        compose.waitForIdle()
+        val all = compose.onAllNodesWithText("Resume").fetchSemanticsNodes()
+        error("SVSDIAG2 n=${all.size} " + all.joinToString { "placed=${it.layoutInfo.isPlaced} att=${it.layoutInfo.isAttached} pos=${it.positionInRoot} size=${it.size} bounds=${it.boundsInRoot} win=${it.boundsInWindow} tag=${it.config}" })
         compose.onNodeWithText("Save pin").assertDoesNotExist()
         compose.onNodeWithTag("telemetry-strip").assertIsDisplayed()
         compose.onNodeWithText("Resume").performClick()
