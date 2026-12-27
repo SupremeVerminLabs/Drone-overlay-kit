@@ -3,6 +3,7 @@ import type { BBox } from "../src/core/geo";
 import type { Obstacle } from "../src/core/obstacleTypes";
 import type { UpdateInfo } from "../src/core/update";
 import type { LidarItemsResult, LidarTileResult } from "../src/core/lidar";
+import type { JobStatus, ProcessorInfo } from "../src/core/models/processor";
 
 export interface UpdateCheckResult { current: string; newest: UpdateInfo | null; available: boolean; error?: string }
 
@@ -34,7 +35,38 @@ export interface FaaObstaclesResult {
   note?: string;
 }
 
+/** Models (Woodlands phase 1): project folder, photos by number, the local processor job and exports. */
+export interface ModelsBridge {
+  /** Picks a folder for a new project (must be empty) or an existing one (has project.json). null when cancelled. */
+  project(mode: "new" | "open"): Promise<{ folder: string; text: string | null } | { error: string } | null>;
+  /** Writes project.json (the Windows side keeps its own revisions, active revision and job fields). */
+  saveProject(text: string): Promise<{ error?: string }>;
+  /** project.json as it is on disk now (after a build installs a revision). */
+  reloadProject(): Promise<string | null>;
+  /** Picks photos (JPEG, up to 2000). They're read by number afterwards. */
+  pickPhotos(): Promise<{ names: string[]; bytes: number[]; dropped: number } | null>;
+  readPhoto(n: number): Promise<Uint8Array | null>;
+  photoCount(): Promise<number>;
+  copyPhotos(): Promise<{ copied: number; error?: string }>;
+  freeSpace(): Promise<number | null>;
+  processorInfo(url: string): Promise<{ info: ProcessorInfo } | { error: string; none?: boolean }>;
+  startBuild(url: string, name: string, options: Array<{ name: string; value: string | boolean }>, indexes: number[], control: string | null): Promise<{ error?: string }>;
+  followBuild(url: string, uuid: string): Promise<{ error?: string }>;
+  cancelBuild(): Promise<void>;
+  jobStatus(): Promise<JobStatus | null>;
+  onJobStatus(cb: (s: JobStatus) => void): void;
+  /** A file from the project's results folder ("rev-N/path"). */
+  readResult(rel: string): Promise<OpenedFile | { error: string }>;
+  openFile(kind: "cloud" | "ground" | "control"): Promise<OpenedFile | { error: string } | null>;
+  /** Saves and reads back; sha256 is of what's on disk. */
+  saveFile(defaultName: string, kind: "png" | "glb" | "dsreview", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
+  /** Smoke runs only: writes generated photos where the next pickPhotos finds them. */
+  smokePhotos(list: Uint8Array[]): Promise<number>;
+}
+
 export interface PlannerBridge {
+  models?: ModelsBridge;
   version: string;
   /** Shows Windows' open dialog. Kinds pick the file filters. null when cancelled. */
   openFile(kinds: AnyFileKind[]): Promise<OpenedFile | null>;

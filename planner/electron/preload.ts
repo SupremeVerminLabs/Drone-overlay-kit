@@ -23,6 +23,27 @@ const bridge: PlannerBridge = {
   onUpdateProgress: (cb: (fraction: number) => void) => { ipcRenderer.on("planner:update-progress", (_e, f: number) => cb(f)); },
   lidarItems: (bbox: BBox) => ipcRenderer.invoke("planner:lidar-items", bbox),
   lidarTile: (itemId: string, z: number, x: number, y: number) => ipcRenderer.invoke("planner:lidar-tile", itemId, z, x, y),
+  models: {
+    project: (mode) => ipcRenderer.invoke("models:project", mode),
+    saveProject: (text) => ipcRenderer.invoke("models:project-save", text),
+    reloadProject: () => ipcRenderer.invoke("models:project-reload"),
+    pickPhotos: () => ipcRenderer.invoke("models:pick-photos"),
+    readPhoto: (n) => ipcRenderer.invoke("models:read-photo", n),
+    photoCount: () => ipcRenderer.invoke("models:photo-count"),
+    copyPhotos: () => ipcRenderer.invoke("models:copy-photos"),
+    freeSpace: () => ipcRenderer.invoke("models:free-space"),
+    processorInfo: (url) => ipcRenderer.invoke("models:proc-info", url),
+    startBuild: (url, name, options, indexes, control) => ipcRenderer.invoke("models:proc-start", url, name, options, indexes, control),
+    followBuild: (url, uuid) => ipcRenderer.invoke("models:proc-follow", url, uuid),
+    cancelBuild: () => ipcRenderer.invoke("models:proc-cancel"),
+    jobStatus: () => ipcRenderer.invoke("models:job-status"),
+    onJobStatus: (cb) => { ipcRenderer.on("models:job-status", (_e, s) => cb(s)); },
+    readResult: (rel) => ipcRenderer.invoke("models:read-result", rel),
+    openFile: (kind) => ipcRenderer.invoke("models:open-file", kind),
+    saveFile: (name, kind, data) => ipcRenderer.invoke("models:save-file", name, kind, data),
+    exportAnalysis: (rev, files, sidecar) => ipcRenderer.invoke("models:export-analysis", rev, files, sidecar),
+    smokePhotos: (list) => ipcRenderer.invoke("models:smoke-photos", list),
+  },
 };
 
 contextBridge.exposeInMainWorld("planner", bridge);
