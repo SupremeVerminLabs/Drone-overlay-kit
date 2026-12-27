@@ -7,7 +7,7 @@ name: Windows planner
 on:
   workflow_dispatch:
   push:
-    branches: [main, planner/pack07]
+    branches: [main, planner/pack07, experimental/dronelink]
     paths: ["planner/**", ".github/workflows/planner.yml"]
   pull_request:
     paths: ["planner/**", ".github/workflows/planner.yml"]
@@ -50,6 +50,8 @@ jobs:
             console.log('FAA too-big area:', JSON.stringify(d.faaTooBig));
             console.log('OSM obstacles near Georgetown:', JSON.stringify(d.osmObstacles));
             console.log('Obstacle lines in the warnings:', JSON.stringify(d.obstacleLines));
+            console.log('Send to phone (bridge):', JSON.stringify(d.sendBridge));
+            console.log('Send to phone (window):', JSON.stringify({ dialog: d.sendDialog && { open: d.sendDialog.open, url: d.sendDialog.url, qrPx: d.sendDialog.qrPx, countdown: d.sendDialog.countdown }, fetch: d.sendFetch, closed: d.sendClosed, afterStop: d.sendAfterStop }));
             console.log('Tile/web loads per host (ok / failed, why):');
             for (const [h, c] of Object.entries(d.tileHosts || {})) console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}));
           " || true
@@ -93,6 +95,8 @@ jobs:
           Write-Output ("Obstacle lines: " + ($d.obstacleLines | ConvertTo-Json -Compress))
           Write-Output ("FAA obstacles: " + $d.faaObstacles.count)
           Write-Output ("Update check: " + ($d.updateCheck | ConvertTo-Json -Compress))
+          Write-Output ("Send to phone (bridge): " + ($d.sendBridge | ConvertTo-Json -Compress -Depth 4))
+          Write-Output ("Send to phone (window): " + ($d.sendFetch | ConvertTo-Json -Compress) + " closed " + $d.sendClosed)
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\smoke\smoke.json"; exit 1 }
       - name: Checksum
         shell: bash
@@ -167,6 +171,36 @@ jobs:
 
           Airspace shown is FAA public data for awareness only. Check B4UFLY or a LAANC provider before every flight.
           See planner/docs/RELEASE-0.4.0.md for what changed and what differs from the design frames.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, test build)" \
+            --notes-file notes.md --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt
+      - name: Publish a test pre-release for a new version (experimental/dronelink branch only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/dronelink'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="planner-v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
+            exit 0
+          fi
+          : > notes.md
+          if [ -f "docs/RELEASE-$VERSION.md" ]; then
+            { tail -n +2 "docs/RELEASE-$VERSION.md" | sed '/./,$!d'; echo; echo "---"; echo; } >> notes.md
+          fi
+          cat >> notes.md <<EOF
+          **Test build** of DroneSurvey Planner $VERSION for Windows (64-bit): Dronelink-style mission tools and Send to
+          phone (QR code). Not merged into main and marked as a pre-release; the last regular release stays as it was.
+
+          Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the
+          installer isn't signed: choose More info, then Run anyway. Check the download against SHA256SUMS.txt.
+
+          The planner only plans missions. It never connects to a drone. Send to phone shares the open mission over your
+          own Wi-Fi for a few minutes; the DroneSurvey app checks it and flies it only through its own safety locks.
+
+          Airspace shown is FAA public data for awareness only. Check B4UFLY or a LAANC provider before every flight.
           EOF
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, test build)" \
             --notes-file notes.md --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt

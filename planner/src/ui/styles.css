@@ -322,6 +322,32 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
   border: var(--bw-strong) solid var(--primary); color: var(--primary); font-weight: 700; font-size: 14px; white-space: nowrap; pointer-events: none;
 }
 
+/* The pilot's zones and battery-split parts on the map: labels never take clicks (drawing carries on under them). */
+.zone-tag, .part-tag {
+  padding: 3px 8px; border-radius: var(--radius); background: var(--surface); font-weight: 700; font-size: 12px;
+  white-space: nowrap; pointer-events: none; opacity: 0.92;
+}
+.zone-tag.nofly { border: var(--bw-strong) dashed #ff8a80; color: #ff8a80; }
+.zone-tag.keepin { border: 2px solid #69f0ae; color: #69f0ae; }
+.zone-tag.hit::before { content: "⚠ "; }
+.part-tag { border: var(--bw-strong) solid var(--preview); color: var(--preview); }
+
+/* Mission tab: your zones, split by battery, ground model (ui/missionExtras.ts). */
+.zone-list, .part-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.zone-row { border: var(--bw) solid var(--divider); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.zone-row.hit { border-color: var(--danger); }
+.zone-row .zone-head { display: flex; align-items: center; gap: 6px; }
+.zone-row .zone-head input[type=text] { flex: 1; min-width: 0; }
+.zone-row .zone-badge { font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+.zone-row .zone-badge.nofly { border: var(--bw) dashed #ff8a80; color: #ff8a80; }
+.zone-row .zone-badge.keepin { border: 2px solid #69f0ae; color: #69f0ae; }
+.zone-row .zone-nums { display: flex; gap: 6px; flex-wrap: wrap; }
+.zone-row .zone-nums label { display: flex; flex-direction: column; font-size: 12px; color: var(--secondary); flex: 1; min-width: 90px; }
+.zone-row .zone-nums input { width: 100%; }
+.zone-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.part-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; border-bottom: var(--bw) solid var(--divider); padding: 4px 0; }
+.part-list li.over { color: var(--warning); }
+
 /* ---------- height profile ---------- */
 .profile { flex: none; height: clamp(190px, 30.5vh, 305px); display: flex; flex-direction: column; background: var(--base); border-top: var(--bw) solid var(--divider); }
 .profile.collapsed { height: 62px; }
@@ -385,6 +411,18 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
   width: 24px; height: 24px; border-radius: 5px; background: var(--warning); color: var(--ink); border: 2px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;
 }
+/* Point of interest: a diamond with a white edge, told apart by shape and label as well as colour. */
+.h-poi {
+  width: 24px; height: 24px; border-radius: 4px; background: var(--preview); color: var(--ink); border: 2px solid #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+}
+/* Inspection spot: rounded square with its number. */
+.h-insp {
+  width: 24px; height: 24px; border-radius: 7px; background: var(--area); color: var(--ink); border: 2px solid var(--ink);
+  display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+}
+.h-insp.sel-item { border-color: #fff; }
+.h-insp.sel { background: var(--primary); box-shadow: 0 0 0 3px var(--base), 0 0 0 5px var(--primary); }
 .h-side { color: var(--primary); font-size: 16px; text-shadow: 0 0 3px #000; cursor: default; }
 .h-takeoff {
   width: 36px; height: 36px; border-radius: 50%; background: var(--base); color: #fff; border: 3px solid #fff;

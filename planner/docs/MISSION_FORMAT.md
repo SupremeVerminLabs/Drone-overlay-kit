@@ -134,3 +134,65 @@ type it doesn't know draws nothing for it but still uses the route.
 4. Flies nothing by itself. Each waypoint becomes one reviewed leg through the auto-sticks supervisor, with the same holds,
    5-second warning, stick-touch stop, weak-link lockout and hover fallback as any other leg. Where the app only shows a leg
    in shadow (real drone, this pre-alpha build), a mission leg is shown in shadow too.
+
+## Additions for the Dronelink-style features (still version 1)
+
+All additive and optional: a reader that doesn't know a field ignores it, and every spot still carries a plain position,
+height, heading, gimbal and actions, so an older drone app flies the same route. Owners: the planner shape worker owns plan
+item fields, the planner checks worker owns `pois`, `zones` and `parts`, the app worker owns how the app shows them.
+
+### Top level
+
+| Field | Meaning |
+|---|---|
+| `pois` | Points of interest: `[{ "id": "poi-1", "name": "Adit", "lat", "lon", "groundM": 812.4 \| null, "heightM": 2.0 }]`. `heightM` is the height of the aim point above the ground under it. Spots and shapes may face one. |
+| `zones` | The pilot's own planning zones: `[{ "id": "zone-1", "name", "kind": "noFly" \| "keepIn", "shape": "circle" \| "polygon", "center": {lat, lon}, "radiusM", "polygon": [{lat, lon}], "floorM": null, "ceilingM": null }]`. Circle uses `center` + `radiusM`, polygon uses `polygon` (3+ corners). `floorM`/`ceilingM` are above the ground; `null` = from the ground / no ceiling (a no-fly zone with both null is a full column). These are planning checks only: nothing in the file makes the drone obey them, and the drone app never writes them to the drone. Overrides use `settings.ignoredObstacles` with ids `zone:<id>`. |
+| `parts` | Split by battery: `[{ "index": 0, "name": "Part 1", "from": 0, "to": 41, "estimate": { "distanceM", "flightTimeS", "photos" } }]`, `from`/`to` route indexes, inclusive, in order, covering the whole route without gaps. Missing = one part. The drone app shows "Part n of N" and can start from a part's first spot; it never flies parts by itself. |
+
+### Settings
+
+| Field | Meaning |
+|---|---|
+| `batterySplit` | Planner only: `{ "flightTimeS": 1428 \| null, "climbEachPart": true }`, how the planner made `parts` (null time = the drone's planning time, 70 % of its rated flight time). Missing or null = no split. The drone app ignores it and reads `parts`. |
+| `elevationSource` | Unchanged meaning. When the pilot loaded a lidar ground model it reads `Ground model: <file name> (AWS Terrain Tiles outside it)`. |
+
+When `parts` are written, each part after the first may start with a climb spot straight above the takeoff (like the
+safe start) followed by plain spots on the way out at that height; the leg from the end of one part back to the next
+part's climb is not meant to be flown (the pilot lands and swaps the battery there).
+
+### Route spots
+
+| Field | Meaning |
+|---|---|
+| `poiId` | The spot's `headingDeg` and `gimbalPitchDeg` were worked out to face this POI (they are still filled in). |
+| `part` | Index into `parts`. |
+| `pano` | `{ "group": "pano-1", "shot": 3, "of": 27 }` when the spot is one photo of a panorama (see below). |
+
+A **turn-and-shoot spot** is a spot within 0.5 m across and 0.5 m up or down of the previous spot. The drone app flies it
+as a turn in place to `headingDeg` (and a gimbal move to `gimbalPitchDeg`), with no move across, then its actions. Panoramas
+and inspection points are made of these. The planner never splits them as long legs and never adds terrain spots between them.
+
+### Actions
+
+| `type` | Extra fields | Meaning |
+|---|---|---|
+| `gimbal` | `pitchDeg` | Tilt the gimbal (-90 to 0) before the next action. |
+
+### Plan items (new fields and types)
+
+- `orbit` gains `laps` (default 1, up to 10), `arcDeg` (default 360; 30 to 360, a partial arc), `endRadiusM` and `endAglM`
+  (default = start values; different values make a spiral, changing evenly with angle), `poiId` (aim at a POI instead of
+  `targetHeightM`).
+- `grid` gains `obliqueDeg` (0 = straight down, default; 10 to 45 tilts the camera that many degrees off straight down) and
+  `obliquePasses` (`"none"` default, or `"four"`: four extra passes facing north, east, south and west at that tilt, the
+  usual oblique set for 3D models).
+- `corridor`: `path` (array of `{lat, lon}`, 2+), `widthM` (strip width across the line) or `passes` (1 to 9, overrides
+  width), `aglM`, `frontOverlapPct`, `sideOverlapPct`, `gimbalPitchDeg`. Flown as parallel passes along the line, alternating
+  direction.
+- `panorama`: `center {lat, lon}`, `aglM`, `kind` (`"360"`: rows at 0, -30, -60 with 8 headings each plus one straight
+  down = 25 photos; `"180"`: one row at 0 with 5 headings 45° apart facing `headingDeg`; `"custom"`: `rows` pitches and
+  `perRow` headings), `headingDeg` (the middle of a 180), `hoverS` per photo (default 1). Expanded into turn-and-shoot spots.
+- `inspection`: `points` (array of `{lat, lon, aglM, shots: [{headingDeg, gimbalPitchDeg}]}`), each point becomes one spot
+  plus turn-and-shoot spots for its extra shots.
+- `facade` gains `shape` (`"line"` default, `"circle"` with `center`, `radiusM`, `distanceM` from the surface, for towers,
+  tanks and headframes).

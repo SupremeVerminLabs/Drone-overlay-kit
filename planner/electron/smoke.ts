@@ -4,10 +4,38 @@
 // host, and writes screenshots plus a JSON result. Being offline is fine; NAIP failing while other hosts work is not.
 import { app, BrowserWindow } from "electron";
 import { promises as fs } from "node:fs";
+import http from "node:http";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { isNewerThanCurrent } from "../src/core/update";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** Plain GET from the main process, as the phone does (the part after # is never sent). */
+function httpGet(url: string): Promise<{ status: number; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url.split("#")[0], (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+      res.on("error", reject);
+    });
+    req.setTimeout(10000, () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+  });
+}
+
+/** Fetches a Send to phone URL and checks the body against the SHA-256 and size in its fragment. */
+async function fetchTransfer(url: string): Promise<{ status: number; size: number; shaOk: boolean; sizeOk: boolean; error?: string }> {
+  const frag = new URLSearchParams(url.split("#")[1] ?? "");
+  try {
+    const r = await httpGet(url);
+    return { status: r.status, size: r.body.length, shaOk: sha256(r.body) === frag.get("sha256"), sizeOk: String(r.body.length) === frag.get("size") };
+  } catch (e) {
+    return { status: 0, size: 0, shaOk: false, sizeOk: false, error: (e as Error).message };
+  }
+}
 
 export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void> {
   const errors: string[] = [];
@@ -90,6 +118,27 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await wait(300);
     result.missionTab = await js<{ visible: boolean; safeStart: boolean; text: string; climbTag: string }>("(() => ({ visible: !document.getElementById('pane-mission').hidden, safeStart: !!document.getElementById('chk-safe-start')?.checked, text: (document.getElementById('mission-block')?.innerText ?? '').slice(0, 400), climbTag: document.getElementById('climb-tag')?.innerText ?? '' }))()");
     await shot("02b-mission-tab.png");
+    // Your zones: a no-fly circle drawn over the area is checked against the route; split by battery cuts it in parts.
+    try {
+      await js("[...document.querySelectorAll('#zones-block button')].find(b => b.textContent === 'No-fly circle')?.click(); true");
+      await wait(200);
+      result.zoneHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
+      await click(cx + sx(40), cy + sy(30));
+      await click(cx + sx(90), cy + sy(40));
+      await wait(1200);
+      result.zoneRows = await js<number>("document.querySelectorAll('#zone-list .zone-row').length");
+      result.zoneTags = await js<number>("document.querySelectorAll('.zone-tag').length");
+      result.zoneWarning = (await js<string>("document.getElementById('warnings').innerText")).split("\n").filter((l) => /no-fly zone/.test(l)).slice(0, 2);
+      await js("document.getElementById('chk-split')?.click(); true");
+      await wait(600);
+      await js("(() => { const m = document.getElementById('split-minutes'); if (!m) return false; m.value = '2'; m.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+      await wait(1500);
+      result.splitParts = await js<number>("document.querySelectorAll('#part-list li').length");
+      result.partTags = await js<number>("document.querySelectorAll('.part-tag').length");
+      await shot("02c-zones-split.png");
+    } catch (e) {
+      errors.push(`zones/split smoke: ${(e as Error).message}`);
+    }
     await js("document.getElementById('tab-shape')?.click(); true");
     await wait(200);
     const setTrees = (v: number) => js<boolean>(`(() => { const s = [...document.querySelectorAll('#panel input[type=range]')].find(i => i.closest('.tree')); if (!s) return false; s.value = '${v}'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -267,6 +316,39 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     } catch (e) {
       errors.push(`export dialog smoke: ${(e as Error).message}`);
     }
+    // More shapes: a panorama (25 turn-and-shoot photos), a point of interest pin, and a corridor along a drawn line.
+    try {
+      await js("document.getElementById('btn-new').click(); true");
+      await wait(400);
+      await js("document.getElementById('mode-blank')?.click(); true");
+      await wait(300);
+      await js("document.getElementById('tool-takeoff').click(); true");
+      await click(cx - sx(150), cy + sy(150));
+      await js("document.getElementById('tool-panorama').click(); true");
+      await wait(200);
+      result.panoHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
+      await click(cx, cy);
+      await wait(1500);
+      result.panoSpots = await waypoints();
+      result.panoPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 600)");
+      await shot("12b-panorama.png");
+      await js("document.getElementById('tool-poi').click(); true");
+      await wait(200);
+      await click(cx + sx(80), cy - sy(40));
+      await wait(600);
+      result.poiPins = await js<number>("document.querySelectorAll('.h-poi').length");
+      await js("document.getElementById('tool-corridor').click(); true");
+      await wait(200);
+      await click(cx - sx(100), cy + sy(60));
+      await click(cx + sx(100), cy + sy(70));
+      await js("[...document.querySelectorAll('#hint button')].find(b => b.textContent === 'Finish')?.click(); true");
+      await wait(1500);
+      result.corridorPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 600)");
+      result.moreShapesSpots = await waypoints();
+      await shot("12c-corridor.png");
+    } catch (e) {
+      errors.push(`more shapes smoke: ${(e as Error).message}`);
+    }
     // Test pattern from the chooser (takeoff, then the pattern's centre), its review boundary, the Heights card and the
     // save review: blocked while terrain follow has no ground heights (offline here), then the explicit launch choice.
     // Done at a made-up spot (40.0000, -105.0000) with ground-height tiles refused, so it runs the offline case.
@@ -319,6 +401,32 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await js("document.getElementById('review-back')?.click(); true");
       await wait(300);
       result.reviewClosed = await js<boolean>("document.getElementById('save-review').hidden");
+      // File › Send to phone: the same review, then the QR window; fetch the mission back from the code's URL.
+      await js("document.getElementById('btn-send').click(); true");
+      await wait(700);
+      result.sendReview = await js<{ shown: boolean; title: string; buttons: string[] }>("(() => ({ shown: !document.getElementById('save-review').hidden, title: document.getElementById('review-title')?.textContent ?? '', buttons: [...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent) }))()");
+      await js("document.getElementById('review-send')?.click(); true");
+      for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-dialog')?.open")); i++) await wait(250);
+      // the mission in the code itself (format DSQ1, one code or a series), no network needed
+      const sendState = "(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, method: document.getElementById('send-content')?.dataset.method ?? '', code: c?.dataset.text ?? '', qrPx: c?.width ?? 0, reason: document.getElementById('send-reason')?.textContent ?? '', facts: document.getElementById('send-facts')?.textContent ?? '', part: document.getElementById('send-part')?.textContent ?? '' }; })()";
+      type SendState = { open: boolean; method: string; code: string; qrPx: number; reason: string; facts: string; part: string };
+      const s1 = await js<SendState>(sendState);
+      // sample for up to 3 s: a 2-code series alternates every 250 ms, so one fixed wait can land on the same code again
+      let s2 = s1;
+      for (let i = 0; i < 20 && s2.part === s1.part; i++) { await wait(150); s2 = await js<SendState>(sendState); }
+      result.sendCodes = { ...s1, partLater: s2.part, codeLater: s2.code.slice(0, 12) };
+      await shot("12c-send-to-phone-codes.png");
+      // the pilot can still switch to the Wi-Fi link
+      await js("document.getElementById('send-method-wifi')?.click(); true");
+      for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-countdown')")); i++) await wait(250);
+      result.sendDialog = await js<{ open: boolean; url: string; qrPx: number; countdown: string; picker: boolean; text: string }>("(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, url: c?.dataset.url ?? '', qrPx: c?.width ?? 0, countdown: document.getElementById('send-countdown')?.textContent ?? '', picker: !!document.getElementById('send-address'), text: (d?.innerText ?? '').slice(0, 900) }; })()");
+      await shot("12d-send-to-phone-wifi.png");
+      const sendUrl = (result.sendDialog as { url: string }).url;
+      if (sendUrl) result.sendFetch = await fetchTransfer(sendUrl);
+      await js("document.getElementById('send-stop')?.click(); true");
+      await wait(400);
+      result.sendClosed = await js<boolean>("!document.getElementById('send-dialog')");
+      if (sendUrl) result.sendAfterStop = await fetchTransfer(sendUrl);
       result.testHeightsAfterLaunch = await js<string>("document.querySelector('#heights-card .note')?.innerText ?? ''");
       await shot("13-heights-launch-relative.png");
       // Bright sun contrast (View menu).
@@ -375,6 +483,24 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     else if (!upd.error && !upd.newest) errors.push("the update check reached GitHub but found no planner release with an installer and checksum");
     else if (upd.current !== app.getVersion()) errors.push(`update check reported version ${String(upd.current)}`);
     else if (upd.available && !isNewerThanCurrent(String(upd.newest), app.getVersion())) errors.push(`the update check offered ${String(upd.newest)} to ${app.getVersion()}`);
+    // Send to phone through the Windows side: share made-up bytes, fetch them back, check the SHA-256, stop.
+    try {
+      const bytes = new TextEncoder().encode(JSON.stringify({ smoke: "send to phone", at: Date.now() }));
+      const sent = await js<{ urls: string[]; sha256: string; size: number; expiresAt: number; error?: string }>(`window.planner.sendToPhone("Smoke test (send)", new Uint8Array([${Array.from(bytes).join(",")}]))`);
+      const bridge: Record<string, unknown> = { urls: sent.urls, error: sent.error, shaMatchesBytes: sent.sha256 === sha256(bytes), size: sent.size, minutes: Math.round((sent.expiresAt - Date.now()) / 60000) };
+      if (sent.urls.length) {
+        const url = sent.urls[0];
+        bridge.urlShape = /^http:\/\/(10|172|192)\.[0-9.]+:[0-9]+\/m\/[0-9a-f]{32}\/Smoke-test-send\.dsmission#v=1&sha256=[0-9a-f]{64}&size=[0-9]+$/.test(url);
+        bridge.fetch = await fetchTransfer(url);
+        const other = url.replace(/\/m\/[0-9a-f]{32}\//, `/m/${"0".repeat(32)}/`);
+        bridge.wrongToken = (await fetchTransfer(other)).status;
+        await js("window.planner.stopSending()");
+        bridge.afterStop = await fetchTransfer(url);
+      }
+      result.sendBridge = bridge;
+    } catch (e) {
+      errors.push(`send to phone (bridge) threw: ${(e as Error).message}`);
+    }
     // In the pack 07 header the updater lives in File › Check for updates… (opens the window) and an Update badge next to undo/redo
     // that shows only when a newer planner is out.
     result.updateHeader = await js<{ item: boolean; badgeShown: boolean; opened: boolean }>(`(() => {
@@ -414,10 +540,40 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }
+  // Send to phone: the review, then the mission as codes (no network needed, so checked on every runner).
+  const sr = result.sendReview as { shown?: boolean; title?: string; buttons?: string[] } | undefined;
+  if (!sr?.shown || !/sending/.test(sr.title ?? "") || !sr.buttons?.some((b) => /^Send to phone/.test(b))) errors.push(`File › Send to phone didn't open the review with a Send button: ${JSON.stringify(sr)}`);
+  const sc = result.sendCodes as { open?: boolean; method?: string; code?: string; qrPx?: number; reason?: string; facts?: string; part?: string; partLater?: string } | undefined;
+  if (!sc?.open || !(sc.method === "single" || sc.method === "series") || !/^DSQ1:[1-9][0-9]*\/[1-9][0-9]*:[0-9a-f]{64}:[1-9][0-9]*:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]+$/.test(sc.code ?? "")
+    || !(Number(sc.qrPx) > 100) || !/code/.test(sc.reason ?? "") || !/\d+ spots?/.test(sc.facts ?? "")) errors.push(`the Send to phone window didn't show the mission as codes: ${JSON.stringify(sc)}`);
+  else if (sc.method === "series" && (!/^code \d+ of \d+$/.test(sc.part ?? "") || sc.part === sc.partLater)) errors.push(`the code series didn't move on: ${JSON.stringify(sc)}`);
+  // Send to phone. A runner without a private IPv4 address can't share; that's recorded, not a failure.
+  const sb = result.sendBridge as { urls?: string[]; error?: string; shaMatchesBytes?: boolean; minutes?: number; urlShape?: boolean; fetch?: { status: number; shaOk: boolean; sizeOk: boolean }; wrongToken?: number; afterStop?: { status: number } } | undefined;
+  if (sb?.urls?.length) {
+    if (!sb.shaMatchesBytes) errors.push("send to phone: the SHA-256 from the Windows side doesn't match the bytes sent");
+    if (sb.minutes !== 10) errors.push(`send to phone: sharing lasts ${String(sb.minutes)} minutes (expected 10)`);
+    if (!sb.urlShape) errors.push(`send to phone: URL doesn't have the contract's shape: ${sb.urls[0]}`);
+    if (sb.fetch?.status !== 200 || !sb.fetch.shaOk || !sb.fetch.sizeOk) errors.push(`send to phone: fetching the mission back failed: ${JSON.stringify(sb.fetch)}`);
+    if (sb.wrongToken !== 404) errors.push(`send to phone: a wrong token got ${String(sb.wrongToken)} (expected 404)`);
+    if (sb.afterStop?.status !== 0) errors.push(`send to phone: still served after Stop: ${JSON.stringify(sb.afterStop)}`);
+    const sd = result.sendDialog as { open?: boolean; url?: string; qrPx?: number; countdown?: string } | undefined;
+    if (!sd?.open || !sd.url || !(Number(sd.qrPx) > 100) || !/^(10:00|9:5\d)$/.test(sd.countdown ?? "")) errors.push(`the Send to phone window: ${JSON.stringify(sd)}`);
+    const sf = result.sendFetch as { status?: number; shaOk?: boolean; sizeOk?: boolean } | undefined;
+    if (sf?.status !== 200 || !sf.shaOk || !sf.sizeOk) errors.push(`send to phone: the mission from the window's code didn't download intact: ${JSON.stringify(sf)}`);
+    if (result.sendClosed !== true || (result.sendAfterStop as { status?: number } | undefined)?.status !== 0) errors.push("Stop sharing didn't close the window and stop the server");
+  } else if (sb && !sb.error) {
+    errors.push("send to phone: no URLs and no reason");
+  }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
+  if (result.zoneRows !== 1 || result.zoneTags !== 1) errors.push(`drawing a no-fly circle made ${String(result.zoneRows)} zone rows and ${String(result.zoneTags)} labels (expected 1 each)`);
+  if (!(Array.isArray(result.zoneWarning) && result.zoneWarning.length > 0)) errors.push("a no-fly circle over the area didn't show a no-fly zone warning");
+  if (!(Number(result.splitParts) > 1) || Number(result.partTags) !== Number(result.splitParts) - 1) errors.push(`split by battery at 2 min gave ${String(result.splitParts)} parts and ${String(result.partTags)} part labels`);
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
   if (!(Number(result.orbitWaypoints) > 0)) errors.push("no waypoints after starting an orbit from the mission chooser");
   if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");
+  if (!(Number(result.panoSpots) >= 25) || !/Photos\s*25/.test(String(result.panoPanel ?? ""))) errors.push(`panorama: ${String(result.panoSpots)} spots, panel ${JSON.stringify(result.panoPanel)}`);
+  if (result.poiPins !== 1) errors.push(`point of interest tool made ${String(result.poiPins)} pins`);
+  if (!/Corridor/.test(String(result.corridorPanel ?? "")) || !(Number(result.moreShapesSpots) > Number(result.panoSpots))) errors.push(`corridor: panel ${JSON.stringify(result.corridorPanel)}, spots ${String(result.moreShapesSpots)}`);
   result.tileHosts = hosts;
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
   const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;

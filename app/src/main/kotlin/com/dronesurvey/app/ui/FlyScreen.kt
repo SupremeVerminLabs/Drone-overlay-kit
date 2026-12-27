@@ -98,7 +98,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -171,6 +171,11 @@ private fun FlyScreenBody(app: AppState) {
     // pack 07 mission screens (ui/mission): screen-only state, the last file for Recent, the builder's selected point
     val mui = remember { com.dronesurvey.app.ui.mission.MissionUiState() }
     val missionRecent by app.missions.recent.collectAsState()
+    // Dronelink-style features: the open mission file's saved progress, the mission library, the run's start spot, low battery
+    val missionProgress by app.missions.progress.collectAsState()
+    val missionLibrary by app.missions.library.entries.collectAsState()
+    val missionStartIndex by app.missions.startIndex.collectAsState()
+    val lowBattery by app.lowBattery.collectAsState()
     val fieldSelected by app.fieldMissions.selected.collectAsState()
     /** A leg may move: Stop leg joins the flight column (pack 07 frame 41). */
     val legStopShown = sticksView.stopShown && sticksView.motion is com.dronesurvey.core.Motion.Leg
@@ -240,6 +245,27 @@ private fun FlyScreenBody(app: AppState) {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
     val missionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.missions.openFile(uri) }
+    // Scan from planner (docs/MISSION_TRANSFER.md): the in-app scanner sheet (one code, a series, or the Wi-Fi link). It is a
+    // ground-only screen: it doesn't open while the drone reports flying, and closes if it takes off. It stays inside this
+    // activity, so the remote is never released while scanning.
+    val qrScan = remember { com.dronesurvey.app.fork.QrScanFeatures(app.missions) }
+    val qrView by qrScan.view.collectAsState()
+    // Scanning is for the ground only (Astra 09's stricter gate): not with motors on, landing, going home, a landing to
+    // confirm, or a connected drone whose state reports have gone stale
+    fun notGrounded(s: com.dronesurvey.core.Telemetry) = s.flying || s.motorsOn || s.landing || s.goingHome ||
+        s.landingConfirmationNeeded || (s.connected && !s.stateFresh)
+    val droneFlying = { notGrounded(app.telemetry.value) || notGrounded(DjiDrone.telemetry.value) }
+    val startQrScan = {
+        if (droneFlying()) app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
+        else { qrScan.begin(); sheet = Sheet.QR_SCAN }
+    }
+    val cameraAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startQrScan() else app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.NEEDS_CAMERA)
+    }
+    LaunchedEffect(qrView.finished) { if (qrView.finished && sheet == Sheet.QR_SCAN) sheet = Sheet.MISSION }
+    LaunchedEffect(t.flying, real.flying) {
+        if (sheet == Sheet.QR_SCAN && (t.flying || real.flying)) { sheet = Sheet.MISSION; app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY) }
+    }
     // the field builder's save screen; once saved, the mission opens in the review
     val missionSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { app.fieldMissions.save(uri); sheet = Sheet.MISSION }
@@ -282,14 +308,20 @@ private fun FlyScreenBody(app: AppState) {
     // pack 07 frame 31: a mission's next spot carries its number, the distance across and the signed height to it
     val scanPin = scanTarget?.let { com.dronesurvey.core.ArPin("scan-target", if (missionRunning) com.dronesurvey.app.ui.mission.nextSpotTag(it, t) else "${it.index + 1} · ${it.pass.short}",
         it.position, it.heightM, true, com.dronesurvey.app.fork.ScanColors.TARGET) }
+    // an open mission's points of interest as AR pins (their height from the POI's and the takeoff's ground when both are known)
+    val poiPins = remember(missionOpen, missionTakeoff, missionShift) {
+        missionOpen?.mission?.let { com.dronesurvey.core.MissionPois.arPins(it, com.dronesurvey.core.TakeoffCheck.offsetM(missionTakeoff, missionShift)) } ?: emptyList()
+    }
     val scanAimFrom = if (scanGuiding) t.position?.takeIf { it.valid } else null
     val builderOnMap = sheet == Sheet.BUILDER
-    val scanMap = remember(scanSession, scanAimFrom, missionOpen, missionRunning, builderOnMap, fieldDraft, fieldResult, fieldSelected, fieldTap, mui.pendingMove) {
+    val scanMap = remember(scanSession, scanAimFrom, missionOpen, missionRunning, builderOnMap, fieldDraft, fieldResult, fieldSelected, fieldTap, mui.pendingMove, missionProgress) {
         val ses = scanSession
         val mis = missionOpen?.mission
         // pack 07 frame 30: numbered spots, the first leg dashed, the safe start written over the takeoff
+        // its points of interest and the pilot's planning zones (labelled as planning areas, never drone geofences)
         fun withMission(d: com.dronesurvey.app.fork.ScanMapData) = if (mis == null) d else d.copy(takeoff = mis.takeoff.position, route = mis.route.map { it.position }, shapes = mis.shapes(),
-            numbered = true, safeStartLabel = mis.settings.safeStartM?.let { "SAFE START · Climb " + Units.ft(it) })
+            numbered = true, safeStartLabel = mis.settings.safeStartM?.let { "SAFE START · Climb " + Units.ft(it) },
+            pois = mis.pois.map { it.position to it.name }, zones = mis.zones)
         when {
             builderOnMap -> com.dronesurvey.app.fork.fieldMapData(fieldDraft, fieldResult).let { fd ->
                 // the selected point ringed; while moving, the old place hollow and the point drawn at the proposed place
@@ -302,7 +334,9 @@ private fun FlyScreenBody(app: AppState) {
                     ghost = if (fieldTap == com.dronesurvey.app.fork.FieldTap.MOVE) old else null)
             }
             ses != null -> com.dronesurvey.app.fork.ScanMapData.of(ses, scanAimFrom).let { if (missionRunning) withMission(it) else it }
-            mis != null -> com.dronesurvey.core.MissionRoute.plan(mis).let { pl -> withMission(com.dronesurvey.app.fork.ScanMapData(pl.area, true, pl.spots)) }
+            // under review: spots already flown (saved progress) filled, the ones left hollow
+            mis != null -> com.dronesurvey.core.MissionRoute.plan(mis).let { pl -> withMission(com.dronesurvey.app.fork.ScanMapData(pl.area, true, pl.spots,
+                done = missionProgress?.done?.keys.orEmpty())) }
             else -> null
         }
     }
@@ -505,7 +539,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain && !clean) PreviewTap("pip-map", "Show the map full screen", if (switching || !t.connected) "Last map" else "Map") { mapMain = true }
             }
             Box((if (mapMain) previewMod.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + listOfNotNull(scanPin) else emptyList(),
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
                     view = view,
@@ -733,6 +767,14 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // the drone's own low-battery return home (read only): its countdown, then Cancel return home through the flight
+            // column's Stop return home path; at the top of the centre, clear of Return home, Stop, Land and the battery
+            val lb = lowBattery
+            if (lb != null && confirm == null) Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
+                com.dronesurvey.app.fork.LowBatteryBanner(Modifier.fillMaxWidth(), lb) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+            }
+            LaunchedEffect(lb?.kind) { if (lb != null && confirm == null && sheet != Sheet.SAFETY) sheet = Sheet.NONE }
+
             // the builder's point editing over the map: what a tap does at the top of the centre, its actions in the route slot
             val routeSlot = Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW)
             if (tapping && confirm == null) {
@@ -749,7 +791,8 @@ private fun FlyScreenBody(app: AppState) {
             when {
                 legBar && confirm == null && sheet == Sheet.NONE -> com.dronesurvey.app.ui.mission.LegRunningBar(routeSlot, sticksView, ss, missionOpen?.mission) { app.sticks.stop() }
                 approachShown -> com.dronesurvey.app.ui.mission.ApproachCard(routeSlot, missionFirstSpot, missionTakeoff,
-                    onViewRoute = { mui.settledSeen = true; if (missionRunning) app.scan.setGuiding(true) else { app.missions.clearMessage(); sheet = Sheet.MISSION } })
+                    onViewRoute = { mui.settledSeen = true; if (missionRunning) app.scan.setGuiding(true) else { app.missions.clearMessage(); sheet = Sheet.MISSION } },
+                    startIndex = missionStartIndex)
                 guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot, ss, missionOpen?.mission,
                     onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
                     onClose = { app.scan.setGuiding(false) })
@@ -903,7 +946,8 @@ private fun FlyScreenBody(app: AppState) {
                         onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.count { it.kind == com.dronesurvey.core.CaptureKind.PHOTO } + surveyClips.size,
                         onSurveyLogging = { sheet = Sheet.SURVEY_LOGGING },
                         surveyLoggingNote = (if (settings.surveySave) "Saving on" else "Saving off") + " · strip " + if (settings.surveyStrip) "on" else "off",
-                        offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS })
+                        offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS },
+                        onDemoLowBattery = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d -> { toast(d.demoLowBattery()); sheet = Sheet.NONE } })
                     Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
@@ -1016,7 +1060,25 @@ private fun FlyScreenBody(app: AppState) {
                         onReviewLeg = { mui.legResult = null; sheet = Sheet.LEG },
                         onFlyByHand = { app.missions.chooseFlyToFirst(); mui.settledSeen = false; sheet = Sheet.NONE },
                         onOverride = { app.missions.overrideTakeoff() },
-                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE })
+                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE },
+                        onScan = {
+                            app.missions.clearMessage()
+                            // the camera permission is asked at scan time, and only on the ground
+                            if (droneFlying()) app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
+                            else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startQrScan()
+                            else cameraAsk.launch(android.Manifest.permission.CAMERA)
+                        },
+                        extras = com.dronesurvey.app.ui.mission.MissionExtrasUi(missionProgress, missionLibrary,
+                            onStartFrom = { i -> if (app.missions.start(i)) { mapMain = true; sheet = Sheet.NONE } },
+                            onClearProgress = { app.missions.clearProgress() }, onSaveToLibrary = { app.missions.saveToLibrary() },
+                            onOpenLibrary = { id -> app.missions.clearMessage(); app.missions.openLibrary(id) },
+                            onRename = { id, n -> app.missions.library.rename(id, n) }, onSetSaved = { id, on -> app.missions.library.setSaved(id, on) },
+                            onDelete = { id -> app.missions.library.delete(id) }))
+                    // Scan from planner: the scanner as a centre sheet, so the flight actions, warnings and battery stay in sight
+                    Sheet.QR_SCAN -> com.dronesurvey.app.ui.mission.QrScanSheet(panel, qrView,
+                        onCode = { qrScan.onScanned(it) }, onStartOver = { qrScan.startOver() }, onKeep = { qrScan.keepCurrent() },
+                        onCameraFailed = { qrScan.cameraFailed() },
+                        onClose = { sheet = Sheet.MISSION })
                     // pack 07 frames 21, 25-29: the field builder; while points are tapped it steps aside for the map
                     Sheet.BUILDER -> {
                         if (fieldTap == com.dronesurvey.app.fork.FieldTap.NONE) com.dronesurvey.app.ui.mission.FieldBuilderSheet(panel, app.fieldMissions, mui,

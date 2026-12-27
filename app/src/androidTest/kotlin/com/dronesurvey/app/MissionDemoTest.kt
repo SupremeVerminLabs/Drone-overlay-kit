@@ -46,7 +46,7 @@ class MissionDemoTest {
         override fun after() = clean()
     }
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
+    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.CAMERA)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
     private fun shot(name: String) {
@@ -62,6 +62,39 @@ class MissionDemoTest {
         ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }?.joinToString { it.text } ?: ""
     private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
+    /**
+     * Scan from planner (docs/MISSION_TRANSFER.md). While the demo drone flies, the scanner doesn't open and the Missions sheet
+     * says to land first. On the ground it opens the in-app scanner sheet: target frame, "Point at the QR code on your PC", the
+     * light and Close. The CI emulator has no back camera, so the sheet must stay up and say the camera couldn't start. No code
+     * is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
+     */
+    @Test fun scanFromPlannerIsGroundOnlyAndOpensTheScanner() {
+        Thread.sleep(6000)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        if (Ds.app().telemetry.value.flying) {
+            compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick(); idle()
+            assertTrue("the scanner opened in the air", !hasTag("qr-scan-panel"))
+            assertTrue("no ground-only note on the Missions sheet", has("Land first"))
+        }
+        // put the demo drone on the ground
+        Ds.withSim { sim ->
+            Ds.field(sim, "phase").set(sim, com.dronesurvey.core.DemoSim.Phase.GROUND)
+            Ds.field(sim, "height").set(sim, 0.0)
+        }
+        compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
+        idle()
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { hasTag("qr-scan-panel") }
+        assertTrue(has("Point at the QR code on your PC"))
+        assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
+        idle(2500)
+        shot("m0_qr_scanner")
+        assertTrue("the scanner sheet closed by itself", hasTag("qr-scan-panel"))
+        compose.onNodeWithTag("qr-close", useUnmergedTree = true).performClick(); idle()
+        compose.waitUntil(5_000) { hasTag("mission-panel") }
+        assertTrue("the scanner didn't close back to Missions", !hasTag("qr-scan-panel"))
+    }
+
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)
         // pack 07: Missions on the top bar (Menu › Tools › Open mission leads to the same sheet)
@@ -70,6 +103,9 @@ class MissionDemoTest {
         // pack 07 frame 17: the Windows plan import comes first
         compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()
         assertTrue(has("Import Windows plan") && has(".dsmission"))
+        // Scan from planner (docs/MISSION_TRANSFER.md) sits right under it
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).assertExists()
+        assertTrue(has("Scan from planner"))
         shot("m1_mission_empty")
 
         compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
@@ -116,5 +152,68 @@ class MissionDemoTest {
         // leave nothing running for the tests that follow (they share this process)
         compose.runOnUiThread { Ds.app().scan.end(); Ds.app().missions.close() }
         idle(800)
+    }
+
+    /**
+     * Dronelink-style additions on the sample: its battery parts, point of interest and planning zone in the review; Save to
+     * library; progress saved spot by spot and offered as Resume after the route ends; the route bar naming the part; the
+     * library listing the saved mission. Spots are marked done directly (as a photo or a hold would). Nothing flies.
+     */
+    @Test fun sampleMissionPartsLibraryAndResume() {
+        Thread.sleep(6000)
+        val app = Ds.app()
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { has("Demo sample mission") }
+        idle(800)
+        // the review: source, parts with their own estimates, the POI and the planning zone
+        assertTrue("source line", textOf("mission-source").startsWith("Demo sample"))
+        assertTrue("parts", has("Part 1 of 2 · spots 1–3") && has("Part 2 of 2 · spots 4–5") && hasTag("part-start-1"))
+        assertTrue("extras", has("1 point of interest · 1 planning zone") && has("aren't drone geofences"))
+        assertTrue("no progress yet", !hasTag("plan-progress"))
+        compose.onNodeWithTag("mission-save-lib", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(6_000) { has("saved in library") }
+        shot("dl1_review_parts")
+
+        // fly spots 1-3 (marked done as a photo would), then end the route: the progress is kept
+        compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); idle(1500)
+        assertTrue(has("Spot 1 of 5"))
+        compose.runOnUiThread { app.scan.markDone(0); app.scan.markDone(1); app.scan.markDone(2) }
+        compose.waitUntil(6_000) { app.missions.progress.value?.doneCount == 3 }
+        compose.runOnUiThread { app.scan.end() }
+        idle(800)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.waitUntil(6_000) { has("Done: spots 1–3 of 5 · Resume from spot 4") }
+        // the main button itself carries on from the progress
+        assertTrue("main button", compose.onAllNodesWithText("Resume from spot 4", substring = false, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        shot("dl2_resume")
+        // resume: the route bar starts at spot 4, in part 2
+        compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); idle(1500)
+        compose.waitUntil(6_000) { has("Spot 4 of 5") }
+        assertTrue("route bar names the part: ${textOf("route-leg")}", textOf("route-leg").startsWith("Part 2 of 2"))
+        shot("dl3_resumed_route")
+
+        // start from a part instead, then clear the progress
+        compose.runOnUiThread { app.scan.end() }
+        idle(600)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("part-start-0", useUnmergedTree = true).performScrollTo().performClick(); idle(1500)
+        compose.waitUntil(6_000) { has("Spot 1 of 5") }
+        compose.runOnUiThread { app.scan.end() }
+        idle(600)
+        compose.runOnUiThread { app.missions.clearProgress() }
+        compose.waitUntil(4_000) { app.missions.progress.value == null }
+
+        // the library keeps the saved mission after it's closed
+        compose.runOnUiThread { app.missions.close() }
+        idle(600)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-library", useUnmergedTree = true).performScrollTo().performClick(); idle()
+        assertTrue("library lists the sample", has("Demo sample mission") && has("SAVED"))
+        shot("dl4_library")
+        compose.onAllNodesWithTag("library-open", useUnmergedTree = true)[0].performClick()
+        compose.waitUntil(6_000) { hasTag("mission-source") }
+        compose.runOnUiThread { app.missions.close() }
+        idle(600)
     }
 }

@@ -4,6 +4,7 @@
 import type { ElevationFn, LatLon, RawWaypoint, RouteWaypoint } from "./types";
 import { APP_MAX_WAYPOINTS } from "./types";
 import { distanceM, lerp } from "./geo";
+import { isTurnSpot } from "./shapes";
 
 /** Ground height or null; NaN and Infinity count as unknown. 0 m (sea level) is a real height. */
 function groundAt(elev: ElevationFn | null, p: LatLon): number | null {
@@ -225,7 +226,8 @@ export function addTerrainSpots(
     const a = raw[i - 1], b = raw[i];
     const len = distanceM(a, b);
     const n = Math.max(1, Math.ceil(len / step));
-    if (n < 2) { legs.push({ t: [0, 1], g: [ends[i - 1] as number, ends[i] as number] }); continue; }
+    // A turn-and-shoot spot (panorama, inspection) is a turn in place: never any terrain spots before it.
+    if (n < 2 || isTurnSpot(a, b)) { legs.push({ t: [0, 1], g: [ends[i - 1] as number, ends[i] as number] }); continue; }
     const t: number[] = [], g: number[] = [];
     let ok = true;
     for (let j = 0; j <= n; j++) {

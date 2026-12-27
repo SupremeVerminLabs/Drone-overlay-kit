@@ -57,6 +57,10 @@ import com.dronesurvey.core.TakeoffCheck
 import com.dronesurvey.core.TakeoffState
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
+import com.dronesurvey.core.isTurnSpot
+import com.dronesurvey.core.partLabel
+import com.dronesurvey.core.spotExtras
+import com.dronesurvey.core.turnWords
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -116,10 +120,12 @@ fun RouteBar(modifier: Modifier, session: ScanSession, mission: Mission?, onPrev
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Spot ${spot.index + 1} of ${session.total}", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Spacer(Modifier.width(14.dp))
-                    Text("Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}" + (mission?.spotExtras(spot.index)?.let { " · $it" } ?: ""),
+                        color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(plannedLeg(session, spot.index, mission)?.words() ?: "Unknown", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                // battery part first, then how the leg goes (a turn-and-shoot spot only turns)
+                Text(listOfNotNull(mission?.partLabel(spot.index), mission?.turnWords(spot.index) ?: plannedLeg(session, spot.index, mission)?.words() ?: "Unknown")
+                    .joinToString(" · "), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("route-leg"))
             }
         }
@@ -146,7 +152,9 @@ fun GuidedChip(modifier: Modifier, automated: Boolean) {
  * range (2 s, reset on leaving it). Settled offers View route only: nothing starts by itself.
  */
 @Composable
-fun ApproachCard(modifier: Modifier, first: FirstSpotGuide?, st: TakeoffState, onViewRoute: () -> Unit) {
+fun ApproachCard(modifier: Modifier, first: FirstSpotGuide?, st: TakeoffState, onViewRoute: () -> Unit, startIndex: Int = 0) {
+    // a resumed or started-from run checks the takeoff against the spot it starts at (core/MissionResume.kt)
+    val spotWord = "spot ${startIndex + 1}"
     val p = LocalPalette.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val since = st.withinSinceMs
@@ -160,7 +168,7 @@ fun ApproachCard(modifier: Modifier, first: FirstSpotGuide?, st: TakeoffState, o
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (st.confirmed) MIcons.Check else MIcons.Hand, null, Modifier.size(22.dp), tint = if (st.confirmed) p.accent else p.text)
             Spacer(Modifier.width(10.dp))
-            Text(if (st.confirmed) "Settled at spot 1" else "Fly by hand to spot 1", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(if (st.confirmed) "Settled at $spotWord" else "Fly by hand to $spotWord", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(String.format(java.util.Locale.US, "%.1f / %.1f s", held / 1000.0, TakeoffCheck.HOLD_MS / 1000.0), color = if (st.confirmed) p.accent else p.caution,
                 fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
@@ -172,7 +180,7 @@ fun ApproachCard(modifier: Modifier, first: FirstSpotGuide?, st: TakeoffState, o
             else -> {
                 val e = first.heightErrorM
                 val v = when { abs(e) <= TakeoffCheck.SPOT_VERTICAL_M -> "height OK"; e < 0 -> "Up ${Units.ft(-e)}"; else -> "Down ${Units.ft(e)}" }
-                "Spot 1: ${Units.ft(first.horizontalM)} across · $v · target ${Units.ft(first.targetHeightM)} above takeoff"
+                "${spotWord.replaceFirstChar { it.uppercase() }}: ${Units.ft(first.horizontalM)} across · $v · target ${Units.ft(first.targetHeightM)} above takeoff"
             }
         }
         Text(line, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.testTag("takeoff-readout"))
@@ -259,7 +267,10 @@ fun LegSheet(
     MSheet("Leg to spot $n of ${session.total}", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
         tag = if (manual) "MANUAL ONLY" else "DEMO / ONE LEG", tagColor = if (manual) p.accent else p.demo,
         footer = { LegFooter(v, manual, onTurnOn, onArm, onDisarm, onStartLeg, onClearLock, onOpenSticks, onClose) }) {
-        if (leg != null) LegProfile(leg, "Now", "Spot $n")
+        if (spec?.turnInPlace == true || (spec == null && mission?.isTurnSpot(spot.index) == true && leg != null && leg.acrossM < 1.0))
+            MNote(mission?.turnWords(spot.index) ?: "Turn in place", "Turn-and-shoot spot: the drone only turns, it doesn't move across or up and down.",
+                icon = MIcons.Waypoint, modifier = Modifier.testTag("leg-turn"))
+        else if (leg != null) LegProfile(leg, "Now", "Spot $n")
         else MNote("The drone's position or height isn't known", "The leg can't be measured until both are reported.", tone = MTone.CAUTION)
         Gap(6.dp)
         Text("Arrive at ${Units.ft(spot.heightM)} · Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}", color = p.text, fontSize = 14.sp,

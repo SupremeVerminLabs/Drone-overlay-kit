@@ -55,7 +55,7 @@ export function style(): StyleSpecification {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
-  for (const id of ["airspace", "obstacles", "conflicts", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
+  for (const id of ["airspace", "obstacles", "conflicts", "zones", "groundmodel", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
 
   layers.push(
     {
@@ -89,6 +89,26 @@ export function style(): StyleSpecification {
         "circle-color": ["case", ["get", "hit"], "#ff1744", "#ff6d00"],
         "circle-stroke-color": "#ffffff",
         "circle-stroke-width": 1.5,
+      },
+    },
+    // A loaded ground model's edge (File › Load ground model…): thin dashed teal.
+    {
+      id: "groundmodel-line", type: "line", source: "groundmodel",
+      paint: { "line-color": "#80deea", "line-width": 1.5, "line-dasharray": [4, 3], "line-opacity": 0.85 },
+    },
+    // The pilot's own zones (core/zones.ts). Told apart by more than colour: a no-fly zone is filled and dashed, a
+    // keep-in zone is an unfilled solid double-width line, and each carries a text label (ui/map.ts).
+    {
+      id: "zone-fill", type: "fill", source: "zones", filter: ["==", ["get", "kind"], "noFly"],
+      paint: { "fill-color": "#ff5252", "fill-opacity": ["case", ["get", "hit"], 0.28, 0.14] },
+    },
+    {
+      id: "zone-line", type: "line", source: "zones",
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": ["case", ["==", ["get", "kind"], "noFly"], "#ff8a80", "#69f0ae"],
+        "line-width": ["case", ["get", "hit"], 4, ["==", ["get", "kind"], "keepIn"], 3, 2],
+        "line-dasharray": ["case", ["==", ["get", "kind"], "noFly"], ["literal", [2, 1.5]], ["literal", [1, 0]]],
       },
     },
     {
@@ -125,7 +145,11 @@ export function style(): StyleSpecification {
     {
       id: "route-line", type: "line", source: "route", filter: ["==", ["get", "kind"], "leg"],
       layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#ffda47", "line-width": ["case", ["get", "sel"], 3.5, 2.5] },
+      // Split by battery: each part after the first in its own colour (part labels on the map say which is which).
+      paint: {
+        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#80d8ff", 2, "#ff80ab", 3, "#ccff90", "#ffda47"],
+        "line-width": ["case", ["get", "sel"], 3.5, 2.5],
+      },
     },
     {
       id: "spots", type: "circle", source: "spots",

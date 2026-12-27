@@ -219,6 +219,29 @@ return-home button always win.
 
 M1. **Open a planner mission (bench, props off):** Menu › Open mission › pick the .dsmission file saved from the planner.
     The review lists its warnings, legs and takeoff; nothing moves. Close it and open it again: same review.
+M1b. **Scan from planner (bench, props off, no drone needed):** planner › File › Send to phone; phone on the same Wi-Fi
+    (or the PC's hotspot): Missions › **Scan from planner**. The first time, Android asks for the camera: allow it. Point at
+    the QR code: the sheet says it's getting the file, then opens the same review as M1, with the same name. Then check the
+    refusals, each with a plain message and nothing opened: put the phone on mobile data only and scan ("couldn't reach the
+    planner"); close the planner's window and scan the old code again ("isn't sending that mission any more"); scan any
+    other QR code, like a web link ("isn't from the planner's Send to phone window" or "points outside your local network").
+    Close the scanner with Close or Back: nothing changes and the camera light (if on) goes off.
+M1c. **Scan from planner without Wi-Fi (bench, props off, no drone needed; PC and phone on no network at all):**
+    - Small mission (a few spots): Send to phone says "One code". Missions › Scan from planner: the scanner sheet shows the
+      phone's camera with a target frame and "Point at the QR code on your PC". It opens the same review as M1, with the
+      message "Received from planner · checked". Turn on the light with Light on; it goes off when the sheet closes.
+    - Big mission (an area scan of a few hundred spots): Send to phone says "Series of N codes" and shows "code n of N" at 4 a
+      second. Scan: the ring fills and "Parts n of N" counts up; "Still to come" lists the missing parts. Look away half way
+      and back: nothing is lost, it carries on. Press Slower twice (1 a second) and Pause/Resume: the phone still collects.
+      When every part is in, the review opens with the same spots count as the planner.
+    - Start a series, collect a few parts, then show a different mission's codes: the sheet asks "That's a different
+      mission" with Start over / Keep this one. Keep this one: carries on with the first.
+    - Scan any other QR code (a web link): "That QR code isn't a DroneSurvey mission code." Nothing opens.
+    - A mission over 120 codes: the planner picks Same Wi-Fi link and says why (M1b).
+    - In the air (DJI simulator is fine): Missions › Scan from planner only says to land first; the camera never opens. If
+      the drone takes off while the scanner is open, the scanner closes.
+    - Leaving the app while the scanner is open (Home, then back) pauses and resumes the camera; the remote stays with the
+      app throughout (no switch to DJI Fly).
 M2. **Takeoff check:** with the drone powered at the planned takeoff, the review says the takeoff matches; move 30 m away and
     it offers Fly to spot 1 by hand or a takeoff shift. Pick neither and check nothing is sent.
 M3. **Route on screen:** Start the route. The map shows the takeoff, the route and the next spot; the lead-to-spot card
@@ -228,3 +251,38 @@ M4. **New mission:** Menu › New mission › Waypoint mission, tap three points
 M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Automated sticks › hold to turn on, arm, start
     one leg at 15 m with nothing nearby. Touch the sticks during the warning: it must cancel. Touch them during the leg: it
     must stop and give the drone back. Press the remote's pause button: same.
+
+### Dronelink-style mission additions (feature/dl-app; demo first, then bench, then one low flight)
+
+None of these changes what a leg may do: legs stay one at a time, each reviewed and held, and on a real drone in the air a
+leg is still shown only, never sent. Mavic Air 2 first, then Mini 2.
+
+D1. **Mission library (demo, no drone):** Missions › Demo sample, close it, open Missions again: **Mission library** shows
+    "Demo sample mission" with "Demo sample", the date, size, drone and spots. Rename it, save it (it moves to the top and
+    says SAVED), open it (same review), delete it (asks once). Scan a mission from the planner (M1b): its review and its
+    library row say **Received from planner · checked**. Restart the app: the library is still there.
+D2. **Progress and resume (demo):** open the Demo sample, Use as guided route, fly (or skip with Next and the demo drone)
+    until spots 1–3 are done, End route. The review says "Done: spots 1–3 of 5 · Resume from spot 4", the map fills spots
+    1–3, and the main button reads **Resume from spot 4**. Force-stop the app and open it again: same. Press Resume: the
+    route bar shows spot 4. **Clear** forgets the progress (only while no route runs). A changed file starts its own progress.
+D3. **Start from spot / part (demo):** in the review, **Start from spot…**, pick spot 3, Start here: the route bar shows
+    spot 3. The Demo sample has two battery parts: each row shows "Part n of 2 · spots …" with its own time, and its
+    **Start** begins at that part's first spot. The route bar's second line starts with "Part 2 of 2" on spots 4–5.
+D4. **Resume goes through every check (bench, props off, then a low flight):** with a plan that has a safe start climb,
+    resume from a later spot: the route guides spot 1 (the climb over the takeoff) first and then goes on to the resumed
+    spot. Power the drone 30 m from the planned takeoff: the takeoff check asks again and its words name the spot the run
+    starts at. Every leg still needs its own review and holds; on the real drone legs are still shown only.
+D5. **Points of interest and planning zones (demo, then bench):** the Demo sample draws "POI · Demo adit" and a dashed
+    orange circle labelled "Planning zone · No-fly: Demo houses" on the map (planning only: they are not drone geofences
+    and nothing stops the drone at them). With AR pins on, the POI shows as a pin on the video; its height is marked as a
+    guess when the file has no ground heights. Spot 3 of the sample says "Faces Demo adit" in the route bar.
+D6. **Turn-and-shoot spots (demo):** a planner panorama or inspection point gives spots in one place. On the second of
+    them the route bar says "Turn in place to N°" and the leg review says the drone only turns. In demo, the leg turns the
+    demo drone without moving it; touching the sticks stops it as with any leg.
+D7. **Low battery (demo, then a real flight with a nearly flat battery, close and low):** demo: take off, Menu › Flight ›
+    **Try low battery**. A banner at the top of the centre says "Low battery: returning home in 10 s" and counts down, and
+    the phone says it aloud; Return home, Stop, Land and the battery stay visible. After the countdown the demo drone flies
+    home and the banner offers **Cancel return home**, which is the same as the flight column's Stop return home. On the real
+    drone the app only reads DJI's own countdown: it never starts, confirms or cancels it. Once the drone is returning, Stop
+    return home (the banner's or the flight column's) takes it back, as before. Check the banner's numbers against the
+    remote's own warning.

@@ -42,6 +42,18 @@ class DemoSim(
 
     val flying: Boolean get() = phase != Phase.GROUND
 
+    /** DJI's low-battery return home, played by the demo drone: counting down, then flying home by itself. */
+    var smartRth = SmartRth.IDLE; private set
+    private var rthCountdown = 0.0
+
+    /** Demo test: the battery drops low and the drone starts DJI's 10-second countdown to return home. */
+    fun startLowBattery(): String? {
+        if (!flying || phase.name.startsWith("RTH")) return "Only while the demo drone is flying."
+        battery = minOf(battery, 24.0)
+        smartRth = SmartRth.COUNTING_DOWN; rthCountdown = SMART_RTH_COUNTDOWN_SEC
+        return null
+    }
+
     // ---------------- feature fork: automated sticks, link quality and the signal-loss setting ----------------
 
     /** The last virtual stick command, while the demo drone's virtual sticks are on; null when they are off. */
@@ -102,7 +114,12 @@ class DemoSim(
     /** Moves the pretend drone on by [dt] seconds. */
     fun step(dt: Double) {
         phaseTime += dt
-        if (flying) { flightTime += dt; battery = (battery - dt / 30.0).coerceAtLeast(40.0) }
+        if (flying) { flightTime += dt; if (battery > 40.0) battery = (battery - dt / 30.0).coerceAtLeast(40.0) }
+        if (!flying) smartRth = SmartRth.IDLE
+        if (smartRth == SmartRth.COUNTING_DOWN) {
+            rthCountdown -= dt
+            if (rthCountdown <= 0.0) { smartRth = SmartRth.EXECUTED; if (phase == Phase.STICKS) sticks = null; go(Phase.RTH_CLIMB) }
+        }
         if (recording) recordingTime += dt
         stickAge += dt
         if (linkLost) {
@@ -185,6 +202,9 @@ class DemoSim(
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
         recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(), timestampMs = (flightTime * 1000).toLong(),
+        batteryLow = battery < 30.0, smartRth = smartRth,
+        smartRthCountdownSec = if (smartRth == SmartRth.COUNTING_DOWN) kotlin.math.ceil(rthCountdown.coerceAtLeast(0.0)).toInt() else null,
+        rthBatteryNeededPct = if (smartRth != SmartRth.IDLE) 21 else null,
     )
 
     companion object {
@@ -199,6 +219,8 @@ class DemoSim(
         const val STICK_TIMEOUT_SEC = 1.0
         /** How long the demo drone waits after losing the signal before its fail-safe (a demo value, not DJI's). */
         const val DEMO_FAILSAFE_SEC = 3.0
+        /** DJI's smart return home counts down 10 seconds. */
+        const val SMART_RTH_COUNTDOWN_SEC = 10.0
         private val HOLDABLE = setOf(Phase.HOVER, Phase.CLIMB_OUT, Phase.CIRCLE, Phase.STICK_HOLD)
     }
 }
