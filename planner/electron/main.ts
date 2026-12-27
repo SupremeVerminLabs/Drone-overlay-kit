@@ -6,6 +6,7 @@ import path from "node:path";
 import { runSmoke } from "./smoke";
 import { faaObstacles } from "./dof";
 import { osmObstacles } from "./overpass";
+import { lidarItems, lidarTile } from "./lidar";
 import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 import { startSend, stopSend } from "./transfer";
 
@@ -73,6 +74,24 @@ ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
   return readForRenderer(r.filePaths[0]);
 });
 
+// Camera check photos: the dialog picks many JPEGs; the page then reads them one at a time by number (never by path),
+// so a hundred 10 MB photos aren't held in memory at once. Only files picked in the last dialog can be read.
+const MAX_PHOTOS = 400;
+const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
+let pickedPhotos: string[] = [];
+ipcMain.handle("planner:open-photos", async () => {
+  const r = await dialog.showOpenDialog(win!, { title: "Camera check photos", properties: ["openFile", "multiSelections"], filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "JPG", "JPEG"] }] });
+  if (r.canceled || r.filePaths.length === 0) return null;
+  pickedPhotos = r.filePaths.slice(0, MAX_PHOTOS);
+  return { names: pickedPhotos.map((f) => path.basename(f)), dropped: Math.max(0, r.filePaths.length - MAX_PHOTOS) };
+});
+ipcMain.handle("planner:read-photo", async (_e, n: unknown) => {
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= pickedPhotos.length) return null;
+  const st = await fs.stat(pickedPhotos[n]);
+  if (st.size > MAX_PHOTO_BYTES) return null;
+  return new Uint8Array(await fs.readFile(pickedPhotos[n]));
+});
+
 ipcMain.handle("planner:save", async (_e, defaultName: string, kind: Kind, data: Uint8Array) => {
   if (typeof kind !== "string" || !Object.hasOwn(FILTERS, kind)) throw new Error("Unknown file type");
   if (!(data instanceof Uint8Array)) throw new Error("Nothing to save");
@@ -95,6 +114,11 @@ ipcMain.handle("planner:external", async (_e, url: string) => {
 // FAA obstacles: fetched here because aeronav.faa.gov sends no CORS headers. The bbox is checked in dof.ts.
 ipcMain.handle("planner:dof", (_e, bbox: unknown) => faaObstacles(bbox));
 ipcMain.handle("planner:osm", (_e, bbox: unknown) => osmObstacles(bbox));
+// USGS lidar (Planetary Computer): arguments are checked and every address is allow-listed in src/core/lidar.ts.
+// Smoke runs never ask the lidar server (CI must not probe it); they get the "couldn't be reached" answer instead.
+const SMOKE_NO_LIDAR = "the smoke test doesn't ask the lidar server";
+ipcMain.handle("planner:lidar-items", (_e, bbox: unknown) => (process.env.PLANNER_SMOKE ? { items: [], error: `USGS lidar couldn't be listed: ${SMOKE_NO_LIDAR}.` } : lidarItems(bbox)));
+ipcMain.handle("planner:lidar-tile", (_e, itemId: unknown, z: unknown, x: unknown, y: unknown) => (process.env.PLANNER_SMOKE ? { error: `A lidar tile couldn't be loaded: ${SMOKE_NO_LIDAR}.` } : lidarTile(itemId, z, x, y)));
 
 // Updates: check, download (only on the user's click) and install (only on a second click). See updater.ts.
 ipcMain.handle("planner:update-check", () => checkForUpdate());

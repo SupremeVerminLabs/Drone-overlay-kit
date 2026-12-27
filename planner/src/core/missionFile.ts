@@ -1,7 +1,7 @@
 // Reading and writing .dsmission files (docs/MISSION_FORMAT.md), plus the starting plan and starting shapes.
 import type {
   Action, DroneKind, Estimate, FacadeItem, GridItem, LatLon, MissionSettings, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem,
-  PlanExtras, Poi, ReviewBoundary, RouteWaypoint, WaypointsItem,
+  PlanExtras, Poi, ReviewBoundary, RouteWaypoint, SurfaceSourceInfo, WaypointsItem,
 } from "./types";
 import { parseBoundary } from "./boundary";
 import { DEFAULT_SAFE_START_M, parseSafeStart } from "./safeStart";
@@ -162,6 +162,7 @@ export function tooManySpotsText(n: number): string {
 
 /** For exporters with no takeoff ground: throws when terrain follow is on and any spot's ground height is missing. */
 export function assertRouteHeightsComplete(plan: Plan, route: RouteWaypoint[]): void {
+  assertSurfaceRoute(plan, route);
   if (!plan.settings.terrainFollow) return;
   const missing = route.filter((w) => w.groundM == null || w.heightRef === "launch").map((w) => w.index);
   if (missing.length) throw new HeightsIncompleteError(false, missing);
@@ -178,11 +179,13 @@ const r1m = (b: ReviewBoundary) => ({ center: { lat: r7(b.center.lat), lon: r7(b
 export function buildMissionFile(
   plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
   poiGround?: (p: LatLon) => number | null,
+  surface?: SurfaceSaveInfo | null,
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
   if (route.length > APP_MAX_WAYPOINTS) throw new Error(tooManySpotsText(route.length));
   const tg: number | null = takeoffGroundM;
   assertHeightsComplete(plan, route, tg);
+  assertSurfaceComplete(plan, route, tg, surface);
   const s = plan.settings;
   const settings: MissionSettings = {
     ...((plan.extras?.settings ?? {}) as object),
@@ -200,6 +203,7 @@ export function buildMissionFile(
   if (s.reviewBoundary) settings.reviewBoundary = r1m(s.reviewBoundary);
   if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
   if (s.safeStartM !== undefined) settings.safeStartM = s.safeStartM === null ? null : r2(s.safeStartM);
+  Object.assign(settings, surfaceFileSettings(s, surface));
   if (s.batterySplit) settings.batterySplit = { flightTimeS: s.batterySplit.flightTimeS == null ? null : Math.round(s.batterySplit.flightTimeS), climbEachPart: s.batterySplit.climbEachPart };
   const known = {
     format: MISSION_FORMAT,
@@ -228,6 +232,7 @@ export function buildMissionFile(
       gimbalPitchDeg: r2(w.gimbalPitchDeg),
       actions: roundDeep(w.actions),
       item: w.item,
+      ...surfaceSpotFields(w, s),
       ...writeRouteTags(w),
       ...(w.part !== undefined ? { part: w.part } : {}),
     })),
@@ -416,6 +421,7 @@ function parseSettings(v: unknown): MissionSettings {
     obstacleOverrideNotes: parseNotes(s.obstacleOverrideNotes),
     // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
     safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
+    ...parseSurfaceSettings(s),
     ...(() => { const b = parseBatterySplit(s.batterySplit); return b !== undefined ? { batterySplit: b } : {}; })(),
   };
 }
@@ -554,6 +560,7 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
         gimbalPitchDeg: clampGimbal(num(o.gimbalPitchDeg, -90)),
         actions: parseActions(o.actions),
         item: num(o.item, 0),
+        ...parseSurfaceSpot(o),
         ...parseRouteTags(o),
         ...(typeof o.part === "number" && Number.isInteger(o.part) && o.part >= 0 ? { part: o.part } : {}),
       });
@@ -568,4 +575,135 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
   const extras = extrasOf(j);
   if (extras) plan.extras = extras;
   return { plan, route };
+}
+
+// ---------- above-obstacles heights (docs/OBSTACLE_HEIGHTS.md, "Above-obstacles heights" in docs/MISSION_FORMAT.md) ----------
+
+/** Settings fields of the above-obstacles mode. */
+export const SURFACE_SETTINGS_FIELDS = ["heightMode", "surfaceClearanceM", "surfaceBufferM", "surfaceGrowthMPerYear", "surfaceAssumeUnknownM", "surfaceSources"];
+KNOWN_SETTINGS_FIELDS.push(...SURFACE_SETTINGS_FIELDS);
+
+/** What the planner knows about the obstacle heights when saving (from compute's surface report and result). */
+export interface SurfaceSaveInfo {
+  /** True while the obstacle heights aren't complete (loading, out of date, unknown stretches, offline). */
+  blocked: boolean;
+  /** Exactly what is missing, one line each. */
+  lines: string[];
+  /** Every source the route's heights used, with its share. */
+  sources: SurfaceSourceInfo[];
+}
+
+/**
+ * Above-obstacles mode was asked for, but the obstacle heights (or the ground heights they stand on) aren't complete.
+ * Like HeightsIncompleteError (and a kind of it, so every "can't save yet" path treats it the same), it is never
+ * quietly turned into a file with lower heights: the pilot waits, sets an assumed height, or measures from the ground.
+ */
+export class SurfaceIncompleteError extends HeightsIncompleteError {
+  constructor(readonly lines: string[]) {
+    super(false, []);
+    this.name = "SurfaceIncompleteError";
+    this.message = `Heights are set above obstacles, but the obstacle heights aren't complete: ${lines.join(" ")} `
+      + "The file can't be saved until they are, or until you measure heights from the ground instead.";
+  }
+}
+
+const isObstacles = (s: MissionSettings) => s.heightMode === "obstacles";
+
+/** Throws SurfaceIncompleteError when the route can't be saved as above-obstacles heights. */
+export function assertSurfaceComplete(plan: Plan, route: RouteWaypoint[], takeoffGroundM: number | null, surface: SurfaceSaveInfo | null | undefined): void {
+  if (!isObstacles(plan.settings)) return;
+  const lines: string[] = [];
+  if (takeoffGroundM == null) lines.push("No ground height at the takeoff point, so no height can be measured.");
+  const noGround = route.filter((w) => w.groundM == null).map((w) => w.index);
+  if (noGround.length) lines.push(`No ground height at ${noGround.length} of ${route.length} spots: ${spotList(noGround)}.`);
+  if (!surface) lines.push("The obstacle heights haven't been worked out for this route yet.");
+  else if (surface.blocked) lines.push(...(surface.lines.length ? surface.lines : ["The obstacle heights aren't complete yet."]));
+  const notSet = route.filter((w) => w.heightRef !== "surface" || w.surfaceSource === "unknown").map((w) => w.index);
+  if (notSet.length && !lines.length) lines.push(`The obstacle height is unknown at ${notSet.length} of ${route.length} spots: ${spotList(notSet)}.`);
+  if (lines.length) throw new SurfaceIncompleteError(lines);
+}
+
+/**
+ * For exporters (Litchi, WPML), which see only the route: above obstacles, every spot must have its ground and an
+ * obstacle height from a known source. The exporters' callers also check the full surface report (legs included).
+ */
+export function assertSurfaceRoute(plan: Plan, route: RouteWaypoint[]): void {
+  if (!isObstacles(plan.settings)) return;
+  const bad = route.filter((w) => w.groundM == null || w.heightRef !== "surface" || w.surfaceM == null || !w.surfaceSource || w.surfaceSource === "unknown").map((w) => w.index);
+  if (bad.length) throw new SurfaceIncompleteError([`The obstacle height is unknown at ${bad.length} of ${route.length} spots: ${spotList(bad)}.`]);
+}
+
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** The settings an above-obstacles file carries (terrain follow on: every height stands on the ground heights). */
+function surfaceFileSettings(s: MissionSettings, surface: SurfaceSaveInfo | null | undefined): Partial<MissionSettings> {
+  const out: Partial<MissionSettings> = {};
+  if (!isObstacles(s)) {
+    // Ground mode: keep the pilot's above-obstacles choices for next time, without sources (nothing used them).
+    if (s.heightMode !== undefined) out.heightMode = s.heightMode;
+    if (s.surfaceClearanceM !== undefined) out.surfaceClearanceM = r2(s.surfaceClearanceM);
+    if (s.surfaceBufferM !== undefined) out.surfaceBufferM = r2(s.surfaceBufferM);
+    if (s.surfaceGrowthMPerYear !== undefined) out.surfaceGrowthMPerYear = r2(s.surfaceGrowthMPerYear);
+    if (s.surfaceAssumeUnknownM !== undefined) out.surfaceAssumeUnknownM = s.surfaceAssumeUnknownM === null ? null : r2(s.surfaceAssumeUnknownM);
+    return out;
+  }
+  const pos = (v: number | undefined, d: number) => (v != null && Number.isFinite(v) && v >= 0 ? v : d);
+  out.terrainFollow = true;
+  out.heightMode = "obstacles";
+  out.surfaceClearanceM = r2(pos(s.surfaceClearanceM, 10));
+  out.surfaceBufferM = r2(pos(s.surfaceBufferM, 10));
+  out.surfaceGrowthMPerYear = r2(pos(s.surfaceGrowthMPerYear, 0.5));
+  out.surfaceAssumeUnknownM = s.surfaceAssumeUnknownM != null && Number.isFinite(s.surfaceAssumeUnknownM) ? r2(s.surfaceAssumeUnknownM) : null;
+  out.surfaceSources = (surface?.sources ?? []).map((x) => {
+    const o: SurfaceSourceInfo = { id: x.id, kind: x.kind, label: x.label, year: x.year };
+    if (x.capturedAt !== undefined) o.capturedAt = x.capturedAt;
+    if (x.share !== undefined) o.share = r3(x.share);
+    return o;
+  });
+  return out;
+}
+
+/** A route spot's surface height and source, in above-obstacles mode only. */
+function surfaceSpotFields(w: RouteWaypoint, s: MissionSettings): { surfaceM?: number | null; surfaceSource?: string | null } {
+  if (!isObstacles(s)) return {};
+  return { surfaceM: w.surfaceM == null ? null : r2(w.surfaceM), surfaceSource: w.surfaceSource ?? null };
+}
+
+/** The above-obstacles settings of a file or autosave, with defaults when the mode is on. Empty for older files. */
+function parseSurfaceSettings(s: Obj): Partial<MissionSettings> {
+  const out: Partial<MissionSettings> = {};
+  const on = s.heightMode === "obstacles";
+  if (s.heightMode === "obstacles" || s.heightMode === "ground") out.heightMode = s.heightMode;
+  const inRange = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined);
+  const set = <K extends "surfaceClearanceM" | "surfaceBufferM" | "surfaceGrowthMPerYear">(k: K, lo: number, hi: number, d: number) => {
+    const v = inRange(s[k], lo, hi);
+    if (v !== undefined) out[k] = v; else if (on) out[k] = d;
+  };
+  set("surfaceClearanceM", 1, 120, 10);
+  set("surfaceBufferM", 0, 100, 10);
+  set("surfaceGrowthMPerYear", 0, 5, 0.5);
+  const a = inRange(s.surfaceAssumeUnknownM, 0, 120);
+  if (a !== undefined) out.surfaceAssumeUnknownM = a;
+  else if (s.surfaceAssumeUnknownM === null || on) out.surfaceAssumeUnknownM = null;
+  if (Array.isArray(s.surfaceSources)) {
+    const list: SurfaceSourceInfo[] = [];
+    for (const x of s.surfaceSources.slice(0, 50)) {
+      if (!isObj(x) || typeof x.id !== "string" || (x.kind !== "lidar" && x.kind !== "camera" && x.kind !== "assumed")) continue;
+      const o: SurfaceSourceInfo = { id: x.id.slice(0, 200), kind: x.kind, label: str(x.label, x.id).slice(0, 200), year: typeof x.year === "number" && Number.isInteger(x.year) ? x.year : null };
+      if (typeof x.capturedAt === "string") o.capturedAt = x.capturedAt.slice(0, 40); else if (x.capturedAt === null) o.capturedAt = null;
+      const sh = inRange(x.share, 0, 1);
+      if (sh !== undefined) o.share = sh;
+      list.push(o);
+    }
+    out.surfaceSources = list;
+  }
+  return out;
+}
+
+/** A route spot's surface fields as the file gave them. */
+function parseSurfaceSpot(o: Obj): { surfaceM?: number | null; surfaceSource?: string | null } {
+  const out: { surfaceM?: number | null; surfaceSource?: string | null } = {};
+  if (typeof o.surfaceM === "number" && Number.isFinite(o.surfaceM)) out.surfaceM = o.surfaceM; else if (o.surfaceM === null) out.surfaceM = null;
+  if (typeof o.surfaceSource === "string") out.surfaceSource = o.surfaceSource.slice(0, 200); else if (o.surfaceSource === null) out.surfaceSource = null;
+  return out;
 }

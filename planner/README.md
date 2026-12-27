@@ -16,6 +16,9 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   flight, batteries needed (keeping a 30% reserve).
 - **Mission modes:** start from Scan an area, Orbit a pin (constant height above the ground), Patrol an area (loops or
   out-and-back, several laps) or Waypoint mission, then adjust.
+- **Above obstacles (test builds):** Mission settings > Height measured from > Above obstacles (lidar) flies each spot a
+  clearance above the highest treetop, roof or tower near the flight line, from USGS 3DEP lidar, and won't save while
+  any part of the route has no lidar. Thin wires and dead snags can be missed. See [docs/OBSTACLE_HEIGHTS.md](docs/OBSTACLE_HEIGHTS.md).
 - **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
   drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
   overridden; overrides are saved in the mission file.

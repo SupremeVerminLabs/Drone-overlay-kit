@@ -13,6 +13,7 @@ import type { Store } from "./state";
 import type { MapView } from "./map";
 import { btn, h, tip } from "./dom";
 import { entryText, entryUnit, fromEntry, mToFt } from "./units";
+import { ASSUMED_SOURCE_ID, SURFACE_LIMITS_TEXT, UNKNOWN_SOURCE_ID, sourceText } from "../core/surface";
 
 const MAX_ROWS = 300;
 
@@ -25,6 +26,8 @@ export class HeightsCard {
   private tolInput = h("input", { type: "number", min: 1, max: 50, step: 0.5, id: "inp-terrain-tol" });
   private spotsNote = h("div", { class: "note" });
   private tableSummary = h("summary", {}, "Spot heights");
+  /** Above-obstacles mode: where the obstacle heights came from, how old, what is unknown or assumed. */
+  private surface = h("div", { id: "surface-card", class: "surface-card", hidden: true });
   private tableWrap = h("div", { class: "hc-table-wrap" });
   private bChk = h("input", { type: "checkbox", id: "chk-boundary", class: "switch", role: "switch", "aria-label": "Review boundary" });
   private bFt = h("input", { type: "number", step: 1, id: "inp-boundary-ft", "aria-label": "Boundary radius" });
@@ -81,6 +84,7 @@ export class HeightsCard {
         h("label", {}, " tolerance ", this.tolInput, " m"),
       ),
       this.spotsNote,
+      this.surface,
       h("details", {}, this.tableSummary, this.tableWrap),
     ));
     boundaryRoot.replaceChildren(h("section", { class: "block", id: "boundary-block" },
@@ -142,8 +146,49 @@ export class HeightsCard {
         : ts?.added ? `${ts.added} terrain spot${ts.added === 1 ? "" : "s"} added (tolerance ${Math.round(ts.toleranceM)} m).`
           : ts?.note ?? "No terrain spots needed: the ground under each leg is close to a straight line.";
 
+    if (s.heightMode === "obstacles") {
+      this.mode.textContent = "Heights are measured above obstacles: each spot flies the clearance above the highest treetop, roof or tower within the buffer (USGS 3DEP lidar on top of the ground heights). The file stores that as height above the takeoff point.";
+      this.spotsChk.disabled = true;
+      this.tolInput.disabled = true;
+      this.spotsNote.textContent = "Terrain spots aren't used above obstacles: spots are added inside legs wherever the treetops or roofs rise above the straight line.";
+    }
+    this.renderSurface(c);
     this.renderTable(c);
     this.renderBoundary(c);
+  }
+
+  private renderSurface(c: Computed): void {
+    const on = this.store.plan.settings.heightMode === "obstacles";
+    this.surface.hidden = !on;
+    if (!on) { this.surface.replaceChildren(); return; }
+    const r = c.surface ?? null;
+    const rep = c.surfaceReport ?? null;
+    const now = new Date().getFullYear();
+    const pct = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
+    const ft = (m: number) => `${Math.round(mToFt(m))} ft (${m.toFixed(1)} m)`;
+    const state = h("div", { class: `hc-state ${rep?.state ?? "loading"}${rep?.blocked ? " blocked" : ""}`, id: "surface-state" },
+      rep ? (rep.blocked ? `${rep.text}. Saving a flight file is blocked until this is resolved.` : rep.text) : "Obstacle heights: not worked out yet");
+    const lines = h("ul", { class: "hc-missing" }, ...(rep?.blockLines ?? []).map((t) => h("li", {}, t)));
+    const facts = h("ul", { class: "surface-facts" });
+    if (r) {
+      for (const src of r.sources) {
+        facts.append(h("li", { class: src.kind === "assumed" ? "assumed" : "" }, `${sourceText(src, now)}: ${pct(src.share ?? 0)} of the looked-up points`));
+      }
+      const unknown = r.unknown - r.assumed;
+      facts.append(h("li", { class: unknown > 0 ? "unknown" : "" }, unknown > 0
+        ? `Unknown (no lidar): ${unknown.toLocaleString("en-US")} of ${r.samples.toLocaleString("en-US")} points. Unknown is never treated as clear.`
+        : `Unknown: none of ${r.samples.toLocaleString("en-US")} looked-up points.`));
+      if (r.assumed > 0) facts.append(h("li", { class: "assumed" }, `Assumed height used at ${r.assumed.toLocaleString("en-US")} points (your setting).`));
+      if (r.maxGrowthM > 0) facts.append(h("li", {}, `Largest tree growth allowance: ${ft(r.maxGrowthM)}.`));
+      if (r.added) facts.append(h("li", {}, `${r.added} spot${r.added === 1 ? "" : "s"} added inside legs to keep the clearance over rising treetops.`));
+      facts.append(h("li", {}, r.cameraRaisedSpots ? `Camera check raised ${r.cameraRaisedSpots} spot${r.cameraRaisedSpots === 1 ? "" : "s"}.` : "No camera check heights in use."));
+      if (r.flatLegs) facts.append(h("li", { class: "unknown" }, "Legs are flown level at their highest needed height (spot limit)."));
+    }
+    this.surface.replaceChildren(
+      h("h4", {}, "Obstacle heights"),
+      state, lines, facts,
+      h("p", { class: "note surface-limits" }, SURFACE_LIMITS_TEXT),
+    );
   }
 
   private renderTable(c: Computed): void {
@@ -151,20 +196,32 @@ export class HeightsCard {
     this.tableSummary.textContent = `Spot heights (${r.length.toLocaleString("en-US")})`;
     if (!r.length) { this.tableWrap.replaceChildren(h("p", { class: "note" }, "No spots yet.")); return; }
     const tg = c.takeoffGroundM;
-    const head = h("tr", {}, h("th", {}, "Spot"), h("th", { title: "Planned height above the ground under the spot" }, "Target AGL"),
+    const above = this.store.plan.settings.heightMode === "obstacles";
+    const srcName = (id: string | null | undefined): string => {
+      if (!id || id === UNKNOWN_SOURCE_ID) return "unknown";
+      if (id === ASSUMED_SOURCE_ID) return "assumed";
+      const src = c.surface?.sources.find((x) => x.id === id);
+      if (src?.kind === "camera") return "camera";
+      return src?.year != null ? `lidar ${src.year}` : "lidar";
+    };
+    const head = h("tr", {}, h("th", {}, "Spot"), h("th", { title: above ? "Height above the ground under the spot" : "Planned height above the ground under the spot" }, above ? "AGL" : "Target AGL"),
       h("th", { title: "Height above the takeoff point: what the drone flies (altM in the file)" }, "Above launch"),
       h("th", { title: "Ground height above sea level from the elevation tiles" }, "Ground MSL"),
-      h("th", { title: "What 'above launch' was worked out from" }, "From"));
+      h("th", { title: "What 'above launch' was worked out from" }, "From"),
+      above ? h("th", { title: "Highest treetop, roof or tower within the buffer, above sea level" }, "Surface MSL") : null,
+      above ? h("th", { title: "Where that surface height came from" }, "Source") : null);
     const rows = r.slice(0, MAX_ROWS).map((w) => h("tr", {},
-      h("td", {}, `${w.index + 1}${w.added === "terrain" ? " ⛰" : w.added === "climb" ? " ⇡" : ""}`),
+      h("td", {}, `${w.index + 1}${w.added === "terrain" ? " ⛰" : w.added === "climb" ? " ⇡" : w.added === "obstacle" ? " ▲" : ""}`),
       h("td", {}, `${w.aglM.toFixed(1)} m`),
       h("td", {}, `${w.altM.toFixed(1)} m`),
       h("td", { class: w.groundM == null ? "missing" : "" }, w.groundM == null ? "missing" : `${w.groundM.toFixed(1)} m`),
-      h("td", { title: w.heightRef === "terrain" ? "ground here - ground at takeoff + target" : "target height, measured from the takeoff point" }, w.heightRef === "terrain" ? "ground" : "launch"),
+      h("td", { title: w.heightRef === "terrain" ? "ground here - ground at takeoff + target" : w.heightRef === "surface" ? "clearance above the highest surface within the buffer" : "target height, measured from the takeoff point" }, w.heightRef === "terrain" ? "ground" : w.heightRef === "surface" ? "obstacles" : "launch"),
+      above ? h("td", { class: w.surfaceM == null ? "missing" : "" }, w.surfaceM == null ? "unknown" : `${w.surfaceM.toFixed(1)} m`) : null,
+      above ? h("td", { class: srcName(w.surfaceSource) === "unknown" ? "missing" : srcName(w.surfaceSource) === "assumed" ? "assumed" : "" }, srcName(w.surfaceSource)) : null,
     ));
     const table = h("table", { class: "hc-table" }, h("thead", {}, head), h("tbody", {}, ...rows));
     const foot = h("p", { class: "note" },
-      `Takeoff ground: ${tg == null ? "missing" : `${tg.toFixed(1)} m above sea level`}. ⛰ = terrain spot.`,
+      `Takeoff ground: ${tg == null ? "missing" : `${tg.toFixed(1)} m above sea level`}. ⛰ = terrain spot.${above ? " ▲ = spot added over rising treetops." : ""}`,
       r.length > MAX_ROWS ? ` First ${MAX_ROWS} of ${r.length.toLocaleString("en-US")} spots shown.` : "");
     this.tableWrap.replaceChildren(table, foot);
   }

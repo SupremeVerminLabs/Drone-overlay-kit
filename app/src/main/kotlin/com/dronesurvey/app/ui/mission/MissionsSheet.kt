@@ -42,6 +42,9 @@ import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Mission
 import com.dronesurvey.core.MissionCheck
 import com.dronesurvey.core.ScanSession
+import com.dronesurvey.core.SurfaceLine
+import com.dronesurvey.core.SurfaceReview
+import com.dronesurvey.core.SurfaceTone
 import com.dronesurvey.core.TakeoffCheck
 import com.dronesurvey.core.TakeoffChoice
 import com.dronesurvey.core.TakeoffShift
@@ -261,6 +264,9 @@ private fun PlanReview(
             Gap(6.dp)
             MNote("Heights above planned takeoff", safeStartLine(m), icon = MIcons.Profile, modifier = Modifier.testTag("plan-safe-start"))
         }
+        // above-obstacles plans: what the heights were set from, how old it is, and what it can miss (flying is unchanged)
+        val surface = remember(m) { SurfaceReview.lines(m, java.time.LocalDate.now().year) }
+        if (surface.isNotEmpty()) { Gap(6.dp); SurfaceNote(surface) }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
@@ -282,6 +288,32 @@ private fun PlanReview(
         Text("From ${open.fileName}" + (m.createdBy?.let { " · $it" } ?: "") +
             (m.estimate?.flightTimeS?.let { " · planner's time ${shortTime(it)}" } ?: "") + " · Est. time is this app's leg time at its own speeds.",
             color = p.secondary, fontSize = 11.sp, maxLines = 3)
+    }
+}
+
+/**
+ * An above-obstacles plan's heights: the first line is the headline, then one line per source, cautions and the limits
+ * line. Unknown or assumed heights get their own "?" badge and word, never the OK (green) look.
+ */
+@Composable
+private fun SurfaceNote(lines: List<SurfaceLine>) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
+        .border(1.dp, p.caution, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("plan-surface")) {
+        lines.forEachIndexed { i, l ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("surface-line-$i"), verticalAlignment = Alignment.Top) {
+                when (l.tone) {
+                    SurfaceTone.UNKNOWN -> Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(1.5.dp, p.caution, RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center) { Text("?", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    SurfaceTone.CAUTION -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.caution)
+                    SurfaceTone.INFO -> Icon(MIcons.Profile, null, Modifier.size(18.dp), tint = if (i == 0) p.text else p.secondary)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(if (l.tone == SurfaceTone.UNKNOWN) "Unknown · ${l.text}" else l.text,
+                    color = when { l.tone == SurfaceTone.INFO -> p.text; else -> p.caution },
+                    fontSize = if (i == 0) 14.sp else 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 

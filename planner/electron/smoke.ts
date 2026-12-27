@@ -448,6 +448,35 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await shot("14-bright-sun.png");
       await js("document.getElementById('tog-sun')?.click(); true");
       await wait(200);
+      // Above obstacles (lidar): smoke runs never ask the lidar server, so the obstacle heights stay unavailable and the
+      // save review must be blocked, with the way back to ground heights offered.
+      try {
+        result.lidarBridge = await js<unknown>("window.planner?.lidarItems ? window.planner.lidarItems({ west: -120.84, south: 38.90, east: -120.83, north: 38.91 }) : 'missing'");
+        await js("document.querySelector('.tabs [role=tab][data-pane=pane-mission]')?.click(); true");
+        await js("(() => { const s = document.getElementById('sel-height-from'); s.value = 'obstacles'; s.dispatchEvent(new Event('change')); return true; })()");
+        await wait(2500);
+        result.aboveObstacles = await js<unknown>(`(() => ({
+          fieldsShown: [...document.querySelectorAll('#mission-block .surface-only')].filter(e => !e.hidden).length,
+          cameraButton: !!document.getElementById('btn-camera-check') && !document.getElementById('btn-camera-check').closest('[hidden]'),
+          card: document.getElementById('surface-card')?.hidden === false,
+          state: document.getElementById('surface-state')?.innerText ?? '',
+          summary: document.getElementById('sum-surface')?.innerText ?? '',
+          limits: (document.getElementById('mission-block')?.innerText ?? '').includes('Thin wires'),
+        }))()`);
+        await shot("15-above-obstacles.png");
+        await js("document.getElementById('btn-save').click(); true");
+        await wait(700);
+        result.aboveReview = (await js<string>("document.getElementById('save-review')?.innerText ?? ''")).slice(0, 1200);
+        result.aboveReviewButtons = await js<string[]>("[...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent)");
+        await shot("16-above-obstacles-review.png");
+        await js("[...document.querySelectorAll('#save-review button')].find(b => /from the ground instead/.test(b.textContent))?.click(); true");
+        await wait(700);
+        result.aboveBackToGround = await js<string>("document.getElementById('sel-height-from')?.value ?? ''");
+        await js("document.getElementById('review-back')?.click(); true");
+        await wait(300);
+      } catch (e) {
+        errors.push(`above-obstacles smoke: ${(e as Error).message}`);
+      }
       // leave an empty plan behind, so the next local run doesn't open at this made-up spot
       await js("document.getElementById('btn-new').click(); true");
       await wait(300);
@@ -461,6 +490,15 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (result.reviewShown !== true) errors.push("the save review didn't open");
     if (result.reviewBlocked !== true) errors.push("the save review wasn't blocked with terrain follow on and no ground heights");
     if (!(result.reviewButtonsAfterLaunch as string[] | undefined)?.some((b) => /^Save/.test(b))) errors.push("after 'relative to launch' the save review offered no Save");
+    {
+      const ao = result.aboveObstacles as { fieldsShown?: number; cameraButton?: boolean; card?: boolean; summary?: string; limits?: boolean } | undefined;
+      const lb = result.lidarBridge as { items?: unknown[]; error?: string } | string | undefined;
+      if (typeof lb !== "object" || !lb || !Array.isArray(lb.items) || !/smoke test/.test(String(lb.error))) errors.push(`lidar bridge answered ${JSON.stringify(lb)}`);
+      if (!ao || !ao.fieldsShown || !ao.cameraButton || !ao.card || !/^Obstacle heights/.test(ao.summary ?? "") || !ao.limits) errors.push(`above-obstacles controls missing: ${JSON.stringify(ao)}`);
+      if (!/obstacle heights aren't complete/.test(String(result.aboveReview))) errors.push("the save review wasn't blocked above obstacles with no lidar");
+      if ((result.aboveReviewButtons as string[] | undefined)?.some((b) => /^Save/.test(b))) errors.push("the save review offered Save above obstacles with no lidar");
+      if (result.aboveBackToGround !== "ground") errors.push(`'measure from the ground instead' left the mode at ${String(result.aboveBackToGround)}`);
+    }
     // FAA obstacles around Georgetown CA, through the Windows side. Offline is fine; it must answer cleanly.
     const t0 = Date.now();
     const faa = await js<{ count: number; ageDays: number | null; error?: string; note?: string; sample?: unknown; threw?: string }>(`(async () => {

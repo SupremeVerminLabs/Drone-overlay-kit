@@ -196,3 +196,28 @@ and inspection points are made of these. The planner never splits them as long l
   plus turn-and-shoot spots for its extra shots.
 - `facade` gains `shape` (`"line"` default, `"circle"` with `center`, `radiusM`, `distanceM` from the surface, for towers,
   tanks and headframes).
+
+## Above-obstacles heights (optional)
+
+With `settings.heightMode` `"obstacles"`, each spot's height is set a clearance **above the highest known surface**
+(treetops, roofs, towers in the lidar) within a buffer of the flight line, instead of above bare ground. The drone app
+still flies `altM` (height above the takeoff point) exactly as for any other mission. Full method: `docs/OBSTACLE_HEIGHTS.md`.
+
+| Field | Meaning |
+|---|---|
+| `settings.heightMode` | `"ground"` (missing) or `"obstacles"`. |
+| `settings.surfaceClearanceM` | Clearance above the highest surface, metres. Missing = 10. |
+| `settings.surfaceBufferM` | Surfaces within this distance of the flight line and of each spot count, metres. Missing = 10. |
+| `settings.surfaceGrowthMPerYear` | Tree growth added per year of lidar age, metres. Missing = 0.5. |
+| `settings.surfaceAssumeUnknownM` | Where no surface data exists, the planner assumed obstacles this tall above the ground (metres). `null`/missing = off: the planner refuses to save while any part of the route has unknown surface heights. |
+| `settings.surfaceSources` | Array of `{ "id", "kind": "lidar" \| "camera" \| "assumed", "label", "year", "capturedAt"?, "share"? }`: every source the heights came from, with the year it was collected. `share` is the part of the looked-up points whose highest surface came from that source. |
+| route `surfaceM` | Highest surface within the buffer around that spot, metres above sea level, or `null` when unknown (only possible with an assumed height). |
+| route `surfaceSource` | The `id` of the source that gave `surfaceM`. |
+
+In this mode `aglM` is the spot's height above the bare ground under it (`altM + takeoff.groundM - groundM`), and
+`settings.terrainFollow` is `true`. Extra plain spots (no actions) are added inside legs where the surface rises above the
+straight line between two spots, so every looked-up point along the line keeps at least the clearance.
+
+A camera check can only **raise** heights: wherever its photos show something taller than the lidar, that taller value is
+used; it never lowers a height below the lidar's answer. Thin wires, bare dead snags and anything newer than the data
+can be missed. Lidar and camera heights are a planning aid, not a guarantee of clearance.

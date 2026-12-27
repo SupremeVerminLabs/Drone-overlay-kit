@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://imagery.nationalmap.gov https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com; connect-src 'self' data: blob: https://imagery.nationalmap.gov https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://services6.arcgis.com https://overpass-api.de; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://imagery.nationalmap.gov https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com; connect-src 'self' data: blob: https://imagery.nationalmap.gov https://basemap.nationalmap.gov https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://services6.arcgis.com https://overpass-api.de https://index.nationalmap.gov https://usgs-lidar-public.s3.amazonaws.com; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DroneSurvey Planner</title>
@@ -184,7 +184,7 @@
               <button type="button" id="profile-toggle" class="profile-title" aria-expanded="true" title="Collapse or expand the height profile">Height profile</button>
               <span id="profile-ref" class="profile-ref"></span>
               <span class="legend" id="profile-legend">
-                <span class="lg route">Route</span><span class="lg ground">Ground</span><span class="lg spot">Spot</span><span class="lg check" id="lg-check" hidden>Check</span><span class="lg nodata" id="lg-nodata" hidden>No data</span><span class="lg proposal" id="lg-proposal" hidden>Proposed</span>
+                <span class="lg route">Route</span><span class="lg ground">Ground</span><span class="lg spot">Spot</span><span class="lg check" id="lg-check" hidden>Check</span><span class="lg nodata" id="lg-nodata" hidden>No data</span><span class="lg proposal" id="lg-proposal" hidden>Proposed</span><span class="lg surface" id="lg-surface" hidden>Obstacles</span><span class="lg unknown" id="lg-unknown" hidden>Unknown</span><span class="lg assumed" id="lg-assumed" hidden>Assumed</span>
               </span>
               <span class="spacer"></span>
               <div id="playback-controls" class="pb-controls"></div>

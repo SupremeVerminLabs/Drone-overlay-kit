@@ -15,6 +15,8 @@ import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
 import { retargetOrbitGimbals } from "../core/targeting";
 import { heightChecks, warningChecks, type Check } from "../core/checks";
+import { applySurfaceHeights, SurfaceModel, type SurfaceHeightsResult } from "../core/surface";
+import { surfaceOptions, surfaceReport, surfaceWarnings, type SurfaceLoaderInfo, type SurfaceReport } from "../core/surfaceReport";
 import { checkZones, zoneWarnings, ZONE_DISCLAIMER, type ZoneConflict } from "../core/zones";
 import { defaultPartTimeS, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
 import { APP_MAX_LEG_M } from "../core/warnings";
@@ -77,6 +79,18 @@ export interface Computed {
   zoneConflicts: ZoneConflict[];
   /** With a ground model loaded: route spots it doesn't cover (online tiles used there), and whether the takeoff is outside. */
   outsideGroundModel: { spots: number[]; takeoff: boolean } | null;
+  /** Above-obstacles mode: the surface heights step's result (null in ground mode). */
+  surface?: SurfaceHeightsResult | null;
+  /** Above-obstacles mode: the state of the obstacle heights and whether saving is blocked (null in ground mode). */
+  surfaceReport?: SurfaceReport | null;
+}
+
+/**
+ * Above-obstacles mode stands on the ground heights exactly as terrain follow does (spot heights need the ground under
+ * them), so the ground part runs with terrain follow on. Terrain spots are off: the surface step adds its own spots.
+ */
+function groundPartOf(plan: Plan): Plan {
+  return { ...plan, settings: { ...plan.settings, terrainFollow: true, terrainSpots: false } };
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
@@ -150,7 +164,10 @@ export function heightsReport(plan: Plan, route: RouteWaypoint[], gaps: TerrainG
 
 export function computeMission(
   plan: Plan, elev: ElevationFn | null, zones: Zone[], extra: Warning[] = [], obstacles: Obstacle[] = [], loader?: TerrainLoaderInfo,
+  surface?: SurfaceLoaderInfo,
 ): Computed {
+  const obstaclesMode = plan.settings.heightMode === "obstacles";
+  if (obstaclesMode) plan = groundPartOf(plan);
   let raw: RawWaypoint[] = [];
   let error: string | null = null;
   try {
@@ -181,7 +198,14 @@ export function computeMission(
       takeoffGroundM, drone: plan.drone, speedMps: s.speedMps, maxLegM: s.maxLegM, elev,
     });
   }
-  const route = split ? split.route : safeStart.route;
+  const beforeSurface = split ? split.route : safeStart.route;
+  // Above obstacles: every spot a clearance over the highest surface within the buffer (core/surface.ts), after the
+  // safe start and the battery split (so each part's climb and first leg are covered too), before every check, so the clearance and known-obstacle checks below run on the final heights.
+  const nowYear = surface?.nowYear ?? new Date().getFullYear();
+  const surfaceRes = obstaclesMode
+    ? applySurfaceHeights(beforeSurface, plan.takeoff, elev, surface?.model ?? new SurfaceModel(), surfaceOptions(plan.settings, nowYear))
+    : null;
+  const route = surfaceRes ? retargetOrbitGimbals(surfaceRes.route, plan, elev) : beforeSurface;
   const clearances = legClearances(route, plan.takeoff, elev);
   const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
   const elevKnown = takeoffGroundM != null && (route.length === 0 || route.every((w) => w.groundM != null));
@@ -189,6 +213,9 @@ export function computeMission(
   const pts: LatLon[] = plan.takeoff ? [plan.takeoff, ...route] : route.slice();
   const fresh = loader?.isFresh ? loader.isFresh(pts) : true;
   const heights = heightsReport(plan, route, gaps, loader, fresh);
+  const sReport = obstaclesMode
+    ? surfaceReport(!!plan.takeoff, route, surfaceRes, surface, surface?.isFresh ? surface.isFresh(pts) : !!surface, heights.state, plan.settings)
+    : null;
 
   const warnings: Warning[] = [];
   if (error) warnings.push({ level: "danger", text: error });
@@ -214,6 +241,7 @@ export function computeMission(
   const longHover = route.filter((w) => w.actions.some((a) => a.type === "hover" && a.seconds > APP_MAX_HOVER_S));
   if (longHover.length) warnings.push({ level: "danger", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
 
+  if (surfaceRes && surfaceRes.takeoffKnown && route.length) warnings.push(...surfaceWarnings(surfaceRes, plan.settings, nowYear));
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
   let conflicts: ObstacleConflict[] = [];
   const overridesToReview: string[] = [];
@@ -313,7 +341,7 @@ export function computeMission(
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
   const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
   const otherChecks = warningChecks(warnings, route, plan.takeoff);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel, surface: surfaceRes, surfaceReport: sReport };
 }
 
 export interface GridStats {

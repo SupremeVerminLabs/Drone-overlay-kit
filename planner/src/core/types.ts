@@ -208,6 +208,26 @@ export interface MissionSettings {
    */
   safeStartM?: number | null;
   /**
+   * What each spot's height is measured from. "ground" (missing): the shape's height above the ground (terrain follow
+   * on) or above launch. "obstacles": surfaceClearanceM above the highest known treetop, roof or other surface within
+   * surfaceBufferM of the flight line (USGS 3DEP lidar height above ground, raised where a camera check saw something
+   * taller). See core/surface.ts and docs/OBSTACLE_HEIGHTS.md.
+   */
+  heightMode?: "ground" | "obstacles";
+  /** Above-obstacles mode: clearance over the highest surface, metres. Missing = 10. */
+  surfaceClearanceM?: number;
+  /** Above-obstacles mode: how far either side of the flight line (and around each spot) surfaces count, metres. Missing = 10. */
+  surfaceBufferM?: number;
+  /** Above-obstacles mode: tree growth allowed per year of lidar age, metres. Missing = 0.5. */
+  surfaceGrowthMPerYear?: number;
+  /**
+   * Above-obstacles mode: where no surface data exists, assume obstacles this tall above the ground (metres) instead of
+   * refusing to save. null/missing = off (unknown blocks saving).
+   */
+  surfaceAssumeUnknownM?: number | null;
+  /** Above-obstacles mode, written on save: every surface source the route's heights used, with its age. */
+  surfaceSources?: SurfaceSourceInfo[];
+  /**
    * Planner only: split the route into one part per battery (core/split.ts; the file's top-level `parts`). null or
    * missing = one part. flightTimeS null = the drone's own planning budget (70 % of its rated flight time).
    * climbEachPart: each part after the first starts with the safe start climb straight up over the takeoff.
@@ -234,6 +254,21 @@ export interface PlanZone {
   /** Above the ground, metres. null = from the ground / no ceiling. */
   floorM: number | null;
   ceilingM: number | null;
+}
+
+/** A source of surface (obstacle top) heights, as saved in the mission file. */
+export interface SurfaceSourceInfo {
+  id: string;
+  /** "lidar": USGS 3DEP lidar height above ground. "camera": a camera check flight. "assumed": the pilot's assumed height where data is missing. */
+  kind: "lidar" | "camera" | "assumed";
+  /** Plain words, e.g. "USGS 3DEP lidar, CA_SierraNevada_B22 (2022)". */
+  label: string;
+  /** Year the data was collected (lidar: the end of the collection), or null. */
+  year: number | null;
+  /** Camera check: when the photos were taken (ISO), or null. */
+  capturedAt?: string | null;
+  /** Share of the route's looked-up surface points whose highest value came from this source, 0..1. */
+  share?: number;
 }
 
 /** A horizontal review circle. */
@@ -275,7 +310,7 @@ export interface RawWaypoint extends LatLon {
    * Planner only (not saved): why a plain spot was added. "terrain": inside a leg to follow the ground. "split": to keep
    * legs under the drone app's limit. "climb": the safe start, straight above the takeoff.
    */
-  added?: "terrain" | "split" | "climb";
+  added?: "terrain" | "split" | "climb" | "obstacle";
   /** The spot's heading and tilt were worked out to face this POI (saved). */
   poiId?: string;
   /** One photo of a panorama (saved). */
@@ -300,7 +335,11 @@ export interface RouteWaypoint extends RawWaypoint {
    * Planner only (not saved): what altM was worked out from. "terrain": ground here - ground at takeoff + aglM.
    * "launch": altM = aglM (terrain follow off, or on but waiting for ground heights; see applyHeights).
    */
-  heightRef?: "terrain" | "launch";
+  heightRef?: "terrain" | "launch" | "surface";
+  /** Above-obstacles mode: highest surface (treetop, roof...) within the buffer around this spot, metres above sea level; null = unknown. */
+  surfaceM?: number | null;
+  /** Above-obstacles mode: id of the source (SurfaceSourceInfo.id) that gave surfaceM. */
+  surfaceSource?: string | null;
 }
 
 export interface Estimate {

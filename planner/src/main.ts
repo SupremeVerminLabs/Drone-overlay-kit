@@ -35,6 +35,15 @@ import type { Check } from "./core/checks";
 import { countIssues } from "./core/checks";
 import { fmtEntry, getUnits, setUnits, type UnitSystem } from "./ui/units";
 import { Updater } from "./ui/updater";
+import "./ui/surface.css";
+import { SurfaceLoader } from "./ui/surface";
+import { cameraImportText, importCameraPhotos } from "./ui/cameraImport";
+import { planCameraCheck, surfaceProfile } from "./core/surface";
+import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
+import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
+import { cameraSpec } from "./core/camera";
+import { distanceM } from "./core/geo";
+import { buildMissionFile } from "./core/missionFile";
 import { SendDialog } from "./ui/sendPhone";
 import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
 import { MissionExtras } from "./ui/missionExtras";
@@ -101,6 +110,17 @@ const airspace = new Airspace(() => {
   scheduleCompute(0, false);
 });
 
+// Above-obstacles mode: USGS lidar heights above ground around the plan (only loads in that mode).
+const surfaceLoader = new SurfaceLoader((loadedNew) => scheduleCompute(loadedNew ? 0 : 50, false));
+/** What compute needs from the lidar loader. */
+function surfaceInfo(): SurfaceLoaderInfo {
+  return {
+    model: surfaceLoader.model, status: surfaceLoader.status, message: surfaceLoader.message,
+    fallback: surfaceLoader.eptStatus, fallbackText: surfaceLoader.eptText(),
+    isFresh: (pts) => surfaceLoader.isFresh(pts, store.plan.settings.surfaceBufferM),
+  };
+}
+
 const obstacles = new Obstacles(() => {
   summary.setObstacleStatus(obstacles.statusText(), obstacles.status === "failed" || obstacles.status === "tooBig");
   scheduleCompute(0, false);
@@ -149,7 +169,7 @@ function runCompute(): void {
     extra.push({ level: "caution", text: `Only some known obstacles are checked: ${what} couldn't be loaded. The planner tries again a minute after your next change. Look over the area yourself.` });
   }
   computed = computeMission(store.plan, elevFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
-    { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts), groundModel: groundModel ? { name: groundModel.name, covers: (p) => groundModel!.covers(p) } : undefined });
+    { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts), groundModel: groundModel ? { name: groundModel.name, covers: (p) => groundModel!.covers(p) } : undefined }, surfaceInfo());
   heightsCard.update(computed);
   view.renderObstacles(obstacles.enabled ? obstacles.obstacles : [], computed.conflicts);
   view.renderZones(store.plan.zones ?? [], new Set(computed.zoneConflicts.filter((c) => !c.overridden).map((c) => c.zoneId)));
@@ -164,6 +184,7 @@ function runCompute(): void {
   const issues = countIssues([...computed.heightChecks, ...computed.otherChecks]);
   $("checks-count").textContent = issues.total ? String(issues.total) : "";
   profileStrip.update(computed.route, store.plan.takeoff, elevFn(), computed.heightChecks);
+  updateSurfaceProfile();
   updateProposal();
   updateChip();
   const climb = computed.safeStart?.climbM;
@@ -174,6 +195,7 @@ function runCompute(): void {
     fetchPending = false;
     const pts = planPoints();
     terrain.request(pts);
+    surfaceLoader.request(pts, store.plan.settings.surfaceBufferM, store.plan.settings.heightMode === "obstacles");
     airspace.request(pts);
     obstacles.request(pts);
   }
@@ -336,12 +358,70 @@ function updateProposal(): void {
   const it = plan.items.find((x) => x.id === pv.itemId);
   if (!it || it.type !== "waypoints") { profileStrip.setProposal(null); return; }
   it.points = JSON.parse(JSON.stringify(pv.points));
-  profileStrip.setProposal(computeMission(plan, elevFn(), []).route);
+  profileStrip.setProposal(computeMission(plan, elevFn(), [], [], [], undefined, surfaceInfo()).route);
 }
+
+/** Above-obstacles mode: the surface within the buffer under the profile's drone line (samples capped for long routes). */
+function updateSurfaceProfile(): void {
+  const p = store.plan;
+  const r = computed.route;
+  if (p.settings.heightMode !== "obstacles" || r.length < 2) { profileStrip.setSurface(null); return; }
+  let total = 0;
+  for (let i = 1; i < r.length; i++) total += distanceM(r[i - 1], r[i]);
+  const opts = { ...surfaceOptions(p.settings), stepM: Math.max(4, total / 1500) };
+  const samples = surfaceProfile(r, p.takeoff, elevFn(), surfaceLoader.model, opts);
+  profileStrip.setSurface(samples, p.takeoff ? distanceM(p.takeoff, r[0]) : 0);
+}
+
+/** Back to heights above the ground under each spot (from above obstacles), whole route recomputed. */
+function planGroundMode(): void {
+  store.change((p) => { p.settings.heightMode = "ground"; p.settings.terrainFollow = true; }, "panel");
+  runCompute();
+  toast("Heights are measured from the ground again (terrain follow). Trees, roofs and towers are not allowed for.", 8000);
+}
+
+/**
+ * "Plan a camera check flight": a separate mission, a circle of straight-down photos facing north high above the plan
+ * (core/surface.ts planCameraCheck, core/cameraCheck.ts), saved through the usual save dialog. This plan isn't changed.
+ */
+async function saveCameraCheck(): Promise<void> {
+  runCompute();
+  const p = store.plan;
+  if (!p.takeoff) { toast("Set the takeoff point first: the camera check is planned from it."); return; }
+  const pts = computed.route.length ? computed.route.map((w) => ({ lat: w.lat, lon: w.lon })) : planPoints();
+  const elev = elevFn();
+  const check = planCameraCheck(pts, p.takeoff, elev, surfaceLoader.model, { ...surfaceOptions(p.settings), hfovDeg: cameraSpec(p.drone).diagonalFovDeg });
+  if (!check) { toast("Draw the plan first: the camera check circles its middle."); return; }
+  const mission = cameraCheckMission(p, check);
+  const zones = airspace.enabled ? airspace.zones : [];
+  const c = computeMission(mission, elev, zones, [], obstacles.enabled ? obstacles.obstacles : [], { status: terrain.status, isFresh: (q) => terrain.isFresh(q) });
+  const problems = c.warnings.filter((w) => w.level === "danger").map((w) => w.text);
+  const text = cameraCheckText(check, { minutes: c.est.flightTimeS / 60, problems });
+  if (!window.confirm(["Plan a camera check flight", "", ...text, "", "Save it as its own mission file now?"].join("\n"))) return;
+  try {
+    const file = buildMissionFile(mission, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
+    const saved = await writeMission(file, baseName(mission));
+    if (saved) toast(`Saved ${saved}: the camera check flight. Copy it to the phone and fly it before the main mission; keep its photos together on this PC.`, 9000);
+  } catch (e) {
+    window.alert((e as Error).message);
+  }
+}
+panel.onCameraCheck = () => void saveCameraCheck();
+
+/** "Add camera check photos": matches the photos and raises heights where they saw something taller (ui/cameraImport.ts). */
+async function addCameraPhotos(): Promise<void> {
+  const p = store.plan;
+  if (!p.takeoff) { toast("Set the takeoff point first: the photo heights are measured from it."); return; }
+  const o = await importCameraPhotos(surfaceLoader.model, elevFn(), p.takeoff, (t) => toast(t, 4000));
+  if (o.cancelled) return;
+  runCompute();
+  window.alert(["Camera check photos", "", ...cameraImportText(o)].join("\n"));
+}
+panel.onCameraPhotos = () => void addCameraPhotos();
 
 /** The explicit choice when terrain follow can't be applied: terrain follow off, whole route recomputed. */
 function planLaunchRelative(): void {
-  store.change((p) => { p.settings.terrainFollow = false; }, "panel");
+  store.change((p) => { p.settings.terrainFollow = false; if (p.settings.heightMode === "obstacles") p.settings.heightMode = "ground"; }, "panel");
   runCompute();
   toast("Terrain follow is off: every height is now measured from the takeoff point, for the whole route. Hills between spots are not allowed for.", 8000);
 }
@@ -679,6 +759,7 @@ function openSaveReview(purpose: "save" | "send" = "save"): void {
     purpose,
     onLocate: locate,
     onLaunchRelative: () => { planLaunchRelative(); openSaveReview(purpose); },
+    onGroundMode: () => { planGroundMode(); openSaveReview(purpose); },
     onSave: purpose === "send" ? (file, name) => sendMission(file, name) : (file, name) => void (async () => {
       try {
         const saved = await writeMission(file, name);
