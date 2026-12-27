@@ -108,7 +108,8 @@ class MissionDemoTest {
         idle(600)
         try {
             val home = app.telemetry.value.home ?: app.telemetry.value.position ?: com.dronesurvey.core.LatLon(38.9071, -120.8388)
-            compose.runOnUiThread { app.missions.openReceived(com.dronesurvey.core.MissionDemo.sample(home), "Cedar Cut.dsmission") }
+            // its own name, so its file (and SHA-256) differs from the sample another test may have saved in the library
+            compose.runOnUiThread { app.missions.openReceived(com.dronesurvey.core.MissionDemo.sample(home).replace("Demo sample mission", "Cedar Cut received"), "Cedar Cut.dsmission") }
             val t0 = System.currentTimeMillis()
             while (app.missions.open.value?.checked != true && System.currentTimeMillis() - t0 < 10_000) Thread.sleep(200)
             assertTrue("received mission didn't open: ${app.missions.message.value}", app.missions.open.value?.checked == true)
