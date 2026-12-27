@@ -251,6 +251,9 @@ M4. **New mission:** Menu › New mission › Waypoint mission, tap three points
 M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Automated sticks › hold to turn on, arm, start
     one leg at 15 m with nothing nearby. Touch the sticks during the warning: it must cancel. Touch them during the leg: it
     must stop and give the drone back. Press the remote's pause button: same.
+M6. **Field mission on a slope, no false "Takeoff moved":** on a hillside, make a New field mission with the takeoff where
+    the drone sits, then power the drone up there (props off). Opening the mission must not say "Takeoff moved". Carry the
+    drone 20 m away (or 6 m higher) and it must say it.
 
 ### Dronelink-style mission additions (feature/dl-app; demo first, then bench, then one low flight)
 
