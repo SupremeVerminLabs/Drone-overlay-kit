@@ -126,7 +126,14 @@ export function compareMissionFiles(before: unknown, after: unknown): Difference
     if (x === undefined && k in PLANNER_DEFAULTS && JSON.stringify(PLANNER_DEFAULTS[k]) === JSON.stringify(y)) continue;
     // Planner-only bookkeeping that the drone app ignores: list it, but plainly.
     const label = KNOWN_SETTINGS_FIELDS.includes(k) ? k : `${k} (a field this planner doesn't use)`;
-    if (k === "terrainFollow") {
+    if (k === "surfaceSources") {
+      // Above-obstacles sources: list them by name and year; a change in shares alone is not worth a line.
+      const names = (v: unknown) => (Array.isArray(v) ? v.map((q) => (isObj(q) ? `${String(q.label ?? q.id ?? "")}${typeof q.year === "number" ? ` (${q.year})` : ""}` : "")).filter(Boolean).join("; ") : "") || "none";
+      if (names(x) !== names(y)) out.push({ area: "settings", text: `Obstacle height sources ${names(x)} → ${names(y)}.` });
+    } else if (k === "heightMode") {
+      const mode = (v: unknown) => (v === "obstacles" ? "above obstacles (lidar)" : "from the ground");
+      if (mode(x) !== mode(y)) out.push({ area: "settings", text: `Heights measured ${mode(x)} → ${mode(y)}.` });
+    } else if (k === "terrainFollow") {
       out.push({ area: "settings", text: `Terrain follow ${x ? "on" : "off"} → ${y ? "on" : "off"}: heights would be ${y ? "set against the ground" : "measured from the takeoff point only"}.` });
     } else if (y === undefined) {
       out.push({ area: "settings", text: `Setting ${label} would be dropped (was ${fmt(x)}).` });
