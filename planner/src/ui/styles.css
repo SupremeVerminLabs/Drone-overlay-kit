@@ -385,6 +385,18 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
   width: 24px; height: 24px; border-radius: 5px; background: var(--warning); color: var(--ink); border: 2px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;
 }
+/* Point of interest: a diamond with a white edge, told apart by shape and label as well as colour. */
+.h-poi {
+  width: 24px; height: 24px; border-radius: 4px; background: var(--preview); color: var(--ink); border: 2px solid #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+}
+/* Inspection spot: rounded square with its number. */
+.h-insp {
+  width: 24px; height: 24px; border-radius: 7px; background: var(--area); color: var(--ink); border: 2px solid var(--ink);
+  display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,0.6);
+}
+.h-insp.sel-item { border-color: #fff; }
+.h-insp.sel { background: var(--primary); box-shadow: 0 0 0 3px var(--base), 0 0 0 5px var(--primary); }
 .h-side { color: var(--primary); font-size: 16px; text-shadow: 0 0 3px #000; cursor: default; }
 .h-takeoff {
   width: 36px; height: 36px; border-radius: 50%; background: var(--base); color: #fff; border: 3px solid #fff;

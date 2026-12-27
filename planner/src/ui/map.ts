@@ -8,6 +8,7 @@ import type { Zone } from "../core/airspace";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { bearingDeg, bbox, destination } from "../core/geo";
 import { parseLatLon } from "./units";
+import { corridorEdges, orbitOutline, shapeExtentPoints } from "../core/shapes";
 import { icon } from "./icons";
 
 export { BASEMAPS, GEORGETOWN } from "./mapStyle";
@@ -121,13 +122,33 @@ export class MapView {
         const ring = [...it.polygon.map(ll), ll(it.polygon[0])];
         fc.features.push({ type: "Feature", properties: { ...props, kind: "area" }, geometry: { type: "Polygon", coordinates: [ring] } });
       } else if (it.type === "orbit") {
-        fc.features.push({ type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, it.radiusM)] } });
+        const outline = orbitOutline(it);
+        fc.features.push(outline
+          ? { type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "LineString", coordinates: outline.map(ll) } }
+          : { type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, it.radiusM)] } });
       } else if (it.type === "patrol" && it.path.length >= 2) {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol" }, geometry: { type: "LineString", coordinates: it.path.map(ll) } });
         // The stretch from the last point back to the first, dashed so the loop's start and end are easy to see.
         if (it.closed && it.path.length >= 3) {
           fc.features.push({ type: "Feature", properties: { ...props, kind: "patrol-close" }, geometry: { type: "LineString", coordinates: [ll(it.path[it.path.length - 1]), ll(it.path[0])] } });
         }
+      } else if (it.type === "facade" && it.shape === "circle" && it.center) {
+        // A tower or tank: its outline as the wall, and the circle the drone flies (distanceM out from it) dashed.
+        const r = Math.max(0.5, it.radiusM ?? 10);
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "wall" }, geometry: { type: "LineString", coordinates: circleRing(it.center, r) } });
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "standoff" }, geometry: { type: "LineString", coordinates: circleRing(it.center, r + Math.max(0.5, it.distanceM)) } });
+      } else if (it.type === "corridor" && it.path.length >= 2) {
+        // The strip the passes cover, and the drawn centre line dashed.
+        const edges = corridorEdges(it, plan.drone);
+        if (edges) {
+          const ring = [...edges[0], ...edges[1].slice().reverse(), edges[0][0]].map(ll);
+          fc.features.push({ type: "Feature", properties: { ...props, kind: "area" }, geometry: { type: "Polygon", coordinates: [ring] } });
+        }
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "standoff" }, geometry: { type: "LineString", coordinates: it.path.map(ll) } });
+      } else if (it.type === "panorama") {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "orbit" }, geometry: { type: "Polygon", coordinates: [circleRing(it.center, 6, 24)] } });
+      } else if (it.type === "inspection" && it.points.length >= 2) {
+        fc.features.push({ type: "Feature", properties: { ...props, kind: "standoff" }, geometry: { type: "LineString", coordinates: it.points.map(ll) } });
       } else if (it.type === "facade") {
         fc.features.push({ type: "Feature", properties: { ...props, kind: "wall" }, geometry: { type: "LineString", coordinates: [ll(it.start), ll(it.end)] } });
         // The line the drone flies: distanceM to the left of the wall (start → end).
@@ -309,8 +330,9 @@ export class MapView {
       else if (it.type === "grid") pts.push(...it.polygon);
       else if (it.type === "orbit") pts.push(destination(it.center, 0, it.radiusM), destination(it.center, 180, it.radiusM), destination(it.center, 90, it.radiusM), destination(it.center, 270, it.radiusM));
       else if (it.type === "patrol") pts.push(...it.path);
-      else pts.push(it.start, it.end);
+      else pts.push(...shapeExtentPoints(it));
     }
+    for (const p of plan.pois ?? []) pts.push(p);
     const bb = bbox(pts, 30);
     if (!bb) return;
     this.map.fitBounds([[bb.west, bb.south], [bb.east, bb.north]], { padding: 60, maxZoom: 18, duration: 0 });

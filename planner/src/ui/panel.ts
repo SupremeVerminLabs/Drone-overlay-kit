@@ -20,6 +20,10 @@ import {
 } from "../core/batch";
 import { aimPoints, type PointAim } from "../core/targeting";
 import { icon } from "./icons";
+import {
+  corridorControls, facadeShapeControls, gridExtras, inspectionControls, orbitExtras, panoramaControls, pathPoiCard, poisSection, shapeSignature,
+  spotPoiControl, toCorridorButton, type Kit,
+} from "./shapeControls";
 
 /** Batch edit fields as typed (blank = leave unchanged). */
 interface BatchDraft { setAgl: string; offsetAgl: string; headingMode: "" | "set" | "follow"; heading: string; gimbal: string; speed: string; photo: "" | "add" | "remove"; hover: string }
@@ -28,10 +32,14 @@ const EMPTY_DRAFT: BatchDraft = { setAgl: "", offsetAgl: "", headingMode: "", he
 const PREVIEW_ROWS = 40;
 
 const TREE_TIP = "Thicker trees: photos and lines move closer together, so the 3D model gets more views of each tree and more ground through the gaps.";
-const TYPE_LABEL: Record<PlanItem["type"], string> = { waypoints: "Spots", grid: "Area scan", orbit: "Orbit", patrol: "Patrol", facade: "Facade" };
-const TYPE_ICON: Record<PlanItem["type"], string> = { waypoints: "waypoint", grid: "scan", orbit: "orbit", patrol: "patrol", facade: "grid" };
+const TYPE_LABEL: Record<PlanItem["type"], string> = {
+  waypoints: "Spots", grid: "Area scan", orbit: "Orbit", patrol: "Patrol", facade: "Facade", corridor: "Corridor", panorama: "Panorama", inspection: "Inspection",
+};
+const TYPE_ICON: Record<PlanItem["type"], string> = {
+  waypoints: "waypoint", grid: "scan", orbit: "orbit", patrol: "patrol", facade: "grid", corridor: "map", panorama: "photo", inspection: "aim",
+};
 
-interface SliderOpts {
+export interface SliderOpts {
   label: string;
   /** Limits and step in the plan's own units (metres, m/s, %, degrees). */
   min: number;
@@ -59,6 +67,8 @@ export class Panel {
   private signature = "";
   /** Asks main to start a drawing tool (e.g. "Add points" on a path). */
   onAddPoints: (itemId: string) => void = () => {};
+  /** Asks main to start adding spots to an inspection shape. */
+  onAddInspectionSpots: (itemId: string) => void = () => {};
   /** Ground height lookup (set by main), for terrain-correct camera aiming. */
   elevation: () => ElevationFn | null = () => null;
   /** Drafts of the multi-point tools, kept across panel rebuilds. */
@@ -87,7 +97,7 @@ export class Panel {
   private structure(): string {
     const s = this.store;
     const items = s.plan.items.map((it) => `${it.id}|${it.name}|${it.type}|${s.hidden.has(it.id)}|${it.type === "waypoints" ? it.points.length : ""}|${it.type === "orbit" ? it.autoGimbal : ""}`);
-    return JSON.stringify([s.selection, s.pointIds, !!s.target, items, s.plan.drone, getUnits()]);
+    return JSON.stringify([s.selection, s.pointIds, !!s.target, items, s.plan.drone, getUnits(), shapeSignature(s.plan)]);
   }
 
   /** Puts current values into every control (except the one being typed in). */
@@ -108,9 +118,26 @@ export class Panel {
     this.pv = {};
     this.missionRoot.replaceChildren(this.settingsSection());
     this.moreRoot.replaceChildren(this.moreSection());
-    this.root.replaceChildren(this.selectedSection(), this.itemsSection());
+    this.root.replaceChildren(this.selectedSection(), this.itemsSection(), poisSection(this.kit()));
     scroller.scrollTop = scroll;
     this.refresh();
+  }
+
+  /** The panel's own controls, for the shape builders in shapeControls.ts. */
+  private kit(): Kit {
+    return {
+      store: this.store,
+      slider: (o) => this.slider(o),
+      check: (label, get, set, hint) => this.check(label, get, set, hint),
+      select: (label, options, get, set, hint) => this.select(label, options, get, set, hint),
+      optionalNumber: (label, placeholder, get, set, min, max, hint, unitKind, suffix) => this.optionalNumber(label, placeholder, get, set, min, max, hint, unitKind, suffix),
+      common: (it, opts) => this.common(it, opts),
+      change: (fn, key) => this.change(fn, key),
+      rebuild: () => this.update(true),
+      live: (it) => this.live(it),
+      onSync: (fn) => { this.syncers.push(fn); },
+      addInspectionSpots: (id) => this.onAddInspectionSpots(id),
+    };
   }
 
   /** Two-column form: number boxes pair up, everything else takes the whole row. */
@@ -266,7 +293,7 @@ export class Panel {
   private itemsSection(): HTMLElement {
     const s = this.store;
     const list = h("ul", { class: "items" });
-    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Pick a mission type from File > New mission, or draw one with the tools over the map: Spots, Scan, Orbit, Patrol or More > Facade."));
+    if (s.plan.items.length === 0) list.append(h("li", { class: "empty" }, "No shapes yet. Pick a mission type from File > New mission, or draw one with the tools over the map: Spots, Scan, Orbit, Patrol, or More for a facade, tower, corridor, panorama or inspection spots."));
     s.plan.items.forEach((it, i) => {
       const sel = s.selection.itemId === it.id;
       const hidden = s.hidden.has(it.id);
@@ -333,8 +360,11 @@ export class Panel {
       h("h2", {}, TYPE_LABEL[it.type], h("span", { class: "aside" }, `Shape ${idx + 1} of ${s.plan.items.length}`)),
       h("p", { class: "note", title: "Double-click the name in the list below to rename it" }, it.name),
     );
+    const k = this.kit();
     const controls = it.type === "waypoints" ? this.waypointsControls(it) : it.type === "grid" ? this.gridControls(it)
-      : it.type === "orbit" ? this.orbitControls(it) : it.type === "patrol" ? this.patrolControls(it) : this.facadeControls(it);
+      : it.type === "orbit" ? this.orbitControls(it) : it.type === "patrol" ? this.patrolControls(it)
+      : it.type === "corridor" ? corridorControls(k, it) : it.type === "panorama" ? panoramaControls(k, it)
+      : it.type === "inspection" ? inspectionControls(k, it) : this.facadeControls(it);
     body.append(this.form(...controls));
     return body;
   }
@@ -374,6 +404,10 @@ export class Panel {
     const nSel = this.store.pointIds.length;
     if (nSel >= 1) out.push(this.orderCard(it));
     out.push(this.aimCard(it));
+    const poiCard = pathPoiCard(this.kit(), it);
+    if (poiCard) out.push(poiCard);
+    const toCorr = toCorridorButton(this.kit(), it);
+    if (toCorr) out.push(toCorr);
     const idx = this.store.selection.point;
     const pt = idx !== null ? it.points[idx] : undefined;
     if (nSel > 1) return out;
@@ -388,6 +422,7 @@ export class Panel {
       this.optionalNumber("Facing", "follow the path", () => P()?.headingDeg ?? null, (v) => { const p = P(); if (!p) return; if (v === null) delete p.headingDeg; else p.headingDeg = ((v % 360) + 360) % 360; }, 0, 360, "Degrees from north: 0 north, 90 east. Blank faces the direction of travel.", undefined, "°"),
       this.optionalNumber("Camera tilt", `${Math.round(it.gimbalPitchDeg)} (shape's)`, () => P()?.gimbalPitchDeg, (v) => { const p = P(); if (!p) return; if (v === null) delete p.gimbalPitchDeg; else p.gimbalPitchDeg = v; }, -90, 0, "0 level, -90 straight down. Blank uses the shape's tilt.", undefined, "°"),
     );
+    if (this.store.plan.pois?.length) box.append(spotPoiControl(this.kit(), it, idx));
     const has = (t: Action["type"]) => !!P()?.actions?.some((a) => a.type === t);
     const setActions = (photo: boolean, hover: number, vStart: boolean, vStop: boolean) => {
       const p = P();
@@ -827,6 +862,7 @@ export class Panel {
     tree.title = TREE_TIP;
     tree.append(h("div", { class: "ticks" }, ...["Open", "Light", "Medium", "Dense", "Very dense"].map((t) => h("span", {}, t))));
     out.push(tree);
+    out.push(...gridExtras(this.kit(), it));
 
     const stats = h("dl", { class: "stats" });
     const row = (k: string, hint?: string) => {
@@ -869,10 +905,11 @@ export class Panel {
     );
     const g = this.slider({
       label: "Camera tilt", min: -90, max: 0, step: 1, key: `${it.id}:gimbal`, get: () => (L().autoGimbal ? orbitGimbalDeg(L().aglM, L().targetHeightM, L().radiusM) : L().gimbalPitchDeg),
-      set: (v) => { L().gimbalPitchDeg = v; }, suffix: "°", note: () => (L().autoGimbal ? "Aimed at the centre automatically" : ""), disabled: () => L().autoGimbal,
+      set: (v) => { L().gimbalPitchDeg = v; }, suffix: "°",
+      note: () => (L().poiId ? "Aimed at the point of interest from each spot" : L().autoGimbal ? "Aimed at the centre automatically" : ""), disabled: () => L().autoGimbal || !!L().poiId,
       hint: "0° level, -90° straight down. Turn off auto-aim to set it yourself.",
     });
-    out.push(g);
+    out.push(g, ...orbitExtras(this.kit(), it));
     return out;
   }
 
@@ -923,6 +960,7 @@ export class Panel {
       h("div", { class: "row gap" },
         btn("Reverse direction", () => this.change(() => { L().path.reverse(); }, `${it.id}:rev:${Math.random()}`), "small", "Fly the same path the other way round (the last point becomes point 1)."),
       ),
+      ...(it.closed ? [] : [toCorridorButton(this.kit(), it)].filter((x): x is HTMLElement => !!x)),
       h("p", { class: "note" }, "Drag the numbered points on the map to move them. Drag a small dot between points to add one; right-click a point to delete it. Point 1 is where each lap starts."),
     );
     return out;
@@ -930,17 +968,21 @@ export class Panel {
 
   private facadeControls(it: FacadeItem): HTMLElement[] {
     const L = () => this.live(it);
+    const round = it.shape === "circle" && !!it.center;
     return [
+      ...facadeShapeControls(this.kit(), it),
       ...this.common(it, { agl: false, gimbal: false }),
-      this.slider({ label: "Distance from the wall", min: 2, max: 100, step: 1, key: `${it.id}:dist`, get: () => L().distanceM, set: (v) => { L().distanceM = v; }, unit: "len" }),
+      this.slider({ label: round ? "Distance from the surface" : "Distance from the wall", min: 2, max: 100, step: 1, key: `${it.id}:dist`, get: () => L().distanceM, set: (v) => { L().distanceM = v; }, unit: "len" }),
       this.slider({ label: "Lowest height", min: 2, max: 120, step: 1, key: `${it.id}:min`, get: () => L().minAglM, set: (v) => { L().minAglM = v; }, unit: "len", hint: "Height of the bottom row of photos, above the ground." }),
       this.slider({ label: "Highest height", min: 2, max: 120, step: 1, key: `${it.id}:max`, get: () => L().maxAglM, set: (v) => { L().maxAglM = v; }, unit: "len", hint: "Height of the top row of photos, above the ground." }),
       this.slider({ label: "Overlap along the wall", min: 30, max: 95, step: 1, key: `${it.id}:front`, get: () => L().frontOverlapPct, set: (v) => { L().frontOverlapPct = v; }, suffix: "%" }),
       this.slider({ label: "Overlap between rows", min: 30, max: 95, step: 1, key: `${it.id}:side`, get: () => L().sideOverlapPct, set: (v) => { L().sideOverlapPct = v; }, suffix: "%" }),
-      h("div", { class: "row gap" },
+      round ? null : h("div", { class: "row gap" },
         btn("Fly the other side of the wall", () => this.change(() => { const x = L(); [x.start, x.end] = [x.end, x.start]; }, `${it.id}:swap:${Math.random()}`), "small"),
       ),
-      h("p", { class: "note" }, "The camera looks level at the wall. The dashed line and ✈ show where the drone flies. Drag A and B to move the wall's ends."),
-    ];
+      h("p", { class: "note" }, round
+        ? "The camera looks level at the tower from every side, row by row from the bottom. The dashed circle shows where the drone flies. Drag ◎ to move the tower and the round handle to change its size."
+        : "The camera looks level at the wall. The dashed line and ✈ show where the drone flies. Drag A and B to move the wall's ends."),
+    ].filter((x): x is HTMLElement => !!x);
   }
 }

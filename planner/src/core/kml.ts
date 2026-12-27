@@ -13,6 +13,8 @@ import {
   type ImportResult, type XmlParser, type XNode,
 } from "./importCommon";
 import { importWpml, isWpmlEntry } from "./wpml";
+import { itemFromJson } from "./missionFile";
+import { parseShapeExtras } from "./shapeFile";
 import type {
   Action,
   FacadeItem,
@@ -94,7 +96,7 @@ function itemSettings(it: PlanItem): Record<string, unknown> {
   return rest;
 }
 
-function orbitRing(o: OrbitItem): LatLon[] {
+function orbitRing(o: Pick<OrbitItem, "center" | "radiusM">): LatLon[] {
   const ring: LatLon[] = [];
   for (let i = 0; i <= ORBIT_SEGMENTS; i++) ring.push(destination(o.center, (360 * i) / ORBIT_SEGMENTS, o.radiusM));
   return ring;
@@ -113,6 +115,11 @@ function planPlacemark(it: PlanItem): string {
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${ring}</coordinates></LineString></Placemark>`;
     }
     case "facade": {
+      if (it.shape === "circle" && it.center) {
+        const c = it.center, r = Math.max(0.5, it.radiusM ?? 10);
+        const ring = orbitRing({ center: c, radiusM: r }).map((p) => coord(p, it.minAglM)).join(" ");
+        return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${ring}</coordinates></LineString></Placemark>`;
+      }
       const line = [it.start, it.end].map((p) => coord(p, it.minAglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
     }
@@ -126,6 +133,19 @@ function planPlacemark(it: PlanItem): string {
       const line = it.points.map((p) => coord(p, p.aglM ?? it.aglM)).join(" ");
       return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
     }
+    case "corridor": {
+      const line = it.path.map((p) => coord(p, it.aglM)).join(" ");
+      return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
+    }
+    case "panorama":
+      return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${coord(it.center, it.aglM)}</coordinates></Point></Placemark>`;
+    case "inspection": {
+      if (it.points.length === 1) {
+        return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${coord(it.points[0], it.points[0].aglM)}</coordinates></Point></Placemark>`;
+      }
+      const line = it.points.map((p) => coord(p, p.aglM)).join(" ");
+      return `<Placemark>${name}<styleUrl>#shape</styleUrl>${data}<LineString><altitudeMode>relativeToGround</altitudeMode><coordinates>${line}</coordinates></LineString></Placemark>`;
+    }
   }
 }
 
@@ -133,7 +153,8 @@ function planPlacemark(it: PlanItem): string {
 function exportable(it: PlanItem): boolean {
   if (it.type === "grid") return it.polygon.length >= 3;
   if (it.type === "waypoints") return it.points.length >= 2;
-  if (it.type === "patrol") return it.path.length >= 2;
+  if (it.type === "patrol" || it.type === "corridor") return it.path.length >= 2;
+  if (it.type === "inspection") return it.points.length >= 1;
   return true;
 }
 
@@ -410,6 +431,15 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
       if (pts.length) takeoff = { lat: pts[0].lat, lon: pts[0].lon };
       return;
     }
+    // The newer shapes this planner exported carry their whole shape in the data: read it back as it was.
+    if ((kind === "corridor" || kind === "panorama" || kind === "inspection") && Object.keys(settings).length) {
+      try {
+        items.push(itemFromJson({ ...settings, type: kind, id: newItemId(), name: rawName || String(settings.name ?? baseName) }));
+        return;
+      } catch {
+        // Damaged data: fall back to the plain geometry below.
+      }
+    }
     geoms.forEach((g, gi) => {
       const name = geoms.length > 1 && g.kind !== "Point" ? `${baseName} ${gi + 1}` : baseName;
       if (g.kind === "Point") {
@@ -429,7 +459,7 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
         const ring = cleanRing(pts).map((p) => ({ lat: p.lat, lon: p.lon }));
         if (ring.length < 3) { skipped++; return; }
         const it = gridItem(name, ring);
-        if (kind === "grid") restoreGrid(it, settings);
+        if (kind === "grid") { restoreGrid(it, settings); parseShapeExtras(it, settings); }
         items.push(it);
         return;
       }
@@ -439,7 +469,7 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
       badCoords += bad;
       if (kind === "orbit") {
         const ring = cleanRing(pts);
-        if (ring.length >= 3) { items.push(orbitFrom(name, ring, settings)); return; }
+        if (ring.length >= 3) { const o = orbitFrom(name, ring, settings); parseShapeExtras(o, settings); items.push(o); return; }
       }
       const line = dedupe(pts);
       if (kind === "patrol") {
@@ -447,6 +477,18 @@ export function importKml(textIn: string, parser: XmlParser): ImportResult {
         const closed = bool(settings.closed, ends);
         const path = (closed ? cleanRing(pts) : line).map((p) => ({ lat: p.lat, lon: p.lon }));
         if (path.length >= 2) { items.push(patrolFrom(name, path, closed, settings)); return; }
+      }
+      if (kind === "facade" && settings.shape === "circle") {
+        // A round facade was exported as its tower's outline: centre and radius come from the drawn circle.
+        const ring = cleanRing(pts);
+        if (ring.length >= 3) {
+          const c = centroid(ring);
+          const r = Math.max(0.5, Math.round((ring.reduce((acc, p) => acc + distanceM(c, p), 0) / ring.length) * 10) / 10);
+          const f = facadeFrom(name, destination(c, 270, r), destination(c, 90, r), settings);
+          parseShapeExtras(f, { ...settings, center: { lat: c.lat, lon: c.lon }, radiusM: r });
+          items.push(f);
+          return;
+        }
       }
       if (kind === "facade" && line.length >= 2) {
         const a = line[0], b = line[line.length - 1];

@@ -170,6 +170,16 @@ export type Tool =
   | { kind: "patrol"; points: LatLon[] }
   | { kind: "facade"; start: LatLon | null }
   | { kind: "takeoff" }
+  /** Draw a corridor's centre line (2+ points). */
+  | { kind: "corridor"; points: LatLon[] }
+  /** Click the panorama spot. */
+  | { kind: "panorama" }
+  /** Click inspection points (added to itemId once the first click made the shape). */
+  | { kind: "inspection"; itemId: string | null }
+  /** Click the middle of a tower or tank (a round facade). */
+  | { kind: "tower" }
+  /** Click a point of interest. */
+  | { kind: "poi" }
   /** Pick a camera target (point of interest) on the map, for the selected path. */
   | { kind: "target" };
 

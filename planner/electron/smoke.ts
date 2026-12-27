@@ -295,6 +295,39 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     } catch (e) {
       errors.push(`export dialog smoke: ${(e as Error).message}`);
     }
+    // More shapes: a panorama (25 turn-and-shoot photos), a point of interest pin, and a corridor along a drawn line.
+    try {
+      await js("document.getElementById('btn-new').click(); true");
+      await wait(400);
+      await js("document.getElementById('mode-blank')?.click(); true");
+      await wait(300);
+      await js("document.getElementById('tool-takeoff').click(); true");
+      await click(cx - sx(150), cy + sy(150));
+      await js("document.getElementById('tool-panorama').click(); true");
+      await wait(200);
+      result.panoHint = await js<string>("document.getElementById('hint')?.innerText ?? ''");
+      await click(cx, cy);
+      await wait(1500);
+      result.panoSpots = await waypoints();
+      result.panoPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 600)");
+      await shot("12b-panorama.png");
+      await js("document.getElementById('tool-poi').click(); true");
+      await wait(200);
+      await click(cx + sx(80), cy - sy(40));
+      await wait(600);
+      result.poiPins = await js<number>("document.querySelectorAll('.h-poi').length");
+      await js("document.getElementById('tool-corridor').click(); true");
+      await wait(200);
+      await click(cx - sx(100), cy + sy(60));
+      await click(cx + sx(100), cy + sy(70));
+      await js("[...document.querySelectorAll('#hint button')].find(b => b.textContent === 'Finish')?.click(); true");
+      await wait(1500);
+      result.corridorPanel = await js<string>("(document.getElementById('shape-block')?.innerText ?? '').slice(0, 600)");
+      result.moreShapesSpots = await waypoints();
+      await shot("12c-corridor.png");
+    } catch (e) {
+      errors.push(`more shapes smoke: ${(e as Error).message}`);
+    }
     // Test pattern from the chooser (takeoff, then the pattern's centre), its review boundary, the Heights card and the
     // save review: blocked while terrain follow has no ground heights (offline here), then the explicit launch choice.
     // Done at a made-up spot (40.0000, -105.0000) with ground-height tiles refused, so it runs the offline case.
@@ -513,6 +546,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
   if (!(Number(result.orbitWaypoints) > 0)) errors.push("no waypoints after starting an orbit from the mission chooser");
   if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");
+  if (!(Number(result.panoSpots) >= 25) || !/Photos\s*25/.test(String(result.panoPanel ?? ""))) errors.push(`panorama: ${String(result.panoSpots)} spots, panel ${JSON.stringify(result.panoPanel)}`);
+  if (result.poiPins !== 1) errors.push(`point of interest tool made ${String(result.poiPins)} pins`);
+  if (!/Corridor/.test(String(result.corridorPanel ?? "")) || !(Number(result.moreShapesSpots) > Number(result.panoSpots))) errors.push(`corridor: panel ${JSON.stringify(result.corridorPanel)}, spots ${String(result.moreShapesSpots)}`);
   result.tileHosts = hosts;
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
   const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;
