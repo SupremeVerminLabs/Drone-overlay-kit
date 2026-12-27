@@ -479,7 +479,7 @@ export class Draw {
     if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "corridor" && t.kind !== "zone") return;
     e.preventDefault();
     // A double-click also sent two clicks; the second one added a corner on top of the first.
-    const c = t.kind === "patrol" ? t.points : t.corners;
+    const c = t.kind === "patrol" || t.kind === "corridor" ? t.points : t.corners;
     if (c.length >= 2) {
       const a = this.view.map.project([c[c.length - 1].lon, c[c.length - 1].lat]);
       const b = this.view.map.project([c[c.length - 2].lon, c[c.length - 2].lat]);
@@ -490,7 +490,7 @@ export class Draw {
 
   private onMove(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "corridor" && !(t.kind === "facade" && t.start)) return;
+    if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "corridor" && t.kind !== "zone" && !(t.kind === "facade" && t.start)) return;
     this.cursor = toLL(e.lngLat);
     this.renderPreview();
   }
