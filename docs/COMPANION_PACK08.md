@@ -9,6 +9,8 @@ Astra's pack 08 part 3 (companion, frames M1-M7, S1-S8, C08, C09, `tokens-08-com
   page with a "‹ Tools" header. M1, M2 and M3b are the same sheet in three states: not sharing, waiting (QR, address,
   code and the three modes), connected (camera holder, delay and frame rate, Change mode, Stop sharing). M3's larger
   ground layout is not separate: the connected sheet is the same on the ground and in flight.
+- **QR size.** 100 dp in the sheet (the frame's full page has 222 dp), with the code under it and the address beside the
+  modes; hold the second phone close to scan, or type the code.
 - **QR.** The frames say their QR holds no connection data; the app's QR is real: `dscompanion:1?a=…&p=…&c=…&n=…`
   (docs/COMPANION.md).
 - **M4 / M4b chip.** At the token position (152, 54 dp; 90 dp under a warning). "2nd phone · Watching", the yellow

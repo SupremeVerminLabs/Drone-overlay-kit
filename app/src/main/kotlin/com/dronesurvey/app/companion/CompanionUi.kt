@@ -111,21 +111,19 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 // M2: QR, address and code on the left, the modes on the right
                 val pair = v.pair
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(118.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
-                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(118.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
+                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
                             filterQuality = FilterQuality.None)
-                        else Box(Modifier.size(118.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
-                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+                        else Box(Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
                         }
+                        if (pair != null) Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.testTag("companion-code"))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (pair != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-code"))
-                            Text("  " + (pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "no address yet"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                        }
-                        Text("Same Wi-Fi on both phones, or the second phone on this phone's hotspot.", color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp)
+                        if (pair != null) Text((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
+                            color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
                     }
                 }
