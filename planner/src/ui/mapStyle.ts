@@ -152,6 +152,14 @@ export function style(): StyleSpecification {
       },
     },
     {
+      // Start from spot (planner display only): the route before the picked start, dashed in its part's colour.
+      id: "route-flown", type: "line", source: "route", filter: ["==", ["get", "kind"], "flown"],
+      paint: {
+        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#80d8ff", 2, "#ff80ab", 3, "#ccff90", "#ffda47"],
+        "line-width": 2.5, "line-opacity": 0.7, "line-dasharray": [2, 2],
+      },
+    },
+    {
       id: "spots", type: "circle", source: "spots",
       paint: {
         "circle-radius": ["case", ["get", "photo"], ["case", ["get", "sel"], 3.5, 2.5], 1.8],

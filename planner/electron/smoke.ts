@@ -417,6 +417,8 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.sendCodes = { ...s1, partLater: s2.part, codeLater: s2.code.slice(0, 12) };
       await shot("12c-send-to-phone-codes.png");
       // the pilot can still switch to the Wi-Fi link
+      await js("document.getElementById('send-change')?.click(); true");
+      await wait(200);
       await js("document.getElementById('send-method-wifi')?.click(); true");
       for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-countdown')")); i++) await wait(250);
       result.sendDialog = await js<{ open: boolean; url: string; qrPx: number; countdown: string; picker: boolean; text: string }>("(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, url: c?.dataset.url ?? '', qrPx: c?.width ?? 0, countdown: document.getElementById('send-countdown')?.textContent ?? '', picker: !!document.getElementById('send-address'), text: (d?.innerText ?? '').slice(0, 900) }; })()");
@@ -546,7 +548,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   const sc = result.sendCodes as { open?: boolean; method?: string; code?: string; qrPx?: number; reason?: string; facts?: string; part?: string; partLater?: string } | undefined;
   if (!sc?.open || !(sc.method === "single" || sc.method === "series") || !/^DSQ1:[1-9][0-9]*\/[1-9][0-9]*:[0-9a-f]{64}:[1-9][0-9]*:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]+$/.test(sc.code ?? "")
     || !(Number(sc.qrPx) > 100) || !/code/.test(sc.reason ?? "") || !/\d+ spots?/.test(sc.facts ?? "")) errors.push(`the Send to phone window didn't show the mission as codes: ${JSON.stringify(sc)}`);
-  else if (sc.method === "series" && (!/^code \d+ of \d+$/.test(sc.part ?? "") || sc.part === sc.partLater)) errors.push(`the code series didn't move on: ${JSON.stringify(sc)}`);
+  else if (sc.method === "series" && (!/^Part \d+ of \d+$/.test(sc.part ?? "") || sc.part === sc.partLater)) errors.push(`the code series didn't move on: ${JSON.stringify(sc)}`);
   // Send to phone. A runner without a private IPv4 address can't share; that's recorded, not a failure.
   const sb = result.sendBridge as { urls?: string[]; error?: string; shaMatchesBytes?: boolean; minutes?: number; urlShape?: boolean; fetch?: { status: number; shaOk: boolean; sizeOk: boolean }; wrongToken?: number; afterStop?: { status: number } } | undefined;
   if (sb?.urls?.length) {

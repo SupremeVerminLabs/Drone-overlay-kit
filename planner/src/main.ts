@@ -682,7 +682,7 @@ function sendMission(file: MissionFileJson, name: string): void {
     window.alert(`This mission is ${formatBytes(bytes.length)}, too big to send to the phone (it takes up to ${formatBytes(TRANSFER_MAX_BYTES)}).\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
     return;
   }
-  void sendDialog.open({ fileName: name, missionName: store.plan.name.trim() || name, spots: file.route.length, data: bytes, onSaveFile: () => void save("mission") });
+  void sendDialog.open({ fileName: name, missionName: store.plan.name.trim() || name, spots: file.route.length, drone: droneSel.selectedOptions[0]?.textContent ?? undefined, data: bytes, onSaveFile: () => void save("mission") });
 }
 
 $("btn-new").addEventListener("click", newMission);

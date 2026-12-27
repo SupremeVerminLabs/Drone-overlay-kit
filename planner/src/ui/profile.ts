@@ -19,6 +19,9 @@ function css(name: string, fallback: string): string {
  * For each sample, the route spot that ends the leg it lies on (the next endpoint at or after it), so a leg can be
  * coloured. Exported for tests.
  */
+/** Battery part colours, the same as the map's route line (ui/mapStyle.ts). */
+export const PART_COLORS = ["#ffda47", "#80d8ff", "#ff80ab", "#ccff90"];
+
 export function legEnds(s: Pick<ProfileSample, "endpoint" | "spot">[]): number[] {
   const out = new Array<number>(s.length);
   let next = -2;
@@ -44,6 +47,8 @@ export class ProfileStrip {
   private focus: CheckLocation | null = null;
   /** Split by battery: route indexes where parts 2, 3… start (drawn as dashed dividers with "Part n"). */
   private partStarts: number[] = [];
+  /** Start from spot (display only): legs before this route index are drawn dashed as flown; null = none. */
+  private startAt: number | null = null;
 
   constructor(private readonly root: HTMLElement) {
     this.canvas = root.querySelector("canvas") as HTMLCanvasElement;
@@ -84,6 +89,13 @@ export class ProfileStrip {
   setParts(starts: number[]): void {
     if (starts.join() === this.partStarts.join()) return;
     this.partStarts = starts.slice();
+    this.draw();
+  }
+
+  /** Start from spot: the route index the pilot picked (legs before it dashed), or null to clear. */
+  setStart(i: number | null): void {
+    if (i === this.startAt) return;
+    this.startAt = i;
     this.draw();
   }
 
@@ -225,20 +237,28 @@ export class ProfileStrip {
       }
     }
 
-    // Route, with legs that have a height check in orange.
+    // Route, with legs that have a height check in orange, each battery part in its own colour (as on the map), and
+    // with Start from spot the legs before the start dashed (planner display only).
     const ends = legEnds(s);
+    const partOf = (spot: number) => this.partStarts.reduce((k, st) => (spot >= st ? k + 1 : k), 0);
     let from = s[0].spot ?? -1;
     ctx.lineWidth = 2.6;
     ctx.lineJoin = "round";
     for (let i = 1; i < s.length; i++) {
       const checked = this.checkLegs.has(`${from}:${ends[i]}`);
+      const flown = this.startAt != null && ends[i] >= 0 && ends[i] < this.startAt;
       ctx.beginPath();
       ctx.moveTo(X(s[i - 1].distM), Y(rel(s[i - 1].droneM)));
       ctx.lineTo(X(s[i].distM), Y(rel(s[i].droneM)));
-      ctx.strokeStyle = checked ? warning : route;
+      const part = partOf(ends[i]) % PART_COLORS.length;
+      ctx.strokeStyle = checked ? warning : part ? PART_COLORS[part] : route;
+      ctx.setLineDash(flown ? [5, 5] : []);
+      ctx.globalAlpha = flown ? 0.75 : 1;
       ctx.stroke();
       if (s[i].endpoint && s[i].spot !== undefined) from = s[i].spot as number;
     }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     // Proposed heights (batch edit preview): dashed, with a square at each spot.
     if (this.proposal && this.proposal.length > 1) {
@@ -277,6 +297,21 @@ export class ProfileStrip {
         ctx.fillText(`Part ${k + 2}`, x + 4, padT + 12);
       });
       ctx.restore();
+    }
+
+    // Start from spot: a solid divider labelled with the spot the pilot picked.
+    if (this.startAt != null) {
+      const x = endpointX.get(this.startAt);
+      if (x !== undefined) {
+        ctx.save();
+        ctx.strokeStyle = primary;
+        ctx.fillStyle = primary;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, yBottom); ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.fillText(`Start ${this.startAt + 1}`, x - 4, padT + 12);
+        ctx.restore();
+      }
     }
 
     // Distance axis: spot labels (H = takeoff) when there are few, else distances.
