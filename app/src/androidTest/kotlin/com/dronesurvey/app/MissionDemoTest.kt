@@ -46,7 +46,7 @@ class MissionDemoTest {
         override fun after() = clean()
     }
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
+    private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.CAMERA)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
     private fun shot(name: String) {
@@ -61,6 +61,29 @@ class MissionDemoTest {
     private fun textOf(tag: String): String = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }?.joinToString { it.text } ?: ""
     private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * Scan from planner opens the in-app scanner sheet (docs/MISSION_TRANSFER.md): target frame, "Point at the QR code on your
+     * PC", the light and Close. The emulator's camera may not start; then the sheet closes back to Missions with a reason. No
+     * code is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
+     */
+    @Test fun scanFromPlannerOpensTheScannerAndCloses() {
+        Thread.sleep(6000)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { hasTag("qr-scan-panel") || has("camera couldn't start") }
+        if (hasTag("qr-scan-panel")) {
+            assertTrue(has("Point at the QR code on your PC"))
+            assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
+            idle(1500)
+            shot("m0_qr_scanner")
+            if (hasTag("qr-scan-panel")) {
+                compose.onNodeWithTag("qr-close", useUnmergedTree = true).performClick(); idle()
+            }
+        }
+        compose.waitUntil(5_000) { hasTag("mission-panel") }
+        assertTrue("the scanner didn't close back to Missions", !hasTag("qr-scan-panel"))
+    }
 
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)

@@ -225,7 +225,23 @@ M1b. **Scan from planner (bench, props off, no drone needed):** planner › File
     refusals, each with a plain message and nothing opened: put the phone on mobile data only and scan ("couldn't reach the
     planner"); close the planner's window and scan the old code again ("isn't sending that mission any more"); scan any
     other QR code, like a web link ("isn't from the planner's Send to phone window" or "points outside your local network").
-    Cancel the scanner with Back: nothing changes. Turn the phone upright while scanning: the scanner turns with it.
+    Close the scanner with Close or Back: nothing changes and the camera light (if on) goes off.
+M1c. **Scan from planner without Wi-Fi (bench, props off, no drone needed; PC and phone on no network at all):**
+    - Small mission (a few spots): Send to phone says "One code". Missions › Scan from planner: the scanner sheet shows the
+      phone's camera with a target frame and "Point at the QR code on your PC". It opens the same review as M1, with the
+      message "Received from planner · checked". Turn on the light with Light on; it goes off when the sheet closes.
+    - Big mission (an area scan of a few hundred spots): Send to phone says "Series of N codes" and shows "code n of N" at 4 a
+      second. Scan: the ring fills and "Parts n of N" counts up; "Still to come" lists the missing parts. Look away half way
+      and back: nothing is lost, it carries on. Press Slower twice (1 a second) and Pause/Resume: the phone still collects.
+      When every part is in, the review opens with the same spots count as the planner.
+    - Start a series, collect a few parts, then show a different mission's codes: the sheet asks "That's a different
+      mission" with Start over / Keep this one. Keep this one: carries on with the first.
+    - Scan any other QR code (a web link): "That QR code isn't a DroneSurvey mission code." Nothing opens.
+    - A mission over 120 codes: the planner picks Same Wi-Fi link and says why (M1b).
+    - In the air (DJI simulator is fine): Missions › Scan from planner only says to land first; the camera never opens. If
+      the drone takes off while the scanner is open, the scanner closes.
+    - Leaving the app while the scanner is open (Home, then back) pauses and resumes the camera; the remote stays with the
+      app throughout (no switch to DJI Fly).
 M2. **Takeoff check:** with the drone powered at the planned takeoff, the review says the takeoff matches; move 30 m away and
     it offers Fly to spot 1 by hand or a takeoff shift. Pick neither and check nothing is sent.
 M3. **Route on screen:** Start the route. The map shows the takeoff, the route and the next spot; the lead-to-spot card

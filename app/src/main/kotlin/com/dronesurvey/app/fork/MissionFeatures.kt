@@ -198,6 +198,23 @@ class MissionFeatures(
     }
 
     /**
+     * Scan from planner without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ1): a mission read from one QR code or a series,
+     * already checked against its size and SHA-256 (core/MissionQr.kt), opens in exactly the same reader and review as a file
+     * picked from storage. Nothing is sent to the drone.
+     */
+    fun openReceived(text: String, name: String) = scope.launch {
+        if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return@launch }
+        try {
+            use(text, name)
+            _message.value = "Received from planner · checked. ${_message.value.orEmpty()}".trim()
+        } catch (e: MissionException) {
+            _message.value = e.message
+        } catch (e: Exception) {
+            _message.value = "Couldn't read that mission: ${e.message}"
+        }
+    }
+
+    /**
      * Makes the download's socket on the network the planner's address belongs to (usually the Wi-Fi), so a phone whose Wi-Fi
      * has no internet (the PC's hotspot) doesn't send it over mobile data instead. Falls back to an ordinary socket.
      */
