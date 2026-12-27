@@ -41,7 +41,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -76,6 +80,8 @@ data class HostView(
     /** A line for the pilot: a pin arrived, the link dropped, sharing couldn't start. */
     val note: String? = null,
     val noteSeq: Int = 0,
+    /** Shown as a caution banner on the flying screen for a few seconds after the second phone drops off (M7). */
+    val lostBanner: String? = null,
 )
 
 /**
@@ -257,7 +263,8 @@ class CompanionHost(private val app: AppState) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
         }
-        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, note = why, noteSeq = it.noteSeq + 1) }
+        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
+        scope.launch { delay(10_000); _view.update { v -> if (v.peer == null) v.copy(lostBanner = null) else v } }
     }
 
     // ---------------------------------------------------------------- the pilot
@@ -379,15 +386,27 @@ class CompanionHost(private val app: AppState) {
         return PathCheck.Input(r, t.home, t.position, app.phoneGps.fix.value?.position ?: app.phoneLocation(), t.flightTimeLeftSec, t.batteryPct, t.windWarning)
     }
 
+    /**
+     * Looks up the ground heights the checks need, a few at a time, within [CHECK_BUDGET_MS] (no signal must not leave the
+     * card waiting), then works out the checks. Heights that didn't arrive count as unknown, never as fine.
+     */
     private suspend fun runChecks(r: PathRequest) {
         val want = PathCheck.lookups(input(r)).filter { !cells.containsKey(PathCheck.cellKey(it)) }
-        for ((i, p) in want.withIndex()) {
-            val k = PathCheck.cellKey(p)
-            if (!cells.containsKey(k)) cells[k] = runCatching { app.elevation.cached(p) ?: app.elevation.height(p) }.getOrNull()
-            if (i % 5 == 0) _view.update { v -> if (v.path?.request?.id == r.id) v.copy(path = v.path.copy(progress = "Looking up ground heights ${i + 1} of ${want.size}…")) else v }
+        var done = 0
+        withTimeoutOrNull(CHECK_BUDGET_MS) {
+            for (chunk in want.chunked(8)) {
+                val got = coroutineScope {
+                    chunk.map { pt -> async { pt to (app.elevation.cached(pt) ?: withTimeoutOrNull(6_000) { runCatching { app.elevation.height(pt) }.getOrNull() }) } }.awaitAll()
+                }
+                for ((pt, h) in got) cells[PathCheck.cellKey(pt)] = h
+                done += chunk.size
+                _view.update { v -> if (v.path?.request?.id == r.id) v.copy(path = v.path.copy(progress = "Looking up ground heights $done of ${want.size}…")) else v }
+            }
         }
         val lines = PathCheck.run(input(r), ::ground)
         _view.update { v -> if (v.path?.request?.id == r.id) v.copy(path = v.path.copy(checks = lines, progress = null)) else v }
+        // missing heights are tried again next time (a later request may have signal)
+        cells.entries.removeAll { it.value == null }
     }
 
     private fun ground(p: LatLon): Double? = cells[PathCheck.cellKey(p)] ?: app.elevation.cached(p)
@@ -427,5 +446,9 @@ class CompanionHost(private val app: AppState) {
 
     fun close() { stop(); scope.cancel() }
 
-    companion object { private const val TAG = "DroneSurvey/Companion" }
+    companion object {
+        private const val TAG = "DroneSurvey/Companion"
+        /** The longest the path checks wait for ground heights. */
+        const val CHECK_BUDGET_MS = 25_000L
+    }
 }

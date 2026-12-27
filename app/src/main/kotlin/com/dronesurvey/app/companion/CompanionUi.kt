@@ -1,6 +1,7 @@
 package com.dronesurvey.app.companion
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,30 +10,39 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dronesurvey.app.ui.BtnStyle
-import com.dronesurvey.app.ui.DsButton
 import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.app.ui.PagedSheet
@@ -41,16 +51,22 @@ import com.dronesurvey.core.CameraHolder
 import com.dronesurvey.core.CheckLine
 import com.dronesurvey.core.CheckStatus
 import com.dronesurvey.core.CompanionMode
-import com.dronesurvey.core.PathCheck
+import com.dronesurvey.core.Geo
+import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Units
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import java.util.Locale
 
 /*
- * The main phone's side of the second phone (docs/COMPANION.md): Menu > Tools > Second phone, the review card for a
- * suggested path, and the small chip that says the camera is shared. The second phone's own screen is CompanionScreen.kt.
+ * The main phone's side of the second phone (docs/COMPANION.md), after Astra's pack 08 companion frames: Menu > Tools >
+ * Second phone (M1, M2, M3b), the camera-holder chip on the flying screen (M4, M4b), and the card for a suggested path with
+ * its checks (M6a-M6d). The second phone's own screen is CompanionScreen.kt. Nothing here moves the drone.
  */
+
+/** tokens-08-companion.json "Unknown": its own colour, so an unknown check never reads as OK. */
+internal val UnknownPurple = Color(0xFFD5B6FF)
 
 /** A QR code as a bitmap (black on white, with the quiet zone), or null if it can't be drawn. */
 fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
@@ -59,108 +75,194 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
     Bitmap.createBitmap(pixels, m.width, m.height, Bitmap.Config.ARGB_8888)
 }.getOrNull()
 
+// ---------------------------------------------------------------------------------------------------- Second phone (M1-M3b)
+
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
                    onTakeBack: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
-    PagedSheet("Second phone", onClose, modifier.testTag("companion-panel"), icon = DsIcons.Link,
-        tag = when { v.peer != null -> "CONNECTED"; v.sharing -> "SHARING"; else -> null }, tagColor = p.accent,
+    var picking by remember { mutableStateOf(false) }
+    val title = when { v.peer != null -> "Second phone · ${v.peer}"; v.sharing -> "Waiting for a second phone"; else -> "Second phone" }
+    PagedSheet(title, onClose, modifier.testTag("companion-panel"), icon = SpIcons.Phone,
+        tag = when { v.peer != null -> "CONNECTED"; v.sharing -> "SHARING"; else -> "MENU / TOOLS" }, tagColor = p.accent,
         footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!v.sharing) {
-                    DsButton("Start sharing", DsIcons.Link, Modifier.weight(1f).testTag("companion-start"), style = BtnStyle.ACCENT, width = null, onClick = onStart)
-                    DsButton("Use this phone as the second phone", DsIcons.Video, Modifier.weight(1f).testTag("companion-join"), width = null, onClick = onJoin)
-                } else {
-                    if (v.holder == CameraHolder.SECOND) DsButton("Take camera back", DsIcons.Camera, Modifier.weight(1f).testTag("companion-takeback"), style = BtnStyle.ACCENT, width = null, onClick = onTakeBack)
-                    DsButton("Stop sharing", DsIcons.Stop, Modifier.weight(1f).testTag("companion-stop"), width = null, onClick = onStop)
-                }
-            }
-        }) {
-        if (!v.sharing) {
-            Text("A second phone with DroneSurvey can watch this flight over Wi-Fi, take the camera when you let it, drop pins and suggest a path. It can never fly the drone.",
-                color = p.text, fontSize = 13.sp)
-            Text("This phone and the remote always win: any camera or flight control you touch takes the camera back at once, and a lost link gives everything back to this phone.",
-                color = p.secondary, fontSize = 12.sp)
-            v.note?.let { Text(it, color = p.caution, fontSize = 12.sp) }
-        } else {
-            val pair = v.pair
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (v.peer == null && pair != null && pair.addresses.isNotEmpty()) {
-                    val bmp = remember(pair) { qrBitmap(pair.toQr()) }
-                    if (bmp != null) Image(bmp.asImageBitmap(), "QR code to join", Modifier.size(132.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
-                        filterQuality = FilterQuality.None)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (v.peer != null) {
-                        Text("${v.peer} is connected", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        val link = listOfNotNull(v.delayMs?.let { String.format(java.util.Locale.US, "%.1f s behind", it / 1000.0) }, v.fps?.let { String.format(java.util.Locale.US, "%.0f fps", it) })
-                        if (link.isNotEmpty()) Text(link.joinToString(" · "), color = p.secondary, fontSize = 12.sp)
-                        Text(if (v.holder == CameraHolder.SECOND) "${v.peer} has the camera." else "This phone has the camera.",
-                            color = if (v.holder == CameraHolder.SECOND) p.caution else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        v.why?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
-                    } else if (pair != null) {
-                        Text("Scan with the second phone (Menu › Tools › Second phone), or type:", color = p.text, fontSize = 12.sp)
-                        Text(if (pair.addresses.isEmpty()) "No Wi-Fi or hotspot address yet" else pair.addresses.joinToString(" or ") { "$it:${pair.port}" },
-                            color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("Code ${pair.code.chunked(3).joinToString(" ")}", color = p.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-code"))
-                        Text("Both phones on the same Wi-Fi, or the second phone on this phone's hotspot.", color = p.secondary, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    !v.sharing -> {
+                        SpButton("Join a main phone", null, Modifier.weight(1f).testTag("companion-join"), onClick = onJoin)
+                        SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = onStart)
+                    }
+                    else -> {
+                        if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onTakeBack)
+                        StopButton(Modifier.weight(1f), onStop)
                     }
                 }
             }
-            Text("What the second phone may do", color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (m in CompanionMode.entries) ModeChip(p, m, m == v.mode, Modifier.weight(1f)) { onMode(m) }
+        }) {
+        when {
+            !v.sharing -> {
+                // M1
+                Text("Share video, pins and proposed paths.", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("The pilot keeps all flight controls.", color = p.secondary, fontSize = 14.sp)
+                Text("Unencrypted link. Use a trusted Wi-Fi or hotspot.", color = p.caution, fontSize = 14.sp)
+                v.note?.let { Text(it, color = p.secondary, fontSize = 12.sp) }
             }
-            if (v.path != null) DsButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), width = null, onClick = onReviewPath)
+            v.peer == null -> {
+                // M2: QR, address and code on the left, the modes on the right
+                val pair = v.pair
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.width(132.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
+                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(124.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
+                            filterQuality = FilterQuality.None)
+                        else Box(Modifier.size(124.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+                        }
+                        if (pair != null) {
+                            Text(pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-code"))
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Use the same Wi-Fi on both phones, or join this phone's hotspot on the second phone.", color = p.text, fontSize = 12.sp)
+                        for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
+                    }
+                }
+            }
+            else -> {
+                // M3b: compact controls while connected (also in flight)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Camera holder · " + if (v.holder == CameraHolder.SECOND) "Second phone · ${v.peer}" else "This phone",
+                        color = if (v.holder == CameraHolder.SECOND) HOLDER_SECOND else p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f).testTag("companion-holder"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(v.delayMs?.let { String.format(Locale.US, "%.1f s delay", it / 1000.0) } ?: "— delay",
+                        v.fps?.let { String.format(Locale.US, "%.0f fps", it) } ?: "— fps").joinToString(" · "), color = p.secondary, fontSize = 13.sp, maxLines = 1)
+                }
+                v.why?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
+                if (!picking) SpButton("Change mode  /  ${v.mode.label}", SpIcons.Sliders, Modifier.fillMaxWidth().testTag("companion-change-mode")) { picking = true }
+                else for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m); picking = false }
+                if (v.path != null) SpButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), kind = SpKind.TINTED, onClick = onReviewPath)
+            }
+        }
+    }
+}
+
+/** M2 / M3: a 52 dp mode row with a radio dot, its name and what it adds. */
+@Composable
+private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(shape).background(if (on) p.selected else p.raised)
+        .border(1.5.dp, if (on) p.accent else p.border, shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp)
+        .testTag("companion-mode-${m.wire}").semantics(mergeDescendants = true) { contentDescription = m.label + if (on) ", selected" else "" },
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(20.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
+            if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
+        }
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(when (m) {
+                CompanionMode.VIEW -> "Video, map, pins and suggested paths."
+                CompanionMode.SHARED -> "Also tilt the gimbal and change zoom."
+                CompanionMode.FULL -> "Also take photos, record and switch modes."
+            }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun ModeChip(p: Palette, m: CompanionMode, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else p.raised)
-        .border(1.5.dp, if (on) p.accent else p.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(6.dp).testTag("companion-mode-${m.wire}")) {
-        Text((if (on) "● " else "") + m.label, color = if (on) p.accent else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(m.sub, color = p.secondary, fontSize = 10.sp, maxLines = 2, lineHeight = 12.sp)
+private fun StopButton(modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier.height(48.dp).clip(shape).background(p.stop).border(1.5.dp, p.stop, shape).clickable(onClick = onClick).testTag("companion-stop"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Icon(DsIcons.StopSign, null, Modifier.size(20.dp), tint = Color.White)
+        Text("Stop sharing", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
-/** The review card for a path the second phone suggested. Nothing here moves the drone. */
+/** tokens-08-companion.json: the camera-holder colours. */
+private val HOLDER_SECOND = Color(0xFFFFDA47)
+
+// ------------------------------------------------------------------------------------------------- suggested path (M6a-M6d)
+
+/** The card for a path the second phone suggested (M6a, M6b), and its checks two to a page (M6c). Nothing here moves the drone. */
 @Composable
 fun PathReviewPanel(modifier: Modifier, r: PathReview, onDecline: () -> Unit, onReview: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val req = r.request
     val lines = r.checks
-    val worst = lines?.let { PathCheck.worst(it) }
-    PagedSheet("${req.from} asked for a flight path", onClose, modifier.testTag("companion-path"), icon = DsIcons.Route,
-        tag = worst?.label?.uppercase(), tagColor = statusColor(p, worst ?: CheckStatus.UNKNOWN),
+    var page by remember(req.id) { mutableStateOf(-1) }   // -1 = the request; 0.. = check pages
+    val pages = lines?.chunked(2).orEmpty()
+    PagedSheet("${req.from} asked for a flight path", onClose, modifier.testTag("companion-path"), icon = null, tag = "SUGGESTION", tagColor = SuggestPurple,
         footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton("Decline", DsIcons.Close, Modifier.weight(1f).testTag("companion-path-decline"), width = null, onClick = onDecline)
-                DsButton("Review as mission", DsIcons.Route, Modifier.weight(1f).testTag("companion-path-review"), style = BtnStyle.ACCENT, width = null, onClick = onReview)
+            if (page < 0 || pages.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpButton("Decline", null, Modifier.weight(1f).testTag("companion-path-decline"), onClick = onDecline)
+                SpButton("Review as mission", DsIcons.Route, Modifier.weight(1.8f).testTag("companion-path-review"), kind = SpKind.PRIMARY, onClick = onReview)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SpButton("Request", SpIcons.Back, Modifier.weight(1.2f).testTag("companion-checks-back")) { page = -1 }
+                SpButton("", SpIcons.Back, Modifier.weight(0.5f), enabled = page > 0) { page-- }
+                Text("Checks  ${page + 1} / ${pages.size}", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                SpButton("", DsIcons.Right, Modifier.weight(0.5f).testTag("companion-checks-next"), enabled = page < pages.size - 1) { page++ }
             }
         }) {
-        Text("${req.points.size} points · ${Units.distance(req.lengthM)} · ${Units.ft(req.aglM)} above the ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "",
-            color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text("Review as mission opens it in the normal mission review. Nothing moves until you start a leg there with automated sticks, the usual way.",
-            color = p.secondary, fontSize = 11.sp)
-        if (lines == null) Text(r.progress ?: "Checking…", color = p.caution, fontSize = 12.sp)
-        else for (l in lines) CheckRow(p, l)
+        if (page < 0 || pages.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PathThumb(req.points, Modifier.width(176.dp).height(94.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${Units.distance(req.lengthM)}  ·  ${req.points.size} points", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("${Units.ft(req.aglM)} above ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "", color = p.secondary, fontSize = 12.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    ChecksSummary(lines, r.progress, Modifier.fillMaxWidth()) { if (pages.isNotEmpty()) page = 0 }
+                }
+            }
+            Text("Review as mission opens it in the normal mission review. Nothing moves until you start a leg there, the usual way.", color = p.secondary, fontSize = 11.sp)
+        } else for (l in pages[page]) CheckRow(p, l)
     }
 }
 
+/** "2 cautions · 2 unknown" (M6a) or "Checks · 1 problem" (M6b); a tap opens the checks. */
+@Composable
+private fun ChecksSummary(lines: List<CheckLine>?, progress: String?, modifier: Modifier, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    if (lines == null) {
+        Box(modifier.height(48.dp).clip(shape).border(1.5.dp, p.border, shape).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+            Text(progress ?: "Checking…", color = p.caution, fontSize = 12.sp, maxLines = 2)
+        }
+        return
+    }
+    val problems = lines.count { it.status == CheckStatus.PROBLEM }
+    val cautions = lines.count { it.status == CheckStatus.CAUTION }
+    val unknown = lines.count { it.status == CheckStatus.UNKNOWN }
+    val (text, fill, fg, icon) = when {
+        problems > 0 -> Quad("Checks · $problems problem" + if (problems > 1) "s" else "", p.caution, p.onLight, DsIcons.Warn)
+        cautions > 0 || unknown > 0 -> Quad(listOfNotNull(cautions.takeIf { it > 0 }?.let { "$it caution" + if (it > 1) "s" else "" },
+            unknown.takeIf { it > 0 }?.let { "$it unknown" }).joinToString(" · "), p.selected, p.accent, DsIcons.Info)
+        else -> Quad("Checks · all OK", p.selected, p.accent, DsIcons.Check)
+    }
+    Row(modifier.height(48.dp).clip(shape).background(fill).border(1.5.dp, if (problems > 0) fill else p.accent, shape).clickable(onClick = onOpen)
+        .testTag("companion-checks-open"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Icon(icon, null, Modifier.size(20.dp), tint = fg)
+        Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
+    }
+}
+
+private data class Quad(val text: String, val fill: Color, val fg: Color, val icon: ImageVector)
+
+/** M6c: status word with its icon, the check's name, one sentence, and its source. */
 @Composable
 private fun CheckRow(p: Palette, l: CheckLine) {
     val c = statusColor(p, l.status)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 2.dp).width(74.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, c, RoundedCornerShape(4.dp))
-            .background(if (l.status == CheckStatus.UNKNOWN) Color.Transparent else c.copy(alpha = 0.18f)).padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-            Text(l.status.label.uppercase(), color = c, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.base.copy(alpha = 0.6f)).border(1.dp, p.border, shape).padding(horizontal = 10.dp, vertical = 6.dp)
+        .testTag("companion-check-${l.title}")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(statusIcon(l.status), null, Modifier.size(15.dp), tint = c)
+            Text(l.status.label.uppercase(), color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp).width(92.dp), maxLines = 1)
+            Text(l.title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Column(Modifier.padding(start = 8.dp).weight(1f)) {
-            Text(l.title + ": " + l.text, color = p.text, fontSize = 12.sp, lineHeight = 15.sp)
-            Text("Source: " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp)
-        }
+        Text(l.text, color = p.text, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+        Text("Source · " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -168,22 +270,68 @@ fun statusColor(p: Palette, s: CheckStatus): Color = when (s) {
     CheckStatus.OK -> p.accent
     CheckStatus.CAUTION -> p.caution
     CheckStatus.PROBLEM -> p.danger
-    CheckStatus.UNKNOWN -> p.secondary
+    CheckStatus.UNKNOWN -> UnknownPurple
 }
 
-/** The small chip on the flying screen while a second phone is joined. A path waiting for review makes it a button. */
+private fun statusIcon(s: CheckStatus): ImageVector = when (s) {
+    CheckStatus.OK -> DsIcons.Check
+    CheckStatus.CAUTION -> DsIcons.Warn
+    CheckStatus.PROBLEM -> DsIcons.StopSign
+    CheckStatus.UNKNOWN -> DsIcons.Info
+}
+
+/** The suggested path drawn small, dashed purple with its points (no map under it: the main map stays as it is). */
 @Composable
-fun CompanionChip(v: HostView, modifier: Modifier, onClick: () -> Unit) {
+private fun PathThumb(points: List<LatLon>, modifier: Modifier) {
     val p = LocalPalette.current
-    val peer = v.peer ?: return
-    val (text, color) = when {
-        v.path != null -> "$peer suggested a path · Review" to p.accent
-        v.holder == CameraHolder.SECOND -> "$peer has the camera" to p.caution
-        else -> "$peer watching" to p.secondary
-    }
-    Row(modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(p.base.copy(alpha = 0.85f)).border(1.5.dp, color, RoundedCornerShape(15.dp))
-        .clickable(onClick = onClick).padding(horizontal = 10.dp).testTag("companion-chip"), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (v.holder == CameraHolder.SECOND) DsIcons.Camera else DsIcons.Link, null, Modifier.size(15.dp), tint = color)
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+    val shape = RoundedCornerShape(8.dp)
+    Box(modifier.clip(shape).background(p.raised).border(1.dp, p.border, shape).semantics { contentDescription = "The suggested path, ${points.size} points" }) {
+        Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+            if (points.size < 2) return@Canvas
+            val origin = points.first()
+            val en = points.map { Geo.toEastNorth(origin, it) }
+            val minE = en.minOf { it.first }; val maxE = en.maxOf { it.first }
+            val minN = en.minOf { it.second }; val maxN = en.maxOf { it.second }
+            val span = maxOf(maxE - minE, maxN - minN, 1.0)
+            val sc = minOf(size.width, size.height) / span
+            val ox = (size.width - (maxE - minE) * sc) / 2; val oy = (size.height - (maxN - minN) * sc) / 2
+            val pts = en.map { (e, n) -> Offset((ox + (e - minE) * sc).toFloat(), (size.height - oy - (n - minN) * sc).toFloat()) }
+            val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
+            for (i in 0 until pts.size - 1) drawLine(SuggestPurple, pts[i], pts[i + 1], 3.dp.toPx(), pathEffect = dash)
+            for (o in pts) drawCircle(SuggestPurple, 4.dp.toPx(), o)
+        }
     }
 }
+
+// ------------------------------------------------------------------------------------------------- flying screen chip (M4)
+
+/**
+ * M4 / M4b: "2nd phone · Watching" in the flying screen's centre column; while the second phone holds the camera it turns
+ * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card.
+ */
+@Composable
+fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    if (v.peer == null) return
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val second = v.holder == CameraHolder.SECOND
+        val (text, fill, fg, border) = when {
+            second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
+            v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
+            else -> Quad4("2nd phone · Watching", p.base.copy(alpha = 0.9f), p.accent, p.accent)
+        }
+        Row(Modifier.width(230.dp).height(32.dp).clip(shape).background(fill).border(1.5.dp, border, shape).clickable(onClick = onOpen).padding(horizontal = 10.dp)
+            .testTag("companion-chip"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(17.dp), tint = fg)
+            Text(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onTakeBack)
+            .padding(horizontal = 10.dp).testTag("companion-chip-takeback"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(DsIcons.Hand, null, Modifier.size(17.dp), tint = p.text)
+            Text("Tap to take camera back", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+private data class Quad4(val text: String, val fill: Color, val fg: Color, val border: Color)

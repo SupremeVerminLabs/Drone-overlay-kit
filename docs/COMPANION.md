@@ -129,7 +129,7 @@ Each line names its source. None of them is a guarantee.
 
 | Check | What it says | Source | When it says unknown |
 |---|---|---|---|
-| Ground clearance | Lowest height above the ground along the path, sampled every 10 m between points | USGS 3DEP lidar ground heights (bare earth), the same lookups as the map's terrain | A sample's ground height couldn't be looked up (no signal, outside the US, no offline heights) |
+| Ground clearance | Lowest height above the ground along the path, sampled about every 20 m between points (wider on long paths, 60 samples at most) | USGS 3DEP lidar ground heights (bare earth), the same lookups as the map's terrain | A sample's ground height couldn't be looked up (no signal, outside the US, no offline heights) |
 | Trees and buildings | Always unknown in this build | The app has no tree or building heights; lidar ground is bare earth | Always |
 | Obstacles on the path | Not estimated | No obstacle data | Always |
 | Wind | DJI's wind warning at the drone now: none, strong, very strong | DJI flight controller | No drone, or the drone hasn't reported it |

@@ -343,6 +343,8 @@ private fun FlyScreenBody(app: AppState) {
     LaunchedEffect(t.connected, handoff != null) { if (!t.connected || handoff != null) videoSeen = false }
 
     val warnings = listOfNotNull(
+        // the second phone dropped off: everything is back on this phone (Astra pack 08, M7)
+        companionView.lostBanner?.let { Warning("companion-lost", Severity.CAUTION, it) },
         // the remote is plugged in but DJI Fly still has it: one warning with a Close DJI Fly button replaces the slow-switch one
         // Android gave the remote to DJI Fly at plug-in: one Allow tap lets this app use it, no replugging
         if (remoteNeedsPermission && !t.connected) Warning(REMOTE_ALLOW, Severity.CAUTION, "The remote is plugged in but Android gave it to another app. Tap Use remote here, then Allow.")
@@ -1084,10 +1086,11 @@ private fun FlyScreenBody(app: AppState) {
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
-        if (sheet == Sheet.NONE && confirm == null && companionView.peer != null) com.dronesurvey.app.companion.CompanionChip(companionView,
-            Modifier.align(Alignment.TopCenter).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp)) {
-            sheet = if (companionView.path != null) Sheet.COMPANION_PATH else Sheet.COMPANION
-        }
+        if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
+            Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
+            onTakeBack = { app.companion.takeBack() },
+            onOpen = { sheet = if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
         if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {
