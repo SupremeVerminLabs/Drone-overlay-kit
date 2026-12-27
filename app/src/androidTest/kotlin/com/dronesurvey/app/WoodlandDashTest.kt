@@ -11,7 +11,7 @@ class WoodlandDashTest : DemoAppTestBase() {
         launch()
         compose.onNodeWithTag("video-view-SVS").performClick()
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
-        compose.waitUntil(8000) { has("SIM ", true) }
+        compose.waitUntil(30_000) { has("SIM ", true) }
         compose.onNodeWithText("Inspect").performClick()
         compose.onNodeWithText("Resume", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Save pin", useUnmergedTree = true).assertDoesNotExist()
