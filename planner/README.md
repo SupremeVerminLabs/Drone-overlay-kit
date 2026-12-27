@@ -100,6 +100,47 @@ Dronelink-style features").
   the online tiles everywhere else; its edge is drawn dashed on the map, spots outside it are flagged, and its name is
   saved as the file's elevation source. The model itself isn't saved: load it again after reopening the plan.
 
+## Woodlands test builds: models from photos and terrain review (File › Models…)
+
+Post-processing only: nothing in Models plans or flies a route, and the planner still never connects to a drone. Design:
+Astra pack 08 part 4 (W01-W19); plan and deviations in docs/WOODLANDS.md.
+
+- **Choose (W01):** build from photos (a new project in an empty folder, optionally linked to the open mission's name),
+  open a project, or just look at a LAS, LAZ or PLY point cloud.
+- **Photos (W02):** picks up to 2,000 JPEGs and reads each once: camera make/model, focal length (real and 35 mm),
+  size, orientation, time, GPS (EXIF or DJI XMP), height above takeoff, absolute altitude and gimbal angles; a SHA-256
+  to catch duplicate files; a blur score (Laplacian variance of a 512 px copy, judged against the photo's own camera
+  group). Flags only suggest leaving a photo out; every choice is reversible. Camera groups, cropped/zoomed photos and
+  missing GPS are called out; camera positions (not footprints) are drawn when photos have GPS. "Keep copies in the
+  project folder" copies the originals so the card can come out.
+- **Scale and outputs (W03):** local only (no feet, acres or distances), approximate (photo GPS), or surveyed control
+  from a gcp_list.txt marked in another tool. The control file's map reference, axis order, units (feet are caught
+  against the photos' position) and height reference are checked separately; points ticked as checkpoints are left
+  out of the file the processor gets and are used afterwards to report the model's height error (sideways error is
+  reported as unknown). Outputs: point cloud (always), textured mesh, overhead picture, top-surface heights, and a
+  photo ground estimate labelled as not bare earth.
+- **Build (W04):** sends the photos to an OpenDroneMap processing node (NodeODM) that you run yourself on this PC or
+  your home network (default http://localhost:3000; any other address is refused). The planner installs nothing:
+  when no node answers it shows the steps (Docker Desktop, then `docker run -p 3000:3000 opendronemap/nodeodm`).
+  Before starting it checks the node's version, photo limit, memory, queue and the project drive's free space. The
+  job (send, queue, build, bring back all.zip, unpack, check) runs on the Windows side, so closing Models doesn't stop
+  it, and its number is saved so it can be followed after a restart. Each result is a new version in results/rev-N;
+  it replaces the one in use only after its point cloud reads, and earlier versions stay.
+- **View (W05-W07):** the planner's own WebGL point viewer (up to 4 million points spread through the file; LAZ is
+  decoded with laz-perf): orbit, pan, zoom, reset, overhead; photo colours or height colours; point size; height clip;
+  coverage (where the model is supported) with the unsupported areas shown in red on request. Gaps are never filled.
+- **Ground (W08-W11, W17):** a bare-earth GeoTIFF (the existing ground model reader) or a lidar LAS/LAZ whose
+  ground-classified returns are used (an unclassified file is refused as ground). Each ground cell says whether it is
+  observed, of unknown support (finished grids), or missing. Overlays stay off until you check features in both and
+  confirm they line up (with an optional east/north nudge); heights are compared only when both sources state the
+  same height reference. Without that, swipe is overhead only and the side-by-side view is labelled as a shape
+  comparison. Model areas with no ground data can be marked in red.
+- **Export (W15, W16, W18, W19):** a PNG of the current view (optional title, nothing else added), a GLB point model
+  (recentred, no names or map data), the processor's analysis files copied with a provenance.json (how each was made,
+  reference, scale, checkpoint result or "unknown", limits, credits), and the phone review copy (.dsreview,
+  docs/REVIEW_PACKAGE.md) thinned to 2,000,000 points, with the ground grid and the location only if you tick them.
+  Every saved file is read back and its SHA-256 compared before the planner says it's saved.
+
 ## Install
 
 Download `DroneSurvey-Planner-Setup-<version>.exe` from the repo's Releases (tag `planner-v<version>`) and run it.
