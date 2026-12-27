@@ -136,6 +136,16 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.splitParts = await js<number>("document.querySelectorAll('#part-list li').length");
       result.partTags = await js<number>("document.querySelectorAll('.part-tag').length");
       await shot("02c-zones-split.png");
+      // Start from spot (pack 08, planner display only): pick Part 2, the chip says so, then back to the whole route.
+      const pickStart = (k: number) => js<boolean>(`(() => { const s = document.getElementById('start-pick'); if (!s || s.options.length <= ${k}) return false; s.value = s.options[${k}].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (await pickStart(2)) {
+        await wait(500);
+        result.startChip = await js<string>("document.getElementById('map-chip')?.hidden ? '' : (document.getElementById('map-chip')?.textContent ?? '')");
+        result.startSummary = await js<string>("document.getElementById('start-summary')?.textContent ?? ''");
+        await shot("02d-start-from-spot.png");
+        await pickStart(0);
+        await wait(300);
+      }
     } catch (e) {
       errors.push(`zones/split smoke: ${(e as Error).message}`);
     }
@@ -570,6 +580,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   if (result.zoneRows !== 1 || result.zoneTags !== 1) errors.push(`drawing a no-fly circle made ${String(result.zoneRows)} zone rows and ${String(result.zoneTags)} labels (expected 1 each)`);
   if (!(Array.isArray(result.zoneWarning) && result.zoneWarning.length > 0)) errors.push("a no-fly circle over the area didn't show a no-fly zone warning");
   if (!(Number(result.splitParts) > 1) || Number(result.partTags) !== Number(result.splitParts) - 1) errors.push(`split by battery at 2 min gave ${String(result.splitParts)} parts and ${String(result.partTags)} part labels`);
+  else if (!/^Start at spot \d+ \/ Part 2/.test(String(result.startChip ?? "")) || !/^Spot \d+ \/ Part 2$/.test(String(result.startSummary ?? ""))) errors.push(`Start from spot (Part 2): chip ${JSON.stringify(result.startChip)}, summary ${JSON.stringify(result.startSummary)}`);
   if (!(Number(result.photosDense) > Number(result.photosOpen))) errors.push("tree density didn't raise the photo count");
   if (!(Number(result.orbitWaypoints) > 0)) errors.push("no waypoints after starting an orbit from the mission chooser");
   if (!(Number(result.patrolWaypoints) > 0)) errors.push("no waypoints after drawing a patrol loop from the mission chooser");
