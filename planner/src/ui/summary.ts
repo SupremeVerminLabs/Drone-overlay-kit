@@ -27,6 +27,9 @@ export class Summary {
   /** Raise a shape so it clears an obstacle. */
   onRaiseItem: (itemIndex: number, aglM: number) => void = () => {};
   private obstacleEl = h("div", { class: "status-line small" });
+  /** Above-obstacles mode: where the obstacle heights came from and how much is unknown (hidden in ground mode). */
+  private surfaceEl = h("p", { class: "sum-surface", id: "sum-surface", hidden: true });
+  private surfaceStatusEl = h("div", { class: "status-line", id: "surface-status", hidden: true });
 
   constructor(summaryRoot: HTMLElement, warningsRoot: HTMLElement) {
     // Pack 07: spots, photos, distance, highest, app time, batteries, with a flags badge.
@@ -46,6 +49,7 @@ export class Summary {
     summaryRoot.replaceChildren(
       h("div", { class: "summary-head" }, h("h2", {}, "Mission summary"), this.flagBadge),
       grid,
+      this.surfaceEl,
       h("p", { class: "sum-note" }, "¹ Height above planned takeoff"),
     );
 
@@ -59,6 +63,7 @@ export class Summary {
       this.obstacleEl,
       disclaimer,
       this.terrainEl,
+      this.surfaceStatusEl,
       h("div", { class: "status-line small" }, `Ground heights: ${ELEVATION_SOURCE}`),
     );
   }
@@ -85,6 +90,12 @@ export class Summary {
 
     this.terrainEl.textContent = c.heights.text;
     this.terrainEl.classList.toggle("bad", c.heights.state === "unavailable" || c.heights.state === "incomplete");
+    const sr = c.surfaceReport ?? null;
+    for (const el of [this.surfaceEl, this.surfaceStatusEl]) {
+      el.hidden = !sr;
+      el.textContent = sr ? sr.text : "";
+      el.classList.toggle("bad", !!sr && sr.state !== "ready" && sr.state !== "none");
+    }
 
     const counts = countIssues([...c.heightChecks, ...c.otherChecks]);
     this.flagBadge.replaceChildren(

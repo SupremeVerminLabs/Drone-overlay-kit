@@ -6,6 +6,7 @@ import path from "node:path";
 import { runSmoke } from "./smoke";
 import { faaObstacles } from "./dof";
 import { osmObstacles } from "./overpass";
+import { lidarItems, lidarTile } from "./lidar";
 import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 
 const FILTERS = {
@@ -94,6 +95,11 @@ ipcMain.handle("planner:external", async (_e, url: string) => {
 // FAA obstacles: fetched here because aeronav.faa.gov sends no CORS headers. The bbox is checked in dof.ts.
 ipcMain.handle("planner:dof", (_e, bbox: unknown) => faaObstacles(bbox));
 ipcMain.handle("planner:osm", (_e, bbox: unknown) => osmObstacles(bbox));
+// USGS lidar (Planetary Computer): arguments are checked and every address is allow-listed in src/core/lidar.ts.
+// Smoke runs never ask the lidar server (CI must not probe it); they get the "couldn't be reached" answer instead.
+const SMOKE_NO_LIDAR = "the smoke test doesn't ask the lidar server";
+ipcMain.handle("planner:lidar-items", (_e, bbox: unknown) => (process.env.PLANNER_SMOKE ? { items: [], error: `USGS lidar couldn't be listed: ${SMOKE_NO_LIDAR}.` } : lidarItems(bbox)));
+ipcMain.handle("planner:lidar-tile", (_e, itemId: unknown, z: unknown, x: unknown, y: unknown) => (process.env.PLANNER_SMOKE ? { error: `A lidar tile couldn't be loaded: ${SMOKE_NO_LIDAR}.` } : lidarTile(itemId, z, x, y)));
 
 // Updates: check, download (only on the user's click) and install (only on a second click). See updater.ts.
 ipcMain.handle("planner:update-check", () => checkForUpdate());

@@ -5,7 +5,9 @@
 import "./review.css";
 import type { Plan, RouteWaypoint } from "../core/types";
 import { compareMissionFiles, lostOnSave, type Difference } from "../core/interchange";
-import { HeightsIncompleteError, tooManySpotsText, type MissionFileJson } from "../core/missionFile";
+import { HeightsIncompleteError, SurfaceIncompleteError, tooManySpotsText, type MissionFileJson } from "../core/missionFile";
+import { SURFACE_LIMITS_TEXT, sourceText } from "../core/surface";
+import { surfaceSettings } from "../core/surfaceReport";
 import { APP_MAX_WAYPOINTS } from "../core/types";
 import type { Computed } from "./compute";
 import { fmtHeight } from "./units";
@@ -47,6 +49,8 @@ export interface ReviewModel {
   checks: Check[];
   /** "North Bench.dsmission / Mavic Air 2 / Heights above ground". */
   crumbs: string[];
+  /** Above-obstacles mode: the blocked message and button speak of obstacle heights, and the way on is ground mode. */
+  aboveObstacles?: boolean;
 }
 
 const DRONE_NAME: Record<Plan["drone"], string> = { MAVIC_AIR_2: "DJI Mavic Air 2", MINI_2: "DJI Mini 2" };
@@ -70,7 +74,19 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   const span = (a: number, b: number) => (Math.abs(a - b) < 0.5 ? fmtHeight(a) : `${fmtHeight(a)} to ${fmtHeight(b)}`);
   let blocked = c.heights.blocked;
   let blockLines = c.heights.blockLines.slice();
-  if (r.length) {
+  const above = plan.settings.heightMode === "obstacles";
+  const sr = above ? c.surfaceReport ?? null : null;
+  if (above && (!sr || sr.blocked)) {
+    blocked = true;
+    for (const l of sr?.blockLines.length ? sr.blockLines : [sr?.text ?? "The obstacle heights haven't been worked out yet."]) if (!blockLines.includes(l)) blockLines.push(l);
+  }
+  if (r.length && above) {
+    const v = surfaceSettings(plan.settings);
+    if (!blocked) lines.push({ level: "info", text: `Heights: above obstacles, ${fmtHeight(v.clearanceM)} over the highest treetop, roof or tower within ${fmtHeight(v.bufferM)} either side of the flight line, which is ${span(lo, hi)} above the takeoff point (${span(aglLo, aglHi)} above the ground under each spot). Shape heights aren't used.` });
+    for (const src of c.surface?.sources ?? []) lines.push({ level: src.kind === "assumed" ? "caution" : "info", text: `Obstacle heights from ${sourceText(src)}: ${Math.round((src.share ?? 0) * 100)}% of the looked-up points.` });
+    if (sr) lines.push({ level: sr.state === "ready" ? "info" : "caution", text: `${sr.text}.` });
+    lines.push({ level: "caution", text: SURFACE_LIMITS_TEXT });
+  } else if (r.length) {
     if (plan.settings.terrainFollow && !blocked) {
       lines.push({ level: "info", text: `Heights: set against the ground (terrain follow), ${span(aglLo, aglHi)} above the ground under each spot, which is ${span(lo, hi)} above the takeoff point. Ground from ${plan.settings.elevationSource || "the elevation tiles"}, takeoff ground ${c.takeoffGroundM == null ? "unknown" : `${Math.round(c.takeoffGroundM)} m above sea level`}.` });
     } else if (!plan.settings.terrainFollow) {
@@ -108,7 +124,7 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
     } catch (e) {
       if (e instanceof HeightsIncompleteError) {
         blocked = true;
-        if (!blockLines.length) blockLines = [e.message];
+        if (!blockLines.length) blockLines = e instanceof SurfaceIncompleteError ? e.lines.slice() : [e.message];
       } else throw e;
     }
   }
@@ -123,8 +139,8 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   const saveAsNew = !!opened && (differences.length > 0 || lost.length > 0);
   const defaultName = originalName ? (saveAsNew ? `${originalName} (edited)` : originalName) : baseName;
   const checks = [...c.heightChecks, ...c.otherChecks].filter((x) => x.level !== "info");
-  const crumbs = [`${defaultName}.dsmission`, DRONE_NAME[plan.drone].replace(/^DJI /, ""), plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
-  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs };
+  const crumbs = [`${defaultName}.dsmission`, DRONE_NAME[plan.drone].replace(/^DJI /, ""), above ? "Heights above obstacles" : plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
+  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs, aboveObstacles: above };
 }
 
 export interface ReviewHandlers {
@@ -134,6 +150,8 @@ export interface ReviewHandlers {
   onSave: (file: MissionFileJson, defaultName: string) => void;
   /** A check row was clicked: the review closes and the map shows that place. */
   onLocate?: (c: Check) => void;
+  /** Above-obstacles mode, blocked: "Measure heights from the ground instead"; the review is then rebuilt. */
+  onGroundMode?: () => void;
 }
 
 /** The review dialog over the map (pack 07 P05): every check with its place and consequence, actions pinned. */
@@ -183,6 +201,12 @@ export class SaveReview {
     b.replaceChildren();
     if (m.refused) {
       b.append(h("div", { class: "review-block" }, h("b", {}, "Can't save this mission."), h("p", {}, m.refused)));
+    } else if (m.blocked && m.aboveObstacles) {
+      b.append(h("div", { class: "review-block" },
+        h("b", {}, "Can't save a flight file yet: heights are set above obstacles, but the obstacle heights aren't complete."),
+        h("ul", {}, ...m.blockLines.map((t) => h("li", {}, t))),
+        h("p", {}, "Your draft is kept as it is. Unknown is never treated as clear: wait for the lidar (and ground heights) to load, set an assumed obstacle height for places without lidar in Mission settings, or measure heights from the ground instead."),
+      ));
     } else if (m.blocked) {
       b.append(h("div", { class: "review-block" },
         h("b", {}, "Can't save a flight file yet: terrain follow is on, but the heights can't all be set against the ground."),
@@ -229,6 +253,12 @@ export class SaveReview {
     const withChecks = n ? ` with ${n} check${n === 1 ? "" : "s"}` : "";
     if (m.refused) {
       this.buttons.append(back);
+    } else if (m.blocked && m.aboveObstacles) {
+      this.buttons.append(back);
+      if (handlers.onGroundMode) {
+        this.buttons.append(btn("Measure heights from the ground instead", () => handlers.onGroundMode?.(), "danger",
+          "Switches back to heights above the ground under each spot (terrain follow) and recomputes the whole route. Trees, roofs and towers are then not allowed for."));
+      }
     } else if (m.blocked) {
       this.buttons.append(
         back,

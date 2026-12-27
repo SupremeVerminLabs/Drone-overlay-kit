@@ -2,6 +2,7 @@
 
 How DroneSurvey Planner works out every height, what it does when ground data is missing, and what it refuses to save.
 Code: `src/core/heights.ts`, `src/core/boundary.ts`, `src/ui/compute.ts`, `src/ui/heightsCard.ts`, `src/ui/saveReview.ts`.
+Flying a clearance above treetops and roofs (lidar) instead of above bare ground: see `OBSTACLE_HEIGHTS.md`.
 
 ## The three heights of every spot
 
