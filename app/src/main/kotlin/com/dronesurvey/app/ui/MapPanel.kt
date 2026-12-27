@@ -370,6 +370,13 @@ private fun styleJson(): String {
         JSONArray().put("any").put(kind("area")).put(kind("draft-edge"))))
     // a planner mission (core/Mission.kt): the shapes it was built from (dotted, drawn only), the route in order over a dark
     // casing, and the planned takeoff as a white disc
+    // a mission's planning zones (the pilot's own, from the planner; planning areas, not drone geofences): no-fly filled with a
+    // dashed edge, keep-in a solid edge with no fill, both named on the map
+    layers.put(layer("scan-zone-fill", "fill", "scan", JSONObject().put("fill-color", "#FF8A3D").put("fill-opacity", 0.14), kind("zone-nofly")))
+    layers.put(layer("scan-zone-nofly", "line", "scan", JSONObject().put("line-color", "#FF8A3D").put("line-width", 2.5).put("line-dasharray", JSONArray().put(2).put(1.2)), kind("zone-nofly")))
+    layers.put(layer("scan-zone-keepin", "line", "scan", JSONObject().put("line-color", "#7CF29A").put("line-width", 2.5), kind("zone-keepin")))
+    layers.put(layer("scan-zone-label", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("zone-label"),
+        JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 11).put("text-optional", true)))
     layers.put(layer("scan-shape", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 1.5).put("line-dasharray", JSONArray().put(1).put(1.5)), kind("shape")))
     layers.put(layer("scan-route-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), kind("route")))
     layers.put(layer("scan-route", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 2), kind("route")))
@@ -387,6 +394,11 @@ private fun styleJson(): String {
     // double ring on the selected spot, H on the takeoff with the safe start label over it; the builder's moved point hollow at
     // its old place and solid at the proposed one
     layers.put(layer("scan-route-first", "line", "scan", JSONObject().put("line-color", sc.DONE).put("line-width", 3).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("route-first")))
+    // points of interest: an orange dot with a white ring and "POI · name" beside it
+    layers.put(layer("scan-poi", "circle", "scan", JSONObject().put("circle-color", "#FF8A3D").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), kind("poi")))
+    layers.put(layer("scan-poi-label", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("poi"),
+        JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "left").put("text-offset", JSONArray().put(0.9).put(0)).put("text-optional", true)))
     layers.put(layer("scan-takeoff-h", "symbol", "scan", JSONObject().put("text-color", sc.EDGE), kind("takeoff"),
         JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 10).put("text-allow-overlap", true)))
     layers.put(layer("scan-safe", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("safe"),
