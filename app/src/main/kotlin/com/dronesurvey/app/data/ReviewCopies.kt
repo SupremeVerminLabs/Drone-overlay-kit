@@ -122,5 +122,9 @@ class ReviewCopies(private val context: Context, private val scope: CoroutineSco
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
 
-    companion object { private const val TAG = "DroneSurvey/Review" }
+    companion object {
+        private const val TAG = "DroneSurvey/Review"
+        const val GROUND_ONLY = "Models open on the ground only. Land first."
+        const val CLOSED_FLYING = "Models closed: the drone isn't on the ground."
+    }
 }

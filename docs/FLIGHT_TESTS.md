@@ -317,3 +317,34 @@ O5. **Abort straight away (sticks, pause button, or climb) if:** the gap over an
 O6. **After the flight:** write down, per tall object, the planned clearance and what you saw (and the lidar's year). If
     trees were clearly taller than planned, raise the clearance or the tree growth setting for that area, or do a camera
     check first.
+
+## Models on the phone (review copies from the PC; Woodlands phase 1, ground only)
+
+A review copy (.dsreview, docs/REVIEW_PACKAGE.md) is made in the planner's Models and copied to the phone. It is for looking
+only: it has no mission or flight controls and nothing in it changes the drone. These checks need no flight; do them in demo
+mode first, then with the real drone on the bench, propellers OFF.
+
+M1. **Open it:** Menu › Tools › Models (or Missions › Models) › Open review copy, pick the .dsreview. The first screen shows
+    the name, who made it and when, "Read-only", the layer list, the scale line, and "Location included / Keep this copy
+    private" when the copy says where it is. Feet and acres show only for an approximate or surveyed copy (approximate says
+    "About"); a local copy says "Local scale: shape only, no feet or distances" and shows no feet anywhere, including no
+    scale bar under Compare.
+M2. **Points:** Open › Points. One finger turns and tilts, pinch zooms, two fingers move; Reset view comes back. "Color by
+    height" goes blue (low) to pink (high); Photo colors goes back. "Reduced sample: N of M points" when the planner's copy
+    had more points than the phone keeps (200,000). Turning should stay smooth; note the phone model if it stutters.
+M3. **Ground:** with a ground layer, the bare ground turns the same way, and places without ground data are empty gaps,
+    never smoothed over; the gap line says how much is missing. Without a ground layer: "No ground layer" with the steps to
+    add lidar or a terrain grid on the PC, a "Photos only" label, and "Keep viewing points".
+M4. **Compare:** with two or more lined-up layers, drag the divider across the picture; Left and Right step through lined-up
+    layers only, never the same layer on both sides. "Different years" shows when both layers have dates in different years.
+    A copy with fewer than two lined-up layers says swiping needs two and shows one layer at a time (Show: … steps through
+    every layer, lined up or not, alone).
+M5. **Bad files:** a .dsmission, a random zip, a copy from a newer planner ("Update the app"), a copy over 200 MB. Each gives
+    one plain message on the Models sheet and the app stays as it was. A copy with one damaged layer opens with "Some layers
+    couldn't be read" naming it.
+M6. **Ground only (demo drone, then real drone on the bench, props off):** with the demo drone flying, Menu › Models and
+    Missions › Models say "Models open on the ground only. Land first." and nothing opens. Open Models on the ground, then take
+    off (demo) or start the motors (bench, props off): Models closes at once with "Models closed: the drone isn't on the
+    ground", back to the flight screen, nothing moves. A file picked after take-off is refused the same way.
+M7. **Never covers the flight controls:** while Models is open on the ground, Return home, Stop, Land, the warnings and the
+    battery stay where they always are and work as usual.
