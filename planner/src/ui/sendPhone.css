@@ -13,3 +13,13 @@
 .send-expired { text-align: center; max-width: 320px; }
 .send-help { margin: 8px 0; padding-left: 18px; font-size: 13px; }
 .send-help li { margin: 3px 0; }
+/* How to send: one code, a series, the Wi-Fi link, a saved file. */
+.send-methods { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.send-method { padding: 5px 10px; }
+.send-method[aria-pressed="true"] { background: var(--selected); border-color: var(--primary); color: var(--text); font-weight: 700; }
+.send-method:disabled { opacity: 0.45; cursor: not-allowed; }
+.send-reason { font-size: 13px; }
+.send-series-bar { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; font-size: 13px; }
+.send-part { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 9ch; }
+.send-rate { color: var(--muted); }
+.send-grow { flex: 1; }

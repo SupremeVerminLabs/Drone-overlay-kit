@@ -245,7 +245,7 @@ export class SaveReview {
       const file = m.file;
       const save = (name: string) => () => { this.close(); handlers.onSave(file, name); };
       if (sending) {
-        const send = btn(`Send to phone${withChecks}…`, save(m.defaultName), "primary", "Shows a QR code the DroneSurvey app scans to download this mission over your Wi-Fi");
+        const send = btn(`Send to phone${withChecks}…`, save(m.defaultName), "primary", "Shows the mission as a QR code (or a series of codes) for the DroneSurvey app, or a Wi-Fi link for bigger missions");
         send.prepend(icon("phone", 18));
         send.id = "review-send";
         this.buttons.append(back, send);
