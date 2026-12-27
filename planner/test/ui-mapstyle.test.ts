@@ -39,6 +39,7 @@ const SAMPLES: Record<string, { type: "Polygon" | "LineString" | "Point"; proper
     { type: "LineString", properties: { kind: "takeoff" } },
     { type: "LineString", properties: { kind: "leg", item: 0, sel: true } },
     { type: "LineString", properties: { kind: "leg", item: 1, sel: false, part: 2 } },
+    { type: "LineString", properties: { kind: "flown", item: 0, sel: false, part: 1 } },
   ],
   spots: [
     { type: "Point", properties: { photo: true, sel: false, index: 3, item: 0 } },

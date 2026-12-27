@@ -7,7 +7,7 @@ import { inflateRawSync } from "node:zlib";
 import { byteCapacityM, encodeQr } from "../src/core/qr";
 import {
   base64url, chooseMethod, methodHint, nextRate, rateLabel, chunkBlob, deflateRaw, dsqText, fitsSingle, fromBase64url, frameMs, inflateRaw, methodBlocked, methodLabel,
-  packMission, partLabel, seriesAllowed, seriesCodes, sha256Hex, singleCode, unpackCodes, DSQ_MAX_BYTES, SERIES_CHUNK, SERIES_MAX_PARTS,
+  loopLabel, loopSeconds, methodSummary, methodTitle, packMission, partLabel, seriesAllowed, seriesCodes, sha256Hex, singleCode, unpackCodes, DSQ_MAX_BYTES, SERIES_CHUNK, SERIES_MAX_PARTS,
   SERIES_RATES, SINGLE_MAX_VERSION,
 } from "../src/core/qrSeries";
 
@@ -165,13 +165,22 @@ describe("method pick", () => {
   it("labels and timing", () => {
     expect(methodLabel("series", 42)).toBe("Series of 42 codes");
     expect(methodLabel("wifi", 0)).toBe("Same Wi-Fi link");
-    expect(partLabel(6, 42)).toBe("code 7 of 42");
+    expect(partLabel(6, 42)).toBe("Part 7 of 42");
     expect(SERIES_RATES[0]).toBe(4);
     expect(frameMs(4)).toBe(250);
     expect(frameMs(1)).toBe(1000);
     expect([nextRate(0), nextRate(1), nextRate(2)]).toEqual([1, 2, 0]);
     expect(SERIES_RATES.map(rateLabel)).toEqual(["4 codes a second", "2 codes a second", "1 code a second"]);
     expect(methodHint("series", 9)).toContain("9 codes");
+    expect(loopSeconds(42, 2)).toBe(21);
+    expect(loopSeconds(41, 2)).toBe(21);
+    expect(loopLabel(21)).toBe("21 s");
+    expect(loopLabel(420)).toBe("About 7 minutes");
+    expect(loopLabel(60)).toBe("60 s");
+    expect(methodTitle("file")).toBe("Save file / USB");
+    expect(methodSummary("series", { single: false, parts: 42, wifi: false })).toMatch(/^42 codes/);
+    expect(methodSummary("wifi", { single: false, parts: 42, wifi: false })).toMatch(/Windows app/);
+    expect(methodSummary("single", { single: false, parts: 42, wifi: true })).toMatch(/one code/);
     expect(methodHint("single", 1)).toMatch(/No Wi-Fi/);
   });
 });

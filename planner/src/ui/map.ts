@@ -165,30 +165,34 @@ export class MapView {
     this.set("plan", fc);
   }
 
-  renderRoute(route: RouteWaypoint[], takeoff: LatLon | null, plan: Plan, hidden: Set<string>, selectedId: string | null): void {
+  /** startAt: Start from spot (display only), legs before that route index are drawn dashed as flown. */
+  renderRoute(route: RouteWaypoint[], takeoff: LatLon | null, plan: Plan, hidden: Set<string>, selectedId: string | null, startAt: number | null = null): void {
+    const flownTo = (i: number) => startAt != null && i < startAt;
     const hiddenIdx = new Set(plan.items.map((it, i) => (hidden.has(it.id) ? i : -1)).filter((i) => i >= 0));
     const selIdx = plan.items.findIndex((it) => it.id === selectedId);
     const legs = empty();
     const spots = empty();
     if (takeoff && route.length > 0 && !hiddenIdx.has(route[0].item)) {
-      legs.features.push({ type: "Feature", properties: { kind: "takeoff" }, geometry: { type: "LineString", coordinates: [ll(takeoff), ll(route[0])] } });
+      legs.features.push({ type: "Feature", properties: { kind: flownTo(0) ? "flown" : "takeoff" }, geometry: { type: "LineString", coordinates: [ll(takeoff), ll(route[0])] } });
     }
     // Consecutive spots of the same shape become one line; the link between shapes belongs to the next shape.
     let run: [number, number][] = [];
     let runItem = -2;
     let runPart: number | undefined;
+    let runFlown = false;
     const flush = () => {
       if (run.length >= 2 && !hiddenIdx.has(runItem)) {
-        legs.features.push({ type: "Feature", properties: { kind: "leg", item: runItem, sel: runItem === selIdx, ...(runPart !== undefined ? { part: runPart } : {}) }, geometry: { type: "LineString", coordinates: run } });
+        legs.features.push({ type: "Feature", properties: { kind: runFlown ? "flown" : "leg", item: runItem, sel: runItem === selIdx, ...(runPart !== undefined ? { part: runPart } : {}) }, geometry: { type: "LineString", coordinates: run } });
       }
     };
     for (let i = 0; i < route.length; i++) {
       const w = route[i];
-      if (w.item !== runItem || w.part !== runPart) {
+      if (w.item !== runItem || w.part !== runPart || flownTo(i) !== runFlown) {
         flush();
         run = i > 0 ? [ll(route[i - 1])] : [];
         runItem = w.item;
         runPart = w.part;
+        runFlown = flownTo(i);
       }
       run.push(ll(w));
       if (!hiddenIdx.has(w.item)) {

@@ -1,12 +1,15 @@
 // Split by battery: cuts the route into parts that each fit one battery, so the pilot can land, swap and carry on.
-// Each part's time is the drone app's pace (core/estimate.ts) from the takeoff out to the part's first spot and through
-// every spot in it; the planning budget per battery already keeps a 30 % reserve for the return and landing.
+// Each part's time is the drone app's pace (core/estimate.ts) from the takeoff out to the part's first spot, through
+// every spot in it, and back from its last spot to the takeoff (across at the app's speed, then down at its vertical
+// speed); the planning budget per battery (70 % of the rated flight time) keeps a 30 % reserve on top of that.
+// When a part has to end, the cut moves back (giving up at most 30 % of the part) to where a shape, a lap or a photo
+// line ends, so the pilot doesn't land halfway along a line.
 // A part never starts inside a turn-and-shoot group (a spot within 0.5 m across and up or down of the one before) or a
 // panorama group, and never between the safe start climb and the first spot. With climbEachPart, every part after the
 // first starts with the safe start climb straight up over the takeoff. The drone app never flies parts by itself.
 import type { DroneKind, ElevationFn, LatLon, RouteWaypoint } from "./types";
 import { APP_MAX_ALT_M } from "./types";
-import { distanceM } from "./geo";
+import { bearingDeg, distanceM } from "./geo";
 import { cameraSpec } from "./camera";
 import {
   APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate,
@@ -20,6 +23,10 @@ export const MIN_PART_S = 120;
 export const MAX_PART_S = 60 * 60;
 /** Most parts a split makes. */
 export const MAX_PARTS = 50;
+/** A cut may move back to a nicer place (end of a line, lap or shape) as long as the part keeps this share of its time. */
+export const PREFER_BREAK_KEEP = 0.7;
+/** The route turning more than this at a spot ends a photo line there, degrees. */
+export const LINE_END_TURN_DEG = 45;
 
 export interface PartEstimate { distanceM: number; flightTimeS: number; photos: number }
 
@@ -54,6 +61,11 @@ export function appLegTimeS(acrossM: number, upDownM: number): number {
   return climb > APP_LEVEL_M ? acrossM / APP_HORIZONTAL_MPS + climb / APP_VERTICAL_MPS : Math.max(acrossM / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
 }
 
+/** Time from a part's last spot back to the takeoff: across at the app's speed at that height, then straight down. */
+export function returnTimeS(w: RouteWaypoint, takeoff: LatLon | null): number {
+  return takeoff ? appLegTimeS(distanceM(w, takeoff), w.altM) : 0;
+}
+
 /** True when spot i is a turn in place after spot i-1. */
 export function isTurnInPlace(route: RouteWaypoint[], i: number): boolean {
   if (i <= 0 || i >= route.length) return false;
@@ -75,6 +87,35 @@ export function canStartPartAt(route: RouteWaypoint[], i: number): boolean {
   const g = panoGroup(route[i]);
   if (g && g === panoGroup(route[i - 1])) return false;
   return true;
+}
+
+/**
+ * How good each spot is as the first spot of a part: 3 = a new shape starts there, 2 = a lap of an orbit or patrol just
+ * ended at the spot before, 1 = a photo line just ended at the spot before (the route turns more than 45° there), 0 =
+ * the middle of a line. Turns in place (no move across) don't count as turns.
+ */
+export function breakRanks(route: RouteWaypoint[]): Uint8Array {
+  const n = route.length;
+  const rank = new Uint8Array(n);
+  let inBearing: number | null = null; // bearing of the last real move into the current spot
+  let cum = 0; // turning since the shape started, degrees (signed)
+  let laps = 0;
+  for (let m = 0; m < n; m++) {
+    if (m > 0 && route[m].item !== route[m - 1].item) { rank[m] = 3; inBearing = null; cum = 0; laps = 0; }
+    if (m + 1 >= n) break;
+    const a = route[m], b = route[m + 1];
+    if (b.item !== a.item || distanceM(a, b) <= TURN_IN_PLACE_M) continue;
+    const out = bearingDeg(a, b);
+    if (inBearing != null) {
+      const turn = ((out - inBearing + 540) % 360) - 180;
+      cum += turn;
+      if (Math.abs(turn) > LINE_END_TURN_DEG) rank[m + 1] = Math.max(rank[m + 1], 1);
+      const l = Math.floor((Math.abs(cum) + 10) / 360);
+      if (l > laps) { laps = l; rank[m + 1] = Math.max(rank[m + 1], 2); }
+    }
+    inBearing = out;
+  }
+  return rank;
 }
 
 const spotCost = (w: RouteWaypoint) => APP_SECONDS_PER_WAYPOINT + w.actions.reduce((s, a) => s + (a.type === "hover" ? Math.max(0, a.seconds || 0) : 0), 0);
@@ -149,7 +190,12 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
     if (c == null) return appLegTimeS(across, route[i].altM);
     return appLegTimeS(0, c) + APP_SECONDS_PER_WAYPOINT + appLegTimeS(across, route[i].altM - c);
   };
-  const partTime = (i: number, j: number) => outTime(i) + (legTo[j] - legTo[i]) + (spotTo[j + 1] - spotTo[i]);
+  const backTime = (j: number) => returnTimeS(route[j], takeoff);
+  /** Out, through spots i..j, and back home. */
+  const partTime = (i: number, j: number) => outTime(i) + (legTo[j] - legTo[i]) + (spotTo[j + 1] - spotTo[i]) + backTime(j);
+  /** Only the flying inside spots i..j. */
+  const insideTime = (i: number, j: number) => partTime(i, j) - outTime(i) - backTime(j);
+  const ranks = breakRanks(route);
 
   if (partTime(0, n - 1) <= budgetS) return one();
 
@@ -167,18 +213,29 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
     // Too far out for one battery even to reach: size the part by its own flying and flag it.
     const far = partTime(i, i) > budgetS;
     if (far) tooFar.push(ranges.length + 1);
-    const fits = (j: number) => (far ? partTime(i, j) - outTime(i) : partTime(i, j)) <= budgetS;
+    const used = (j: number) => (far ? insideTime(i, j) : partTime(i, j));
+    const fits = (j: number) => used(j) <= budgetS;
     let j = i;
     while (j + 1 < n && fits(j + 1)) j++;
     if (j === n - 1) { ranges.push([i, j]); break; }
     // The next part would start at j + 1; move back to a spot a part may start at.
     let cut = j + 1;
     while (cut > i + 1 && !canStartPartAt(route, cut)) cut--;
+    if (cut > i && canStartPartAt(route, cut)) {
+      // Prefer the end of a shape, then a lap, then a photo line, while the part keeps most of its time.
+      const floor = PREFER_BREAK_KEEP * used(cut - 1);
+      let best = cut;
+      for (let k = cut - 1; k > i && used(k - 1) >= floor; k--) {
+        if (ranks[k] > ranks[best] && canStartPartAt(route, k)) best = k;
+      }
+      cut = best;
+    }
     if (cut <= i || !canStartPartAt(route, cut)) {
       // Even the first group of this part is longer than one battery: keep the group whole.
       cut = j + 1;
       while (cut < n && !canStartPartAt(route, cut)) cut++;
-      if (!far && partTime(i, cut - 1) > budgetS) overBudget.push(ranges.length + 1);
+      // (a part too far out is sized by its own flying, so it is over only when that alone is longer than one battery)
+      if (used(cut - 1) > budgetS) overBudget.push(ranges.length + 1);
     }
     ranges.push([i, cut - 1]);
     i = cut;
@@ -218,7 +275,7 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
 
 /**
  * The file's `parts` list from the route's `part` marks (consecutive runs), each with its own estimate: the drone
- * app's time from the takeoff out through the part's last spot, its distance (from the takeoff) and photos.
+ * app's time from the takeoff out through the part's last spot and back to the takeoff, that distance, and photos.
  * undefined when the route has one part or none is marked (missing = one part).
  */
 export function partsOfRoute(route: RouteWaypoint[], takeoff: LatLon | null, drone: DroneKind, speedMps: number): MissionPart[] | undefined {
@@ -231,7 +288,11 @@ export function partsOfRoute(route: RouteWaypoint[], takeoff: LatLon | null, dro
   if (runs.length < 2) return undefined;
   return runs.map(([a, b], p) => {
     const e = estimate(route.slice(a, b + 1), takeoff, drone, speedMps);
-    return { index: p, name: `Part ${p + 1}`, from: a, to: b, estimate: { distanceM: Math.round(e.distanceM), flightTimeS: Math.round(e.appTimeS), photos: e.photos } };
+    const back = takeoff ? distanceM(route[b], takeoff) : 0;
+    return {
+      index: p, name: `Part ${p + 1}`, from: a, to: b,
+      estimate: { distanceM: Math.round(e.distanceM + back), flightTimeS: Math.round(e.appTimeS + returnTimeS(route[b], takeoff)), photos: e.photos },
+    };
   });
 }
 
@@ -253,4 +314,27 @@ export function parseParts(v: unknown, routeLength: number): MissionPart[] | und
     next = o.to + 1;
   }
   return next === routeLength ? out : undefined;
+}
+
+/** Start from spot (planner display only): where the pilot picked to start, as a route index. */
+export type StartPick = { kind: "spot"; spot: number } | { kind: "part"; part: number };
+
+/**
+ * The route index a start pick points at (spot numbers and part numbers are 1-based, as the pilot sees them), or null
+ * for no start / out of range. A part starts at its first spot.
+ */
+export function startIndex(pick: StartPick | null, routeLength: number, parts: MissionPart[]): number | null {
+  if (!pick || routeLength <= 0) return null;
+  if (pick.kind === "part") {
+    const p = parts[pick.part - 1];
+    return p && p.from < routeLength ? p.from : null;
+  }
+  const i = Math.round(pick.spot) - 1;
+  return Number.isFinite(i) && i >= 0 && i < routeLength ? i : null;
+}
+
+/** The part a route index belongs to (0-based), from the parts list; 0 when there are no parts. */
+export function partOfIndex(parts: MissionPart[], i: number): number {
+  const p = parts.find((x) => i >= x.from && i <= x.to);
+  return p ? p.index : 0;
 }
