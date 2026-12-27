@@ -176,20 +176,13 @@ private fun PlanReview(
             MStatCol("Batteries", m.estimate?.batteries?.toString() ?: "Unknown", Modifier.weight(1.1f), tag = "plan-batteries")
         }
         Gap(6.dp)
-        // where the file came from ("Received from planner · checked") and whether it's kept in the library
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(open.sourceWords + if (entry?.saved == true) " · saved in library" else "", color = if (open.checked) p.accent else p.secondary,
-                fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("mission-source"))
-            if (entry?.saved != true) MButton("Save to library", Modifier.testTag("mission-save-lib"), kind = MKind.OUTLINE, icon = MIcons.Save, onClick = x.onSaveToLibrary)
-        }
-        Gap(6.dp)
         if (running && session != null) {
             MNote("${session.doneCount} of ${session.total} spots done", session.targetSpot?.let { s ->
                 "Next: spot ${s.index + 1}" + (m.partLabel(s.index)?.let { " · $it" } ?: "") + " · ${Units.ft(s.heightM)} above takeoff" +
                     (m.route.getOrNull(s.index)?.let { " · ${it.actionsLabel}" } ?: "") },
                 tone = MTone.OK, icon = MIcons.Route)
             Gap(6.dp)
-        } else RunChoices(m, x, canStart = session == null)
+        }
         if (warnings.isEmpty()) MNote("Heights above planned takeoff", safeStartLine(m), icon = MIcons.Profile, modifier = Modifier.testTag("plan-safe-start"))
         else {
             WarningPager(warnings)
@@ -198,6 +191,15 @@ private fun PlanReview(
         }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
+        // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
+        if (!running) { Gap(6.dp); RunChoices(m, x, canStart = session == null) }
+        Gap(4.dp)
+        // where the file came from ("Received from planner · checked") and whether it's kept in the library
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(open.sourceWords + if (entry?.saved == true) " · saved in library" else "", color = if (open.checked) p.accent else p.secondary,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("mission-source"))
+            if (entry?.saved != true) MButton("Save to library", Modifier.testTag("mission-save-lib"), kind = MKind.OUTLINE, icon = MIcons.Save, onClick = x.onSaveToLibrary)
+        }
         if (message != null) { Gap(6.dp); Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")) }
         if (session != null && !running) {
             Gap(6.dp)
