@@ -99,7 +99,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN }
+private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -266,6 +266,18 @@ private fun FlyScreenBody(app: AppState) {
     LaunchedEffect(qrView.finished) { if (qrView.finished && sheet == Sheet.QR_SCAN) sheet = Sheet.MISSION }
     LaunchedEffect(t.flying, real.flying) {
         if (sheet == Sheet.QR_SCAN && (t.flying || real.flying)) { sheet = Sheet.MISSION; app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY) }
+    }
+    // Models (Woodlands phase 1, A01-A07): a review copy made on the PC, to look at only. Ground only, like the scanner: it
+    // doesn't open (or take a picked file) unless the drone is on the ground, and it closes the moment the drone isn't, back
+    // to the flight screen as it was, without moving anything. It is a centre sheet, so the flight actions stay in sight.
+    val reviewState by app.reviews.state.collectAsState()
+    val reviewPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { if (droneFlying()) app.reviews.refuse(com.dronesurvey.app.data.ReviewCopies.GROUND_ONLY) else app.reviews.open(uri) }
+    }
+    val openReview: () -> Unit = { if (droneFlying()) toast(com.dronesurvey.app.data.ReviewCopies.GROUND_ONLY) else { sheet = Sheet.REVIEW } }
+    val reviewAirborne = notGrounded(t) || notGrounded(real)
+    LaunchedEffect(reviewAirborne, sheet) {
+        if (reviewAirborne && sheet == Sheet.REVIEW) { sheet = Sheet.NONE; toast(com.dronesurvey.app.data.ReviewCopies.CLOSED_FLYING) }
     }
     // the field builder's save screen; once saved, the mission opens in the review
     val missionSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -966,6 +978,7 @@ private fun FlyScreenBody(app: AppState) {
                         onSurveyLogging = { sheet = Sheet.SURVEY_LOGGING },
                         surveyLoggingNote = (if (settings.surveySave) "Saving on" else "Saving off") + " · strip " + if (settings.surveyStrip) "on" else "off",
                         offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS },
+                        onModels = openReview,
                         onDemoLowBattery = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d -> { toast(d.demoLowBattery()); sheet = Sheet.NONE } })
                     Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
@@ -1088,6 +1101,7 @@ private fun FlyScreenBody(app: AppState) {
                             else cameraAsk.launch(android.Manifest.permission.CAMERA)
                         },
                         grounded = !notGrounded(t) && !notGrounded(real),
+                        onReview = openReview,
                         extras = com.dronesurvey.app.ui.mission.MissionExtrasUi(missionProgress, missionLibrary,
                             onSaveFile = { id -> libExportId = id; com.dronesurvey.app.MainActivity.ownScreenOpen = true
                                 libSaver.launch(com.dronesurvey.core.Pack08.shareFileName(missionLibrary.firstOrNull { it.id == id }?.name ?: "mission")) },
@@ -1105,6 +1119,13 @@ private fun FlyScreenBody(app: AppState) {
                         onFresh = { qrScan.begin() },
                         // the existing file import: the scanner closes (camera released) and the system picker opens
                         onImport = { sheet = Sheet.MISSION; app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) })
+                    // Models: open and look at a review copy (looking only; closes if the drone leaves the ground)
+                    Sheet.REVIEW -> com.dronesurvey.app.ui.mission.ReviewSheet(panel, reviewState,
+                        onChoose = {
+                            if (droneFlying()) toast(com.dronesurvey.app.data.ReviewCopies.GROUND_ONLY)
+                            else { com.dronesurvey.app.MainActivity.ownScreenOpen = true; reviewPicker.launch(arrayOf("*/*")) }
+                        },
+                        onCloseCopy = { app.reviews.close() }, onClose = { sheet = Sheet.NONE })
                     // pack 07 frames 21, 25-29: the field builder; while points are tapped it steps aside for the map
                     Sheet.BUILDER -> {
                         if (fieldTap == com.dronesurvey.app.fork.FieldTap.NONE) com.dronesurvey.app.ui.mission.FieldBuilderSheet(panel, app.fieldMissions, mui,

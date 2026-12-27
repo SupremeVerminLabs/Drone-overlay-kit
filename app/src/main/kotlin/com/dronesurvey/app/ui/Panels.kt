@@ -133,6 +133,8 @@ fun MenuPanel(
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
     onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
     onAirports: () -> Unit = {},
+    /** Models: open a review copy made on the PC (looking only, on the ground). */
+    onModels: () -> Unit = {},
     /** Demo only: the demo drone's low battery, to try the return home countdown. */
     onDemoLowBattery: (() -> Unit)? = null,
 ) {
@@ -154,6 +156,8 @@ fun MenuPanel(
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
+            // Woodlands phase 1: a model review copy (.dsreview) from the planner's Models; on the ground only, flies nothing
+            MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(

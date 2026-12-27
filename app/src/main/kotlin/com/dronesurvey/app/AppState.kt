@@ -74,6 +74,8 @@ class AppState(private val context: Context) {
     val missions = com.dronesurvey.app.fork.MissionFeatures(context, scope, telemetry, scan, elevation)
     /** Make a mission in the field (the planner's four modes) and open it in the same review. Flies nothing. */
     val fieldMissions = com.dronesurvey.app.fork.FieldMissionFeatures(context, scope, telemetry, elevation, pilotAt, missions)
+    /** Models: review copies (.dsreview) made on the PC, opened to look at only. Nothing here talks to the drone. */
+    val reviews = com.dronesurvey.app.data.ReviewCopies(context, scope)
     /** Automated sticks: off at every start; a lockout is kept across restarts. Every move needs the pilot to arm and start it. */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })

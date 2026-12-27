@@ -50,6 +50,7 @@ import { MissionExtras } from "./ui/missionExtras";
 import { GeoTiffError, GroundModel, groundModelNameOf, readGeoTiff, withGroundModel } from "./core/geotiff";
 import { polygonZone, zoneRing } from "./core/zones";
 import { importKml } from "./core/kml";
+import { ModelsWorkspace } from "./ui/models/workspace";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASEMAP_KEY = "dsplanner.basemap";
@@ -901,6 +902,11 @@ extras.onLoadGroundModel = () => void loadGroundModel();
 extras.onRemoveGroundModel = removeGroundModel;
 extras.onImportZone = () => void importZoneOutline();
 $("btn-ground").addEventListener("click", () => void loadGroundModel());
+
+// File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
+const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion() });
+(window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
+$("btn-models").addEventListener("click", () => models.open());
 
 // ------------------------------------------------------------------ keyboard
 

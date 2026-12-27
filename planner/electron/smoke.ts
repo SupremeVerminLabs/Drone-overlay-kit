@@ -8,6 +8,8 @@ import http from "node:http";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { isNewerThanCurrent } from "../src/core/update";
+import { nativeImage } from "electron";
+import { buildJpeg } from "../test/modelsFixtures";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -35,6 +37,23 @@ async function fetchTransfer(url: string): Promise<{ status: number; size: numbe
   } catch (e) {
     return { status: 0, size: 0, shaOk: false, sizeOk: false, error: (e as Error).message };
   }
+}
+
+/** A real JPEG (decodable, for the blur score) of a checkerboard with the EXIF and DJI XMP segments of a test photo. */
+function smokePhoto(seed: number, lat: number): Uint8Array {
+  const w = 320, h = 240, px = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = (((x + seed * 7) >> 4) + (y >> 4)) % 2 ? 220 : 30, i = (y * w + x) * 4;
+    px[i] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
+  }
+  const jpeg = new Uint8Array(nativeImage.createFromBitmap(px, { width: w, height: h }).toJPEG(85));
+  const meta = buildJpeg({ make: "DJI", model: "FC3170", time: `2026:12:27 10:0${seed}:00`, focal: 4.5, focal35: 24, w, h, gps: { lat, lon: -120.83 }, xmp: { GpsLatitude: lat, GpsLongitude: -120.83, RelativeAltitude: 60, GimbalPitchDegree: -90 } });
+  // APP1 segments of the test photo (Exif then XMP) go right after the real JPEG's start marker.
+  let o = 2, end = 2;
+  while (meta[o] === 0xff && meta[o + 1] === 0xe1) { o += 2 + ((meta[o + 2] << 8) | meta[o + 3]); end = o; }
+  const out = new Uint8Array(jpeg.length + end - 2);
+  out.set(jpeg.subarray(0, 2)); out.set(meta.subarray(2, end), 2); out.set(jpeg.subarray(2), end);
+  return out;
 }
 
 export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void> {
@@ -587,6 +606,36 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await shot("30-updater.png");
     await js<unknown>(`(() => { document.getElementById("updater-dialog")?.close(); const b = document.getElementById("update-badge"); if (b) b.hidden = true; window.__plannerUpdater.last = null; return true; })()`);
     if (!(result.updaterDialog as { open?: boolean })?.open) errors.push("the update window didn't open");
+    // Models (Woodlands phase 1): open File › Models…, start a project, take in three generated photos (one a duplicate),
+    // then check for a processor (none runs on CI, so the plain "no processor found" state must show).
+    {
+      const photoDir = path.join(outDir, "models-photos");
+      await fs.mkdir(photoDir, { recursive: true });
+      const a = smokePhoto(0, 38.9071), b = smokePhoto(3, 38.9073);
+      await fs.writeFile(path.join(photoDir, "SMOKE_000.JPG"), a);
+      await fs.writeFile(path.join(photoDir, "SMOKE_001.JPG"), b);
+      await fs.writeFile(path.join(photoDir, "SMOKE_002.JPG"), a);
+      const until = async (code: string, ms = 15000) => { for (let t = 0; t < ms; t += 250) { if (await js<boolean>(code)) return true; await wait(250); } return false; };
+      result.modelsMenu = await js<boolean>("!!document.getElementById('btn-models')");
+      await js("document.getElementById('btn-models').click(), true");
+      result.modelsOpen = await until("!!document.getElementById('models-dialog')?.open && !!document.getElementById('models-new')");
+      await js("document.getElementById('models-new').click(), true");
+      await until("!!document.getElementById('models-add-photos')");
+      await js("document.getElementById('models-add-photos').click(), true");
+      const rowsOk = await until("document.querySelectorAll('#models-photo-table tbody tr').length === 3");
+      result.modelsPhotos = await js<unknown>(`(() => ({ rows: document.querySelectorAll('#models-photo-table tbody tr').length, summary: document.getElementById('models-photo-summary')?.innerText ?? '', positions: !!document.getElementById('models-positions'), sharpness: [...document.querySelectorAll('#models-photo-table tbody tr')].map(r => r.children[6]?.textContent) }))()`);
+      await shot("40-models-photos.png");
+      if (rowsOk) {
+        await js("document.querySelector('.models-step[data-step=build]').click(), true");
+        await until("!!document.getElementById('models-proc-check')");
+        await js("document.getElementById('models-proc-check').click(), true");
+        await until("!!document.getElementById('models-no-processor') || !!document.getElementById('models-proc-found')", 30000);
+        result.modelsBuild = await js<unknown>(`(() => ({ none: !!document.getElementById('models-no-processor'), found: !!document.getElementById('models-proc-found'), text: (document.getElementById('models-build')?.innerText ?? '').slice(0, 500), start: document.getElementById('models-start')?.disabled }))()`);
+        await shot("41-models-build.png");
+      }
+      result.modelsProjectFile = await fs.stat(path.join(outDir, "models-project", "project.json")).then(() => true, () => false);
+      await js("document.getElementById('models-dialog')?.close(), true");
+    }
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }
@@ -613,6 +662,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (result.sendClosed !== true || (result.sendAfterStop as { status?: number } | undefined)?.status !== 0) errors.push("Stop sharing didn't close the window and stop the server");
   } else if (sb && !sb.error) {
     errors.push("send to phone: no URLs and no reason");
+  }
+  const mp = result.modelsPhotos as { rows?: number; summary?: string; positions?: boolean } | undefined;
+  if (!result.modelsMenu || !result.modelsOpen) errors.push(`File › Models… didn't open the Models window: ${JSON.stringify({ menu: result.modelsMenu, open: result.modelsOpen })}`);
+  else if (mp?.rows !== 3 || !/3 picked · 2 included · 1 duplicate/.test(mp.summary ?? "") || !mp.positions) errors.push(`Models photo intake: ${JSON.stringify(mp)}`);
+  else {
+    const mb = result.modelsBuild as { none?: boolean; found?: boolean; start?: boolean } | undefined;
+    if (!mb || !(mb.none || mb.found) || (mb.none && mb.start !== true)) errors.push(`Models processor check: ${JSON.stringify(mb)}`);
+    if (!result.modelsProjectFile) errors.push("Models didn't write project.json");
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
   if (result.zoneRows !== 1 || result.zoneTags !== 1) errors.push(`drawing a no-fly circle made ${String(result.zoneRows)} zone rows and ${String(result.zoneTags)} labels (expected 1 each)`);

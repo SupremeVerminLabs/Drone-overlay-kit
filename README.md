@@ -31,7 +31,7 @@ DJI's geofencing is still enforced by the drone itself.
 ## Safety design
 
 - Flight commands (take off, land, confirm landing, return home, stop return home, simulator) are only sent after you **hold** a
-  confirm button for a second. Nothing is sent automatically, and the app never uses virtual sticks or waypoints.
+  confirm button for a second. Nothing is sent automatically, and the app never uses DJI waypoint missions. Virtual sticks are used only by Automated sticks, behind its own review, holds and STOP (docs/AUTO_STICKS.md).
 - Return home is always offered while flying. The remote's pause and RTH buttons keep working whatever the app does.
 - DJI fly-zone limits are never switched off, not even in the simulator. Menu › Fly zones shows DJI's zones on the map, pops up DJI's warnings for an "I understand", and unlocks authorization zones only when the pilot asks, signed in on DJI's own page.
 - Warnings for battery, GPS, home point, radio link, height over 400 ft and distance.
@@ -41,7 +41,7 @@ DJI's geofencing is still enforced by the drone itself.
 Every merge to `main` builds a debug APK on GitHub Actions and puts it on the
 [latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`
 (on the repo's front page it's under **Releases** on the right, or below the files on a phone; open **Assets** to see the APK).
-The repo is private, so be signed in to GitHub in the phone's browser to download it.
+The repo is public, so no sign-in is needed to download.
 Until the optional signing-key secret is set (see docs/DJI_APP_KEY.md), each build has its own throwaway signing key, so uninstall the old build before installing a newer one.
 
 The app needs a free **DJI app key** to talk to the drone: see [docs/DJI_APP_KEY.md](docs/DJI_APP_KEY.md).

@@ -9,6 +9,7 @@ import { osmObstacles } from "./overpass";
 import { lidarItems, lidarTile } from "./lidar";
 import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 import { startSend, stopSend } from "./transfer";
+import { registerModels } from "./models";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
@@ -18,7 +19,7 @@ const FILTERS = {
 } as const;
 type Kind = keyof typeof FILTERS;
 const MAX_OPEN_BYTES = 60 * 1024 * 1024;
-const EXTERNAL_HOSTS = new Set(["b4ufly.faa.gov", "www.faa.gov", "faa.gov", "github.com", "faadronezone-access.faa.gov"]);
+const EXTERNAL_HOSTS = new Set(["apps.nationalmap.gov", "docs.opendronemap.org", "www.docker.com", "b4ufly.faa.gov", "www.faa.gov", "faa.gov", "github.com", "faadronezone-access.faa.gov"]);
 
 let win: BrowserWindow | null = null;
 let pendingOpen: string | null = findMissionArg(process.argv);
@@ -128,6 +129,9 @@ ipcMain.handle("planner:update-install", (_e, version: unknown) => installUpdate
 // Send to phone: share the open mission on the local network for 10 minutes (transfer.ts, docs/MISSION_TRANSFER.md).
 ipcMain.handle("planner:send-start", (_e, name: unknown, data: unknown) => startSend(name, data));
 ipcMain.handle("planner:send-stop", () => { stopSend(); });
+
+// Models (Woodlands phase 1): project folder, photos, the local processor job and exports. See models.ts.
+registerModels(ipcMain, () => win);
 
 ipcMain.on("planner:ready", () => {
   rendererReady = true;

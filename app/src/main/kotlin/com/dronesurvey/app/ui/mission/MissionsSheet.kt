@@ -86,6 +86,8 @@ fun MissionsSheet(
     onFlyByHand: () -> Unit, onOverride: () -> Unit, onClose: () -> Unit,
     /** Scan from planner: scan the QR code in the planner's Send to phone window (docs/MISSION_TRANSFER.md). */
     onScan: () -> Unit = {},
+    /** Models: open a review copy made on the PC (looking only, on the ground). */
+    onReview: () -> Unit = {},
     /** The mission library, saved progress and where a run starts (Dronelink-style features). */
     extras: MissionExtrasUi = MissionExtrasUi(),
     /** On the ground (no motors, not landing or going home, fresh state): the scanner and the library open only then (pack 08). */
@@ -99,7 +101,7 @@ fun MissionsSheet(
         MissionLibrarySheet(modifier, extras.library, extras, message, onBack = { showLibrary = false }, onClose = { showLibrary = false; onClose() }, onImport = onImport)
         return
     }
-    if (m == null) { MissionsHome(modifier, message, recent, demo, grounded, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size) { showLibrary = true }; return }
+    if (m == null) { MissionsHome(modifier, message, recent, demo, grounded, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size, { showLibrary = true }, onReview); return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
     var showPlan by remember(open) { mutableStateOf(false) }
     // pack 08 frames 25 and 54: Start from spot is its own page; it closes if the route starts running some other way
@@ -178,7 +180,7 @@ private fun ReceivedSheet(modifier: Modifier, open: OpenMission, home: LatLon?, 
 @Composable
 private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean, grounded: Boolean,
                          onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit,
-                         libraryCount: Int = 0, onLibrary: () -> Unit = {}) {
+                         libraryCount: Int = 0, onLibrary: () -> Unit = {}, onReview: () -> Unit = {}) {
     val p = LocalPalette.current
     MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = if (grounded) "ON THIS PHONE" else "IN FLIGHT") {
         if (message != null) { MNote(message, tone = MTone.CAUTION, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
@@ -206,6 +208,9 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
             else MButton("Library locked", Modifier.weight(1f).testTag("mission-library-locked"), icon = MIcons.Lock, enabled = false) {}
             if (demo) MButton("Demo sample", Modifier.weight(1f).testTag("mission-sample"), icon = MIcons.Play, onClick = onSample)
         }
+        Gap(8.dp)
+        MTile(MIcons.Cube, "Models", "Open a review copy made on the PC to look at points and ground. Flies nothing.",
+            Modifier.fillMaxWidth().testTag("mission-models"), chevron = true, onClick = onReview)
         if (recent != null) {
             Gap(6.dp)
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onRecent).padding(horizontal = 6.dp)
