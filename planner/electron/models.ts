@@ -18,7 +18,6 @@ import { readLasHeader } from "../src/core/models/pointCloud";
 const MAX_PHOTOS = 2000;
 const MAX_PHOTO_BYTES = 60 * 1024 * 1024;
 const MAX_CLOUD_BYTES = 1024 * 1024 * 1024;
-const MAX_OTHER_BYTES = 300 * 1024 * 1024;
 const UPLOAD_BATCH = 5;
 
 let win: BrowserWindow | null = null;
