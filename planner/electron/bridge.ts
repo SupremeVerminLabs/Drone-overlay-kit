@@ -2,6 +2,7 @@
 import type { BBox } from "../src/core/geo";
 import type { Obstacle } from "../src/core/obstacleTypes";
 import type { UpdateInfo } from "../src/core/update";
+import type { LidarItemsResult, LidarTileResult } from "../src/core/lidar";
 
 export interface UpdateCheckResult { current: string; newest: UpdateInfo | null; available: boolean; error?: string }
 
@@ -44,6 +45,10 @@ export interface PlannerBridge {
   installUpdate(version: string): Promise<{ ok: boolean; error?: string }>;
   /** Download progress, 0..1 (-1 when the size isn't known). */
   onUpdateProgress(cb: (fraction: number) => void): void;
+  /** USGS 3DEP lidar collections over an area (Planetary Computer), fetched on the Windows side. Never rejects. */
+  lidarItems?(bbox: BBox): Promise<LidarItemsResult>;
+  /** One web-map tile of lidar heights above ground (metres, NaN = no data) for one collection. Never rejects. */
+  lidarTile?(itemId: string, z: number, x: number, y: number): Promise<LidarTileResult>;
 }
 
 declare global {
