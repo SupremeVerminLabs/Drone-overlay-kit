@@ -411,8 +411,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       const sendState = "(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, method: document.getElementById('send-content')?.dataset.method ?? '', code: c?.dataset.text ?? '', qrPx: c?.width ?? 0, reason: document.getElementById('send-reason')?.textContent ?? '', facts: document.getElementById('send-facts')?.textContent ?? '', part: document.getElementById('send-part')?.textContent ?? '' }; })()";
       type SendState = { open: boolean; method: string; code: string; qrPx: number; reason: string; facts: string; part: string };
       const s1 = await js<SendState>(sendState);
-      await wait(800);
-      const s2 = await js<SendState>(sendState);
+      // sample for up to 3 s: a 2-code series alternates every 250 ms, so one fixed wait can land on the same code again
+      let s2 = s1;
+      for (let i = 0; i < 20 && s2.part === s1.part; i++) { await wait(150); s2 = await js<SendState>(sendState); }
       result.sendCodes = { ...s1, partLater: s2.part, codeLater: s2.code.slice(0, 12) };
       await shot("12c-send-to-phone-codes.png");
       // the pilot can still switch to the Wi-Fi link
