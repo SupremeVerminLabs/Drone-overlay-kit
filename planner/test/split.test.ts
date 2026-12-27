@@ -2,7 +2,8 @@
 // the climb at each part's start with a way out under the drone app's leg limit, and the file's `parts`. Synthetic only.
 import { describe, it, expect } from "vitest";
 import {
-  appLegTimeS, canStartPartAt, defaultPartTimeS, isTurnInPlace, parseParts, partsOfRoute, splitByBattery, MIN_PART_S,
+  appLegTimeS, breakRanks, canStartPartAt, defaultPartTimeS, isTurnInPlace, parseParts, partOfIndex, partsOfRoute,
+  returnTimeS, splitByBattery, startIndex, MIN_PART_S,
 } from "../src/core/split";
 import { destination, distanceM } from "../src/core/geo";
 import { APP_SECONDS_PER_WAYPOINT } from "../src/core/estimate";
@@ -26,14 +27,24 @@ function line(n: number, step = 20): RouteWaypoint[] {
   return Array.from({ length: n }, (_, i) => wp(destination(start, 90, i * step), i));
 }
 
-/** The drone app's time for spots a..b of a split route, out from the takeoff (as core/split.ts counts it). */
+/** The drone app's time for spots a..b of a split route, out from the takeoff and back to it (as core/split.ts counts it). */
 function partTime(r: RouteWaypoint[], a: number, b: number, takeoff: LatLon): number {
   let t = appLegTimeS(distanceM(takeoff, r[a]), r[a].altM);
   for (let k = a; k <= b; k++) {
     if (k > a) t += appLegTimeS(distanceM(r[k - 1], r[k]), r[k].altM - r[k - 1].altM);
     t += APP_SECONDS_PER_WAYPOINT;
   }
-  return t;
+  return t + appLegTimeS(distanceM(r[b], takeoff), r[b].altM);
+}
+
+/** A photo grid: `lines` lines of `per` spots going north, 20 m apart along a line and 30 m between lines (zigzag). */
+function grid(lines: number, per: number, start: LatLon = destination(C, 90, 40)): RouteWaypoint[] {
+  const out: RouteWaypoint[] = [];
+  for (let l = 0; l < lines; l++) {
+    const base = destination(start, 90, l * 30);
+    for (let k = 0; k < per; k++) out.push(wp(destination(base, 0, (l % 2 ? per - 1 - k : k) * 20), out.length));
+  }
+  return out;
 }
 
 describe("split by battery", () => {
@@ -47,7 +58,7 @@ describe("split by battery", () => {
   });
 
   it("cuts a long route into parts that each fit the battery and cover it all, in order", () => {
-    const r = line(40);
+    const r = line(40, 8);
     const s = splitByBattery(r, C, { budgetS: 600, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
     expect(s.route).toHaveLength(40);
@@ -122,6 +133,103 @@ describe("split by battery", () => {
   it("uses 70% of the drone's rated flight time by default", () => {
     expect(defaultPartTimeS("MAVIC_AIR_2")).toBeCloseTo(0.7 * 34 * 60, 5);
     expect(defaultPartTimeS("MINI_2")).toBeCloseTo(0.7 * 31 * 60, 5);
+  });
+});
+
+describe("split by battery: the way home and where the cut falls (Astra 11)", () => {
+  it("counts the flight back home in each part: far spots that fit one way don't fit out and back", () => {
+    // 6 spots 600 m out: out + spots alone fit 700 s, out and back don't.
+    const far = destination(C, 0, 600);
+    const r = Array.from({ length: 6 }, (_, i) => wp(destination(far, 90, i * 20), i));
+    const oneWay = appLegTimeS(distanceM(C, r[0]), 40) + 5 * appLegTimeS(20, 0) + 6 * APP_SECONDS_PER_WAYPOINT;
+    expect(oneWay).toBeLessThan(700);
+    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(700);
+    const s = splitByBattery(r, C, { budgetS: 700, climbEachPart: false });
+    expect(s.parts.length).toBeGreaterThan(1);
+    for (const p of s.parts) {
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(700 + 1e-6);
+      // The file's estimate includes the way back.
+      expect(p.estimate.flightTimeS).toBe(Math.round(partTime(s.route, p.from, p.to, C)));
+    }
+  });
+
+  it("the way back is across at the app's speed, then down at its vertical speed", () => {
+    const w = wp(destination(C, 0, 200), 0, 60);
+    expect(returnTimeS(w, C)).toBeCloseTo(200 / 2 + 60 / 1, 1);
+    expect(returnTimeS(w, null)).toBe(0);
+  });
+
+  it("marks where shapes start, laps end and photo lines end", () => {
+    const g = grid(3, 5);
+    const ranks = breakRanks(g);
+    // Lines are spots 0-4, 5-9, 10-14; each line's first and last spot is a corner.
+    expect(ranks[5]).toBe(1); // spot 4 ended line 1
+    expect(ranks[6]).toBe(1); // spot 5 is the turn onto line 2
+    expect(ranks[2]).toBe(0);
+    expect(ranks[12]).toBe(0);
+    // A second shape starting at 15.
+    const two = [...g, ...line(4).map((w, i) => ({ ...w, index: 15 + i, item: 1 }))];
+    expect(breakRanks(two)[15]).toBe(3);
+    // An orbit: 24 spots per lap, two laps; the second lap starts around spot 24.
+    const orbit = Array.from({ length: 50 }, (_, i) => wp(destination(C, (i * 15) % 360, 80), i));
+    const or = breakRanks(orbit);
+    const lapEnds = [...or.keys()].filter((k) => or[k] === 2);
+    expect(lapEnds.length).toBe(2);
+    expect(Math.abs(lapEnds[0] - 24)).toBeLessThanOrEqual(1);
+  });
+
+  it("moves a cut back to the end of a photo line rather than landing halfway along one", () => {
+    const g = grid(10, 4);
+    const ranks = breakRanks(g);
+    for (const budget of [480, 560, 640, 720]) {
+      const s = splitByBattery(g, C, { budgetS: budget, climbEachPart: false });
+      expect(s.parts.length, `budget ${budget}`).toBeGreaterThan(1);
+      for (const p of s.parts.slice(1)) expect(ranks[p.from], `budget ${budget}, part ${p.index + 1}`).toBeGreaterThanOrEqual(1);
+      for (const p of s.parts) expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(budget + 1e-6);
+    }
+  });
+
+  it("prefers the end of a shape over the end of a line when both are near the cut", () => {
+    // Shape 1: a 2-line grid; shape 2: another grid next to it. The budget fits shape 1 and a bit of shape 2.
+    const a = grid(2, 10);
+    const b = grid(4, 10, destination(C, 90, 120)).map((w, i) => ({ ...w, item: 1, index: a.length + i }));
+    const r = [...a, ...b];
+    const s1 = splitByBattery(a, C, { budgetS: 3600, climbEachPart: false });
+    expect(s1.parts).toEqual([]);
+    const fitA = partTime(r, 0, a.length - 1, C);
+    const s = splitByBattery(r, C, { budgetS: fitA * 1.25, climbEachPart: false });
+    expect(s.parts.length).toBeGreaterThan(1);
+    expect(s.parts[1].from).toBe(a.length);
+  });
+
+  it("never gives up more than 30% of a part to find a nicer cut", () => {
+    // One straight line: no line ends at all, so the cut stays at the last spot that fits.
+    const s = splitByBattery(line(80), C, { budgetS: 600, climbEachPart: false });
+    const first = s.parts[0];
+    expect(partTime(s.route, first.from, first.to + 1, C)).toBeGreaterThan(600);
+  });
+});
+
+describe("start from spot (planner display only)", () => {
+  const parts = [
+    { index: 0, name: "Part 1", from: 0, to: 36, estimate: { distanceM: 0, flightTimeS: 0, photos: 0 } },
+    { index: 1, name: "Part 2", from: 37, to: 78, estimate: { distanceM: 0, flightTimeS: 0, photos: 0 } },
+    { index: 2, name: "Part 3", from: 79, to: 119, estimate: { distanceM: 0, flightTimeS: 0, photos: 0 } },
+  ];
+  it("turns a spot or part number into a route index", () => {
+    expect(startIndex(null, 120, parts)).toBeNull();
+    expect(startIndex({ kind: "spot", spot: 38 }, 120, parts)).toBe(37);
+    expect(startIndex({ kind: "spot", spot: 1 }, 120, parts)).toBe(0);
+    expect(startIndex({ kind: "spot", spot: 121 }, 120, parts)).toBeNull();
+    expect(startIndex({ kind: "spot", spot: 0 }, 120, parts)).toBeNull();
+    expect(startIndex({ kind: "part", part: 3 }, 120, parts)).toBe(79);
+    expect(startIndex({ kind: "part", part: 4 }, 120, parts)).toBeNull();
+    expect(startIndex({ kind: "part", part: 1 }, 120, [])).toBeNull();
+  });
+  it("finds the part a spot is in", () => {
+    expect(partOfIndex(parts, 40)).toBe(1);
+    expect(partOfIndex(parts, 0)).toBe(0);
+    expect(partOfIndex([], 40)).toBe(0);
   });
 });
 
