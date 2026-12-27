@@ -63,20 +63,28 @@ class MissionDemoTest {
     private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     /**
-     * Scan from planner opens the in-app scanner sheet (docs/MISSION_TRANSFER.md): target frame, "Point at the QR code on your
-     * PC", the light and Close. The CI emulator has no back camera, so the sheet must stay up and say the camera couldn't
-     * start. No code is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
+     * Scan from planner (docs/MISSION_TRANSFER.md). While the demo drone flies, the scanner doesn't open and the Missions sheet
+     * says to land first. On the ground it opens the in-app scanner sheet: target frame, "Point at the QR code on your PC", the
+     * light and Close. The CI emulator has no back camera, so the sheet must stay up and say the camera couldn't start. No code
+     * is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
      */
-    @Test fun scanFromPlannerOpensTheScannerAndCloses() {
+    @Test fun scanFromPlannerIsGroundOnlyAndOpensTheScanner() {
         Thread.sleep(6000)
         compose.onNodeWithTag("top-missions").performClick(); idle()
-        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
-        compose.waitUntil(10_000) { hasTag("qr-scan-panel") || has("for use on the ground") }
-        if (!hasTag("qr-scan-panel")) {
-            // the demo drone reported flying: the scanner is ground only, and the Missions sheet says so
-            assertTrue(hasTag("mission-panel") && has("Land first"))
-            return
+        if (Ds.app().telemetry.value.flying) {
+            compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick(); idle()
+            assertTrue("the scanner opened in the air", !hasTag("qr-scan-panel"))
+            assertTrue("no ground-only note on the Missions sheet", has("Land first"))
         }
+        // put the demo drone on the ground
+        Ds.withSim { sim ->
+            Ds.field(sim, "phase").set(sim, com.dronesurvey.core.DemoSim.Phase.GROUND)
+            Ds.field(sim, "height").set(sim, 0.0)
+        }
+        compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
+        idle()
+        compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { hasTag("qr-scan-panel") }
         assertTrue(has("Point at the QR code on your PC"))
         assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
         idle(2500)
