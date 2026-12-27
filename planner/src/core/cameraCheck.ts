@@ -79,6 +79,28 @@ function fitWidth(g: Gray, maxW: number): Gray {
 
 const headingDiff = (a: number, b: number) => { const d = normDeg(a - b); return Math.min(d, 360 - d); };
 
+/** One pair to match: photo indexes into CameraPrep.views and the depth range to search (metres below the camera). */
+export interface PairJob { i: number; j: number; minDepthM: number; maxDepthM: number }
+
+/** Everything the heavy matching step needs, as plain data (it can run in a Web Worker). */
+export interface CameraPrep {
+  names: string[];
+  poses: PhotoPose[];
+  views: Array<{ view: NadirView; gray: Gray }>;
+  pairs: PairJob[];
+  rejected: Array<{ name: string; why: string }>;
+  notes: string[];
+  /** Ground at the takeoff, or null (then nothing can be matched). */
+  takeoffGroundM: number | null;
+  earliest: string | null;
+}
+
+/** Matches one pair (the heavy step). */
+export function matchPairJob(prep: Pick<CameraPrep, "views">, job: PairJob): StereoPoint[] {
+  const a = prep.views[job.i], b = prep.views[job.j];
+  return matchNadirPair(a.gray, b.gray, a.view, b.view, { minDepthM: job.minDepthM, maxDepthM: job.maxDepthM }).points;
+}
+
 /**
  * Finds raises (places taller than the lidar) from camera check photos. Photos must carry their pose (photoPose.ts) and
  * a grey copy of the image, which may be smaller than the original (intrinsics are scaled to it).
@@ -87,10 +109,14 @@ export function cameraCheckRaises(
   photos: Array<{ name: string; pose: PhotoPose; gray: Gray }>, model: SurfaceModel, elev: ElevationFn | null, takeoff: LatLon,
   opts: CameraCheckOptions = {},
 ): CameraCheckResult {
-  const minRise = opts.minRiseM != null && opts.minRiseM >= 0 ? opts.minRiseM : CAMERA_CHECK_DEFAULTS.minRiseM;
-  const cellM = opts.cellM != null && opts.cellM > 0 ? opts.cellM : CAMERA_CHECK_DEFAULTS.cellM;
-  const minPoints = opts.minPoints != null && opts.minPoints >= 1 ? Math.round(opts.minPoints) : CAMERA_CHECK_DEFAULTS.minPoints;
-  const nowYear = opts.nowYear ?? new Date().getFullYear();
+  const prep = prepareCameraCheck(photos, elev, takeoff);
+  return finishCameraCheck(prep, prep.pairs.map((job) => matchPairJob(prep, job)), model, elev, takeoff, opts);
+}
+
+/** Step 1 (cheap): picks usable photos and the pairs to match. */
+export function prepareCameraCheck(
+  photos: Array<{ name: string; pose: PhotoPose; gray: Gray }>, elev: ElevationFn | null, takeoff: LatLon,
+): CameraPrep {
   const rejected: Array<{ name: string; why: string }> = [];
   const notes: string[] = [];
 
@@ -109,30 +135,16 @@ export function cameraCheckRaises(
 
   const groundRaw = elev ? elev(takeoff) : null;
   const tg = groundRaw != null && Number.isFinite(groundRaw) ? groundRaw : null;
-  const used = new Set<number>();
   const earliest = ok.map((p) => p.pose.takenAt).filter((t): t is string => !!t).sort()[0] ?? null;
-  const makeSource = (n: number): SurfaceSourceInfo => ({
-    id: `camera:${earliest ?? "photos"}`, kind: "camera", label: `Camera check, ${n} photo${n === 1 ? "" : "s"}`,
-    year: earliest ? Number(earliest.slice(0, 4)) : nowYear, capturedAt: earliest,
-  });
+  const base = { names: ok.map((p) => p.name), poses: ok.map((p) => p.pose), rejected, notes, takeoffGroundM: tg, earliest };
   if (tg == null) {
     for (const p of ok) rejected.push({ name: p.name, why: "Not used: the ground height at the takeoff point isn't known yet." });
-    return { raises: [], source: makeSource(0), pairsUsed: 0, points: 0, offsetM: null, rejected, notes: ["The camera check waits for the ground height at the takeoff point."] };
+    notes.push("The camera check waits for the ground height at the takeoff point.");
+    return { ...base, views: [], pairs: [] };
   }
 
   // Pairs: each photo with up to two following ones facing the same way, 3-30 m away, at about the same height.
   const at = ok.map((p) => ({ ...toLocal(takeoff, p.pose), z: tg + p.pose.relAltM }));
-  const pairs: Array<[number, number]> = [];
-  for (let i = 0; i < ok.length; i++) {
-    let n = 0;
-    for (let j = i + 1; j < ok.length && n < MAX_PAIRS_PER_PHOTO; j++) {
-      const b = Math.hypot(at[j].x - at[i].x, at[j].y - at[i].y);
-      if (headingDiff(ok[i].pose.gimbalYawDeg, ok[j].pose.gimbalYawDeg) > PAIR_MAX_HEADING_DIFF_DEG) continue;
-      if (b < PAIR_MIN_BASELINE_M || b > PAIR_MAX_BASELINE_M || Math.abs(at[j].z - at[i].z) > PAIR_MAX_HEIGHT_DIFF_M) continue;
-      pairs.push([i, j]); n++;
-    }
-  }
-
   const views = ok.map((ph, i): { view: NadirView; gray: Gray } => {
     const gray = fitWidth(ph.gray, MAX_WORK_WIDTH_PX);
     const scale = gray.width / ph.pose.widthPx;
@@ -141,26 +153,56 @@ export function cameraCheckRaises(
     const fx = fx0 * scale;
     return { view: { center: at[i], headingDeg: ph.pose.gimbalYawDeg, intr: { fx, fy: fx, cx: (gray.width - 1) / 2, cy: (gray.height - 1) / 2 } }, gray };
   });
+  const pairs: PairJob[] = [];
+  for (let i = 0; i < ok.length; i++) {
+    let n = 0;
+    for (let j = i + 1; j < ok.length && n < MAX_PAIRS_PER_PHOTO; j++) {
+      const b = Math.hypot(at[j].x - at[i].x, at[j].y - at[i].y);
+      if (headingDiff(ok[i].pose.gimbalYawDeg, ok[j].pose.gimbalYawDeg) > PAIR_MAX_HEADING_DIFF_DEG) continue;
+      if (b < PAIR_MIN_BASELINE_M || b > PAIR_MAX_BASELINE_M || Math.abs(at[j].z - at[i].z) > PAIR_MAX_HEIGHT_DIFF_M) continue;
+      // Depth range: from well below the ground under the photo to well above it (tall trees).
+      const gc = elev ? elev(ok[i].pose) : null;
+      const g0 = gc != null && Number.isFinite(gc) ? gc : tg;
+      const D0 = at[i].z - g0;
+      n++;
+      if (!(D0 > 5)) continue;
+      pairs.push({ i, j, minDepthM: Math.max(5, D0 * 0.3, D0 - 90), maxDepthM: D0 + 40 });
+    }
+  }
+  return { ...base, views, pairs };
+}
+
+/** Step 3 (cheap): turns the matched points into raises against the lidar. results[k] belongs to prep.pairs[k]. */
+export function finishCameraCheck(
+  prep: CameraPrep, results: StereoPoint[][], model: SurfaceModel, elev: ElevationFn | null, takeoff: LatLon, opts: CameraCheckOptions = {},
+): CameraCheckResult {
+  const minRise = opts.minRiseM != null && opts.minRiseM >= 0 ? opts.minRiseM : CAMERA_CHECK_DEFAULTS.minRiseM;
+  const cellM = opts.cellM != null && opts.cellM > 0 ? opts.cellM : CAMERA_CHECK_DEFAULTS.cellM;
+  const minPoints = opts.minPoints != null && opts.minPoints >= 1 ? Math.round(opts.minPoints) : CAMERA_CHECK_DEFAULTS.minPoints;
+  const nowYear = opts.nowYear ?? new Date().getFullYear();
+  const rejected = prep.rejected.slice();
+  const notes = prep.notes.slice();
+  const earliest = prep.earliest;
+  const makeSource = (n: number): SurfaceSourceInfo => ({
+    id: `camera:${earliest ?? "photos"}`, kind: "camera", label: `Camera check, ${n} photo${n === 1 ? "" : "s"}`,
+    year: earliest ? Number(earliest.slice(0, 4)) : nowYear, capturedAt: earliest,
+  });
+  if (prep.takeoffGroundM == null) return { raises: [], source: makeSource(0), pairsUsed: 0, points: 0, offsetM: null, rejected, notes };
+  const used = new Set<number>();
   const pts: StereoPoint[] = [];
   let pairsUsed = 0;
-  for (const [i, j] of pairs) {
-    const v = views[i].view;
-    // Depth range: from well below the ground under the photo to well above it (tall trees).
-    const gc = elev ? elev(ok[i].pose) : null;
-    const g0 = gc != null && Number.isFinite(gc) ? gc : tg;
-    const D0 = v.center.z - g0;
-    if (!(D0 > 5)) continue;
-    const res = matchNadirPair(views[i].gray, views[j].gray, v, views[j].view, { minDepthM: Math.max(5, D0 * 0.3, D0 - 90), maxDepthM: D0 + 40 });
-    if (res.points.length) { pairsUsed++; used.add(i); used.add(j); for (const p of res.points) pts.push(p); }
-  }
-  ok.forEach((p, i) => {
+  prep.pairs.forEach((job, k) => {
+    const res = results[k] ?? [];
+    if (res.length) { pairsUsed++; used.add(job.i); used.add(job.j); for (const p of res) pts.push(p); }
+  });
+  prep.names.forEach((name, i) => {
     if (used.has(i)) return;
-    const paired = pairs.some(([a, b]) => a === i || b === i);
-    rejected.push({ name: p.name, why: paired
+    const paired = prep.pairs.some((pj) => pj.i === i || pj.j === i);
+    rejected.push({ name, why: paired
       ? "No reliable matches with its neighbour photos (blurry, moving trees, or too little overlap)."
       : `No neighbour photo facing the same way (within ${PAIR_MAX_HEADING_DIFF_DEG}°) ${PAIR_MIN_BASELINE_M}-${PAIR_MAX_BASELINE_M} m away at the same height.` });
   });
-  if ([...used].some((i) => !((ok[i].pose.fxPx ?? 0) > 0))) {
+  if ([...used].some((i) => !((prep.poses[i].fxPx ?? 0) > 0))) {
     notes.push(`Some photos don't say their focal length, so an ${DEFAULT_HFOV_DEG}° wide view was assumed for them; their heights are rougher.`);
   }
   const source = makeSource(used.size);
@@ -184,8 +226,8 @@ export function cameraCheckRaises(
     const q = centre(c);
     const g = elev ? elev(q) : null;
     const ground = g != null && Number.isFinite(g) ? g : null;
-    const h = ground == null ? null : model.hagAt(q, 0, nowYear);
-    ref.set(k, { lidar: ground != null && h ? ground + h.hagM : null, ground });
+    const h = ground == null ? null : model.topAt(q, ground, 0, nowYear);
+    ref.set(k, { lidar: h ? h.topM : null, ground });
   }
 
   // One vertical offset: where most points agree with the lidar (peak of a 0.25 m histogram within +-8 m, smoothed over

@@ -35,6 +35,7 @@ import { fmtEntry, getUnits, setUnits, type UnitSystem } from "./ui/units";
 import { Updater } from "./ui/updater";
 import "./ui/surface.css";
 import { SurfaceLoader } from "./ui/surface";
+import { cameraImportText, importCameraPhotos } from "./ui/cameraImport";
 import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
 import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
@@ -358,6 +359,17 @@ async function saveCameraCheck(): Promise<void> {
   }
 }
 panel.onCameraCheck = () => void saveCameraCheck();
+
+/** "Add camera check photos": matches the photos and raises heights where they saw something taller (ui/cameraImport.ts). */
+async function addCameraPhotos(): Promise<void> {
+  const p = store.plan;
+  if (!p.takeoff) { toast("Set the takeoff point first: the photo heights are measured from it."); return; }
+  const o = await importCameraPhotos(surfaceLoader.model, terrain.cache.lookupFn(), p.takeoff, (t) => toast(t, 4000));
+  if (o.cancelled) return;
+  runCompute();
+  window.alert(["Camera check photos", "", ...cameraImportText(o)].join("\n"));
+}
+panel.onCameraPhotos = () => void addCameraPhotos();
 
 /** The explicit choice when terrain follow can't be applied: terrain follow off, whole route recomputed. */
 function planLaunchRelative(): void {

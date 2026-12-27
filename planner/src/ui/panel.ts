@@ -67,6 +67,8 @@ export class Panel {
   elevation: () => ElevationFn | null = () => null;
   /** "Plan a camera check flight" (above-obstacles mode): main builds and saves the separate mission. */
   onCameraCheck: () => void = () => {};
+  /** "Add camera check photos" (above-obstacles mode): main reads the photos and raises the heights where taller. */
+  onCameraPhotos: () => void = () => {};
   /** Drafts of the multi-point tools, kept across panel rebuilds. */
   private draft: BatchDraft = { ...EMPTY_DRAFT };
   private offsetDraft = { n: "", e: "" };
@@ -1008,6 +1010,9 @@ export class Panel {
     const check = btn("Plan a camera check flight", () => this.onCameraCheck(), "small",
       "Saves a separate mission: a circle of straight-down photos high above your plan. Its photos can later raise the obstacle heights where they see something taller than the lidar (never lower them).");
     check.id = "btn-camera-check";
+    const photos = btn("Add camera check photos", () => this.onCameraPhotos(), "small",
+      "Pick the photos from a camera check flight. Wherever neighbouring photos show something taller than the lidar, its height is raised. Nothing is ever lowered.");
+    photos.id = "btn-camera-photos";
     return [
       from,
       only(this.slider({ label: "Clearance", min: 3, max: 60, step: 1, unit: "len", key: "set:surf-clear", get: () => v().clearanceM, set: (x) => { st().surfaceClearanceM = x; }, hint: "How far above the highest treetop, roof or tower within the buffer each spot flies. 10 m (33 ft) by default." })),
@@ -1016,7 +1021,7 @@ export class Panel {
       only(missing),
       assume,
       only(note),
-      only(h("div", { class: "row gap" }, check)),
+      only(h("div", { class: "row gap" }, check, photos)),
     ];
   }
 }
