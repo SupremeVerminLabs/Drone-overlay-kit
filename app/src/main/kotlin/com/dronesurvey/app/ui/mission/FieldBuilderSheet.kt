@@ -86,6 +86,7 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
     val message by f.message.collectAsState()
     var edit by remember { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var shape by remember { mutableStateOf<String?>(null) }
 
     if (!started) {
         MSheet("New field mission", onClose, modifier.testTag("field-panel"), icon = MIcons.Plus, tag = "CHOOSE A MODE") {
@@ -99,6 +100,8 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
                 MTile(MIcons.Waypoint, "Waypoint mission", "Link individual spots", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-waypoints")) { f.newMission(FieldMode.WAYPOINTS) }
             }
             Gap(6.dp)
+            MPair(a={ MTile(MIcons.Scan,"Corridor","Draw or import a line",it) { shape="Corridor"; f.newMission(FieldMode.WAYPOINTS) } },
+                b={ MTile(MIcons.Orbit,"Face point","Pick a target",it) { shape="Face point"; f.newMission(FieldMode.WAYPOINTS) } })
             Text("Saved as a .dsmission file, the same as the Windows planner's, and opened in the same review with every warning and lock.",
                 color = p.secondary, fontSize = 12.sp)
         }
@@ -110,7 +113,7 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
         MSheet("Start over?", { confirmReset = false }, modifier.testTag("field-panel"), icon = MIcons.Undo, tag = d.mode.label.uppercase(), footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MButton("Keep editing", Modifier.weight(1f).testTag("field-reset-keep"), kind = MKind.PRIMARY) { confirmReset = false }
-                MButton("Discard draft", Modifier.weight(1f).testTag("field-reset-confirm"), kind = MKind.WARN) { confirmReset = false; edit = null; ui.pointSettings = null; f.reset() }
+                MButton("Discard draft", Modifier.weight(1f).testTag("field-reset-confirm"), kind = MKind.WARN) { confirmReset = false; edit = null; ui.pointSettings = null; shape = null; f.reset() }
             }
         }) {
             Text("This drops the draft: ${f.shapeCount()} point${if (f.shapeCount() == 1) "" else "s"} and its settings. A saved mission file isn't touched.",
@@ -138,7 +141,7 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
     }
 
     val res = r
-    val ok = res?.mission != null
+    val ok = res?.mission != null && shape == null
     MSheet(d.mode.label, onClose, modifier.testTag("field-panel"), icon = modeIcon(d.mode), tag = "FIELD SETTINGS", footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MButton("Start over", Modifier.weight(0.8f).testTag("field-reset")) { confirmReset = true }
@@ -147,6 +150,10 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
         }
     }) {
         if (message != null) { Text(message!!, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("field-message")); Gap(6.dp) }
+        if (d.mode == FieldMode.ORBIT || d.mode == FieldMode.WAYPOINTS) {
+            FieldShapeTools(d, f, shape) { shape=it }
+            Gap(8.dp)
+        }
         val keys = cellKeys(d.mode)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniMap(d, res, Modifier.weight(0.8f).height(116.dp), onEditPoints)
@@ -358,7 +365,7 @@ private fun PointSettings(modifier: Modifier, d: FieldDraft, i: Int, onEdit: (St
 
 /** The builder's thumbnail: the shape, the route and the takeoff, drawn to fit. The whole thumbnail reopens point editing. */
 @Composable
-private fun MiniMap(d: FieldDraft, r: FieldResult?, modifier: Modifier, onEdit: () -> Unit) {
+internal fun MiniMap(d: FieldDraft, r: FieldResult?, modifier: Modifier, onEdit: () -> Unit) {
     val p = LocalPalette.current
     val shape: List<LatLon> = when (d.mode) { FieldMode.WAYPOINTS -> d.waypoints.map { it.position }; FieldMode.ORBIT -> listOfNotNull(d.center); else -> d.points }
     val route = r?.mission?.route?.map { it.position }.orEmpty()

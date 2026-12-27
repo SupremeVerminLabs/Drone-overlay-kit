@@ -50,6 +50,23 @@ const PATHS: Record<string, string> = {
   "delete": "<path d=\"M3 6H21M9 3H15M6 6L7 21H17L18 6M10 10V17M14 10V17\"/>",
   "grid": "<path d=\"M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z\"/>",
   "phone": "<path d=\"M7 2H17V22H7ZM11 18.5H13\"/>",
+  // Pack 08 additions (transfer, battery parts, shapes)
+  "qr": "<path d=\"M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM13 13H17V17H13ZM21 13V15M13 20V21H17M20 19V21H21\"/>",
+  "series": "<path d=\"M8 5V3H21V16H19M3 8H16V21H3ZM7 12H8V13H7ZM12 12V13M7 16V17M11 17H13\"/>",
+  "wifi": "<path d=\"M2 8Q12 0 22 8M5 12Q12 6 19 12M8.5 15.5Q12 12.5 15.5 15.5M12 19H12.1\"/>",
+  "usb": "<path d=\"M12 22V2M9 5L12 2L15 5M12 16L5 11V8M12 12L19 8V5M4 8H6M18 5H20V7H18ZM11 20H13V22H11Z\"/>",
+  "arrows": "<path d=\"M2 7H21L16 2M22 17H3L8 22\"/>",
+  "pause": "<path d=\"M6 4H9V20H6ZM15 4H18V20H15Z\"/>",
+  "slower": "<path d=\"M4 19L13 12L4 5ZM17 5V19M21 5V19\"/>",
+  "split": "<path d=\"M12 21V15L5 8V3M5 3L2 6M5 3L8 6M12 15L19 8V3M16 6L19 3L22 6\"/>",
+  "resume": "<path d=\"M4 7Q7 2 12 2A10 10 0 1 1 2 13M3 3V8H8M10 8L16 12L10 16Z\"/>",
+  "corridor": "<path d=\"M2 6L9 10L15 3L22 7M2 17L9 21L15 14L22 18M3 12L8 15L15 8L21 12\"/>",
+  "poi": "<path d=\"M12 22Q4 13 4 10A8 8 0 1 1 20 10Q20 13 12 22ZM9 10A3 3 0 1 0 15 10A3 3 0 1 0 9 10\"/>",
+  "zone": "<path d=\"M12 2L22 9L18 21H6L2 9ZM5 16L16 5M10 20L20 10\"/>",
+  "spiral": "<path d=\"M12 12Q14 10 15 12C18 17 8 19 7 13C5 4 19 3 21 12C22 23 4 25 2 12Q1 5 9 2\"/>",
+  "panorama": "<path d=\"M2 5Q12 9 22 5V19Q12 15 2 19ZM3 15L8 10L13 15L17 12L21 16\"/>",
+  "oblique": "<path d=\"M3 7L10 2L16 8L9 14ZM9 14L5 21H22L16 8M13 12L17 19\"/>",
+  "send": "<path d=\"M2 4L22 12L2 20L5 12ZM6 12H22\"/>",
 };
 
 export type IconName = keyof typeof PATHS;

@@ -88,43 +88,123 @@ fun MissionsSheet(
     onScan: () -> Unit = {},
     /** The mission library, saved progress and where a run starts (Dronelink-style features). */
     extras: MissionExtrasUi = MissionExtrasUi(),
+    /** On the ground (no motors, not landing or going home, fresh state): the scanner and the library open only then (pack 08). */
+    grounded: Boolean = true,
 ) {
     val m = open?.mission
     // the library list replaces the Missions home until Back; opening a mission from it shows the review
     var showLibrary by remember(m == null) { mutableStateOf(false) }
-    if (m == null && showLibrary) {
-        MissionLibrarySheet(modifier, extras.library, extras, message, onBack = { showLibrary = false }, onClose = { showLibrary = false; onClose() })
+    // the library is a ground-only screen too: it closes back to the Missions home if the drone takes off
+    if (m == null && showLibrary && grounded) {
+        MissionLibrarySheet(modifier, extras.library, extras, message, onBack = { showLibrary = false }, onClose = { showLibrary = false; onClose() }, onImport = onImport)
         return
     }
-    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size) { showLibrary = true }; return }
+    if (m == null) { MissionsHome(modifier, message, recent, demo, grounded, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size) { showLibrary = true }; return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
     var showPlan by remember(open) { mutableStateOf(false) }
+    // pack 08 frames 25 and 54: Start from spot is its own page; it closes if the route starts running some other way
+    var startPage by remember(open) { mutableStateOf(false) }
+    if (startPage && !running) {
+        StartFromSheet(modifier, m, extras.progress, canStart = session == null, onStart = { i -> startPage = false; extras.onStartFrom(i) },
+            onBack = { startPage = false }, onClose = { startPage = false; onClose() })
+        return
+    }
+    // pack 08 frame 15: a mission that just arrived from the planner (checked) and isn't saved yet asks first: open once, or save
+    val entry = extras.library.firstOrNull { it.id == open.libraryId }
+    if (open.checked && entry?.saved != true && !running && open.progressKey !in ReceivedSeen.keys) {
+        ReceivedSheet(modifier, open, home, connected, onOpenOnce = { ReceivedSeen.keys.add(open.progressKey) },
+            onSave = { ReceivedSeen.keys.add(open.progressKey); extras.onSaveToLibrary() }, onClose = onClose)
+        return
+    }
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
     else PlanReview(modifier, open, message, home, connected, running, session, sticksActive, shift, takeoff,
-        onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose, x = extras)
+        onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose, x = extras,
+        onStartFromPage = { startPage = true })
 }
 
+/** Received missions already past their first step this session (Open once or Save), so reopening Missions goes to the review. */
+private object ReceivedSeen { val keys = androidx.compose.runtime.mutableStateListOf<String>() }
+
+/** The estimates in one row; "Unknown" where the file doesn't say (never zero). */
 @Composable
-private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean,
+private fun PlanStats(m: Mission, withBatteries: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        MStatCol("Drone", shortDrone(m.drone), Modifier.weight(1f), tag = "plan-drone")
+        MStatCol("Spots", "${m.route.size}", Modifier.weight(0.8f), tag = "plan-spots")
+        MStatCol("Photos", "${m.photos}", Modifier.weight(0.9f), tag = "plan-photos")
+        MStatCol("Distance", Units.distance(m.distanceM), Modifier.weight(1.1f), tag = "plan-distance")
+        MStatCol("Highest", m.route.maxOfOrNull { it.altM }?.let { Units.ft(it) } ?: "Unknown", Modifier.weight(1f), tag = "plan-highest")
+        MStatCol("Est. time", shortTime(m.appTimeS), Modifier.weight(1.1f), tag = "plan-time")
+        if (withBatteries) MStatCol("Batteries", m.estimate?.batteries?.toString() ?: "Unknown", Modifier.weight(1.1f), tag = "plan-batteries")
+    }
+}
+
+/**
+ * Pack 08 frame 15: a checked mission from the planner. Its estimates, "Received from planner · Checked", how many warnings wait
+ * in the review, then Open once or Save to library. Both go on to the normal review; neither sends anything to the drone. The
+ * check says the file arrived whole; the route's own checks still apply.
+ */
+@Composable
+private fun ReceivedSheet(modifier: Modifier, open: OpenMission, home: LatLon?, connected: DroneModel?, onOpenOnce: () -> Unit, onSave: () -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val m = open.mission
+    val warnings = remember(m, home, connected) { MissionCheck.warnings(m, home, connected) }
+    MSheet(m.name, onClose, modifier.testTag("mission-panel"), icon = MIcons.Route, tag = "WINDOWS PLAN",
+        footer = {
+            MPair(a = { md -> MButton("Open once", md.testTag("received-open-once"), onClick = onOpenOnce) },
+                b = { md -> MButton("Save to library", md.testTag("received-save"), kind = MKind.PRIMARY, icon = MIcons.Library, onClick = onSave) })
+        }) {
+        PlanStats(m, withBatteries = false)
+        Gap(4.dp)
+        Row(Modifier.testTag("received-checked"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(MIcons.Check, null, Modifier.size(20.dp), tint = p.accent)
+            Spacer(Modifier.width(8.dp))
+            Text("Received from planner · Checked", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-source"))
+        }
+        Gap(6.dp)
+        if (warnings.isNotEmpty()) Box(Modifier.clickable(onClick = onOpenOnce).testTag("received-warnings")) {
+            MNote("${warnings.size} warning${if (warnings.size == 1) "" else "s"} · Review all warnings", tone = MTone.CAUTION)
+        } else MNote("Heights above planned takeoff", safeStartLine(m), icon = MIcons.Profile)
+        Gap(6.dp)
+        Text("The file check passed. Every route check, the takeoff check and the safe start climb still apply in the review.", color = p.secondary, fontSize = 12.sp)
+    }
+}
+
+/**
+ * Pack 08 frames 01-02: the Missions home. On the ground the planner QR scan comes first, then the Windows plan import and a new
+ * field mission, then the library and the demo sample. In flight the scanner and the library stay closed (ground-only screens);
+ * the scan tile says so in amber and the library shows as locked. Nothing here sends anything to the drone.
+ */
+@Composable
+private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean, grounded: Boolean,
                          onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit,
                          libraryCount: Int = 0, onLibrary: () -> Unit = {}) {
     val p = LocalPalette.current
-    MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = "ON THIS PHONE") {
+    MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = if (grounded) "ON THIS PHONE" else "IN FLIGHT") {
         if (message != null) { MNote(message, tone = MTone.CAUTION, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
-        MTile(MIcons.Import, "Import Windows plan", "Open a .dsmission file from the planner", Modifier.fillMaxWidth().testTag("mission-pick"),
-            accent = true, chevron = true, onClick = onImport)
-        Gap(8.dp)
-        MTile(MIcons.Qr, "Scan from planner", "Point the camera at the QR code in the planner's Send to phone window",
-            Modifier.fillMaxWidth().testTag("mission-scan"), chevron = true, onClick = onScan)
+        if (grounded) MTile(MIcons.Qr, "Scan planner QR", "Use the phone camera. No internet required.", Modifier.fillMaxWidth().testTag("mission-scan"),
+            accent = true, chevron = true, onClick = onScan)
+        else Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(8.dp)).background(MColors.overrideTrack.copy(alpha = 0.55f))
+            .border(1.5.dp, p.caution, RoundedCornerShape(8.dp)).clickable(onClick = onScan).padding(horizontal = 14.dp, vertical = 8.dp).testTag("mission-scan"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(MIcons.Qr, null, Modifier.size(26.dp), tint = p.caution)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Scan a planner QR on the ground", color = p.caution, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("The scanner and library stay closed during flight.", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            }
+        }
         Gap(10.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MButton("Import Windows plan", Modifier.weight(1f).testTag("mission-pick"), icon = MIcons.Import, onClick = onImport)
             MButton("New field mission", Modifier.weight(1f).testTag("mission-new"), icon = MIcons.Plus, onClick = onNew)
-            if (demo) MButton("Demo sample", Modifier.weight(1f).testTag("mission-sample"), icon = MIcons.Play, onClick = onSample)
         }
-        if (libraryCount > 0) {
-            Gap(8.dp)
-            MTile(MIcons.Missions, "Mission library", "$libraryCount mission${if (libraryCount == 1) "" else "s"} on this phone: received, made in the field or opened",
-                Modifier.fillMaxWidth().testTag("mission-library"), chevron = true, onClick = onLibrary)
+        Gap(8.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (grounded) MButton("Mission library", Modifier.weight(1f).testTag("mission-library"), icon = MIcons.Library,
+                sub = if (libraryCount > 0) "$libraryCount on this phone" else null, onClick = onLibrary)
+            else MButton("Library locked", Modifier.weight(1f).testTag("mission-library-locked"), icon = MIcons.Lock, enabled = false) {}
+            if (demo) MButton("Demo sample", Modifier.weight(1f).testTag("mission-sample"), icon = MIcons.Play, onClick = onSample)
         }
         if (recent != null) {
             Gap(6.dp)
@@ -146,7 +226,7 @@ private fun PlanReview(
     modifier: Modifier, open: OpenMission, message: String?, home: LatLon?, connected: DroneModel?, running: Boolean, session: ScanSession?,
     sticksActive: Boolean, shift: TakeoffShift?, takeoff: TakeoffState,
     onUse: () -> Unit, onCloseMission: () -> Unit, onShowRoute: () -> Unit, onEndRoute: () -> Unit, onReviewLeg: () -> Unit,
-    onTakeoff: () -> Unit, onClose: () -> Unit, x: MissionExtrasUi = MissionExtrasUi(),
+    onTakeoff: () -> Unit, onClose: () -> Unit, x: MissionExtrasUi = MissionExtrasUi(), onStartFromPage: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val m = open.mission
@@ -169,15 +249,7 @@ private fun PlanReview(
             }
         }) {
         // the seven estimates in one row; "Unknown" where the file doesn't say (never zero)
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            MStatCol("Drone", shortDrone(m.drone), Modifier.weight(1f), tag = "plan-drone")
-            MStatCol("Spots", "${m.route.size}", Modifier.weight(0.8f), tag = "plan-spots")
-            MStatCol("Photos", "${m.photos}", Modifier.weight(0.9f), tag = "plan-photos")
-            MStatCol("Distance", Units.distance(m.distanceM), Modifier.weight(1.1f), tag = "plan-distance")
-            MStatCol("Highest", m.route.maxOfOrNull { it.altM }?.let { Units.ft(it) } ?: "Unknown", Modifier.weight(1f), tag = "plan-highest")
-            MStatCol("Est. time", shortTime(m.appTimeS), Modifier.weight(1.1f), tag = "plan-time")
-            MStatCol("Batteries", m.estimate?.batteries?.toString() ?: "Unknown", Modifier.weight(1.1f), tag = "plan-batteries")
-        }
+        PlanStats(m, withBatteries = true)
         Gap(6.dp)
         if (running && session != null) {
             MNote("${session.doneCount} of ${session.total} spots done", session.targetSpot?.let { s ->
@@ -198,13 +270,14 @@ private fun PlanReview(
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
-        if (!running) { Gap(6.dp); RunChoices(m, x, canStart = session == null) }
+        if (!running) { Gap(6.dp); RunChoices(m, x, canStart = session == null, onStartFromPage = onStartFromPage) }
         Gap(4.dp)
         // where the file came from ("Received from planner · checked") and whether it's kept in the library
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (open.checked || entry?.saved == true) { Icon(MIcons.Check, null, Modifier.size(18.dp), tint = p.accent); Spacer(Modifier.width(6.dp)) }
             Text(open.sourceWords + if (entry?.saved == true) " · saved in library" else "", color = if (open.checked) p.accent else p.secondary,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("mission-source"))
-            if (entry?.saved != true) MButton("Save to library", Modifier.testTag("mission-save-lib"), kind = MKind.OUTLINE, icon = MIcons.Save, onClick = x.onSaveToLibrary)
+            if (entry?.saved != true) MButton("Save to library", Modifier.testTag("mission-save-lib"), kind = MKind.OUTLINE, icon = MIcons.Library, onClick = x.onSaveToLibrary)
         }
         if (message != null) { Gap(6.dp); Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")) }
         if (session != null && !running) {

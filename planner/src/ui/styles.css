@@ -174,6 +174,8 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 .block { padding: 18px 24px 6px; }
 .block + .block { border-top: var(--bw) solid var(--divider); }
 .block h2 { margin: 0 0 4px; font-size: 22px; font-weight: 700; display: flex; align-items: baseline; gap: 10px; }
+.block h2.shape-title { align-items: center; }
+.block h2.shape-title > .ic { color: var(--primary); flex: none; }
 .block h2 .aside { margin-left: auto; font-size: 14px; color: var(--secondary); font-weight: 600; }
 .block h3 { margin: 14px 0 6px; font-size: 18px; font-weight: 700; }
 .block h4 { margin: 12px 0 4px; font-size: 13px; color: var(--secondary); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -345,8 +347,21 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
 .zone-row .zone-nums label { display: flex; flex-direction: column; font-size: 12px; color: var(--secondary); flex: 1; min-width: 90px; }
 .zone-row .zone-nums input { width: 100%; }
 .zone-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.part-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; border-bottom: var(--bw) solid var(--divider); padding: 4px 0; }
-.part-list li.over { color: var(--warning); }
+/* Pack 08 (frames P10, P11): titled blocks with an icon, label/value rows, one row per battery part, an info card. */
+.block h3.block-title { display: flex; align-items: center; gap: 10px; font-size: 22px; }
+.block h3.block-title .ic { color: var(--primary); }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; }
+.field-label { font-size: 14px; font-weight: 600; }
+.value-box { border: var(--bw) solid var(--border); border-radius: var(--radius); background: var(--raised); padding: 8px 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.part-list li { display: grid; grid-template-columns: 14px 1fr auto; grid-template-areas: "sw name time" ". photos time"; align-items: center; gap: 2px 10px; font-size: 14px; border-bottom: var(--bw) solid var(--divider); padding: 6px 0; }
+.part-list .part-swatch { grid-area: sw; width: 14px; height: 4px; border-radius: 2px; }
+.part-list .part-name { grid-area: name; }
+.part-list .part-time { grid-area: time; }
+.part-list .part-photos { grid-area: photos; color: var(--secondary); font-size: 12.5px; }
+.part-list li.over, .part-list li.over .part-photos { color: var(--warning); }
+.info-card { display: flex; flex-direction: column; gap: 4px; border: var(--bw) solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin: 10px 0; font-size: 13.5px; color: var(--text); }
+.info-card b { color: var(--primary); font-weight: 600; }
+.info-card.warn b { color: var(--warning); }
 
 /* ---------- height profile ---------- */
 .profile { flex: none; height: clamp(190px, 30.5vh, 305px); display: flex; flex-direction: column; background: var(--base); border-top: var(--bw) solid var(--divider); }

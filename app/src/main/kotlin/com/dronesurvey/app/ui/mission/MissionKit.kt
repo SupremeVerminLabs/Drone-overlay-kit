@@ -78,6 +78,20 @@ object MIcons {
     val Clock: ImageVector by lazy { icon("clock", "M12 4a9 9 0 1 0 .01 0M12 8v5l4 2") }
     val Qr: ImageVector by lazy { icon("qr", "M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM14 14H17V17H14ZM20 14V14.2M14 20.5V20.7M17 20H21V17") }
     val Missions: ImageVector by lazy { icon("missions", "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M9 4v4M15 10v4M9 16v4") }
+    // pack 08 additions (Astra's icons/*.svg, same 24 grid and 2.1 stroke)
+    val Library: ImageVector by lazy { icon("library", "M3 3H8V21H3ZM11 4V21M15 5L19 4L22 20L18 21Z") }
+    val Torch: ImageVector by lazy { icon("torch", "M5 3H19L15 10V21H9V10ZM6 6H18M12 12V14") }
+    val Series: ImageVector by lazy { icon("series", "M8 5V3H21V16H19M3 8H16V21H3ZM7 12H8V13H7ZM12 12V13M7 16V17M11 17H13") }
+    val Split: ImageVector by lazy { icon("split", "M12 21V15L5 8V3M5 3L2 6M5 3L8 6M12 15L19 8V3M16 6L19 3L22 6") }
+    val Poi: ImageVector by lazy { icon("poi", "M12 22Q4 13 4 10A8 8 0 1 1 20 10Q20 13 12 22ZM9 10A3 3 0 1 0 15 10A3 3 0 1 0 9 10") }
+    val Zone: ImageVector by lazy { icon("zone", "M12 2L22 9L18 21H6L2 9ZM5 16L16 5M10 20L20 10") }
+    val Resume: ImageVector by lazy { icon("resume", "M4 7Q7 2 12 2A10 10 0 1 1 2 13M3 3V8H8M10 8L16 12L10 16Z") }
+    val Search: ImageVector by lazy { icon("search", "M3 10A7 7 0 1 0 17 10A7 7 0 1 0 3 10M15 15L22 22") }
+    val File: ImageVector by lazy { icon("file", "M5 2H14L20 8V22H5ZM14 2V8H20M9 13H16M9 17H14") }
+    val Export: ImageVector by lazy { icon("export", "M4 15V21H20V15M12 16V3M7 8L12 3L17 8") }
+    val Info: ImageVector by lazy { icon("info", "M12 2A10 10 0 1 1 11.99 2M12 11V17M12 7V7.2") }
+    val Phone: ImageVector by lazy { icon("phone", "M7 2H17Q19 2 19 4V20Q19 22 17 22H7Q5 22 5 20V4Q5 2 7 2M10 5H14M11 19H13") }
+    val Sound: ImageVector by lazy { icon("sound", "M3 9H7L12 4V20L7 15H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19") }
 }
 
 /** Pack 07 colours that pack 01's palette doesn't have (tokens-07.json "palette"). */
@@ -91,6 +105,12 @@ object MColors {
     val simulatedPath = Color(0xFFDEB6FF)
     val divider = Color(0xFF345166)
     val soft = Color(0xFF11293C)
+    // pack 08 (tokens-08.json): battery part colours (they repeat after three) and the POI colour
+    val part1 = Color(0xFF70F2DF)
+    val part2 = Color(0xFFFFDA47)
+    val part3 = Color(0xFFD5B6FF)
+    val poi = Color(0xFFD5B6FF)
+    fun part(index: Int): Color = when (Math.floorMod(index, 3)) { 0 -> part1; 1 -> part2; else -> part3 }
 }
 
 /** Feet with a sign: "+28 ft", "−24 ft", "0 ft". */

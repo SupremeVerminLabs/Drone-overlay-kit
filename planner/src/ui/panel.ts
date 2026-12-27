@@ -43,6 +43,39 @@ const TYPE_ICON: Record<PlanItem["type"], string> = {
   waypoints: "waypoint", grid: "scan", orbit: "orbit", patrol: "patrol", facade: "grid", corridor: "map", panorama: "photo", inspection: "aim",
 };
 
+/** The Shape tab's heading for a shape (pack 08 frames P12-P16). */
+function shapeTitle(it: PlanItem): string {
+  if (it.type === "grid" && (it.obliqueDeg ?? 0) > 0) return "Oblique grid";
+  if (it.type === "orbit") {
+    const spiral = (it.endRadiusM != null && it.endRadiusM !== it.radiusM) || (it.endAglM != null && it.endAglM !== it.aglM);
+    return spiral ? "Spiral orbit" : (it.arcDeg ?? 360) < 360 && (it.laps ?? 1) <= 1 ? "Orbit arc" : "Orbit a pin";
+  }
+  if (it.type === "corridor") return "Corridor scan";
+  if (it.type === "inspection") return "Inspection spots";
+  if (it.type === "facade" && it.shape === "circle") return "Tower (round facade)";
+  return TYPE_LABEL[it.type];
+}
+
+function shapeIcon(it: PlanItem): string {
+  if (it.type === "grid" && (it.obliqueDeg ?? 0) > 0) return "oblique";
+  if (it.type === "orbit") return "spiral";
+  if (it.type === "corridor") return "corridor";
+  if (it.type === "panorama") return "panorama";
+  return TYPE_ICON[it.type];
+}
+
+/** Short notes under a shape's settings (pack 08 frames P12-P16), or null. */
+function SHAPE_TIPS(it: PlanItem): string[] | null {
+  switch (it.type) {
+    case "orbit": return ["Equal start and end values give a level orbit.", "Different end height or radius makes a spiral, changing evenly round the laps. A partial arc needs at least 30°.", "Heights use the ground data; the camera faces the centre or a point of interest."];
+    case "corridor": return ["Edit the centre line to move bends.", "Review the turns at both ends and check the coverage across the width.", "The outside passes are checked as well as the centre line."];
+    case "panorama": return ["Individual photos, no stitching.", "The drone app turns in place for each photo, one reviewed leg at a time.", "Review the turns and that the camera can trigger at each heading."];
+    case "grid": return (it.obliqueDeg ?? 0) > 0 ? ["Angled passes add spots and time.", "Coverage is worked out again when the camera, tilt or overlap changes.", "Tilt is measured off straight down."] : null;
+    case "inspection": return ["Dashed rays show where the camera points.", "Select a spot to see its angles. A tilt the gimbal can't reach is flagged in Checks."];
+    default: return null;
+  }
+}
+
 export interface SliderOpts {
   label: string;
   /** Limits and step in the plan's own units (metres, m/s, %, degrees). */
@@ -366,7 +399,7 @@ export class Panel {
     const body = h("section", { class: "block", id: "shape-block" });
     if (it.type === "waypoints" && nSel >= 2) body.append(this.batchCard(it));
     body.append(
-      h("h2", {}, TYPE_LABEL[it.type], h("span", { class: "aside" }, `Shape ${idx + 1} of ${s.plan.items.length}`)),
+      h("h2", { class: "shape-title" }, icon(shapeIcon(it), 22), shapeTitle(it), h("span", { class: "aside" }, `Shape ${idx + 1} of ${s.plan.items.length}`)),
       h("p", { class: "note", title: "Double-click the name in the list below to rename it" }, it.name),
     );
     const k = this.kit();
@@ -375,6 +408,8 @@ export class Panel {
       : it.type === "corridor" ? corridorControls(k, it) : it.type === "panorama" ? panoramaControls(k, it)
       : it.type === "inspection" ? inspectionControls(k, it) : this.facadeControls(it);
     body.append(this.form(...controls));
+    const tips = SHAPE_TIPS(it);
+    if (tips) body.append(h("div", { class: "info-card", id: "shape-tips" }, h("b", {}, tips[0]), ...tips.slice(1).map((t) => h("span", {}, t))));
     return body;
   }
 

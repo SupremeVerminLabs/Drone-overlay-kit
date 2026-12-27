@@ -115,6 +115,7 @@ data class Mission(
     val zones: List<MissionZone> = emptyList(),
     /** As the file gives them; [partsOrWhole] is what the screens use. */
     val parts: List<MissionPart> = emptyList(),
+    val planningExceptions: List<String> = emptyList(),
 ) {
     /** Straight-line length from the planned takeoff through every waypoint in order, metres. */
     val distanceM: Double get() = (listOf(takeoff.position) + route.map { it.position }).zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
@@ -199,7 +200,10 @@ object MissionFormat {
         val zones = MissionExtras.zones(o["zones"], skipped)
         val parts = MissionExtras.parts(o["parts"], route.size, skipped)
         return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
-            pois, zones, parts)
+            pois, zones, parts, (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
+                val note = (st["obstacleOverrideNotes"] as? Map<*, *>)?.get(id) as? String
+                listOfNotNull(id.take(100), note?.take(200)).joinToString(" · ")
+            }.orEmpty())
     }
 
     private fun waypoint(i: Int, w: Any?, defSpeed: Double, skipped: MutableList<String>): MissionWaypoint {
@@ -341,6 +345,7 @@ object MissionCheck {
      */
     fun warnings(m: Mission, home: LatLon?, connected: DroneModel?): List<String> {
         val w = ArrayList<String>()
+        for (exception in m.planningExceptions) w += "Planning exception · $exception. Inspect the crossing. This planner note grants no flight permission."
         if (home == null || !home.valid) w += "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
         else {
             val d = Geo.distanceM(home, m.takeoff.position)

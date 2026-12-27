@@ -6,7 +6,8 @@ import type { Computed } from "./compute";
 import type { Store } from "./state";
 import { btn, h, tip } from "./dom";
 import { entryText, entryUnit, fmtClockShort, fmtEntry, fromEntry } from "./units";
-import { defaultPartTimeS, MAX_PART_S, MIN_PART_S } from "../core/split";
+import { defaultPartTimeS, partOfIndex, startIndex, MAX_PART_S, MIN_PART_S, type StartPick } from "../core/split";
+import { icon } from "./icons";
 import { MAX_ZONE_HEIGHT_M, MAX_ZONE_RADIUS_M, MIN_ZONE_RADIUS_M, ZONE_DISCLAIMER, zoneHeightText, zoneOverrideId } from "../core/zones";
 
 /** What main tells this panel about the loaded ground model (null when none is loaded). */
@@ -22,6 +23,9 @@ export interface GroundModelInfo {
   total: number;
 }
 
+/** Part colours, the same as the map's route line and the profile. */
+const PART_SWATCH = ["#ffda47", "#80d8ff", "#ff80ab", "#ccff90"];
+
 export class MissionExtras {
   /** Start drawing a zone on the map. */
   onDrawZone: (kind: PlanZone["kind"], shape: PlanZone["shape"]) => void = () => {};
@@ -34,6 +38,10 @@ export class MissionExtras {
   groundModel: () => GroundModelInfo | null = () => null;
   /** The ground model an opened plan was made with, when it isn't the one loaded now (null otherwise). */
   missingModelName: () => string | null = () => null;
+  /** Start from spot changed (planner display only: main dashes the route before it on the map and profile). */
+  onStartChange: () => void = () => {};
+  /** Start from spot: where the pilot picked to start, or null. Not saved in the file. */
+  startPick: StartPick | null = null;
   private last: Computed | null = null;
   private pending = false;
 
@@ -59,7 +67,25 @@ export class MissionExtras {
 
   private render(): void {
     this.pending = false;
-    this.root.replaceChildren(this.splitBlock(), this.zonesBlock(), this.groundBlock());
+    this.root.replaceChildren(this.splitBlock(), this.startBlock(), this.zonesBlock(), this.groundBlock());
+  }
+
+  /** The route index of the picked start, or null (none, or no longer on the route). */
+  startAt(c: Computed | null = this.last): number | null {
+    return c ? startIndex(this.startPick, c.route.length, c.parts) : null;
+  }
+
+  /** Forget the start (a new or opened file). */
+  clearStart(): void {
+    if (!this.startPick) return;
+    this.startPick = null;
+    this.onStartChange();
+  }
+
+  private setStart(pick: StartPick | null): void {
+    this.startPick = pick;
+    this.render();
+    this.onStartChange();
   }
 
   // ---------------------------------------------------------------- split by battery
@@ -74,7 +100,7 @@ export class MissionExtras {
       p.settings.batterySplit = on.checked ? { flightTimeS: null, climbEachPart: true } : null;
     }, `split:${Math.random()}`));
     const block = h("section", { class: "block", id: "split-block" },
-      h("h3", {}, "Split by battery"),
+      h("h3", { class: "block-title" }, icon("split", 22), "Split by battery"),
       h("label", { class: "field switch" }, h("span", { class: "switch-label" }, "Split into one part per battery",
         tip("Cuts the route into parts that each fit one battery, keeping a 30% reserve. You land and swap the battery between parts. The drone app shows \"Part n of N\" and can start from any part's first spot; it never flies parts by itself.")), on),
     );
@@ -111,16 +137,67 @@ export class MissionExtras {
     else if (!parts.length) block.append(h("p", { class: "note", id: "split-one" }, `The whole route fits one battery (${fmtClockShort(c.est.appTimeS)} at the drone app's pace).`));
     else {
       const over = new Set([...(c.split?.overBudget ?? []), ...(c.split?.tooFar ?? [])]);
+      block.append(h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Estimated parts"),
+        h("span", { class: "value-box", id: "split-count" }, `${parts.length} · One mission file`)));
       const list = h("ul", { class: "part-list", id: "part-list" });
       for (const p of parts) {
-        list.append(h("li", { class: over.has(p.index + 1) ? "over" : "" },
-          h("strong", {}, p.name),
-          h("span", {}, `spots ${p.from + 1}–${p.to + 1}`),
-          h("span", {}, fmtClockShort(p.estimate.flightTimeS)),
-          h("span", {}, `${p.estimate.photos} photo${p.estimate.photos === 1 ? "" : "s"}`),
+        list.append(h("li", { class: over.has(p.index + 1) ? "over" : "", "data-part": p.index },
+          h("span", { class: "part-swatch", style: `background:${PART_SWATCH[p.index % PART_SWATCH.length]}` }),
+          h("span", { class: "part-name" }, h("strong", {}, p.name), ` / ${p.from + 1}–${p.to + 1}`),
+          h("span", { class: "value-box part-time" }, fmtClockShort(p.estimate.flightTimeS)),
+          h("span", { class: "part-photos" }, `${p.estimate.photos} photo${p.estimate.photos === 1 ? "" : "s"}${over.has(p.index + 1) ? " · over one battery" : ""}`),
         ));
       }
-      block.append(list, h("p", { class: "note" }, "Times are from the takeoff through each part's last spot. The return home is in the 30% reserve."));
+      block.append(list, h("div", { class: "info-card" },
+        h("b", {}, "These times are estimates."),
+        h("span", {}, "Each part counts the flight out from the takeoff, its spots, and the flight back home, at the drone app's pace. The 30% reserve is kept on top."),
+        h("span", {}, "Cuts fall at the end of a shape, lap or photo line where they can. Land and swap the battery between parts; the phone reviews every part before it flies.")));
+    }
+    return block;
+  }
+
+  // ---------------------------------------------------------------- start from spot (planner display only)
+
+  private startBlock(): HTMLElement {
+    const c = this.last;
+    const n = c?.route.length ?? 0;
+    const parts = c?.parts ?? [];
+    const block = h("section", { class: "block", id: "start-block" },
+      h("h3", { class: "block-title" }, icon("resume", 22), "Start from spot ",
+        tip("Preview where a later flight picks up: the route before the start is dashed on the map and the height profile. It changes nothing in the file, which still holds every spot. On the phone you pick the start again (Resume or Start from spot), after its own checks.")),
+    );
+    if (!c || !n) { block.append(h("p", { class: "note" }, "Pick a start once there is a route.")); return block; }
+    const at = this.startAt(c);
+    const sel = h("select", { id: "start-pick", "aria-label": "Start from" }) as HTMLSelectElement;
+    sel.append(new Option("The first spot (whole route)", "none"));
+    for (const p of parts) sel.append(new Option(`${p.name} · from spot ${p.from + 1}`, `part:${p.index + 1}`));
+    sel.append(new Option("A spot number…", "spot"));
+    const num = h("input", { type: "number", min: 1, max: n, step: 1, id: "start-spot", "aria-label": `Spot number, 1 to ${n}` }) as HTMLInputElement;
+    const spotField = h("div", { class: "field half" }, h("label", { for: "start-spot" }, `Spot (1 to ${n})`), h("div", { class: "box" }, num));
+    const pick = this.startPick;
+    sel.value = !pick || at == null ? "none" : pick.kind === "part" ? `part:${pick.part}` : "spot";
+    spotField.hidden = sel.value !== "spot";
+    if (pick?.kind === "spot" && at != null) num.value = String(pick.spot);
+    sel.addEventListener("change", () => {
+      const v = sel.value;
+      spotField.hidden = v !== "spot";
+      if (v === "none") this.setStart(null);
+      else if (v === "spot") { num.value = String(at != null ? at + 1 : 1); num.focus(); num.select(); }
+      else this.setStart({ kind: "part", part: Number(v.slice(5)) });
+    });
+    num.addEventListener("change", () => {
+      const v = Math.round(Number(num.value));
+      if (Number.isFinite(v) && v >= 1 && v <= n) this.setStart({ kind: "spot", spot: v });
+    });
+    block.append(h("div", { class: "form" }, h("div", { class: "field" }, h("label", { for: "start-pick" }, "Choose a start"), sel), spotField));
+    if (at != null) {
+      const partNote = parts.length ? ` / Part ${partOfIndex(parts, at) + 1}` : "";
+      block.append(
+        h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Next spot"), h("span", { class: "value-box", id: "start-summary" }, `Spot ${at + 1}${partNote}`)),
+        h("div", { class: "info-card" },
+          h("b", {}, "Dashed lines mark the route before the start."),
+          h("span", {}, `Spots 1–${at} stay in the file and aren't marked flown. Picking a start never adds a leg: on the phone the takeoff and first climb checks repeat, then you fly to spot ${at + 1}.`)),
+      );
     }
     return block;
   }

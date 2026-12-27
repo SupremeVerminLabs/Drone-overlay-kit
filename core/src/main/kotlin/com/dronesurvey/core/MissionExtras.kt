@@ -174,6 +174,8 @@ object MissionPois {
         val known = p.groundM != null && tg != null
         val h = if (known) p.groundM!! - tg!! + p.heightM + offsetM else p.heightM
         ArPin("poi-${p.id}", p.name, p.position, h, known, colorHex)
+    } + m.zones.mapNotNull { zone ->
+        zone.labelAt()?.let { ArPin("plan-zone-${zone.id}", zone.mapLabel, it, 0.0, false, "#FFAE49") }
     }
 
     /** "Faces Adit" for a spot that aims at a POI. */

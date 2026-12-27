@@ -42,6 +42,8 @@ data class FieldPoint(
     val photo: Boolean = true,
     /** Hover on arrival, seconds (0 = none). */
     val hoverS: Double = 0.0,
+    val target: MissionPoi? = null,
+    val pano: MissionPano? = null,
 )
 
 /** Everything the pilot set in the builder. Distances and heights in metres, overlaps in percent. */
@@ -117,6 +119,8 @@ data class FieldSpot(
     val headingDeg: Double?,
     val gimbalPitchDeg: Double,
     val actions: List<MissionAction> = emptyList(),
+    val target: MissionPoi? = null,
+    val pano: MissionPano? = null,
 )
 
 object FieldPlanner {
@@ -246,7 +250,7 @@ object FieldPlanner {
                     val acts = ArrayList<MissionAction>()
                     if (w.hoverS > 0) acts += MissionAction(MissionActionType.HOVER, w.hoverS)
                     if (w.photo) acts += MissionAction(MissionActionType.PHOTO)
-                    FieldSpot(w.position, w.aglM ?: d.aglM, speed, w.headingDeg, w.gimbalPitchDeg, acts)
+                    FieldSpot(w.position, w.aglM ?: d.aglM, speed, w.headingDeg, w.gimbalPitchDeg, acts, w.target, w.pano)
                 }
             }
         } catch (e: TooMany) {
@@ -267,7 +271,7 @@ object FieldPlanner {
         val planned = split.mapIndexed { i, s ->
             val g = grounds[i]
             val alt = if (tg != null && g != null) g - tg + s.aglM else s.aglM
-            MissionWaypoint(i, s.position, round2(alt), s.aglM, g?.let(::round2), s.speedMps, s.headingDeg?.let { round2(Geo.norm360(it)) }, round2(s.gimbalPitchDeg), s.actions, 0)
+            MissionWaypoint(i, s.position, round2(alt), s.aglM, g?.let(::round2), s.speedMps, s.headingDeg?.let { round2(Geo.norm360(it)) }, round2(s.gimbalPitchDeg), s.actions, 0, poiId = s.target?.id, pano = s.pano)
         }
         val route = safeStart(planned, takeoff, tg, d.safeStartM, split.indexOfFirst { it === raw[0] }.coerceAtLeast(0), notes)
         if (route.size > MAX_SPOTS) return stats.copy(problem = "That needs ${route.size} spots; the app takes at most $MAX_SPOTS. Make it smaller, fly higher or lower the overlap.", spots = route.size)
@@ -283,6 +287,7 @@ object FieldPlanner {
             settings = MissionSettings(speed, terrain, if (tg != null) "Ground heights on the phone (USGS 3DEP in the US)" else null, "hover", MAX_LEG_M,
                 d.safeStartM?.let { round2(it.coerceIn(MIN_SAFE_START_M, MissionCheck.MAX_ALT_M)) }, safeStartSaid = true),
             route = route, items = listOf(item(d, stats)),
+            pois = raw.mapNotNull { it.target }.distinctBy { it.id }.map { it.copy(groundM = groundM(it.position)) },
         )
         val photos = route.count { it.takesPhoto }
         val timeS = base.appTimeS
@@ -343,6 +348,7 @@ object FieldPlanner {
             FieldMode.WAYPOINTS -> {
                 m["points"] = d.waypoints.map { w ->
                     ll(w.position).apply {
+                        w.target?.let { put("poiId", it.id) }
                         put("aglM", w.aglM ?: d.aglM); put("headingDeg", w.headingDeg); put("gimbalPitchDeg", w.gimbalPitchDeg)
                         put("actions", buildList {
                             if (w.hoverS > 0) add(linkedMapOf<String, Any?>("type" to "hover", "seconds" to w.hoverS))
@@ -520,7 +526,7 @@ object FieldPlanner {
                     val brg = Geo.bearingDeg(p, s.position)
                     for (j in 1 until k) {
                         val t = j.toDouble() / k
-                        out += s.copy(position = Geo.destination(p, brg, d * t), aglM = prevAgl?.let { it + (s.aglM - it) * t } ?: s.aglM, actions = emptyList())
+                        out += s.copy(position = Geo.destination(p, brg, d * t), aglM = prevAgl?.let { it + (s.aglM - it) * t } ?: s.aglM, actions = emptyList(), target = null, pano = null)
                         if (out.size > MAX_SPOTS * 2) tooMany()
                     }
                 }

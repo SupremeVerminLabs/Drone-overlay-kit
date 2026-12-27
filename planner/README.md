@@ -93,7 +93,16 @@ Dronelink-style features").
   out at that height. A part never starts inside a turn-and-shoot or panorama group. Parts are coloured and labelled on
   the map, divided on the height profile, listed with their spots, time and photos, and saved as `parts` with a `part` on
   every spot. You land and swap batteries between parts; the drone app shows "Part n of N" and never flies parts by itself.
-  A part that a whole battery can't even reach is flagged.
+  A part that a whole battery can't even reach is flagged. Each part's time counts the flight out from the takeoff, its
+  spots and the flight back home at the drone app's pace, and a cut moves back (keeping at least 70 % of the part) to the
+  end of a shape, a lap or a photo line so you don't land halfway along one.
+- **Start from spot** (Mission tab): pick the first spot, a part, or any spot number, and the route before it is dashed on
+  the map and the height profile. It's a preview only: nothing is saved and the file still holds every spot; the phone
+  asks where to start again after its own checks.
+- **Send to phone** (pack 08 layout): the code on the left; the method, its controls and the phone steps on the right;
+  Change method lists one code, the code series (2 codes a second, Pause with Previous / Next part, Slower), the Same
+  Wi-Fi link (End link, Create new link) and Save file / USB with numbered steps. docs/PACK08.md lists what differs from
+  Astra's frames.
 - **File › Load ground model…:** a single-band GeoTIFF of ground heights (float32, int16 or uint16; uncompressed, Deflate
   or LZW; strips or tiles) in latitude/longitude (EPSG:4326, NAD83) or a UTM zone on NAD83 or WGS 84 (for example
   EPSG:26910, 6339 or 32610). Anything else is refused with what to do about it. Its heights are used where it covers and

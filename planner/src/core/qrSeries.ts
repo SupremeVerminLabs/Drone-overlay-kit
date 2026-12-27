@@ -251,5 +251,42 @@ export function frameMs(rate: number): number {
 
 /** "code 7 of 42". */
 export function partLabel(index: number, total: number): string {
-  return `code ${index + 1} of ${total}`;
+  return `Part ${index + 1} of ${total}`;
+}
+
+/** A series loop this long (seconds) or longer gets a note pointing to the faster methods. */
+export const LONG_LOOP_S = 45;
+
+/** Seconds for one full loop of a series at a rate (codes a second). */
+export function loopSeconds(parts: number, rate: number): number {
+  return rate > 0 ? Math.ceil(parts / rate) : 0;
+}
+
+/** "21 s", or "About 3 minutes" for a long loop. */
+export function loopLabel(seconds: number): string {
+  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`;
+  const m = Math.round(seconds / 60);
+  return `About ${m} minute${m === 1 ? "" : "s"}`;
+}
+
+/** The window's heading for a method (pack 08). */
+export function methodTitle(method: SendMethod): string {
+  switch (method) {
+    case "single": return "Single code";
+    case "series": return "Code series";
+    case "wifi": return "Same Wi-Fi link";
+    default: return "Save file / USB";
+  }
+}
+
+/** One line under a method in the Change method list: what it needs, or why it can't be used. */
+export function methodSummary(method: SendMethod, o: MethodOptions): string {
+  const blocked = methodBlocked(method, o);
+  if (blocked) return blocked;
+  switch (method) {
+    case "single": return "The whole mission in one code. Works without a network.";
+    case "series": return `${o.parts} codes shown in turn. Works without a network.`;
+    case "wifi": return "Phone and PC must be on the same Wi-Fi.";
+    default: return "Move the .dsmission file to the phone yourself (USB cable, memory card or cloud storage).";
+  }
 }

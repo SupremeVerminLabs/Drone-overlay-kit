@@ -130,17 +130,26 @@
               <button type="button" id="tool-takeoff" data-tool="takeoff" data-icon="home" title="Set where you'll launch from">Takeoff</button>
               <button type="button" id="tool-waypoints" data-tool="waypoints" data-icon="waypoint" title="Click the map to add spots to fly to">Spots</button>
               <button type="button" id="tool-area" data-tool="area" data-icon="scan" title="Click the corners of an area to map it with a photo grid">Scan</button>
-              <button type="button" id="tool-orbit" data-tool="orbit" data-icon="orbit" title="Circle around something, taking photos">Orbit</button>
-              <button type="button" id="tool-patrol" data-tool="patrol" data-icon="patrol" title="Fly around an outline or along a path, lap after lap">Patrol</button>
+              <button type="button" id="tool-orbit" data-tool="orbit" data-icon="spiral" title="Circle around something, taking photos: a full orbit, a partial arc or a spiral">Orbit</button>
+              <button type="button" id="tool-corridor" data-tool="corridor" data-icon="corridor" title="Map a strip along a road, stream or power line with parallel passes">Corridor</button>
+              <button type="button" id="tool-poi" data-tool="poi" data-icon="poi" title="Mark a point of interest that spots, orbits and inspection spots can face">Point</button>
+              <div class="menu" id="menu-zones">
+                <button type="button" class="menu-btn" id="tool-zones" data-icon="zone" aria-haspopup="menu" aria-expanded="false" title="Draw your own planning zones (checks only: the drone never gets them)">Zones</button>
+                <div class="menu-pop" role="menu" hidden>
+                  <button type="button" role="menuitem" id="zone-nofly-area" data-zone="noFly:polygon" data-icon="zone" title="Click the corners of an area the route must stay out of">Keep out · area</button>
+                  <button type="button" role="menuitem" id="zone-nofly-circle" data-zone="noFly:circle" data-icon="zone" title="Click the centre, then the edge">Keep out · circle</button>
+                  <button type="button" role="menuitem" id="zone-keepin-area" data-zone="keepIn:polygon" data-icon="expand" title="Click the corners of an area every spot and leg must stay inside">Keep in · area</button>
+                  <button type="button" role="menuitem" id="zone-keepin-circle" data-zone="keepIn:circle" data-icon="expand" title="Click the centre, then the edge">Keep in · circle</button>
+                </div>
+              </div>
               <div class="menu" id="menu-more">
                 <button type="button" class="menu-btn" id="tool-more" data-icon="down" aria-haspopup="menu" aria-expanded="false" title="More shapes">More</button>
                 <div class="menu-pop" role="menu" hidden>
+                  <button type="button" role="menuitem" id="tool-patrol" data-tool="patrol" data-icon="patrol" title="Fly around an outline or along a path, lap after lap">Patrol</button>
                   <button type="button" role="menuitem" id="tool-facade" data-tool="facade" data-icon="grid" title="Photograph the side of a wall or building">Facade (wall scan)</button>
                   <button type="button" role="menuitem" id="tool-tower" data-tool="tower" data-icon="orbit" title="Photograph all the way round a tower, tank or headframe, row by row">Tower (round facade)</button>
-                  <button type="button" role="menuitem" id="tool-corridor" data-tool="corridor" data-icon="map" title="Map a strip along a road, stream or power line with parallel passes">Corridor</button>
-                  <button type="button" role="menuitem" id="tool-panorama" data-tool="panorama" data-icon="photo" title="Stop at one spot and turn to take a 360 or 180 panorama">Panorama</button>
+                  <button type="button" role="menuitem" id="tool-panorama" data-tool="panorama" data-icon="panorama" title="Stop at one spot and turn to take a 360 or 180 panorama">Panorama</button>
                   <button type="button" role="menuitem" id="tool-inspection" data-tool="inspection" data-icon="aim" title="Spots with several photos each, from the angles you set">Inspection spots</button>
-                  <button type="button" role="menuitem" id="tool-poi" data-tool="poi" data-icon="flag" title="Mark a point of interest that spots, orbits and inspection spots can face">Point of interest</button>
                   <button type="button" role="menuitem" id="tool-test" data-icon="ruler" title="A small pattern of known size around a point, to check heights and the boundary on the ground">Test pattern</button>
                 </div>
               </div>

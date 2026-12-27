@@ -1,16 +1,18 @@
-// File › Send to phone (docs/MISSION_TRANSFER.md): after the same review as Save, this window sends the exact .dsmission
-// bytes to the DroneSurvey app by one of four methods, picked automatically with the reason shown (the pilot can switch):
+// File › Send to phone (docs/MISSION_TRANSFER.md), laid out as Astra's pack 08 frames P03-P09 and P23: the code on the
+// left, the method and its controls on the right, "On your phone" steps, and Change method / Save file / USB / Done
+// along the bottom. After the same review as Save, it sends the exact .dsmission bytes to the DroneSurvey app by one of
+// four methods, picked automatically with the reason shown (the pilot can switch under Change method):
 //  - one QR code holding the whole mission (format DSQ1, no network at all),
 //  - an animated series of numbered codes for bigger missions (DSQ1, no network at all),
 //  - the same-Wi-Fi link: the Windows side shares the file on the PC's private addresses for 10 minutes,
-//  - Save file, with the steps.
+//  - Save file / USB, with the steps.
 // What each method means and when it's offered lives in core/qrSeries.ts; this file only draws and runs timers.
 import "./sendPhone.css";
 import type { SendStartResult } from "../../electron/bridge";
 import { encodeQr, type QrCode } from "../core/qr";
 import {
-  chooseMethod, frameMs, methodBlocked, methodHint, methodLabel, nextRate, packMission, partLabel, rateLabel, seriesCodes, singleCode,
-  SERIES_RATES, type MethodOptions, type SendMethod,
+  chooseMethod, frameMs, loopLabel, loopSeconds, methodBlocked, methodHint, methodSummary, methodTitle, packMission, partLabel,
+  rateLabel, seriesCodes, singleCode, LONG_LOOP_S, SERIES_RATES, type MethodOptions, type SendMethod,
 } from "../core/qrSeries";
 import { formatBytes, formatCountdown, urlAddress } from "../core/transfer";
 import { btn, h } from "./dom";
@@ -49,6 +51,8 @@ export interface SendRequest {
   missionName: string;
   /** Spots in the route. */
   spots: number;
+  /** The planning profile, e.g. "Mavic Air 2" (shown in the window's facts line). */
+  drone?: string;
   /** The exact .dsmission bytes, as Save would write them. */
   data: Uint8Array;
   /** Save file: closes this window and saves the mission the usual way. */
@@ -56,6 +60,17 @@ export interface SendRequest {
 }
 
 const METHODS: SendMethod[] = ["single", "series", "wifi", "file"];
+const METHOD_ICON: Record<SendMethod, string> = { single: "qr", series: "series", wifi: "wifi", file: "usb" };
+/** The series cells drawn under the rate; a longer series shows each cell as a run of codes. */
+const MAX_CELLS = 60;
+
+const PHONE_STEPS = [
+  "On the ground, open Missions › Scan from planner.",
+  "Frame the whole square with the phone's rear camera, from about 2 ft.",
+  "Wait for the file check, then review the mission. Nothing flies by itself.",
+];
+
+const perSecond = (rate: number) => rateLabel(rate).replace(" a second", " per second");
 
 export class SendDialog {
   private dlg: HTMLDialogElement | null = null;
@@ -108,118 +123,182 @@ export class SendDialog {
     void window.planner?.stopSending();
   }
 
+  /** Stops timers and sharing before another view is drawn. */
+  private reset(): void {
+    this.generation++;
+    this.stopTimer();
+    this.stopSharing();
+  }
+
   private show(req: SendRequest, codes: string[], opts: MethodOptions): void {
     const auto = chooseMethod(opts);
-    const content = h("div", { class: "send-content", id: "send-content" });
-    const reason = h("p", { class: "send-reason", id: "send-reason" });
-    const closeBtn = btn("Close", () => this.close(), "primary", "Closes this window. A Wi-Fi link stops working.");
-    closeBtn.id = "send-stop";
-    const switches = new Map<SendMethod, HTMLButtonElement>();
-    const row = h("div", { class: "send-methods", role: "group", "aria-label": "How to send" });
+    let current: SendMethod = auto.method;
 
+    const facts = h("p", { class: "send-facts-line" },
+      h("span", {}, `${req.fileName}.dsmission`),
+      h("span", { class: "send-size", id: "send-facts" }, ` / ${req.spots} spot${req.spots === 1 ? "" : "s"} / ${formatBytes(req.data.length)}${req.drone ? ` / ${req.drone}` : ""}`));
+    const x = h("button", { type: "button", class: "icon-btn send-x", "aria-label": "Close", title: "Close. A Wi-Fi link stops working." }, icon("close", 22));
+    x.addEventListener("click", () => this.close());
+
+    // The method view: code left, method right.
+    const qrSide = h("div", { class: "send-left" });
+    const eyebrow = h("div", { class: "send-eyebrow", id: "send-eyebrow" });
+    const mTitle = h("h3", { class: "send-method-title", id: "send-method-title" });
+    const reason = h("p", { class: "send-reason", id: "send-reason" });
+    const content = h("div", { class: "send-content", id: "send-content" });
+    const steps = h("div", { class: "send-steps" }, h("h4", {}, "On your phone"), h("ol", { class: "send-help" }, ...PHONE_STEPS.map((t) => h("li", {}, t))));
+    const right = h("div", { class: "send-right" }, eyebrow, mTitle, reason, h("hr"), content, h("hr"), steps);
+    const methodView = h("div", { class: "send-grid" }, qrSide, right);
+
+    // Footer: Change method, Save file / USB, Done (Done also ends a Wi-Fi link).
+    const change = h("button", { type: "button", id: "send-change" }, icon("arrows", 18), "Change method");
+    const fileBtn = h("button", { type: "button", id: "send-method-file-foot" }, icon("usb", 18), "Save file / USB");
+    const done = h("button", { type: "button", class: "primary send-done", id: "send-stop", title: "Closes this window. A Wi-Fi link stops working." }, icon("check", 18), "Done");
+    done.addEventListener("click", () => this.close());
+    const foot = h("div", { class: "updater-foot send-foot" }, change, fileBtn, h("span", { class: "send-grow" }), done);
+
+    const body = h("div", { class: "send-body" });
     const select = (m: SendMethod, isAuto: boolean) => {
-      this.generation++;
-      this.stopTimer();
-      this.stopSharing();
-      for (const [k, b] of switches) b.setAttribute("aria-pressed", String(k === m));
+      this.reset();
+      current = m;
+      const isFile = m === "file";
+      fileBtn.hidden = change.hidden = isFile;
+      if (isFile) { this.showFile(body, req, () => openList()); return; }
+      body.replaceChildren(methodView);
+      eyebrow.textContent = isAuto ? "Transfer method · picked for you" : "Transfer method";
+      mTitle.textContent = methodTitle(m);
       reason.textContent = isAuto ? auto.reason : methodHint(m, opts.parts);
-      closeBtn.replaceChildren("Close");
       content.dataset.method = m;
-      if (m === "single") this.showSingle(content, codes[0]);
-      else if (m === "series") this.showSeries(content, codes);
-      else if (m === "wifi") void this.showWifi(content, req, closeBtn, this.generation);
-      else this.showFile(content, req);
+      if (m === "single") this.showSingle(qrSide, content, codes[0], req.spots);
+      else if (m === "series") this.showSeries(qrSide, content, codes);
+      else void this.showWifi(qrSide, content, req, this.generation);
     };
 
-    for (const m of METHODS) {
-      const blocked = methodBlocked(m, opts);
-      const b = btn(methodLabel(m, opts.parts), () => select(m, false), "send-method", blocked ?? methodHint(m, opts.parts));
-      b.id = `send-method-${m}`;
-      b.disabled = !!blocked;
-      switches.set(m, b);
-      row.append(b);
-    }
+    // Change method (frame P08): every method with why it is or isn't available. A click picks it.
+    const openList = () => {
+      this.reset();
+      fileBtn.hidden = change.hidden = true;
+      const rows = METHODS.map((m) => {
+        const blocked = methodBlocked(m, opts);
+        const tag = h("span", { class: `send-row-tag${!blocked && m === auto.method ? " on" : ""}` }, blocked ? "Unavailable" : m === auto.method ? "Picked for you" : "Choose");
+        const row = h("button", { type: "button", class: `send-row${m === current ? " current" : ""}`, id: `send-method-${m}`, "aria-pressed": String(m === current) },
+          h("span", { class: "send-row-icon" }, icon(METHOD_ICON[m], 26)),
+          h("span", { class: "send-row-words" }, h("b", {}, methodTitle(m)), h("span", {}, methodSummary(m, opts))),
+          tag, icon(blocked ? "hold" : "right", 18));
+        row.disabled = !!blocked;
+        if (blocked) row.title = blocked;
+        row.addEventListener("click", () => select(m, false));
+        return row;
+      });
+      const back = btn("Cancel", () => select(current, current === auto.method), "", "Back to the method you had");
+      back.id = "send-list-cancel";
+      body.replaceChildren(h("div", { class: "send-list" },
+        h("h3", { class: "send-list-title" }, "Transfer method"),
+        ...rows,
+        h("p", { class: "send-note" }, "The Wi-Fi link starts only after you choose it. Every method sends the same file, exactly as reviewed."),
+        h("div", { class: "send-list-foot" }, back)));
+    };
+    change.addEventListener("click", openList);
+    fileBtn.addEventListener("click", () => select("file", false));
 
-    const body = h("div", { class: "send-body" },
-      h("p", { class: "send-name" }, h("b", {}, req.missionName),
-        h("span", { class: "send-size", id: "send-facts" }, ` · ${req.spots} spot${req.spots === 1 ? "" : "s"} · ${formatBytes(req.data.length)}`)),
-      row,
-      reason,
-      content,
-      h("p", { class: "send-note" }, "Sends the mission as it was reviewed. Later changes need a new send. Nothing flies by itself: the phone checks the file and shows its own review first."),
-    );
     const dlg = h("dialog", { id: "send-dialog", class: "updater-dialog send-dialog", "aria-labelledby": "send-title" },
-      h("h2", { id: "send-title" }, "Send to phone"), body, h("div", { class: "updater-foot" }, closeBtn));
+      h("div", { class: "send-head" }, h("div", {}, h("h2", { id: "send-title" }, "Send to phone"), facts), x),
+      body,
+      h("p", { class: "send-note send-note-foot" }, "Sends the mission as it was reviewed; later changes need a new send. The phone checks the file and shows its own review before anything can fly."),
+      foot);
     dlg.addEventListener("close", () => { if (this.dlg === dlg) this.close(); });
     document.body.append(dlg);
     this.dlg = dlg;
     select(auto.method, true);
     dlg.showModal();
-    closeBtn.focus();
+    done.focus();
   }
 
-  private showSingle(content: HTMLElement, text: string): void {
-    const canvas = h("canvas", { id: "send-qr", class: "send-qr", role: "img", "aria-label": "QR code holding the mission" });
+  private qrCanvas(label: string): HTMLCanvasElement {
+    return h("canvas", { id: "send-qr", class: "send-qr", role: "img", "aria-label": label });
+  }
+
+  private showSingle(left: HTMLElement, content: HTMLElement, text: string, spots: number): void {
+    const canvas = this.qrCanvas("QR code holding the mission");
     drawQr(canvas, text);
     canvas.dataset.text = text;
+    left.replaceChildren(h("div", { class: "send-qr-box" }, canvas), h("p", { class: "send-caption" }, "One code · No network needed"));
     content.replaceChildren(
-      h("div", { class: "send-qr-box" }, canvas),
-      h("ul", { class: "send-help" },
-        h("li", {}, "On the phone: DroneSurvey › Missions › Scan from planner, then point the camera at this code from about 2 ft."),
-        h("li", {}, "No Wi-Fi or internet needed. The phone checks the file before it opens it."),
-      ),
+      h("div", { class: "send-card ok" }, icon("qr", 22),
+        h("div", {}, h("b", {}, "Offline transfer"), h("span", {}, `The code holds the whole mission: all ${spots} spot${spots === 1 ? "" : "s"} and its checks.`))),
+      h("p", { class: "send-plain" }, "No connection to the phone is needed. Check the result on the phone before closing this window."),
     );
   }
 
-  private showSeries(content: HTMLElement, codes: string[]): void {
-    const canvas = h("canvas", { id: "send-qr", class: "send-qr", role: "img", "aria-label": "QR code series holding the mission" });
+  private showSeries(left: HTMLElement, content: HTMLElement, codes: string[]): void {
+    const canvas = this.qrCanvas("QR code series holding the mission");
     const part = h("span", { class: "send-part", id: "send-part" });
-    const rate = h("span", { class: "send-rate", id: "send-rate" });
+    const state = h("span", { id: "send-state" }, "Repeats");
+    left.replaceChildren(h("div", { class: "send-qr-box" }, canvas), h("p", { class: "send-caption" }, part, " · ", state));
+
     const cache = new Map<number, QrCode>();
+    const n = codes.length;
     let index = 0;
-    let rateIx = 0;
+    let rateIx = 1; // 2 codes a second to start (the frames' pace); Slower steps to 1, then up to 4
     let paused = false;
+    const head = h("span", { class: "send-rate", id: "send-rate" });
+    const loop = h("span", { class: "send-loop", id: "send-loop" });
+    const perCell = Math.ceil(n / MAX_CELLS);
+    const cells = Array.from({ length: Math.ceil(n / perCell) }, () => h("span", { class: "send-cell" }));
+    const strip = h("div", { class: "send-strip", "aria-hidden": "true" }, ...cells);
     const draw = () => {
       let q = cache.get(index);
       if (!q) { q = encodeQr(codes[index]); cache.set(index, q); }
       drawCode(canvas, q);
       canvas.dataset.text = codes[index];
       canvas.dataset.part = String(index + 1);
-      part.textContent = partLabel(index, codes.length);
+      part.textContent = partLabel(index, n);
+      const on = Math.floor(index / perCell);
+      cells.forEach((c, k) => c.classList.toggle("on", k === on));
+      if (paused) head.textContent = `Paused on part ${index + 1}`;
     };
+    const longNote = h("div", { class: "send-card warn", id: "send-long" });
+    const controls = h("div", { class: "send-controls" });
+    const pauseBtn = h("button", { type: "button", class: "outline", id: "send-pause", title: "Holds the current code on screen" });
+    const slower = h("button", { type: "button", id: "send-slower", title: "Shows each code longer, for an older or slower phone camera" });
+    const prev = h("button", { type: "button", id: "send-prev", title: "Shows the code before" }, icon("left", 18), "Previous");
+    const next = h("button", { type: "button", id: "send-next", title: "Shows the next code" }, icon("right", 18), "Next part");
+    prev.addEventListener("click", () => { index = (index - 1 + n) % n; draw(); });
+    next.addEventListener("click", () => { index = (index + 1) % n; draw(); });
     const run = () => {
       this.stopTimer();
-      rate.textContent = paused ? "Paused" : rateLabel(SERIES_RATES[rateIx]);
-      if (paused) return;
-      this.timer = window.setInterval(() => { index = (index + 1) % codes.length; draw(); }, frameMs(SERIES_RATES[rateIx]));
+      const rate = SERIES_RATES[rateIx];
+      const secs = loopSeconds(n, rate);
+      loop.textContent = `One loop / ${loopLabel(secs)}`;
+      state.textContent = paused ? "Paused" : "Repeats";
+      pauseBtn.replaceChildren(icon(paused ? "play" : "pause", 18), paused ? "Resume" : "Pause");
+      const other = SERIES_RATES[(rateIx + 1) % SERIES_RATES.length];
+      slower.replaceChildren(icon("clock", 18), `${other < rate ? "Slower" : "Faster"} · ${perSecond(other)}`);
+      controls.replaceChildren(...(paused ? [pauseBtn, prev, next] : [pauseBtn, slower]));
+      longNote.hidden = secs < LONG_LOOP_S;
+      longNote.replaceChildren(icon("clock", 22), h("div", {},
+        h("b", {}, `${loopLabel(secs)} per loop`),
+        h("span", {}, `${n} parts at ${perSecond(rate)}. Missed parts come round again. The Same Wi-Fi link or a saved file is faster.`)));
+      if (paused) { head.textContent = `Paused on part ${index + 1}`; return; }
+      head.textContent = perSecond(rate);
+      this.timer = window.setInterval(() => { index = (index + 1) % n; draw(); }, frameMs(rate));
     };
-    const pause = btn("Pause", () => {
-      paused = !paused;
-      pause.textContent = paused ? "Resume" : "Pause";
-      run();
-    }, "", "Holds the current code on screen.");
-    pause.id = "send-pause";
-    const slower = btn("Slower", () => {
-      rateIx = nextRate(rateIx);
-      slower.textContent = rateIx === SERIES_RATES.length - 1 ? "Normal speed" : "Slower";
-      run();
-    }, "", "Shows each code longer, for an older or slower phone camera.");
-    slower.id = "send-slower";
+    pauseBtn.addEventListener("click", () => { paused = !paused; run(); });
+    slower.addEventListener("click", () => { rateIx = (rateIx + 1) % SERIES_RATES.length; run(); });
     content.replaceChildren(
-      h("div", { class: "send-qr-box" }, canvas),
-      h("div", { class: "send-series-bar" }, part, h("span", { class: "send-dot" }, " · "), rate, h("span", { class: "send-grow" }), slower, pause),
-      h("ul", { class: "send-help" },
-        h("li", {}, "On the phone: DroneSurvey › Missions › Scan from planner, then hold the camera steady on the code from about 2 ft."),
-        h("li", {}, `The codes loop until you close this window. The phone collects all ${codes.length} parts in any order and shows which are still missing.`),
-        h("li", {}, "No Wi-Fi or internet needed. If the phone struggles, press Slower."),
-      ),
+      h("div", { class: "send-series-head" }, head, loop),
+      strip,
+      controls,
+      longNote,
+      h("p", { class: "send-plain" }, `The codes loop until you close this window. The phone collects all ${n} parts in any order and shows which are missing.`),
     );
     draw();
     run();
   }
 
-  private async showWifi(content: HTMLElement, req: SendRequest, closeBtn: HTMLButtonElement, gen: number): Promise<void> {
+  private async showWifi(left: HTMLElement, content: HTMLElement, req: SendRequest, gen: number): Promise<void> {
     const p = window.planner;
+    left.replaceChildren(h("div", { class: "send-qr-box empty" }));
     if (!p) { content.replaceChildren(h("p", { class: "send-expired" }, SEND_NEEDS_APP)); return; }
     content.replaceChildren(h("p", { class: "send-status" }, "Starting the Wi-Fi link…"));
     this.sharing = true;
@@ -239,17 +318,15 @@ export class SendDialog {
       content.replaceChildren(h("p", { class: "send-expired" }, r.error ?? "Couldn't start sharing. Use a code, or save the mission and copy the file to the phone."));
       return;
     }
-    closeBtn.replaceChildren(icon("stop", 18), "Stop sharing");
 
-    const canvas = h("canvas", { id: "send-qr", class: "send-qr", role: "img", "aria-label": "QR code for the DroneSurvey app" });
-    const qrBox = h("div", { class: "send-qr-box" }, canvas);
-    const where = h("p", { class: "send-where", id: "send-where" });
+    const canvas = this.qrCanvas("QR code for the DroneSurvey app");
+    const where = h("p", { class: "send-caption", id: "send-where" });
+    left.replaceChildren(h("div", { class: "send-qr-box" }, canvas), where);
     const countdown = h("span", { id: "send-countdown" });
-    const status = h("p", { class: "send-status" }, "Sharing for ", countdown, " more. Several phones can download it in that time.");
     const setUrl = (url: string) => {
       drawQr(canvas, url);
       canvas.dataset.url = url;
-      where.textContent = `The phone downloads it from this PC at ${urlAddress(url)}.`;
+      where.textContent = `From this PC at ${urlAddress(url)}`;
     };
     let picker: HTMLElement | null = null;
     if (r.urls.length > 1) {
@@ -258,39 +335,62 @@ export class SendDialog {
       sel.addEventListener("change", () => setUrl(sel.value));
       picker = h("label", { class: "send-picker" }, h("span", {}, "This PC has more than one network. Use the one the phone is on:"), sel);
     }
-    const help = h("ul", { class: "send-help" },
-      h("li", {}, "On the phone: DroneSurvey › Missions › Scan from planner, then point the camera at this code."),
-      h("li", {}, "Phone and PC on the same Wi-Fi, or the phone on this PC's hotspot. Guest Wi-Fi often keeps devices apart."),
-      h("li", {}, "Windows may ask whether the planner can use private networks. Allow it."),
+    const end = h("button", { type: "button", id: "send-end-link", class: "wide", title: "Stops sharing now. The code stops working." }, icon("wifi", 18), "End link");
+    // Frame P07: the code is removed once the link ends; Create new link starts a fresh one.
+    const expire = (why: string) => {
+      this.stopTimer();
+      this.stopSharing();
+      left.replaceChildren(h("div", { class: "send-qr-box empty" }, h("span", { class: "send-expired-icon" }, icon("clock", 64)),
+        h("b", { class: "send-expired-title" }, "Wi-Fi link closed"), h("span", {}, why)));
+      const again = h("button", { type: "button", class: "primary wide", id: "send-new-link" }, icon("wifi", 18), "Create new link");
+      again.addEventListener("click", () => { this.generation++; void this.showWifi(left, content, req, this.generation); });
+      content.replaceChildren(h("p", { class: "send-warn-title" }, "New link required"),
+        h("p", { class: "send-plain" }, "The code held a private address on this PC for this mission only."), again);
+    };
+    end.addEventListener("click", () => expire("You ended the link, so its code no longer works."));
+    content.replaceChildren(
+      h("p", { class: "send-live" }, "Sharing · Ends in ", countdown),
+      h("p", { class: "send-plain" }, "The code holds this PC's private network address and a one-time key. Only this mission is shared, for 10 minutes; several phones can download it in that time."),
+      ...(picker ? [picker] : []),
+      end,
+      h("ul", { class: "send-help small" },
+        h("li", {}, "Phone and PC on the same Wi-Fi, or the phone on this PC's hotspot. Guest Wi-Fi often keeps devices apart."),
+        h("li", {}, "Windows may ask whether the planner can use private networks. Allow it."),
+      ),
     );
-    content.replaceChildren(...(picker ? [picker] : []), qrBox, where, status, help);
     setUrl(r.urls[0]);
 
     const tick = () => {
-      const left = r.expiresAt - Date.now();
-      countdown.textContent = formatCountdown(left);
-      if (left > 0) return;
-      this.stopTimer();
-      this.stopSharing();
-      qrBox.replaceChildren(h("p", { class: "send-expired" }, "Sharing stopped after 10 minutes, so this code no longer works. Pick Same Wi-Fi link again for a new one."));
-      picker?.remove();
-      where.remove();
-      status.remove();
-      closeBtn.replaceChildren("Close");
+      const leftMs = r.expiresAt - Date.now();
+      countdown.textContent = formatCountdown(leftMs);
+      if (leftMs <= 0) expire("Sharing stopped after 10 minutes, so this code no longer works.");
     };
     tick();
     this.timer = window.setInterval(tick, 1000);
   }
 
-  private showFile(content: HTMLElement, req: SendRequest): void {
-    const steps = h("ol", { class: "send-help" },
-      h("li", {}, "Save the mission file on this PC."),
-      h("li", {}, "Copy it to the phone: USB cable, a memory card, or your cloud storage."),
-      h("li", {}, "On the phone: DroneSurvey › Missions › Import Windows plan, and pick the file."),
+  /** Save file / USB (frame P09): numbered steps, Change method and Save mission file. */
+  private showFile(body: HTMLElement, req: SendRequest, onChange: () => void): void {
+    const step = (n: number, title: string, text: string) =>
+      h("li", { class: "send-step" }, h("span", { class: "send-step-n" }, String(n)), h("div", {}, h("b", {}, title), h("span", {}, text)));
+    const change = h("button", { type: "button", id: "send-file-change" }, icon("arrows", 18), "Change method");
+    change.addEventListener("click", onChange);
+    const save = h("button", { type: "button", class: "primary", id: "send-save-file", title: "Saves the mission as a file" }, icon("save", 18), "Save mission file");
+    save.addEventListener("click", () => { this.close(); req.onSaveFile?.(); });
+    save.hidden = !req.onSaveFile;
+    const content = h("div", { class: "send-content send-file", id: "send-content" });
+    content.dataset.method = "file";
+    content.append(
+      h("h3", { class: "send-method-title" }, "Save file / USB"),
+      h("ol", { class: "send-steps-big" },
+        step(1, "Save the mission on this PC", "Choose a folder and keep the .dsmission ending."),
+        step(2, "Connect the phone", "Use a USB data cable and choose File transfer on the phone, or use a memory card or your cloud storage."),
+        step(3, "Copy the file to Downloads", "Wait for the copy to finish, then disconnect the cable."),
+        step(4, "Open Missions on the phone", "Choose Import Windows plan and pick the file in Downloads."),
+      ),
+      h("p", { class: "send-plain" }, "Review the mission on the phone before using the route. The file shows where you fly, so share it with care."),
+      h("div", { class: "send-list-foot" }, change, h("span", { class: "send-grow" }), save),
     );
-    if (!req.onSaveFile) { content.replaceChildren(steps); return; }
-    const save = btn("Save file…", () => { this.close(); req.onSaveFile?.(); }, "primary", "Saves the mission as a file.");
-    save.id = "send-save-file";
-    content.replaceChildren(steps, save);
+    body.replaceChildren(content);
   }
 }

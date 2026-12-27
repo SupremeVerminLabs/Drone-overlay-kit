@@ -287,6 +287,38 @@ D7. **Low battery (demo, then a real flight with a nearly flat battery, close an
     return home (the banner's or the flight column's) takes it back, as before. Check the banner's numbers against the
     remote's own warning.
 
+### Pack 08 phone screens (feature/p08phone; demo first, then bench with props off)
+
+Restyle only: the same checks and locks as D1-D7 (where their wording differs, these are current). Look at each in the
+normal and the bright-sun theme.
+
+P8-1. **Missions home (ground and air):** on the ground the sheet says ON THIS PHONE with **Scan planner QR** first, then
+     Import Windows plan / New field mission, Mission library / Demo sample. Take off (demo): it says IN FLIGHT, the scan
+     tile turns amber ("Scan a planner QR on the ground") and the library shows **Library locked**. An open library or
+     scanner closes when the drone takes off.
+P8-2. **Scanner:** camera on the left with "Phone rear camera" and **Torch off/on** over it; Close and the X both release
+     the camera (the phone's camera light goes off). A series shows a ring "n / N", "n parts collected", "m still missing"
+     and the first five missing numbers "+ more"; **View missing parts** shows each number as a box. A code from another
+     mission says "Different mission" and keeps the first one (**Continue** it, or **Discard and switch**). A file that fails
+     its check says **Transfer stopped**, nothing opens, and **Scan a fresh code** starts again. **Import a file instead**
+     closes the camera and opens the file picker.
+P8-3. **Received first step:** a mission from the planner opens on its estimates, "Received from planner · Checked", the
+     warning count, **Open once** / **Save to library**. Both go to the normal review (every warning, takeoff check, safe
+     start); nothing moves.
+P8-4. **Library pages:** Recent / Saved tabs, search, rows with source, date, drone, spots and size (saved rows carry the
+     library mark). A row opens details: Open mission review, Rename (own page, "LOCAL NAME ONLY"), Share file (Save mission
+     file to Downloads, or Android Share; open the copy in the planner with File › Open mission and compare it), Save / Stop
+     keeping, Delete from phone (own page, red button; the PC file is untouched).
+P8-5. **Resume, parts, start from:** after D2 the review shows a resume card ("Done: spots 1–3 of 5", "Resume from spot 4")
+     and the map draws the flown legs dashed white, the rest solid. Parts show as coloured chips (teal, yellow, lilac) with
+     their spots, time and Done / Review / Later. **Start from spot…** opens its own page: number chips round the next spot,
+     **Find spot** (minus, plus, slider), "Spot 5 · Part 2 of 2", "Spot 4 stays incomplete." While the route runs, a
+     "Part n of N" chip sits at the top left of the centre.
+P8-6. **Low battery:** D7's banner now has a ring counting the drone's seconds and the spoken line; still no cancel during
+     DJI's countdown, and **Cancel return home** once it's returning. Return home, Stop, Land and the battery stay visible.
+P8-7. **POI and zones on the map:** POIs lilac, no-fly planning zones amber with a solid edge, keep-in zones cyan dashed,
+     each still labelled as a planning zone.
+
 ## Above-obstacles missions (heights set above treetops and roofs; Mavic Air 2 first, then Mini 2)
 
 The Windows planner can set each spot a clearance above the highest lidar surface (treetops, roofs) instead of above bare
