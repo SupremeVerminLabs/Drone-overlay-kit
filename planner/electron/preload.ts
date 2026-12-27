@@ -42,7 +42,6 @@ const bridge: PlannerBridge = {
     openFile: (kind) => ipcRenderer.invoke("models:open-file", kind),
     saveFile: (name, kind, data) => ipcRenderer.invoke("models:save-file", name, kind, data),
     exportAnalysis: (rev, files, sidecar) => ipcRenderer.invoke("models:export-analysis", rev, files, sidecar),
-    smokePhotos: (list) => ipcRenderer.invoke("models:smoke-photos", list),
   },
 };
 

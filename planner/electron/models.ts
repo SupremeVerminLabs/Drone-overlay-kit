@@ -325,17 +325,6 @@ async function exportAnalysis(rev: unknown, files: unknown, sidecar: unknown): P
   return { folder: path.basename(dest), copied, bytes };
 }
 
-/** Smoke runs only: a few generated JPEGs in a folder next to the smoke project. */
-async function writeSmokePhotos(list: unknown): Promise<number> {
-  if (!process.env.PLANNER_SMOKE || !Array.isArray(list)) return 0;
-  const d = path.join(await smokeDir(), "..", "models-photos");
-  await fs.rm(d, { recursive: true, force: true });
-  await fs.mkdir(d, { recursive: true });
-  let n = 0;
-  for (const [i, b] of list.entries()) if (b instanceof Uint8Array) { await fs.writeFile(path.join(d, `SMOKE_${String(i).padStart(3, "0")}.JPG`), b); n++; }
-  return n;
-}
-
 export function registerModels(ipc: IpcMain, getWin: () => BrowserWindow | null): void {
   const w = () => { win = getWin(); };
   ipc.handle("models:project", (_e, mode: unknown) => { w(); return pickProject(mode === "open" ? "open" : "new"); });
@@ -369,5 +358,4 @@ export function registerModels(ipc: IpcMain, getWin: () => BrowserWindow | null)
   ipc.handle("models:open-file", (_e, kind: unknown) => { w(); return openFile(kind); });
   ipc.handle("models:save-file", (_e, name, kind, data) => { w(); return saveFile(name, kind, data); });
   ipc.handle("models:export-analysis", (_e, rev, files, sidecar) => { w(); return exportAnalysis(rev, files, sidecar); });
-  ipc.handle("models:smoke-photos", (_e, list: unknown) => writeSmokePhotos(list));
 }
