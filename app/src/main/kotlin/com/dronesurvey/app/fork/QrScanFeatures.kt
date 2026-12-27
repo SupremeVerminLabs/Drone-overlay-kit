@@ -32,6 +32,8 @@ class QrScanFeatures(private val missions: MissionFeatures) {
         val cameraDown: Boolean = false,
         /** True once the scan handed a mission (or a Wi-Fi link) to the review: the screen closes. */
         val finished: Boolean = false,
+        /** The whole file failed its size or SHA-256 check: the copy was thrown away and nothing opened (pack 08 frame 13). */
+        val stopped: Boolean = false,
     ) {
         val fraction: Float get() = if (total <= 0) 0f else have.toFloat() / total
     }
@@ -80,8 +82,8 @@ class QrScanFeatures(private val missions: MissionFeatures) {
                 if (text == null || skippedTexts.size >= 999 || !skippedTexts.add(text)) return else v.copy(skipped = skippedTexts.size)
             is MissionQrCollector.Event.Refused -> v.copy(error = e.message)
             is MissionQrCollector.Event.OtherMission -> v.copy(other = OtherMission(e.part, e.have, e.total))
-            is MissionQrCollector.Event.Progress -> v.copy(have = e.have, total = e.total, missing = e.missing, name = collector.name, error = if (v.cameraDown) v.error else null)
-            is MissionQrCollector.Event.Failed -> { skippedTexts.clear(); View(error = e.message) }
+            is MissionQrCollector.Event.Progress -> v.copy(have = e.have, total = e.total, missing = e.missing, name = collector.name, error = if (v.cameraDown) v.error else null, stopped = false)
+            is MissionQrCollector.Event.Failed -> { skippedTexts.clear(); View(error = e.message, stopped = true) }
             is MissionQrCollector.Event.Done -> {
                 // the same reader and review as a file from storage; the review says it came from the planner and was checked
                 missions.openReceived(e.text, e.fileName)

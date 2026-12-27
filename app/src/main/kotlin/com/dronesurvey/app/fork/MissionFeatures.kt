@@ -233,6 +233,35 @@ class MissionFeatures(
         try { use(text, e.fileName, e.source, e.checked, e.id) } catch (x: MissionException) { _message.value = x.message } catch (x: Exception) { _message.value = "Couldn't read that mission: ${x.message}" }
     }
 
+    /** Pack 08 frame 23: writes a library mission's original file, byte for byte, where the pilot chose (the system's save screen). */
+    fun exportLibrary(id: String, uri: Uri) = scope.launch {
+        val text = library.read(id) ?: run { _message.value = "That mission's file isn't on this phone any more."; return@launch }
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null }.getOrDefault(false)
+        }
+        _message.value = if (ok) "Mission file saved. On the PC, choose File › Open mission." else "Couldn't save the mission file there."
+    }
+
+    /** Pack 08 frame 23: hands a copy of a library mission's original file to Android Share (a copy in the app's cache only). */
+    fun shareLibrary(id: String) = scope.launch {
+        val e = library.entries.value.firstOrNull { it.id == id } ?: return@launch
+        val text = library.read(id) ?: run { _message.value = "That mission's file isn't on this phone any more."; return@launch }
+        val out = withContext(Dispatchers.IO) {
+            runCatching {
+                val d = File(context.cacheDir, "mission-share").apply { deleteRecursively(); mkdirs() }
+                File(d, com.dronesurvey.core.Pack08.shareFileName(e.name)).apply { writeText(text) }
+            }.getOrNull()
+        } ?: run { _message.value = "Couldn't make a copy to share."; return@launch }
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updates", out)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                .putExtra(android.content.Intent.EXTRA_SUBJECT, "DroneSurvey mission: ${e.name}").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri(out.name, uri)
+            context.startActivity(android.content.Intent.createChooser(send, "Share mission file")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure { _message.value = "Couldn't open Android Share: ${it.message}" }
+    }
+
     /** Saves each spot the running route counts as done; after a safe start climb, goes on to the spot the run was started from. */
     private fun onSession(s: com.dronesurvey.core.ScanSession?) {
         if (s == null || !running()) return
