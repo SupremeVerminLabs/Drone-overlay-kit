@@ -250,7 +250,11 @@ private fun FlyScreenBody(app: AppState) {
     // activity, so the remote is never released while scanning.
     val qrScan = remember { com.dronesurvey.app.fork.QrScanFeatures(app.missions) }
     val qrView by qrScan.view.collectAsState()
-    val droneFlying = { app.telemetry.value.flying || DjiDrone.telemetry.value.flying }
+    // Scanning is for the ground only (Astra 09's stricter gate): not with motors on, landing, going home, a landing to
+    // confirm, or a connected drone whose state reports have gone stale
+    fun notGrounded(s: com.dronesurvey.core.Telemetry) = s.flying || s.motorsOn || s.landing || s.goingHome ||
+        s.landingConfirmationNeeded || (s.connected && !s.stateFresh)
+    val droneFlying = { notGrounded(app.telemetry.value) || notGrounded(DjiDrone.telemetry.value) }
     val startQrScan = {
         if (droneFlying()) app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
         else { qrScan.begin(); sheet = Sheet.QR_SCAN }
