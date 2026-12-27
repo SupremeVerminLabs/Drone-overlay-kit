@@ -13,10 +13,10 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         compose.waitUntil(8000) { has("SIM ", true) }
         compose.onNodeWithText("Inspect").performClick()
-        compose.onNodeWithText("Resume").assertIsDisplayed()
-        compose.onNodeWithText("Save pin").assertDoesNotExist()
+        compose.onNodeWithText("Resume", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Save pin", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("telemetry-strip").assertIsDisplayed()
-        compose.onNodeWithText("Resume").performClick()
+        compose.onNodeWithText("Resume", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("video-view-STANDARD").performClick()
         compose.onNodeWithTag("woodland-scope").assertDoesNotExist()
         compose.onNodeWithTag("flight-details").performClick()
