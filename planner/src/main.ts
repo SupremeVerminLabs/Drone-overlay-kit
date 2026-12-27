@@ -37,7 +37,7 @@ import "./ui/surface.css";
 import { SurfaceLoader } from "./ui/surface";
 import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
-import { cameraCheckMission, cameraCheckText } from "./core/cameraCheck";
+import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
 import { cameraSpec } from "./core/camera";
 import { distanceM } from "./core/geo";
 import { buildMissionFile } from "./core/missionFile";

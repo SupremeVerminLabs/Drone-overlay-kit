@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SurfaceModel, planCameraCheck } from "../src/core/surface";
-import { CAMERA_CHECK_SPEED_MPS, cameraCheckMission, cameraCheckText } from "../src/core/cameraCheck";
+import { CAMERA_CHECK_SPEED_MPS, cameraCheckMission, cameraCheckText } from "../src/core/cameraCheckFlight";
 import { buildMissionFile, defaultPlan } from "../src/core/missionFile";
 import { computeMission } from "../src/ui/compute";
 import { destination } from "../src/core/geo";

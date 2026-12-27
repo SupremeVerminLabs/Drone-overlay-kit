@@ -1,4 +1,4 @@
-// The camera check flight as its own mission: a circle of straight-down photos high above everything, facing north at
+// The camera check flight as its own mission (cameraCheck.ts is the photo matcher): a circle of straight-down photos high above everything, facing north at
 // every spot, so a later step can match neighbouring photos and RAISE the obstacle heights wherever it sees something
 // taller than the lidar (it never lowers them). This file only builds the plan; the photo matching lives elsewhere.
 // Pure (no DOM), so it is tested in Node.
