@@ -65,7 +65,7 @@ internal fun FlightDetails(modifier: Modifier, t: Telemetry, cam: CameraState, o
         }
         PanelRow(DsIcons.Terrain, "Woodland map", "Hillshade, slope and contours", onClick = onLayers)
         PanelRow(DsIcons.Center, "My spots", "Review or export saved leads", onClick = onSpots)
-        Text("SVS shows saved bare ground, including where trees may stand. Keep visual contact. No obstacle or instrument-flight guidance.", color=p.caution, fontSize=13.sp)
+        Text("The cyan ring shows ground-relative motion within the attitude dial. SVS shows saved bare ground, including where trees may stand. Keep visual contact. No obstacle or instrument-flight guidance.", color=p.caution, fontSize=13.sp)
     }
 }
 
@@ -94,6 +94,11 @@ private fun Attitude(air: AirReadings?, modifier: Modifier) {
                 drawLine(Color.Yellow,center+Offset(sign*r*.72f,0f),center+Offset(sign*r*.21f,0f),2.dp.toPx())
             }
             drawCircle(Color.Yellow,2.5.dp.toPx())
+            air?.motionMarker()?.let { (x,y) ->
+                val mark = center + Offset(x.toFloat()*r,y.toFloat()*r)
+                drawCircle(Color.Black,4.dp.toPx(),mark,style=Stroke(3.dp.toPx()))
+                drawCircle(Color.Cyan,4.dp.toPx(),mark,style=Stroke(1.5.dp.toPx()))
+            }
         }
     }
 }

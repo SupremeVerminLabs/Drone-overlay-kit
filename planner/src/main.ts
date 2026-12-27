@@ -1028,3 +1028,23 @@ scheduleCompute(0, true);
   };
 }
 // END DroneSurvey Flight Studio v1
+
+// Keep the project alive when switching between the two views.
+let atlasDialog: HTMLDialogElement | undefined;
+$("btn-atlas").onclick = () => {
+  if (!atlasDialog) {
+    const host = document.createElement("dialog");
+    host.style.cssText = "height:100vh;width:100vw;max-width:none;max-height:none;margin:0;padding:0;border:none;background:#0d171d";
+    const frame = document.createElement("iframe");
+    frame.title = "Field Atlas";
+    frame.src = "./atlas.html";
+    frame.style.cssText = "display:block;width:100%;height:100%;border:0";
+    host.append(frame);
+    document.body.append(host);
+    window.addEventListener("message", e => {
+      if (e.source === frame.contentWindow && e.data === "atlas-close") host.close();
+    });
+    atlasDialog = host;
+  }
+  atlasDialog.showModal();
+};

@@ -5,8 +5,19 @@ import kotlin.math.*
 /** Instruments are based on the flight controller, independent of the camera gimbal. */
 data class AirReadings(
     val pitch: Double?, val bank: Double?, val heading: Double?, val track: Double?,
-    val homeOffset: Double?, val position: LatLon?
+    val homeOffset: Double?, val position: LatLon?, val climbAngle: Double? = null
 ) {
+    /** Normalized coordinates in the attitude disc. Do not pin off-scale motion to an edge. */
+    fun motionMarker(): Pair<Double, Double>? {
+        val yaw = heading ?: return null
+        val drift = Geo.norm180((track ?: return null) - yaw)
+        val x = drift / 50
+        val y = ((pitch ?: return null) - (climbAngle ?: return null)) / 50
+        val roll = Geo.rad(bank ?: return null)
+        if (hypot(x,y) > .78) return null
+        return (x*cos(roll) + y*sin(roll)) to (y*cos(roll) - x*sin(roll))
+    }
+
     companion object {
         fun of(t: Telemetry, ageMs: Long?): AirReadings? {
             if (!SurveyClips.fresh(t, ageMs)) return null
@@ -18,7 +29,9 @@ data class AirReadings(
             val track = if (fix != null && t.horizontalSpeedMs.isFinite() && t.horizontalSpeedMs >= 1)
                 Geo.norm360(Geo.deg(atan2(t.velE, t.velN))) else null
             return AirReadings(t.aircraftPitchDeg?.takeIf { it in -90.0..90.0 },
-                t.aircraftRollDeg?.takeIf { it in -180.0..180.0 }, hdg, track, arrow, fix)
+                t.aircraftRollDeg?.takeIf { it in -180.0..180.0 }, hdg, track, arrow, fix,
+                if (track != null && t.verticalSpeedMs.isFinite())
+                    Geo.deg(atan2(t.verticalSpeedMs,t.horizontalSpeedMs)) else null)
         }
     }
 }

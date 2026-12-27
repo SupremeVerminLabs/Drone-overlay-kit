@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>DroneSurvey • Field atlas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0d171d;
+      color: #e7f0ed;
+      font: 14px/1.45 system-ui;
+      min-width: 970px;
+      --mint: #8fe9c0;
+    }
+    header,
+    nav,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    header {
+      padding: 15px 22px;
+      background: #14252e;
+      border-bottom: 1px solid #30434c;
+    }
+    b {
+      font-size: 19px;
+      letter-spacing: -0.4px;
+    }
+    strong {
+      color: var(--mint);
+    }
+    small,
+    legend {
+      color: #9cb8c1;
+      letter-spacing: 1.3px;
+      text-transform: uppercase;
+      font-size: 11px;
+      font-weight: 650;
+    }
+    i {
+      flex: 1;
+    }
+    button,
+    select,
+    a,
+    input,
+    textarea,
+    .load {
+      font: inherit;
+      color: inherit;
+      background: #20343f;
+      border: 1px solid #3b515c;
+      border-radius: 6px;
+      padding: 8px 11px;
+      text-decoration: none;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button:hover,
+    a:hover,
+    .load:hover,
+    button.active {
+      border-color: var(--mint);
+      color: var(--mint);
+    }
+    .cta,
+    .cta:hover {
+      background: var(--mint);
+      color: #082822;
+      font-weight: 650;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 319px;
+      min-height: 615px;
+      height: calc(100vh - 74px);
+    }
+    section {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    aside {
+      padding: 18px;
+      overflow: auto;
+      border-left: 1px solid #30434c;
+      background: #12212a;
+    }
+    nav {
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    #map {
+      position: relative;
+      flex: 1;
+      background: #091217;
+      border: 1px solid #38505b;
+      overflow: hidden;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+    }
+    #view {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+      cursor: crosshair;
+    }
+    footer {
+      padding-top: 10px;
+      justify-content: space-between;
+    }
+    #status {
+      padding: 8px 0;
+      color: #ffce86;
+      min-height: 38px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 4px 0 10px;
+    }
+    p {
+      color: #b9ccd2;
+      margin: 7px 0 12px;
+      font-size: 13px;
+    }
+    article {
+      padding: 15px 0;
+      border-bottom: 1px solid #30434c;
+    }
+    article:first-child {
+      padding-top: 0;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    input[type="range"] {
+      accent-color: var(--mint);
+      width: 100%;
+      padding: 0;
+    }
+    input[type="number"] {
+      width: 84px;
+      float: right;
+      padding: 3px 6px;
+    }
+    aside label {
+      display: block;
+      margin: 8px 0;
+      min-height: 26px;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+    }
+    summary {
+      cursor: pointer;
+      padding: 8px 0;
+      font-weight: 650;
+    }
+    #list {
+      max-height: 164px;
+      overflow: auto;
+    }
+    #list button {
+      width: 100%;
+      margin: 2px 0;
+      text-align: left;
+      font: 13px/1.5 monospace;
+    }
+    #profile {
+      height: 82px;
+      background: #101f28;
+      border-radius: 6px;
+    }
+    #read {
+      font: 13px monospace;
+    }
+    .row {
+      flex-wrap: wrap;
+    }
+    #key {
+      color: #afc9d0;
+      font-size: 12px;
+    }
+    .pill {
+      color: #ffda95;
+      background: #473827;
+      padding: 4px 9px;
+      border-radius: 4px;
+      max-width: 200px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    dialog {
+      width: 96vw;
+      height: 94vh;
+      padding: 0;
+      background: #101e28;
+      color: white;
+      border: 1px solid #476071;
+      border-radius: 12px;
+      overflow: auto;
+    }
+    dialog::backdrop {
+      background: #050d15cf;
+    }
+    #scene {
+      height: calc(94vh - 175px);
+    }
+    dialog footer,
+    dialog p {
+      margin: 10px 15px;
+    }
+    summary {
+      color: #b7cdd2;
+    }
+    #hud {
+      position: absolute;
+      left: 14px;
+      bottom: 14px;
+      border: 1px solid #42606a;
+      border-radius: 6px;
+      padding: 8px 12px;
+      pointer-events: none;
+      background: #091820ed;
+      color: #a5f3d9;
+      font: 13px monospace;
+    }
+    #hud:empty {
+      display: none;
+    }
+    #matches {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      padding: 12px;
+      height: 70%;
+    }
+    #matches canvas {
+      width: 49%;
+      height: auto;
+      cursor: crosshair;
+    }
+    #map {
+      position: relative;
+    }
+    #tabs {
+      gap: 6px;
+    }
+    .pill {
+      max-width: 165px;
+    }
+    #shape {
+      margin-bottom: 2px;
+    }
+  </style>
+  <header>
+    <b>◈ &nbsp; DroneSurvey</b><small>Field atlas　/　24–35</small><i></i
+    ><span class="pill" id="dataset">Synthetic · Cedar Hollow</span
+    ><label class="load"
+      >Open DEM<input id="dem" type="file" accept=".tiff,.tif" /></label
+    ><label class="load">Open project<input type="file" id="load" /></label
+    ><button id="save">Save project</button
+    ><a id="back" href="index.html" target="_blank" class="cta">Planner ↗</a>
+  </header>
+  <main>
+    <section>
+      <nav id="tabs"></nav>
+      <div id="map">
+        <canvas id="view"></canvas>
+        <div id="hud"></div>
+      </div>
+      <footer><strong id="read"></strong><span id="key"></span></footer>
+      <div id="status" role="status"></div>
+      <canvas id="profile" width="1000" height="100"></canvas>
+      <footer>
+        <small id="transect"></small><button id="play">▷ Trace profile</button
+        ><button id="png">Save view</button>
+      </footer>
+    </section>
+    <aside>
+      <article>
+        <small>Site investigation</small>
+        <h2 id="shape">Select terrain</h2>
+        <p id="shapeInfo"></p>
+        <div class="row">
+          <button id="tour" class="cta">3D tour</button
+          ><button id="measure">Measure</button
+          ><button id="resetLine">Reset</button>
+        </div>
+        <p id="lineInfo">
+          Select a feature, then orbit it in 3D. Measure along a line or around
+          a boundary.
+        </p>
+        <details>
+          <summary>Teach similar shapes</summary>
+          <p>
+            Label three or more independent examples. Matches compare local
+            shape and height only.
+          </p>
+          <select id="category">
+            <option>Road trace</option>
+            <option>Bench</option>
+            <option>Foundation lead</option>
+            <option>Pit</option>
+            <option>Natural</option>
+            <option>Noise</option>
+          </select>
+          <button id="train">Label</button> <button id="forget">Undo</button>
+          <p id="learn"></p>
+        </details>
+        <details open>
+          <summary>Compare surfaces</summary>
+          <label
+            >Minimum difference (m)<input
+              id="cutoff"
+              type="number"
+              min=".1"
+              step=".1"
+              value="1"
+          /></label>
+          <p id="diffInfo"></p>
+          <div class="row">
+            <button id="nextChange">Next patch</button
+            ><button id="changeSave">CSV</button>
+          </div>
+          <label
+            >Surface blend<input
+              type="range"
+              min="0"
+              max="100"
+              value="0"
+              id="mix"
+          /></label>
+        </details>
+        <details>
+          <summary>Gaussian preview</summary>
+          <label class="load"
+            >Open .splat point scene<input
+              type="file"
+              id="splats"
+              accept=".splat"
+          /></label>
+          <p>
+            Local viewer · up to 40,000 displayed samples. Use a trained scene.
+          </p>
+        </details>
+        <details>
+          <summary>Team exchange</summary>
+          <label class="load"
+            >Import GeoJSON leads<input id="merge" type="file"
+          /></label>
+          <p>
+            Match pins to this DEM and skip duplicate locations. Save the
+            project after importing.
+          </p>
+        </details>
+      </article>
+
+      <article>
+        <small>17　Terrain analysis</small>
+        <h2>Local relief</h2>
+        <label
+          >Radius　<strong id="distance"></strong
+          ><input id="r" type="range" min="2" max="22" value="7" /></label
+        ><label
+          >Light direction　<strong id="angle"></strong
+          ><input
+            id="light"
+            type="range"
+            min="0"
+            max="360"
+            step="15"
+            value="315"
+        /></label>
+        <label class="load"
+          >Add aligned surface or later DEM<input id="second" type="file"
+        /></label>
+        <p id="compare">
+          Difference shows second minus first. Use matching vertical units and
+          datums.
+        </p>
+      </article>
+      <article>
+        <small>18　Anomaly review</small>
+        <h2 id="hits"></h2>
+        <label
+          >Minimum change (m)<input
+            id="threshold"
+            type="number"
+            min=".1"
+            step=".1"
+            value=".7"
+        /></label>
+        <div id="list"></div>
+        <p>
+          Ranked local height differences. Select a lead or click the map.
+          Ground truth required.
+        </p>
+        <textarea
+          rows="2"
+          id="note"
+          placeholder="Field notes or historical reference"
+        ></textarea>
+        <label class="load" id="attach"
+          >Attach photo or voice memo<input
+            type="file"
+            id="media"
+            accept="image/jpeg,image/png,audio/*" /></label
+        ><small id="attachment"></small>
+        <div class="row">
+          <button id="pin" class="cta">Save lead</button
+          ><button id="clear">Undo pin</button><button id="geo">GeoJSON</button
+          ><button id="kml">KML</button>
+        </div>
+        <div id="notes"></div>
+      </article>
+      <article>
+        <small>16 / 21　Flight review</small>
+        <label class="load"
+          >Import survey GeoJSON<input id="log" type="file"
+        /></label>
+        <p id="audit">
+          Load capture points and footprints from the phone over your DEM.
+          Yellow dots show grid shots outside estimated coverage.
+        </p>
+        <label
+          ><input type="checkbox" id="overlay" checked /> Show capture
+          coverage</label
+        >
+        <label
+          >Capture sequence<input
+            id="progress"
+            type="range"
+            min="0"
+            max="0"
+            value="0"
+        /></label>
+        <div class="row">
+          <button id="replay">Play log</button
+          ><button id="watch">Follow file</button>
+        </div>
+        <p id="stream">
+          Local review only. Follow a GeoJSON file updated on this PC.
+        </p>
+        <p id="sample"></p>
+        <button id="miss">Uncovered shots</button>
+      </article>
+      <article>
+        <details open>
+          <summary>20　Historic image alignment</summary>
+          <label class="load"
+            >Open map or photograph<input
+              id="old"
+              type="file"
+              accept="image/*" /></label
+          ><button id="fit">Align landmarks</button>
+          <button id="unfit">Manual</button>
+          <p id="fitInfo"></p>
+          <label
+            >Opacity<input
+              id="opacity"
+              type="range"
+              min="0"
+              max="100"
+              value="48" /></label
+          ><label
+            >Scale<input
+              id="scale"
+              type="range"
+              min="10"
+              max="300"
+              value="100" /></label
+          ><label
+            >Rotation<input
+              id="rot"
+              type="range"
+              min="-180"
+              max="180"
+              value="0" /></label
+          ><label
+            >East offset<input
+              id="ox"
+              type="range"
+              min="-100"
+              max="100"
+              value="0" /></label
+          ><label
+            >South offset<input
+              id="oy"
+              type="range"
+              min="-100"
+              max="100"
+              value="0" /></label
+          ><input id="date" type="text" placeholder="Source and year" />
+          <p>
+            Visual registration only. Match known landmarks. A 3D view hides
+            this overlay.
+          </p>
+        </details>
+      </article>
+      <article>
+        <details open>
+          <summary>21 / 23　Survey calculator</summary>
+          <select id="cam">
+            <option>Mini 2 · 12 MP</option>
+            <option>Air 2 · 12 MP</option>
+            <option>Air 2 · 48 MP</option>
+          </select>
+          <label
+            >Height above subject (m)<input
+              type="number"
+              id="h"
+              min="1"
+              value="65"
+          /></label>
+          <label
+            >Front overlap (%)<input
+              type="number"
+              id="front"
+              value="80" /></label
+          ><label
+            >Side overlap (%)<input type="number" id="side" value="75"
+          /></label>
+          <label
+            >Footprint override (m)<input
+              type="number"
+              id="width"
+              placeholder="Auto"
+          /></label>
+          <label
+            >Measured shutter interval (s)<input
+              type="number"
+              id="sec"
+              value="3"
+          /></label>
+          <label><input type="checkbox" id="cross" /> Crosshatch</label>
+          <label class="load"
+            >Use camera.json at current height<input type="file" id="cal"
+          /></label>
+          <p id="estimate"></p>
+          <button id="grid">Preview grid</button>
+          <button id="csv">Shot list</button>
+        </details>
+      </article>
+      <article>
+        <summary>19 / 22　Model & field exports</summary>
+        <div class="row">
+          <button id="obj">Mesh OBJ</button><button id="ply">Cloud PLY</button
+          ><button id="report">Field report</button>
+        </div>
+        <p>
+          Terrain samples only. For photo reconstruction, run the desktop
+          edition and use File → Models. Save the project before closing this
+          tab.
+        </p>
+      </article>
+    </aside>
+  </main>
+  <noscript>Enable JavaScript to use Atlas.</noscript>
+  <script src="atlas.js"></script>
+</html>

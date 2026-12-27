@@ -1,3 +1,26 @@
+import { tour } from "./tour.js";
+import {
+  teamNote,
+  area,
+  register,
+  distance,
+  changes,
+  classify,
+  describe,
+} from "./field.js";
+let frames = [],
+  labels = [],
+  line = [],
+  measuring = false,
+  groups = [],
+  groupIndex = -1,
+  alignment = null,
+  replaying = false,
+  playTimer,
+  watcher,
+  footprints = [],
+  live = false,
+  session = 0;
 import { toUtm } from "../planner/src/core/utm";
 import { analyze, survey } from "./math.js";
 import { GroundModel, readGeoTiff } from "../planner/src/core/geotiff";
@@ -140,6 +163,9 @@ file("dem", async (f) => {
   dx = m.pixelM;
   dy = distanceM(m.toLatLon(0, 0), m.toLatLon(0, 1));
   old = delta = null;
+  frames = [];
+  labels = [];
+  alignment = null;
   pins = [];
   $("date").value = "";
   start();
@@ -162,10 +188,12 @@ file("second", async (f) => {
     return;
   delta = z.map((v, k) => g.data[k] - v);
   $("compare").textContent = f.name + " minus base DEM · metres";
+  changeStats();
   choose(6);
 });
 function inspect(k) {
   focus = k;
+  featureInfo();
   cursor = null;
   stop();
   const p = at(k);
@@ -188,6 +216,18 @@ function inspect(k) {
   draw();
 }
 function start() {
+  session++;
+  stopLog();
+  stopWatch();
+  footprints = [];
+  $("hud").textContent = "";
+  line = [];
+  measuring = false;
+  $("measure").textContent = "Measure";
+  $("mix").value = 0;
+  lineStats();
+  changeStats();
+  fitStatus();
   resetAudit();
   stop();
   mode = 0;
@@ -223,6 +263,7 @@ function recompute() {
     $("list").append(b);
   });
   choose(mode);
+  featureInfo();
 }
 let low, high;
 function color() {
@@ -340,29 +381,43 @@ function draw() {
     }
   } else {
     ctx.drawImage(tile, 0, 0, a, b);
+    if (delta && num("mix") > 0 && mode !== 6) {
+      ctx.save();
+      ctx.globalAlpha = num("mix") / 100;
+      ctx.drawImage(surface, 0, 0, a, b);
+      ctx.restore();
+    }
     if (old) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, a, b);
       ctx.clip();
       ctx.globalAlpha = num("opacity") / 100;
-      ctx.translate(a * (0.5 + num("ox") / 100), b * (0.5 + num("oy") / 100));
-      ctx.rotate((num("rot") * Math.PI) / 180);
-      const A = (a * num("scale")) / 100,
-        B = (A * old.height) / old.width;
-      ctx.drawImage(old, -A / 2, -B / 2, A, B);
+      if (alignment) {
+        const { a: m, b: n, e, f } = alignment;
+        ctx.transform(m, n, -n, m, e * a, f * a);
+        ctx.drawImage(old, 0, 0, a, (a * old.height) / old.width);
+      } else {
+        ctx.translate(a * (0.5 + num("ox") / 100), b * (0.5 + num("oy") / 100));
+        ctx.rotate((num("rot") * Math.PI) / 180);
+        const A = (a * num("scale")) / 100,
+          B = (A * old.height) / old.width;
+        ctx.drawImage(old, -A / 2, -B / 2, A, B);
+      }
       ctx.restore();
     }
     if ($("overlay").checked && mask) {
-      ctx.drawImage(mask, 0, 0, a, b);
+      ctx.drawImage(replaying ? partial : mask, 0, 0, a, b);
       const t = captures[+$("progress").value];
-      for (const p of captures) {
+      for (const p of replaying
+        ? captures.slice(0, num("progress") + 1)
+        : captures) {
         ctx.fillStyle = p === t ? "white" : "#64afff";
         ctx.beginPath();
         ctx.arc(p.x * a, p.y * b, p === t ? 6 : 2, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (show) {
+      if (show && !replaying) {
         ctx.fillStyle = "#ffdb44";
         for (const [u, v] of missing) ctx.fillRect(u * a - 2, v * b - 2, 4, 4);
       }
@@ -385,6 +440,23 @@ function draw() {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = 2;
       ctx.stroke();
+    }
+    if (line.length) {
+      ctx.beginPath();
+      for (const k of line)
+        ctx.lineTo(
+          (((k % w) + 0.5) * a) / w,
+          ((Math.floor(k / w) + 0.5) * b) / h,
+        );
+      if (line.length > 2) {
+        ctx.closePath();
+        ctx.fillStyle = "#fde0702b";
+        ctx.fill();
+      }
+      ctx.strokeStyle = "#ffe696";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      for (const k of line) marker(k, "#ffe696", 4);
     }
     for (const k of metrics.hits) marker(k, "#ffde9666", 5);
     for (const p of pins) marker(p.k, "#9bffb4", 8);
@@ -436,7 +508,14 @@ plot.onclick = (e) => {
   const { a, b, L, T } = box,
     x = Math.floor(((e.offsetX - L) * w) / a),
     y = Math.floor(((e.offsetY - T) * h) / b);
-  if (x >= 0 && y >= 0 && x < w && y < h) inspect(y * w + x);
+  if (x >= 0 && y >= 0 && x < w && y < h) {
+    const k = y * w + x;
+    if (measuring && Number.isFinite(z[k])) {
+      line.push(k);
+      lineStats();
+    }
+    inspect(k);
+  }
 };
 function stop() {
   clearInterval(timer);
@@ -685,6 +764,8 @@ file("old", async (f) => {
     reader.onerror = reject;
   });
   old = await imageFrom(reader.result);
+  alignment = null;
+  fitStatus();
   if (mode === 7) choose(0);
   draw();
 });
@@ -694,6 +775,9 @@ action("save", () => {
     "survey.atlas.json",
     JSON.stringify({
       version: 1,
+      frames,
+      labels,
+      alignment,
       w,
       h,
       name,
@@ -761,6 +845,28 @@ file("load", async (f) => {
   delta = d.delta ? arr(d.delta) : null;
   pins = d.pins;
   old = im;
+  frames = Array.isArray(d.frames)
+    ? d.frames
+        .filter(
+          (p) => Array.isArray(p) && p.length === 6 && p.every(Number.isFinite),
+        )
+        .slice(0, 500)
+    : [];
+  labels = Array.isArray(d.labels)
+    ? d.labels.filter(
+        (p) =>
+          p &&
+          Array.isArray(p.feature) &&
+          p.feature.length === 5 &&
+          p.feature.every(Number.isFinite) &&
+          typeof p.label === "string",
+      )
+    : [];
+  alignment =
+    d.alignment &&
+    ["a", "b", "e", "f", "rms"].every((k) => Number.isFinite(d.alignment[k]))
+      ? d.alignment
+      : null;
   controls.forEach((id) => ($(id).value = d.settings[id] ?? ""));
   $("cam").selectedIndex = d.cam;
   $("cross").checked = d.cross;
@@ -780,7 +886,22 @@ for (const id of ["h", "cam"])
   $(id).oninput = () => {
     $("width").value = "";
   };
+const surface = document.createElement("canvas");
 demo();
+delta = z.map((_, k) => {
+  let x = k % w,
+    y = Math.floor(k / w);
+  return Math.max(
+    0,
+    11 +
+      6 * Math.sin(x / 28) +
+      5 * Math.cos(y / 14) +
+      2 * Math.sin(k * 65) -
+      17 * Math.exp(-((x - 160) ** 2 + (y - 95) ** 2) / 1200),
+  );
+});
+$("compare").textContent =
+  "Illustrative canopy minus synthetic ground. Blend to reveal the underlying features.";
 start();
 new ResizeObserver(draw).observe($("map"));
 
@@ -807,6 +928,36 @@ function audit() {
 }
 function review() {
   const p = captures[num("progress")];
+  const previous = captures[num("progress") - 1];
+  let track = "—",
+    speed = "—";
+  if (p && previous) {
+    const east = (p.x - previous.x) * w * dx,
+      north = (previous.y - p.y) * h * dy,
+      dt = (Date.parse(p.t) - Date.parse(previous.t)) / 1000;
+    if (dt > 0 && dt < 60 && Math.hypot(east, north) > 1) {
+      track =
+        Math.round((360 + (Math.atan2(east, north) * 180) / Math.PI) % 360) +
+        "°";
+      speed = (Math.hypot(east, north) / dt).toFixed(1) + " m/s";
+    }
+  }
+  $("hud").textContent = p
+    ? "LOG  " +
+      (num("progress") + 1) +
+      "/" +
+      captures.length +
+      "   H " +
+      (p.h ?? "—") +
+      " m   TRK " +
+      track +
+      "   AVG " +
+      speed +
+      "   TILT " +
+      (p.pitch ?? "—") +
+      "°"
+    : "";
+  if (replaying) progressMask(p?.t);
   $("sample").textContent = p
     ? String(p.t || "Capture") +
       " · " +
@@ -822,9 +973,15 @@ function review() {
 $("progress").oninput = review;
 $("overlay").onchange = draw;
 file("log", async (f) => {
+  stopWatch();
+  await importLog(f);
+});
+async function importLog(f, tag = session) {
+  const oldCapture = captures.length;
   if (!geo || f.size > 25000000)
     throw Error("Open a real DEM and use a log under 25 MB.");
   const data = JSON.parse(await f.text());
+  if (tag !== session) return;
   if (!Array.isArray(data.features))
     throw Error("Use a Survey log GeoJSON export.");
   const g = geo.grid,
@@ -848,7 +1005,8 @@ file("log", async (f) => {
   layer.height = h;
   const brush = layer.getContext("2d");
   brush.fillStyle = "#28ffab";
-  const pts = [];
+  const pts = [],
+    rings = [];
   for (const entry of data.features) {
     const { type, coordinates } = entry.geometry ?? {},
       p = entry.properties ?? {};
@@ -860,17 +1018,26 @@ file("log", async (f) => {
           y: y / h,
           t: p.time_utc,
           h: p.height_above_takeoff_m,
+          home:
+            Number.isFinite(p.ground_at_home_m) &&
+            Number.isFinite(p.takeoff_above_ground_m)
+              ? p.ground_at_home_m + p.takeoff_above_ground_m
+              : null,
           yaw: p.camera_heading_deg,
           pitch: p.gimbal_pitch_deg,
         });
     }
     if (type === "Polygon" && p.feature === "footprint" && !p.clipped) {
       brush.beginPath();
-      for (const q of coordinates[0]) brush.lineTo(...pixel(q));
+      const ring = coordinates[0].map(pixel);
+      rings.push({ ring, t: p.time_utc });
+      for (const q of ring) brush.lineTo(...q);
       brush.closePath();
       brush.fill();
     }
   }
+  stopLog();
+  footprints = rings;
   captures = pts.sort((a, b) => String(a.t).localeCompare(String(b.t)));
   coverage = brush.getImageData(0, 0, w, h).data;
   brush.globalCompositeOperation = "destination-in";
@@ -878,10 +1045,10 @@ file("log", async (f) => {
   brush.fillRect(0, 0, w, h);
   mask = layer;
   $("progress").max = Math.max(0, pts.length - 1);
-  $("progress").value = 0;
+  $("progress").value = live ? Math.max(0, pts.length - 1) : 0;
   audit();
   review();
-});
+}
 action("miss", () => {
   if (!coverage || !route)
     throw Error("Load a survey log and preview a valid grid.");
@@ -925,4 +1092,408 @@ action("kml", () => {
         .join("") +
       "</Document></kml>",
   );
+});
+
+if (self !== top) {
+  $("back").textContent = "Back to planner";
+  $("back").onclick = (e) => {
+    e.preventDefault();
+    parent.postMessage("atlas-close", "*");
+  };
+}
+function describeHere() {
+  return describe(metrics.rel, w, focus, Math.max(0.1, num("threshold")));
+}
+function featureInfo() {
+  const d = describeHere(),
+    label = classify(
+      d?.feature,
+      labels.filter((l) => l.k !== focus),
+    );
+  $("shape").textContent = d?.kind ?? "Terrain sample";
+  $("shapeInfo").textContent = d
+    ? d.n +
+      " samples · " +
+      (d.n * dx * dy).toFixed(1) +
+      " m² footprint · " +
+      signed(metrics.rel[focus]) +
+      " local"
+    : "Click a highlighted rise or cut to inspect.";
+  $("learn").textContent =
+    labels.length +
+    " labels · " +
+    (label ? "Resembles " + label + " · unverified" : "No supported match");
+}
+action("train", () => {
+  const d = describeHere();
+  if (!d) throw Error("Select an anomaly above the threshold.");
+  labels = labels.filter((l) => l.k !== focus);
+  labels.push({ k: focus, label: $("category").value, feature: d.feature });
+  featureInfo();
+});
+action("forget", () => {
+  labels.pop();
+  featureInfo();
+});
+function lineStats() {
+  let length = 0;
+  for (let i = 1; i < line.length; i++)
+    length += distance(w, dx, dy, line[i - 1], line[i]);
+  const a = line[0],
+    b = line.at(-1);
+  $("lineInfo").textContent =
+    line.length < 2
+      ? measuring
+        ? "Click two or more terrain points. Three or more close a boundary for area."
+        : "Select a feature for a tour or start measuring."
+      : length.toFixed(1) +
+        " m path · " +
+        signed(z[b] - z[a]) +
+        " end rise" +
+        (line.length > 2
+          ? " · " + area(w, dx, dy, line).toFixed(1) + " m² enclosed"
+          : "");
+}
+action("measure", () => {
+  if (mode === 7) choose(0);
+  measuring = !measuring;
+  $("measure").textContent = measuring ? "Finish" : "Measure";
+  lineStats();
+});
+action("resetLine", () => {
+  line = [];
+  lineStats();
+  draw();
+});
+function changeStats() {
+  groupIndex = -1;
+  groups = [];
+  $("mix").disabled = !delta;
+  if (!delta) {
+    $("diffInfo").textContent = "Add a matching DEM below to detect changes.";
+    return;
+  }
+  const c = surface.getContext("2d");
+  surface.width = w;
+  surface.height = h;
+  const pixels = c.createImageData(w, h);
+  let min = Infinity,
+    max = -Infinity;
+  for (let k = 0; k < z.length; k++) {
+    const v = z[k] + delta[k];
+    if (Number.isFinite(v)) {
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+    }
+  }
+  for (let k = 0; k < z.length; k++) {
+    const v = z[k] + delta[k];
+    if (!Number.isFinite(v)) continue;
+    const u = (v - min) / Math.max(0.01, max - min);
+    pixels.data.set([35 + 118 * u, 77 + 119 * u, 76 + 27 * u, 255], 4 * k);
+  }
+  c.putImageData(pixels, 0, 0);
+  groups = changes(delta, w, h, dx, dy, Math.max(0.1, num("cutoff")));
+  $("diffInfo").textContent =
+    groups.length +
+    " patches of ≥4 cells. Volume is a grid estimate." +
+    (geo ? "" : " Simulated canopy heights.");
+}
+$("cutoff").onchange = changeStats;
+$("mix").oninput = () => {
+  if (mode === 6 || mode === 7) choose(0);
+  draw();
+};
+action("nextChange", () => {
+  if (!groups.length) throw Error("No patches above this threshold.");
+  const g = groups[++groupIndex % groups.length];
+  choose(6);
+  inspect(g.k);
+  say(
+    "Patch " +
+      ((groupIndex % groups.length) + 1) +
+      " · " +
+      g.area.toFixed(1) +
+      " m² · mean " +
+      signed(g.mean) +
+      " · " +
+      g.volume.toFixed(1) +
+      " m³",
+  );
+});
+action("changeSave", () => {
+  if (!groups.length) throw Error("No patches to export.");
+  download(
+    (geo ? "review" : "synthetic") + "-changes.csv",
+    [
+      "peak_row,peak_col,lat,lon,area_m2,mean_delta_m,signed_m3",
+      ...groups.map((g) => {
+        const p = at(g.k);
+        return [
+          Math.floor(g.k / w),
+          g.k % w,
+          p?.lat,
+          p?.lon,
+          g.area,
+          g.mean,
+          g.volume,
+        ].join(",");
+      }),
+    ].join("\n"),
+  );
+});
+action("tour", () =>
+  tour({
+    w,
+    h,
+    dx,
+    dy,
+    low,
+    high,
+    z,
+    focus,
+    delta,
+    frames,
+    name,
+    download,
+    points: captures,
+  }),
+);
+function fitStatus() {
+  $("fitInfo").textContent = alignment
+    ? "Fitted · RMS " +
+      (alignment.rms * w * dx).toFixed(2) +
+      " m on selected landmarks. Check independent landmarks."
+    : "Use corresponding landmarks to fit scale, rotation and offset.";
+  for (const id of ["rot", "ox", "oy", "scale"]) $(id).disabled = !!alignment;
+}
+action("unfit", () => {
+  alignment = null;
+  fitStatus();
+  draw();
+});
+action("fit", () => {
+  if (!old) throw Error("Load a historical image first.");
+  const d = document.createElement("dialog");
+  d.innerHTML =
+    '<header><b>Match landmarks</b><i></i><button>Undo pair</button><button>Fit overlay</button><button>Cancel</button></header><p></p><div id="matches"><canvas></canvas><canvas></canvas></div>';
+  document.body.append(d);
+  d.showModal();
+  const [left, right] = d.querySelectorAll("canvas"),
+    pairs = [],
+    msg = d.querySelector("p");
+  let first;
+  function repaint() {
+    msg.textContent =
+      pairs.length +
+      " pairs · " +
+      (first
+        ? "Click the corresponding point on the right."
+        : "Click a landmark on the left. Choose three or more spread across the area.");
+    for (const c of [left, right]) {
+      const isLeft = c === left,
+        scale = isLeft ? old.height / old.width : (h * dy) / (w * dx);
+      c.width = 800;
+      c.height = Math.min(1400, Math.round(scale * 800));
+      c.style.maxHeight = "100%";
+      const ctx = c.getContext("2d");
+      ctx.drawImage(isLeft ? old : tile, 0, 0, c.width, c.height);
+      ctx.fillStyle = "#ffb733";
+      ctx.font = "bold 20px sans-serif";
+      const pts = pairs.map((p) => p.slice(isLeft ? 0 : 2));
+      if (first && isLeft) pts.push(first);
+      pts.forEach(([x, y], i) => {
+        ctx.beginPath();
+        ctx.arc(x * c.width, (y / scale) * c.height, 6, 0, 7);
+        ctx.fill();
+        ctx.fillText(String(i + 1), x * c.width + 8, (y / scale) * c.height);
+      });
+      c.onclick = (e) => {
+        if (isLeft !== !first) return;
+        const p = [
+          e.offsetX / c.clientWidth,
+          (e.offsetY / c.clientHeight) * scale,
+        ];
+        if (isLeft) first = p;
+        else {
+          pairs.push([...first, ...p]);
+          first = null;
+        }
+        repaint();
+      };
+    }
+  }
+  const [undo, fit, close] = d.querySelectorAll("button");
+  undo.onclick = () => {
+    if (first) first = null;
+    else pairs.pop();
+    repaint();
+  };
+  fit.onclick = () => {
+    try {
+      if (pairs.length < 3) throw Error("Use at least three pairs.");
+      alignment = register(pairs);
+      fitStatus();
+      d.close();
+      draw();
+    } catch (e) {
+      msg.textContent = e.message;
+    }
+  };
+  close.onclick = () => d.close();
+  d.onclose = () => d.remove();
+  repaint();
+});
+const partial = document.createElement("canvas");
+function progressMask(t) {
+  partial.width = w;
+  partial.height = h;
+  const c = partial.getContext("2d");
+  c.fillStyle = "#28ffab44";
+  for (const f of footprints)
+    if (Date.parse(f.t) <= Date.parse(t)) {
+      c.beginPath();
+      for (const p of f.ring) c.lineTo(...p);
+      c.closePath();
+      c.fill();
+    }
+}
+function stopLog() {
+  clearInterval(playTimer);
+  replaying = false;
+  $("replay").textContent = "Play log";
+}
+action("replay", () => {
+  if (!captures.length) throw Error("Import survey captures first.");
+  if (replaying) {
+    stopLog();
+    draw();
+    return;
+  }
+  stopWatch();
+  replaying = true;
+  $("replay").textContent = "Stop";
+  $("progress").value = 0;
+  review();
+  playTimer = setInterval(() => {
+    if (num("progress") + 1 >= captures.length) {
+      stopLog();
+      draw();
+      return;
+    }
+    $("progress").value = num("progress") + 1;
+    review();
+  }, 500);
+});
+function stopWatch() {
+  clearInterval(watcher);
+  live = false;
+  $("watch").textContent = "Follow file";
+  $("stream").textContent =
+    "Review local GeoJSON snapshots. No aircraft connection.";
+}
+$("watch").onclick = async () => {
+  if (live) {
+    session++;
+    stopWatch();
+    return;
+  }
+  if (!geo || !window.showOpenFilePicker)
+    return say(
+      "Use desktop Chromium with a loaded DEM or import a log manually.",
+    );
+  const tag = ++session;
+  try {
+    const [handle] = await window.showOpenFilePicker();
+    if (session !== tag) return;
+    live = true;
+    stopLog();
+    $("watch").textContent = "Stop updates";
+    let stamp = -1,
+      busy = false;
+    async function update() {
+      if (busy || session !== tag) return;
+      busy = true;
+      try {
+        const f = await handle.getFile();
+        if (f.lastModified !== stamp && tag === session) {
+          await importLog(f, tag);
+          stamp = f.lastModified;
+          if (session === tag)
+            $("stream").textContent =
+              "Local file · refreshed " + new Date().toLocaleTimeString();
+        }
+      } catch (e) {
+        if (session === tag)
+          $("stream").textContent = "Stale file · " + e.message;
+      } finally {
+        busy = false;
+      }
+    }
+    watcher = setInterval(update, 2500);
+    update();
+  } catch (e) {
+    stopWatch();
+    say(e.message);
+  }
+};
+file("merge", async (f) => {
+  if (!geo || f.size > 5000000)
+    throw Error("Load a real DEM first. Maximum 5 MB GeoJSON.");
+  const collection = JSON.parse(await f.text()),
+    used = new Set(pins.map((p) => p.k)),
+    incoming = [];
+  const g = geo.grid,
+    c = g.crs;
+  for (const item of collection.features) {
+    if (item.geometry?.type !== "Point") continue;
+    const [lon, lat] = item.geometry.coordinates;
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      Math.abs(lat) > 85 ||
+      Math.abs(lon) > 180
+    )
+      continue;
+    const { e, n } =
+      c.kind === "utm"
+        ? toUtm({ lat, lon }, c.zone, c.south, c.ellipsoid)
+        : { e: lon, n: lat };
+    const x = Math.round((e - g.originX) / g.dx),
+      y = Math.round((n - g.originY) / g.dy),
+      k = y * w + x;
+    if (
+      x < 0 ||
+      x >= w ||
+      y < 0 ||
+      y >= h ||
+      used.has(k) ||
+      !Number.isFinite(z[k])
+    )
+      continue;
+    used.add(k);
+    incoming.push({
+      k,
+      note: teamNote(item.properties),
+      source: f.name,
+      time: new Date().toISOString(),
+      residual: metrics.rel[k],
+    });
+  }
+  if (incoming.length > 2000)
+    throw Error("Split this collection into smaller areas.");
+  pins.push(...incoming);
+  notes();
+  draw();
+  say(
+    incoming.length +
+      " leads added. Duplicate, missing and outside cells skipped.",
+  );
+});
+
+import { showSplats } from "./splats.js";
+file("splats", async (f) => {
+  if (f.size > 128000000 || !f.name.toLowerCase().endsWith(".splat"))
+    throw Error("Select a .splat file under 128 MB.");
+  showSplats(await f.arrayBuffer());
 });

@@ -57,5 +57,5 @@ Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Li
 
 ## Extra tools
 
-- `lab/` Field Atlas: a terrain analysis page for spotting old sites in elevation data. Open `lab/index.html` in Chrome or Edge.
+- `lab/` Field Atlas: a terrain analysis page for spotting old sites in elevation data. In `planner/`, run `npm ci` and `npm run build`. Open `planner/dist/atlas.html` in Chrome or Edge, or choose File → Field Atlas in the built planner.
 - `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).

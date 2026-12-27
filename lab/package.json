@@ -2,6 +2,6 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test math.test.js"
+    "test": "node --test math.test.js field.test.js"
   }
 }
