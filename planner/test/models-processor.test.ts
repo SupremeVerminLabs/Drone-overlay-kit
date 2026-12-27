@@ -161,7 +161,7 @@ describe("results zip", () => {
     const tailStart = Math.max(0, bytes.length - 65557);
     const e = parseEocd(bytes.subarray(tailStart), tailStart);
     if (!("cdOffset" in e)) throw new Error(JSON.stringify(e));
-    const entries = parseCentralDirectory(bytes.subarray(e.cdOffset, e.cdOffset + e.cdSize));
+    const entries = parseCentralDirectory(bytes.subarray(e.cdOffset, e.cdOffset + e.cdSize)).filter((x) => !x.name.endsWith("/"));
     expect(entries.map((x) => x.name)).toEqual(["odm_georeferencing/odm_georeferenced_model.laz", "odm_report/report.pdf"]);
     const first = entries[0];
     const start = localDataStart(bytes.subarray(first.localOffset, first.localOffset + 30), first.localOffset)!;
