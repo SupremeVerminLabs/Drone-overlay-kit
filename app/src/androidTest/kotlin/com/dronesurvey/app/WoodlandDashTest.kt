@@ -13,10 +13,7 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         compose.waitUntil(8000) { has("SIM ", true) }
         compose.onNodeWithText("Inspect").performClick()
-        compose.waitForIdle()
-        fun at(n: SemanticsNodeInteraction) = n.fetchSemanticsNode().let { "${it.positionInRoot} ${it.size}" }
-        error("SVSDIAG scope=" + at(compose.onNodeWithTag("woodland-scope")) + " resume=" + at(compose.onNodeWithText("Resume", useUnmergedTree = true)) +
-            " demo=" + at(compose.onNodeWithText("Demo", useUnmergedTree = true)) + " root=" + at(compose.onAllNodes(isRoot()).onFirst()))
+        compose.onNodeWithText("Resume").assertIsDisplayed()
         compose.onNodeWithText("Save pin").assertDoesNotExist()
         compose.onNodeWithTag("telemetry-strip").assertIsDisplayed()
         compose.onNodeWithText("Resume").performClick()
