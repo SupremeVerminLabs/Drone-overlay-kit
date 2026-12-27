@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import com.dronesurvey.core.partOf
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -269,6 +270,12 @@ private fun FlyScreenBody(app: AppState) {
     // the field builder's save screen; once saved, the mission opens in the review
     val missionSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { app.fieldMissions.save(uri); sheet = Sheet.MISSION }
+    }
+    // pack 08 frame 23: Save mission file from the library writes the kept original where the pilot chooses
+    var libExportId by remember { mutableStateOf<String?>(null) }
+    val libSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val id = libExportId; libExportId = null
+        if (uri != null && id != null) app.missions.exportLibrary(id, uri)
     }
     val spotSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { uri -> if (uri != null) app.kml.exportSpots(uri) }
 
@@ -783,6 +790,18 @@ private fun FlyScreenBody(app: AppState) {
                 }
                 com.dronesurvey.app.ui.mission.FieldPointBar(routeSlot, app.fieldMissions, mui, onDone = {})
             }
+            // pack 08 frame 29: which battery part the running route is in, as a chip at the top left of the centre (over the map,
+            // clear of the flight column, the battery and the route bar); hidden under any sheet, confirmation or low-battery banner
+            val partMission = missionOpen?.mission
+            val partSpot = ss?.targetSpot?.index
+            if (missionRunning && partMission != null && partMission.parts.isNotEmpty() && partSpot != null && lb == null && confirm == null &&
+                sheet == Sheet.NONE && !tapping) {
+                Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
+                    val part = partMission.partOf(partSpot)
+                    com.dronesurvey.app.ui.mission.PartChip(part.index, partMission.parts.size,
+                        Modifier.clip(RoundedCornerShape(7.dp)).background(p.surface.copy(alpha = 0.9f)).testTag("route-part-chip"))
+                }
+            }
             LaunchedEffect(tapping) {
                 // the points are tapped on the full map, standing still, so they land where they're tapped
                 if (tapping) { mapMain = true; app.settings.update { it.copy(map = it.map.copy(follow = false)) } }
@@ -1068,7 +1087,11 @@ private fun FlyScreenBody(app: AppState) {
                             else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startQrScan()
                             else cameraAsk.launch(android.Manifest.permission.CAMERA)
                         },
+                        grounded = !notGrounded(t) && !notGrounded(real),
                         extras = com.dronesurvey.app.ui.mission.MissionExtrasUi(missionProgress, missionLibrary,
+                            onSaveFile = { id -> libExportId = id; com.dronesurvey.app.MainActivity.ownScreenOpen = true
+                                libSaver.launch(com.dronesurvey.core.Pack08.shareFileName(missionLibrary.firstOrNull { it.id == id }?.name ?: "mission")) },
+                            onShareFile = { id -> com.dronesurvey.app.MainActivity.ownScreenOpen = true; app.missions.shareLibrary(id) },
                             onStartFrom = { i -> if (app.missions.start(i)) { mapMain = true; sheet = Sheet.NONE } },
                             onClearProgress = { app.missions.clearProgress() }, onSaveToLibrary = { app.missions.saveToLibrary() },
                             onOpenLibrary = { id -> app.missions.clearMessage(); app.missions.openLibrary(id) },
@@ -1078,7 +1101,10 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.QR_SCAN -> com.dronesurvey.app.ui.mission.QrScanSheet(panel, qrView,
                         onCode = { qrScan.onScanned(it) }, onStartOver = { qrScan.startOver() }, onKeep = { qrScan.keepCurrent() },
                         onCameraFailed = { qrScan.cameraFailed() },
-                        onClose = { sheet = Sheet.MISSION })
+                        onClose = { sheet = Sheet.MISSION },
+                        onFresh = { qrScan.begin() },
+                        // the existing file import: the scanner closes (camera released) and the system picker opens
+                        onImport = { sheet = Sheet.MISSION; app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) })
                     // pack 07 frames 21, 25-29: the field builder; while points are tapped it steps aside for the map
                     Sheet.BUILDER -> {
                         if (fieldTap == com.dronesurvey.app.fork.FieldTap.NONE) com.dronesurvey.app.ui.mission.FieldBuilderSheet(panel, app.fieldMissions, mui,

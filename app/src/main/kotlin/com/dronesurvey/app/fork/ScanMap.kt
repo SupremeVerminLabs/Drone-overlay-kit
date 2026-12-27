@@ -56,7 +56,7 @@ fun scanGeoJson(d: ScanMapData): String {
         is com.dronesurvey.core.MissionShape.Area -> if (sh.ring.size >= 3) f += feat(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray((sh.ring + sh.ring.first()).map { coord(it) }))), "shape")
         is com.dronesurvey.core.MissionShape.Line -> if (sh.points.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(sh.points.map { coord(it) })), "shape")
     }
-    // planning zones under the route: no-fly dashed with a fill, keep-in a solid outline, each named "Planning zone · No-fly: …"
+    // planning zones under the route: no-fly filled with a solid edge, keep-in a dashed outline (pack 08 frame 44), each named "Planning zone · No-fly: …"
     // so it reads by line style and words as well as colour, and never as a drone geofence
     for (z in d.zones) {
         val ring = z.ring()
@@ -69,7 +69,9 @@ fun scanGeoJson(d: ScanMapData): String {
     if (d.numbered && d.takeoff != null && d.route.isNotEmpty()) {
         // the first leg dashed (takeoff to spot 1), the rest solid
         f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(d.takeoff)).put(coord(d.route.first()))), "route-first")
-        if (d.route.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(d.route.map { coord(it) })), "route")
+        // pack 08 frames 24 and 29: legs between two done spots dashed white, what's left solid
+        if (d.route.size >= 2) for ((legs, done) in com.dronesurvey.core.Pack08.routeRuns(d.route.size, d.done))
+            f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray((legs.first..legs.last + 1).map { coord(d.route[it]) })), if (done) "route-done" else "route")
     } else if (path.size >= 2) f += feat(JSONObject().put("type", "LineString").put("coordinates", JSONArray(path.map { coord(it) })), "route")
     d.takeoff?.let { f += pt(it, "takeoff") }
     for ((at, name) in d.pois) f += pt(at, "poi").also { it.getJSONObject("properties").put("label", "POI · $name") }
