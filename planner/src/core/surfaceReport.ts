@@ -19,6 +19,10 @@ export interface SurfaceLoaderInfo {
   isFresh?: (points: LatLon[]) => boolean;
   /** "Now", for lidar age (tests pass a fixed year). */
   nowYear?: number;
+  /** The point-cloud fallback (core/ept.ts), which fills gaps the height-above-ground tiles leave. */
+  fallback?: "idle" | "loading" | "ready" | "failed" | "none";
+  /** One line about the fallback for the block reasons, or "". */
+  fallbackText?: string;
 }
 
 export type SurfaceState = "none" | "loading" | "stale" | "unavailable" | "incomplete" | "ready";
@@ -103,14 +107,16 @@ export function surfaceReport(
   const unknownShare = r && r.samples ? (r.unknown - r.assumed) / r.samples : 0;
   let state: SurfaceState;
   if (!hasTakeoff || route.length === 0) state = "none";
-  else if (status === "loading" || status === "idle" || groundState === "loading") state = "loading";
-  else if (status === "offline" || status === "tooBig") state = "unavailable";
+  else if (status === "loading" || status === "idle" || groundState === "loading" || info?.fallback === "loading") state = "loading";
+  else if (status === "tooBig" || (status === "offline" && info?.fallback !== "ready")) state = "unavailable";
   else if (!fresh || groundState === "stale") state = "stale";
   else if (!r || !r.complete) state = "incomplete";
   else state = "ready";
 
   const lines: string[] = [];
   if (state === "loading" && (status === "loading" || status === "idle")) lines.push("Lidar obstacle heights are still loading.");
+  if (state === "loading" && info?.fallback === "loading") lines.push("Gaps in the lidar are being filled from USGS lidar point clouds.");
+  if ((state === "unavailable" || state === "incomplete") && info?.fallbackText && (info.fallback === "failed" || info.fallback === "none")) lines.push(info.fallbackText + ".");
   if (state === "stale") lines.push("The plan changed since the lidar was loaded; it is being loaded for the new area.");
   if (state === "unavailable") {
     lines.push(status === "tooBig"

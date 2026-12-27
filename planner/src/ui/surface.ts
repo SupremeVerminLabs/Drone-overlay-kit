@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Obstacle heights for the above-obstacles mode: asks the Windows side for the USGS 3DEP lidar collections over the plan
 // and every zoom-17 tile of height above ground under it, and keeps them in a SurfaceModel the route builder reads.
 // Like ui/terrain.ts: debounced, a generation counter so a slow answer can't overwrite newer data, and isFresh() to tell
@@ -8,6 +9,11 @@ import {
   MAX_SURFACE_FETCHES, MAX_SURFACE_TILES_KEPT, lidarLabel, lidarSourceId, planSurfaceFetches, surfaceBox, tileRange,
 } from "../core/surfaceLoad";
 import type { LidarTileResult } from "../core/lidar";
+import { eptFromJson, type EptGridJson } from "../core/ept";
+import { surfacePadM } from "../core/surfaceLoad";
+
+/** The point-cloud fallback (core/ept.ts): only runs when the height-above-ground tiles leave tiles uncovered or fail. */
+export type EptStatus = "idle" | "loading" | "ready" | "failed" | "none";
 
 /** idle: not loading (ground mode or no plan). none: the lookup worked and no USGS lidar covers the area. */
 export type SurfaceStatus = "idle" | "loading" | "ready" | "partial" | "none" | "offline" | "tooBig";
@@ -28,6 +34,11 @@ export class SurfaceLoader {
   private have = new Set<string>();
   /** Tiles a finished load has looked up ("x/y"), loaded or not, so "not loaded yet" differs from "no lidar". */
   private tried = new Set<string>();
+  eptStatus: EptStatus = "idle";
+  eptMessage = "";
+  eptNodes = 0;
+  private eptWorker: Worker | null = null;
+  private eptKey = "";
 
   constructor(private readonly onChange: (loadedNew: boolean) => void) {}
 
@@ -36,6 +47,7 @@ export class SurfaceLoader {
     clearTimeout(this.timer);
     if (!enabled) {
       this.gen++; // drop any answer still out
+      this.stopEpt();
       if (this.status !== "idle") { this.lastKey = ""; this.setStatus("idle", false); }
       return;
     }
@@ -78,7 +90,10 @@ export class SurfaceLoader {
     if (found.error && !found.items.length) {
       this.lastKey = "";
       this.message = found.error;
+      // Looked up (and failed): the points read "unknown" until the point-cloud fallback fills them.
+      for (let x = range.x0; x <= range.x1; x++) for (let y = range.y0; y <= range.y1; y++) { this.tried.add(`${x}/${y}`); this.model.markTried(x, y); }
       this.setStatus("offline", false);
+      this.startEpt(points, bufferM, gen);
       return;
     }
     // Memory: past the cap, start a fresh model (the next loads fill in what the plan needs).
@@ -144,6 +159,65 @@ export class SurfaceLoader {
     } else {
       this.message = "";
       this.setStatus(found.items.length ? "ready" : "none", loaded > 0);
+    }
+    // Gaps (tiles no collection covers, failed tiles, or no collection at all): try the point clouds for the corridor.
+    const uncovered = [...plan.perTile.values()].some((ids) => ids.length === 0);
+    if (failed || found.error || uncovered) this.startEpt(points, bufferM, gen);
+  }
+
+  /** Starts the point-cloud worker for this corridor (once per corridor). Its grid joins the model when complete. */
+  private startEpt(points: LatLon[], bufferM: number | undefined, gen: number): void {
+    const key = points.map((p) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join("/") + `|${bufferM ?? ""}`;
+    if (key === this.eptKey && (this.eptStatus === "loading" || this.eptStatus === "ready" || this.eptStatus === "none")) return;
+    this.stopEpt();
+    this.eptKey = key;
+    this.eptStatus = "loading";
+    this.eptNodes = 0;
+    this.eptMessage = "";
+    void (async () => {
+      try {
+        const { default: EptWorker } = await import("./eptWorker?worker&inline");
+        if (gen !== this.gen) return;
+        const w: Worker = new EptWorker();
+        this.eptWorker = w;
+        w.onmessage = (e: MessageEvent<{ nodes?: number; grid?: EptGridJson; failed?: string }>) => {
+          if (gen !== this.gen || w !== this.eptWorker) return;
+          if (e.data.nodes != null) { this.eptNodes = e.data.nodes; return; }
+          w.terminate();
+          this.eptWorker = null;
+          if (e.data.grid) {
+            const grid = eptFromJson(e.data.grid);
+            if (grid.incomplete) { this.eptStatus = "failed"; this.eptMessage = grid.error; this.model.setEpt(null); }
+            else if (!grid.cells.size) { this.eptStatus = "none"; this.model.setEpt(null); }
+            else { this.model.setEpt(grid); this.eptStatus = "ready"; }
+          } else { this.eptStatus = "failed"; this.eptMessage = e.data.failed ?? ""; }
+          this.onChange(this.eptStatus === "ready");
+        };
+        w.onerror = () => { if (w === this.eptWorker) { this.stopEpt(); this.eptStatus = "failed"; this.onChange(false); } };
+        w.postMessage({ route: points.map(({ lat, lon }) => ({ lat, lon })), marginM: surfacePadM(bufferM) });
+      } catch (e) {
+        this.eptStatus = "failed";
+        this.eptMessage = String((e as Error)?.message ?? e);
+        this.onChange(false);
+      }
+    })();
+  }
+
+  private stopEpt(): void {
+    this.eptWorker?.terminate();
+    this.eptWorker = null;
+    if (this.eptStatus === "loading") this.eptStatus = "idle";
+    this.eptKey = "";
+  }
+
+  /** One line about the point-cloud fallback, or "" when it hasn't run. */
+  eptText(): string {
+    switch (this.eptStatus) {
+      case "idle": return "";
+      case "loading": return `Filling gaps from USGS lidar point clouds… ${this.eptNodes} tiles read`;
+      case "ready": return "Gaps filled from USGS lidar point clouds where they exist";
+      case "none": return "No USGS lidar point clouds cover the gaps either";
+      case "failed": return `The lidar point clouds didn't load completely, so they weren't used${this.eptMessage ? ` (${this.eptMessage.replace(/\.$/, "")})` : ""}`;
     }
   }
 

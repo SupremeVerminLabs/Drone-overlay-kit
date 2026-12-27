@@ -16,6 +16,7 @@ import type { ElevationFn, LatLon, RouteWaypoint, SurfaceSourceInfo } from "./ty
 import { APP_MAX_WAYPOINTS, APP_MIN_ALT_M } from "./types";
 import { distanceM, fromLocal, lerp, toLocal } from "./geo";
 import { lonLatToTile } from "./elevation";
+import { eptTopAt, type EptGrid } from "./ept";
 
 export const DEFAULT_SURFACE_CLEARANCE_M = 10;
 export const DEFAULT_SURFACE_BUFFER_M = 10;
@@ -87,8 +88,36 @@ export class SurfaceModel {
   /** Tiles whose lidar lookup finished (with or without data), so "no lidar here" is told apart from "not loaded yet". */
   private tried = new Set<string>();
   raises: CameraRaise[] = [];
+  /** Point-cloud lidar (core/ept.ts), used beside the height-above-ground tiles. Only a complete grid is kept. */
+  ept: EptGrid | null = null;
 
   constructor(readonly zoom = SURFACE_ZOOM) {}
+
+  /** Sets (or clears) the point-cloud grid. An incomplete grid is refused: a failed node could hide a treetop. */
+  setEpt(grid: EptGrid | null): boolean {
+    if (grid && grid.incomplete) return false;
+    this.ept = grid;
+    if (grid) for (const s of grid.sources) this.addSource({ id: s.id, kind: "lidar", label: s.label, year: s.year });
+    return true;
+  }
+
+  /**
+   * Highest surface at a spot over every lidar source (metres above sea level), given the bare ground there, with the
+   * growth allowance included, or null when no source has data here.
+   */
+  topAt(p: LatLon, ground: number, growthMPerYear: number, nowYear: number): { topM: number; growthM: number; sourceId: string } | null {
+    let best: { topM: number; growthM: number; sourceId: string } | null = null;
+    const h = this.hagAt(p, growthMPerYear, nowYear);
+    if (h) best = { topM: ground + h.hagM + h.growthM, growthM: h.growthM, sourceId: h.sourceId };
+    const e = this.ept ? eptTopAt(this.ept, p) : null;
+    if (e) {
+      const hag = Math.max(0, e.z - ground);
+      const growthM = hag > 2 ? growthMPerYear * Math.max(0, e.source.year == null ? 0 : nowYear - e.source.year) : 0;
+      const top = ground + hag + growthM;
+      if (!best || top > best.topM) best = { topM: top, growthM, sourceId: e.source.id };
+    }
+    return best;
+  }
 
   private key(x: number, y: number) {
     return `${x}/${y}`;
@@ -233,8 +262,8 @@ export function surfaceAround(model: SurfaceModel, elev: ElevationFn | null, cen
     if (!pt) {
       const g = elev ? elev(q) : null;
       const ground = g != null && Number.isFinite(g) ? g : null;
-      const h = ground == null ? null : model.hagAt(q, p.growth, p.nowYear);
-      if (ground != null && h) pt = { top: ground + h.hagM + h.growthM, src: h.sourceId, gr: h.growthM, ground };
+      const h = ground == null ? null : model.topAt(q, ground, p.growth, p.nowYear);
+      if (ground != null && h) pt = { top: h.topM, src: h.sourceId, gr: h.growthM, ground };
       else pt = { top: null, src: UNKNOWN_SOURCE_ID, gr: 0, ground };
       if (key && cache) cache.set(key, pt);
     }

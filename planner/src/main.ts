@@ -89,6 +89,7 @@ const surfaceLoader = new SurfaceLoader((loadedNew) => scheduleCompute(loadedNew
 function surfaceInfo(): SurfaceLoaderInfo {
   return {
     model: surfaceLoader.model, status: surfaceLoader.status, message: surfaceLoader.message,
+    fallback: surfaceLoader.eptStatus, fallbackText: surfaceLoader.eptText(),
     isFresh: (pts) => surfaceLoader.isFresh(pts, store.plan.settings.surfaceBufferM),
   };
 }
