@@ -104,18 +104,27 @@ class MissionDemoTest {
     @Test fun receivedMissionAsksOpenOnceOrSaveFirst() {
         Thread.sleep(6000)
         val app = Ds.app()
-        val home = app.telemetry.value.home ?: app.telemetry.value.position ?: com.dronesurvey.core.LatLon(38.9071, -120.8388)
-        compose.runOnUiThread { app.missions.openReceived(com.dronesurvey.core.MissionDemo.sample(home), "Cedar Cut.dsmission") }
-        compose.onNodeWithTag("top-missions").performClick(); idle()
-        compose.waitUntil(8_000) { hasTag("received-save") }
-        assertTrue("source: ${textOf("mission-source")}", textOf("mission-source") == "Received from planner · Checked")
-        assertTrue(hasTag("received-open-once") && hasTag("received-warnings"))
-        shot("dl0_received")
-        compose.onNodeWithTag("received-open-once", useUnmergedTree = true).performClick(); idle()
-        compose.waitUntil(4_000) { hasTag("mission-start") }
-        assertTrue("review source: ${textOf("mission-source")}", textOf("mission-source").startsWith("Received from planner · checked"))
-        compose.runOnUiThread { app.missions.close() }
+        compose.runOnUiThread { app.scan.end(); app.missions.close() }
         idle(600)
+        try {
+            val home = app.telemetry.value.home ?: app.telemetry.value.position ?: com.dronesurvey.core.LatLon(38.9071, -120.8388)
+            compose.runOnUiThread { app.missions.openReceived(com.dronesurvey.core.MissionDemo.sample(home), "Cedar Cut.dsmission") }
+            val t0 = System.currentTimeMillis()
+            while (app.missions.open.value?.checked != true && System.currentTimeMillis() - t0 < 10_000) Thread.sleep(200)
+            assertTrue("received mission didn't open: ${app.missions.message.value}", app.missions.open.value?.checked == true)
+            compose.onNodeWithTag("top-missions").performClick(); idle()
+            compose.waitUntil(8_000) { hasTag("received-save") || hasTag("mission-start") }
+            assertTrue("no received step; source: ${textOf("mission-source")}", hasTag("received-save"))
+            assertTrue("source: ${textOf("mission-source")}", textOf("mission-source") == "Received from planner · Checked")
+            assertTrue(hasTag("received-open-once") && hasTag("received-warnings"))
+            shot("dl0_received")
+            compose.onNodeWithTag("received-open-once", useUnmergedTree = true).performClick(); idle()
+            compose.waitUntil(4_000) { hasTag("mission-start") }
+            assertTrue("review source: ${textOf("mission-source")}", textOf("mission-source").startsWith("Received from planner · checked"))
+        } finally {
+            compose.runOnUiThread { app.missions.close() }
+            idle(600)
+        }
     }
 
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
