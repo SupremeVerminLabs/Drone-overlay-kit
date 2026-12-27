@@ -11,7 +11,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "build:web": "vite build",
+    "build:web": "vite build && node scripts/build-atlas.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "npm run typecheck && npm run build:web && npm run build:electron",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"

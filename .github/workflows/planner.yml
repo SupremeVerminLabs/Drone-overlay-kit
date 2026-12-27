@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, planner/pack07, experimental/dronelink, experimental/above-obstacles, experimental/flight-studio, experimental/woodlands]
-    paths: ["planner/**", ".github/workflows/planner.yml"]
+    paths: ["lab/**", "planner/**", ".github/workflows/planner.yml"]
   pull_request:
-    paths: ["planner/**", ".github/workflows/planner.yml"]
+    paths: ["lab/**", "planner/**", ".github/workflows/planner.yml"]
 
 defaults:
   run:
@@ -32,6 +32,7 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
+      - run: node --test ../lab/*.test.js
       - name: Build
         run: npm run build:web && npm run build:electron
       - name: Smoke test the app (draw an area, move the tree density slider)

@@ -8,6 +8,18 @@ class WoodlandScopeTest {
     private val t = Telemetry(connected=true,stateFresh=true,position=origin,aircraftYawDeg=355.0,
         velE=3.0,velN=0.0,homeSet=true,home=Geo.destination(origin,5.0,50.0),gpsLevel=4,
         aircraftPitchDeg=7.0,aircraftRollDeg=-13.0,gimbalPitchDeg=-90.0,gimbalRollDeg=0.0)
+    @Test fun motionIsRelativeToNoseAndRollAndHidesOutOfScale() {
+        val straight = t.copy(aircraftYawDeg=90.0,aircraftPitchDeg=0.0,aircraftRollDeg=0.0)
+        val a = AirReadings.of(straight, 0)!!
+        assertEquals(0.0,a.motionMarker()!!.first,.0001)
+        assertEquals(0.0,a.motionMarker()!!.second,.0001)
+        assertEquals(-.2,a.copy(climbAngle=10.0).motionMarker()!!.second,.0001)
+        assertEquals(-.2,a.copy(heading=80.0,bank=90.0).motionMarker()!!.second,.0001)
+        assertEquals(.04,a.copy(track=1.0,heading=359.0).motionMarker()!!.first,.0001)
+        assertNull(AirReadings.of(t,20)!!.motionMarker())
+        assertNull(AirReadings.of(straight.copy(velE=.3),20)!!.motionMarker())
+        assertNull(AirReadings.of(straight.copy(gpsLevel=0),20)!!.motionMarker())
+    }
     @Test fun attitudeNotGimbal() {
         val a=AirReadings.of(t,20)!!
         assertEquals(7.0,a.pitch!!,.001)
