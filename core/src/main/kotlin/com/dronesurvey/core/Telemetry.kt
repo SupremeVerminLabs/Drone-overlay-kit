@@ -69,6 +69,8 @@ data class Telemetry(
     val simulatorActive: Boolean = false,
     val flightTimeSec: Int = 0,
     val timestampMs: Long = 0,
+    /** Controller estimate only, never an input to automated flight. */
+    val estimatedHomeSec: Int? = null,
 ) {
     val horizontalSpeedMs: Double get() = hypot(velN, velE)
     val verticalSpeedMs: Double get() = -velD

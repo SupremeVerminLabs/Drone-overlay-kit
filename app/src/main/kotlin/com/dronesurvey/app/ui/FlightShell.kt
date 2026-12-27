@@ -116,20 +116,26 @@ fun ActionButton(
 
 /** Standard / Survey / Clean (frame 01, C01): one tap each; switching views writes nothing to the drone. */
 @Composable
-fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, onPick: (VideoView) -> Unit) {
+fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = false, onScope: () -> Unit = {}, onPick: (VideoView) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(8.dp)
-    val widths = listOf(82f, 72f, 62f)
+    val widths = listOf(48f, 60f, 54f)
     Row(modifier.width(Pack07.VIEW_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
         .testTag("view-switch").padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
         VideoView.entries.forEachIndexed { i, v ->
-            val on = v == view
+            val on = !svs && v == view
             if (i > 0 && !on && VideoView.entries[i - 1] != view) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
             Box(Modifier.weight(widths[i]).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else Color.Transparent)
                 .clickable { if (!on) onPick(v) }.testTag("video-view-${v.name}")
                 .semantics { contentDescription = "${v.label} view" + if (on) ", in use" else "" }, contentAlignment = Alignment.Center) {
-                FitText(v.label, if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
+                FitText(if (v == VideoView.STANDARD) "Fly" else v.label, if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
             }
+        }
+        Box(Modifier.weight(48f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+            .background(if (svs) p.accent else Color.Transparent).clickable(onClick=onScope)
+            .testTag("video-view-SVS").semantics { contentDescription = "Synthetic terrain and aircraft attitude" },
+            contentAlignment=Alignment.Center) {
+            FitText("SVS", if(svs) p.onLight else p.text, 13.5f)
         }
     }
 }
@@ -147,16 +153,16 @@ fun TelemetryRow(t: Telemetry, modifier: Modifier) {
     val p = LocalPalette.current
     val on = t.connected
     val fresh = on && t.stateFresh
-    val d = t.distanceFromHomeM
+    val d = t.distanceFromHomeM.takeIf { t.homeSet }
     val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
     val homeArrow = if (fresh && d != null && d > 3.0 && pos != null && h != null && yaw != null) Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat() else null
     val cells = listOf(
-        Reading("Height", "Ht", if (on) t.heightM?.let { Units.ft(it) } ?: "—" else "—"),
-        Reading("To home", "Home", if (on) d?.let { Units.distance(it) } ?: "—" else "—", homeArrow),
+        Reading("Height", "Ht", if (fresh) t.heightM?.let { Units.ft(it) } ?: "—" else "—"),
+        Reading("To home", "Home", if (fresh) d?.let { Units.distance(it) } ?: "—" else "—", homeArrow),
         Reading("Speed", "Spd", if (fresh) Units.mph(t.horizontalSpeedMs) else "—"),
         // round tiny values to zero so it never shows "-0.0"
         Reading("Climb", "Clb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—"),
-        Reading("Heading", "Hdg", if (on) t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—" else "—"),
+        Reading("Heading", "Hdg", if (fresh) t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—" else "—"),
     )
     val measurer = rememberTextMeasurer()
     val valueStyle = LocalTextStyle.current.merge(TextStyle(fontSize = p.flightValueSp.sp, fontWeight = FontWeight.Bold))
@@ -394,7 +400,7 @@ fun RailShutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: (
 @Composable
 fun StatusBar07(
     t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, menuOpen: Boolean, missionsOpen: Boolean,
-    onDjiFly: () -> Unit, onMissions: () -> Unit, onMenu: () -> Unit,
+    onDetails: () -> Unit = {}, media: String? = null, onDjiFly: () -> Unit, onMissions: () -> Unit, onMenu: () -> Unit,
 ) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().height(Pack07.STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -415,8 +421,11 @@ fun StatusBar07(
             measurer.measure(name, base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height +
                 measurer.measure(sub, base.merge(TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height <= (Pack07.STATUS_H - 4.dp).toPx()
         }
-        Column(Modifier.widthIn(max = 124.dp).padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub" }) {
-            Text(name, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.widthIn(max = 124.dp).fillMaxHeight().clickable(onClick=onDetails).testTag("flight-details").padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub, open flight status" }, verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(name, modifier = Modifier.weight(1f, fill=false), color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" ▾", color = p.accent, fontSize = 12.sp)
+            }
             if (bothFit) Text(sub, color = if (demo) p.demo else if (t.connected && t.stateFresh) p.accent else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -429,9 +438,10 @@ fun StatusBar07(
             StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
             val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
             StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
-            val gps = if (on) t.gpsLevel else null
+            val gps = if (on && t.stateFresh) t.gpsLevel else null
             StatusPill(DsIcons.Gps, if (gps == null) "GPS —" else "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}", when { gps == null -> p.secondary; gps < 3 -> p.caution; else -> p.accent })
-            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
+            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
+            if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
         }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
         if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))

@@ -246,7 +246,11 @@ fun LayersPanel(
             }
             1 -> {
                 Caption("USGS 3DEP · US only · needs signal")
-                Text("1 m lidar shows once you zoom in close; further out it's the 10 m model.", color = p.secondary, fontSize = 11.sp)
+                Text("Detail depends on USGS coverage. Save heights for SVS using Going offline.", color = p.secondary, fontSize = 11.sp)
+                Gap(6.dp)
+                PanelRow(DsIcons.Terrain, "Woodland detail", "Add hillshade, slope and 5 ft contours · no canopy", modifier=Modifier.testTag("woodland-layers")) {
+                    onChange(s.copy(lidarOn = s.lidarOn + mapOf("lidar:multi" to .78f, "lidar:slope" to .24f, "lidar:c5" to .45f)))
+                }
                 Gap(6.dp)
                 // lidar needs signal, so what is saved for offline sits right here
                 if (onOffline != null) { PanelRow(DsIcons.Down, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }

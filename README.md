@@ -54,3 +54,8 @@ What needs testing on a real drone: [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md)
 - `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
 
 Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Lidar Map.
+
+## Extra tools
+
+- `lab/` Field Atlas: a terrain analysis page for spotting old sites in elevation data. Open `lab/index.html` in Chrome or Edge.
+- `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).

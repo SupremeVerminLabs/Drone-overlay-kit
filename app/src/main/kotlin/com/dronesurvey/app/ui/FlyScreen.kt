@@ -99,7 +99,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -151,6 +151,16 @@ private fun FlyScreenBody(app: AppState) {
     val settings by app.settings.settings.collectAsState()
     val source by app.source.collectAsState()
     val t by app.telemetry.collectAsState()
+    // UI only. Neither this watchdog nor SVS changes flight-command eligibility.
+    var expired by remember { mutableStateOf(false) }
+    LaunchedEffect(app) {
+        while (true) {
+            expired = !com.dronesurvey.core.SurveyClips.fresh(app.telemetry.value, app.telemetryAgeMs())
+            delay(250)
+        }
+    }
+    val shown = if (expired && t.stateFresh) t.copy(stateFresh=false) else t
+    var scopeOn by remember { mutableStateOf(false) }
     val status by app.status.collectAsState()
     val track by app.track.collectAsState()
     val kmlFiles by app.kml.files.collectAsState()
@@ -299,17 +309,17 @@ private fun FlyScreenBody(app: AppState) {
     val fov = CameraFov.of(model, t.cameraMode).zoomed(zoomNow ?: 1.0)
     // ground heights (USGS lidar, cached on the phone) at home and under the drone, so the footprint knows the height above the
     // ground below even over a valley or before take-off from a deck; looked up again every ~10 m of movement
-    var homeGround by remember { mutableStateOf<Double?>(null) }
-    var groundBelow by remember { mutableStateOf<Double?>(null) }
     val homeKey = t.home?.let { "%.4f,%.4f".format(java.util.Locale.ROOT, it.lat, it.lon) }
     val belowKey = t.position?.let { "%.4f,%.4f".format(java.util.Locale.ROOT, it.lat, it.lon) }
+    var homeGround by remember(homeKey) { mutableStateOf<Double?>(null) }
+    var groundBelow by remember(belowKey) { mutableStateOf<Double?>(null) }
     LaunchedEffect(homeKey) { homeGround = t.home?.let { app.elevation.cached(it) ?: app.elevation.height(it) } }
     LaunchedEffect(belowKey) { val pos = t.position; groundBelow = pos?.let { app.elevation.cached(it) ?: app.elevation.height(it) } }
     // AR pins are placed relative to the take-off ground, so the AR view keeps height above take-off
     val pose = t.cameraPose()
     val groundPose = t.heightM?.let { h -> t.cameraPose(com.dronesurvey.core.GroundHeight.groundOffsetM(h, settings.map.takeoffAboveGroundM, homeGround, groundBelow)) }
     // AR is drawn only from fresh drone state (pack 06 frame 14): a stale pose would put pins and zone lines in the wrong place
-    val arPose = pose?.takeIf { t.stateFresh }
+    val arPose = pose?.takeIf { shown.stateFresh }
     // airports round the drone, or the phone before a drone is linked (bundled list, works offline)
     val airportsNear by app.airports.nearby.collectAsState()
     val airportData by app.airports.dataset.collectAsState()
@@ -321,7 +331,7 @@ private fun FlyScreenBody(app: AppState) {
     val zoneLines = if (settings.arZones && arPose != null && t.gimbalPitchDeg != null && zoomNow != null)
         com.dronesurvey.core.ZoneAr.project(arPose, fov, zv.zones) else emptyList()
     // no footprint while the gimbal's tilt is unknown: guessing level would draw the biggest possible area
-    val footprint = groundPose?.takeIf { t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
+    val footprint = groundPose?.takeIf { shown.stateFresh && t.gimbalPitchDeg != null && zoomNow != null }?.let { FootprintCalc.compute(it, fov) }
     // a running mission: its next spot as an AR pin, and its route, takeoff and shapes on the map (or the field builder's points)
     val scanTarget = scanSession?.targetSpot?.takeIf { scanGuiding }
     // pack 07 frame 31: a mission's next spot carries its number, the distance across and the signed height to it
@@ -364,7 +374,7 @@ private fun FlyScreenBody(app: AppState) {
     // a wedge always shows which way the camera faces, even on the ground or looking at the horizon where no footprint exists
     // the direction cone reaches as far as the camera usefully sees from this height (25-150 m), not a fixed 150 m
     val coneLengthM = groundPose?.let { FootprintCalc.usefulRangeM(it.heightM).coerceIn(25.0, 150.0) } ?: 150.0
-    val viewCone = t.position?.takeIf { it.valid && zoomNow != null }?.let { pos ->
+    val viewCone = t.position?.takeIf { shown.stateFresh && it.valid && zoomNow != null }?.let { pos ->
         (t.gimbalYawDeg ?: t.aircraftYawDeg)?.let { yaw -> com.dronesurvey.core.ViewCone.wedge(pos, yaw, fov.hDeg, coneLengthM) } } ?: emptyList()
 
     // the last warnings and position from the real drone, kept (labeled as not current) while the remote is handed off (pack 02)
@@ -434,13 +444,14 @@ private fun FlyScreenBody(app: AppState) {
 
     // a stray back press mustn't close the app mid-flight; with a panel open, back closes the panel
     val inClean = settings.videoView == com.dronesurvey.core.VideoView.CLEAN.name
-    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || unlockZone != null || fieldTap != com.dronesurvey.app.fork.FieldTap.NONE || inClean) {
+    BackHandler(enabled = t.flying || sheet != Sheet.NONE || confirm != null || unlockZone != null || fieldTap != com.dronesurvey.app.fork.FieldTap.NONE || inClean || scopeOn) {
         when {
             // the field builder tapping points on the map: back stops tapping and shows its panel again
             fieldTap != com.dronesurvey.app.fork.FieldTap.NONE && confirm == null -> app.fieldMissions.stopTapping()
             unlockZone != null && confirm == null -> { unlockZone = null; unlockError = null }
             confirm != null -> confirm = null
             sheet != Sheet.NONE && (sheet != Sheet.SAFETY || settings.safetyAcknowledged) -> sheet = Sheet.NONE
+            scopeOn -> scopeOn = false
             // back leaves Clean view for Standard (a view change sends nothing to the drone)
             inClean -> app.settings.update { it.copy(videoView = com.dronesurvey.core.VideoView.STANDARD.name) }
             t.flying -> {
@@ -469,6 +480,7 @@ private fun FlyScreenBody(app: AppState) {
     var cleanExplainOpen by remember { mutableStateOf(false) }
     // switching views is drawing only: nothing is written to the drone or its camera
     fun pickView(v: com.dronesurvey.core.VideoView) {
+        scopeOn = false
         if (v == com.dronesurvey.core.VideoView.CLEAN && !settings.cleanExplained) { cleanExplainOpen = true; return }
         if (v == com.dronesurvey.core.VideoView.CLEAN) mapMain = false
         app.settings.update { it.copy(videoView = v.name) }
@@ -606,7 +618,11 @@ private fun FlyScreenBody(app: AppState) {
                 onSurvey = { pickView(com.dronesurvey.core.VideoView.SURVEY) })
 
             Column(Modifier.fillMaxWidth()) {
-                if (!clean) StatusBar07(t, status, settings.demo, handoff, menuOpen = sheet == Sheet.MENU, missionsOpen = sheet in missionSheets,
+                if (!clean) StatusBar07(shown, status, settings.demo, handoff, menuOpen = sheet == Sheet.MENU, missionsOpen = sheet in missionSheets,
+                    onDetails = {
+                        if (sheet == Sheet.FLIGHT_DETAILS) sheet = Sheet.NONE
+                        else if (centreFree && lowBattery == null && !legStopShown && !scanGuiding) sheet = Sheet.FLIGHT_DETAILS
+                    }, media = if (shown.stateFresh && cam.linked) capacity(cam, t.cameraMode == CameraMode.PHOTO) else null,
                     onDjiFly = ::openDjiFly, onMissions = onMissions) {
                     // a confirm panel stays on top; Menu waits until it is closed
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
@@ -660,7 +676,7 @@ private fun FlyScreenBody(app: AppState) {
                 Row(Modifier.align(Alignment.TopEnd).padding(end = Pack07.EDGE, top = railTop), horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP)) {
                     val on = t.connected
                     val upLimit = if (on) t.gimbalUpLimitDeg else lastUpLimit
-                    TiltScale(if (on) t.gimbalPitchDeg else null, t.gimbalPitchReported, upLimit)
+                    TiltScale(if (on && shown.stateFresh) t.gimbalPitchDeg else null, t.gimbalPitchReported, upLimit)
                     RailColumn(Pack07.TILT_KEYS_W) {
                         RailCell(DsIcons.Up, null, "Tilt camera up", Pack07.TILT_KEYS_W, enabled = on) { pitchTo(pitchNow + 10) }
                         RailDivider()
@@ -673,7 +689,7 @@ private fun FlyScreenBody(app: AppState) {
                     RailColumn(Pack07.CAMERA_KEYS_W) {
                         val photo = t.cameraMode == CameraMode.PHOTO
                         RailCell(if (photo) DsIcons.Camera else DsIcons.Video, if (!on) "—" else if (photo) "Photo" else "Video",
-                            if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Pack07.CAMERA_KEYS_W, enabled = on && !t.recording) {
+                            if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Pack07.CAMERA_KEYS_W, enabled = on && !t.recording && !t.shootingTimed) {
                             source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                         }
                         RailDivider()
@@ -711,9 +727,16 @@ private fun FlyScreenBody(app: AppState) {
                 // ---- bottom row: view switch, the five readings, zoom ----
                 Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Pack07.EDGE, end = Pack07.EDGE, bottom = Pack07.EDGE),
                     verticalAlignment = Alignment.CenterVertically) {
-                    ViewSwitch(view) { v -> pickView(v) }
+                    ViewSwitch(view, svs = scopeOn, onScope = {
+                        if (scopeOn) scopeOn=false
+                        else if (centreFree && !legStopShown && !scanGuiding && lowBattery == null && !t.landing && !t.goingHome && !t.landingConfirmationNeeded) {
+                            pickView(com.dronesurvey.core.VideoView.STANDARD)
+                            mapMain=false
+                            scopeOn=true
+                        } else toast("Finish the current action before opening SVS.")
+                    }) { v -> pickView(v) }
                     Spacer(Modifier.width(Pack07.ROW_GAP))
-                    TelemetryRow(t, Modifier.weight(1f))
+                    TelemetryRow(shown, Modifier.weight(1f))
                     Spacer(Modifier.width(Pack07.EDGE))
                     ZoomStrip(cam, t.connected && cam.linked) { z -> source.setCameraSetting(CamKey.ZOOM, z, toast) }
                 }
@@ -738,7 +761,25 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- survey readings (frame 02): read-only, lower centre; a running route owns that space instead ----
-            val stripShown = (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
+            val scopeVisible = scopeOn && centreFree && !routeSlotBusy && !mapMain && !clean && !t.landing &&
+                !t.goingHome && !t.landingConfirmationNeeded && lowBattery == null && !legStopShown && !tapping
+            LaunchedEffect(mapMain, routeSlotBusy, t.landing, t.goingHome, lowBattery != null) {
+                if (mapMain || routeSlotBusy || t.landing || t.goingHome || lowBattery != null) scopeOn=false
+            }
+            if (scopeVisible) {
+                val room = centreBottom - centreTop - (if (settings.demo) 32.dp else 0.dp)
+                WoodlandDash(app, shown, settings.demo, Modifier.align(Alignment.BottomStart)
+                    .padding(start=Pack07.CENTRE_LEFT, bottom=maxHeight-centreBottom).width(centreW), room.coerceAtLeast(0.dp),
+                    onMap = { scopeOn=false; mapMain=true; sheet=Sheet.LAYERS },
+                    onSave = { pt, label ->
+                        if (com.dronesurvey.core.AirReadings.of(app.telemetry.value, app.telemetryAgeMs())?.position != null) {
+                            app.kml.clearMessage()
+                            val saving = app.kml.addSpot(pt, label)
+                            scope.launch { saving.join(); toast(app.kml.message.value) }
+                        }
+                    })
+            }
+            val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
             if (stripShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
@@ -760,7 +801,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
             val tg = target
-            if (tg != null && centreFree && !clean) {
+            if (tg != null && centreFree && !clean && !scopeVisible) {
                 // distance from the drone, or from the phone when no drone is linked
                 val fromPhone = t.position == null && phoneFix != null
                 val pos = t.position ?: phoneFix?.position
@@ -848,7 +889,7 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- the histogram over the video (DJI Fly keeps it on screen), top right of the centre ----
-            if (!mapMain && !clean && t.connected && centreFree) {
+            if (!mapMain && !clean && t.connected && centreFree && !scopeVisible) {
                 histogram?.let { h ->
                     HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift + if (settings.demo) 34.dp else 0.dp).size(110.dp, 54.dp).testTag("histogram"))
                 }
@@ -957,6 +998,10 @@ private fun FlyScreenBody(app: AppState) {
                 else if (handoffShown && handoffStep != null) HandoffSheet(handoffStep, hasVideo, panel,
                     onCloseDjiFly = ::closeDjiFly, onUseRemote = useRemote, onDismiss = { handoffDismissed = handoffStep; if (handoffStep == HandoffStep.RESTORED) handoffEpisode = false })
                 else when (sheet) {
+                    Sheet.FLIGHT_DETAILS -> FlightDetails(panel, shown, cam,
+                        onCamera = { cameraTab=2; sheet=Sheet.CAMERA },
+                        onLayers = { mapMain=true; sheet=Sheet.LAYERS },
+                        onSpots = { sheet=Sheet.KML }, onClose = { sheet=Sheet.NONE })
                     Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
                         onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                         onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
@@ -1038,7 +1083,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
-                        canMarkDrone = t.connected && t.position != null, canMarkCentre = t.connected && footprint?.center != null,
+                        canMarkDrone = shown.stateFresh && t.connected && t.position?.valid == true, canMarkCentre = t.connected && footprint?.center != null,
                         onMarkDrone = { t.position?.let { pos -> app.kml.addSpot(pos, "drone position" + (t.heightM?.let { h -> ", " + Units.ft(h) + " up" } ?: "") + if (settings.demo) " (demo)" else "") } },
                         onMarkCentre = { footprint?.center?.let { c -> app.kml.addSpot(c, "camera centre on the ground" + if (settings.demo) " (demo)" else "") } },
                         canMarkPhone = phoneFix != null,

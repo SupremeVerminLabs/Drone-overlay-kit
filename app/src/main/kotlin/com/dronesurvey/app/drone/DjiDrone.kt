@@ -509,6 +509,8 @@ object DjiDrone : DroneSource {
                 simulatorActive = runCatching { fc?.simulator?.isSimulatorActive == true }.getOrDefault(false),
                 flightTimeSec = if (takeoffAtMs > 0) ((now - takeoffAtMs) / 1000).toInt() else 0,
                 timestampMs = now,
+                estimatedHomeSec = runCatching { s.goHomeAssessment?.timeNeededToGoHome }.getOrNull()
+                    ?.takeIf { s.isFlying && s.isHomeLocationSet && it in 1..3600 },
             )
         }
     }
