@@ -960,3 +960,65 @@ if (store.plan.items.length === 0) chooser.show();
 runCompute();
 fetchPending = true;
 scheduleCompute(0, true);
+
+// BEGIN DroneSurvey Flight Studio v1
+{
+  const flightButton=document.createElement("button");
+  flightButton.id="btn-flight3d";
+  flightButton.type="button";
+  flightButton.className="big";
+  flightButton.textContent="3D";
+  flightButton.title="Open Flight studio";
+  $("btn-save").before(flightButton);
+  flightButton.onclick=async()=>{
+    flightButton.disabled=true;
+    try{
+      const {openStudio}=await import("./flight3d/studio");
+      const {fromLocal,bearingDeg}=await import("./core/geo");
+      const {compilePath,poseAt}=await import("./flight3d/path");
+      runCompute();
+      const plan=store.plan, snapshot=JSON.stringify(plan);
+      const center=view.map.getCenter();
+      const home=plan.takeoff??{lat:center.lat,lon:center.lng};
+      const label=home.lat.toFixed(5)+", "+home.lon.toFixed(5);
+      if(!plan.takeoff&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
+      const growth=surfaceOptions(plan.settings).growthMPerYear??0;
+      const year=new Date().getFullYear();
+      const elev=elevFn()??(()=>null);
+      openStudio({
+        drone:plan.drone,label:"Home  /  "+label,
+        base:computed.route.map((p,i,route)=>poseAt(home,p,p.altM,p.headingDeg??bearingDeg(route[i-1]??home,p),p.gimbalPitchDeg)),
+        zones:(plan.zones??[]).map(z=>{
+          const ring=zoneRing(z);
+          return ring.length?[...ring,ring[0]].map(q=>poseAt(home,q,(elev(q)??elev(home)??0)-(elev(home)??0)+1,0,0)):[];
+        }),
+        sample:pSample,
+        refresh:path=>{
+          const pts=[home,...path.map(p=>fromLocal(home,p))];
+          terrain.request(pts);
+          surfaceLoader.request(pts,plan.settings.surfaceBufferM,plan.settings.heightMode==="obstacles");
+        },
+        apply:(path,_pins,speed)=>{
+          if(snapshot!==JSON.stringify(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
+          const id=crypto.randomUUID();
+          const item=compilePath(plan,home,path,speed,elevFn()??(()=>null),id);
+          const draft=structuredClone(plan);draft.takeoff=home;draft.items.push(item);
+          const {route}=computeMission(draft,elevFn(),[],[],[],undefined,surfaceInfo());
+          if(!route.length||route.length>2000||route.some(p=>!Number.isFinite(p.altM)||p.altM<5||p.altM>120))
+            throw Error("Check the full route against the 2,000 spot and 5–120 m limits.");
+          store.change(p=>{p.takeoff=home;p.items.push(item)},"panel");
+          store.select(id);
+          setTimeout(()=>void save("mission"),0);
+        }
+      });
+      function pSample(x:number,y:number){
+        const pt=fromLocal(home,{x,y}),origin=elev(home),g=elev(pt);
+        if(origin==null||g==null)return {ground:null,top:null};
+        const s=surfaceLoader.model.topAt(pt,g,growth,year);
+        return {ground:g-origin,top:s?s.topM-origin:null};
+      }
+    }catch(e){window.alert("Could not open Flight studio. "+(e as Error).message)}
+    finally{flightButton.disabled=false}
+  };
+}
+// END DroneSurvey Flight Studio v1
