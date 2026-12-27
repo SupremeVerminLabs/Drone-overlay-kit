@@ -64,23 +64,25 @@ class MissionDemoTest {
 
     /**
      * Scan from planner opens the in-app scanner sheet (docs/MISSION_TRANSFER.md): target frame, "Point at the QR code on your
-     * PC", the light and Close. The emulator's camera may not start; then the sheet closes back to Missions with a reason. No
-     * code is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
+     * PC", the light and Close. The CI emulator has no back camera, so the sheet must stay up and say the camera couldn't
+     * start. No code is fed here (core/MissionQrTest covers reading, collecting and checking the codes).
      */
     @Test fun scanFromPlannerOpensTheScannerAndCloses() {
         Thread.sleep(6000)
         compose.onNodeWithTag("top-missions").performClick(); idle()
         compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick()
-        compose.waitUntil(10_000) { hasTag("qr-scan-panel") || has("camera couldn't start") }
-        if (hasTag("qr-scan-panel")) {
-            assertTrue(has("Point at the QR code on your PC"))
-            assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
-            idle(1500)
-            shot("m0_qr_scanner")
-            if (hasTag("qr-scan-panel")) {
-                compose.onNodeWithTag("qr-close", useUnmergedTree = true).performClick(); idle()
-            }
+        compose.waitUntil(10_000) { hasTag("qr-scan-panel") || has("for use on the ground") }
+        if (!hasTag("qr-scan-panel")) {
+            // the demo drone reported flying: the scanner is ground only, and the Missions sheet says so
+            assertTrue(hasTag("mission-panel") && has("Land first"))
+            return
         }
+        assertTrue(has("Point at the QR code on your PC"))
+        assertTrue(hasTag("qr-camera") && hasTag("qr-torch"))
+        idle(2500)
+        shot("m0_qr_scanner")
+        assertTrue("the scanner sheet closed by itself", hasTag("qr-scan-panel"))
+        compose.onNodeWithTag("qr-close", useUnmergedTree = true).performClick(); idle()
         compose.waitUntil(5_000) { hasTag("mission-panel") }
         assertTrue("the scanner didn't close back to Missions", !hasTag("qr-scan-panel"))
     }

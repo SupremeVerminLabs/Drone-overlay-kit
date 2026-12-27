@@ -28,6 +28,8 @@ class QrScanFeatures(private val missions: MissionFeatures) {
         val other: OtherMission? = null,
         /** Codes that looked like ours but didn't read cleanly: skipped, never guessed. */
         val skipped: Int = 0,
+        /** The camera couldn't start; nothing will be read until the sheet is opened again. */
+        val cameraDown: Boolean = false,
         /** True once the scan handed a mission (or a Wi-Fi link) to the review: the screen closes. */
         val finished: Boolean = false,
     ) {
@@ -64,6 +66,9 @@ class QrScanFeatures(private val missions: MissionFeatures) {
         handle(collector.startOver(o.part))
     }
 
+    /** The phone's camera couldn't start: the sheet stays up with the reason, so the pilot sees it. */
+    fun cameraFailed() { _view.value = _view.value.copy(error = CAMERA_FAILED, cameraDown = true) }
+
     /** The pilot chose to keep collecting the mission already started. */
     fun keepCurrent() { _view.value = _view.value.copy(other = null) }
 
@@ -75,7 +80,7 @@ class QrScanFeatures(private val missions: MissionFeatures) {
                 if (text == null || skippedTexts.size >= 999 || !skippedTexts.add(text)) return else v.copy(skipped = skippedTexts.size)
             is MissionQrCollector.Event.Refused -> v.copy(error = e.message)
             is MissionQrCollector.Event.OtherMission -> v.copy(other = OtherMission(e.part, e.have, e.total))
-            is MissionQrCollector.Event.Progress -> v.copy(have = e.have, total = e.total, missing = e.missing, name = collector.name, error = null)
+            is MissionQrCollector.Event.Progress -> v.copy(have = e.have, total = e.total, missing = e.missing, name = collector.name, error = if (v.cameraDown) v.error else null)
             is MissionQrCollector.Event.Failed -> { skippedTexts.clear(); View(error = e.message) }
             is MissionQrCollector.Event.Done -> {
                 // the same reader and review as a file from storage; the review says it came from the planner and was checked

@@ -161,6 +161,9 @@ class MissionFeatures(
 
     fun clearMessage() { _message.value = null }
 
+    /** A plain line for the Missions sheet (the toast lane stays hidden while a sheet is open). */
+    fun note(text: String) { _message.value = text }
+
     /** Opens the last mission again from its kept copy (the same review and checks as opening the file). */
     fun openRecent() = scope.launch {
         val name = _recent.value ?: return@launch

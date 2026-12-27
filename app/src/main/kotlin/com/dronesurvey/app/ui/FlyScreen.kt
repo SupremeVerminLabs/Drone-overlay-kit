@@ -247,15 +247,15 @@ private fun FlyScreenBody(app: AppState) {
     val qrView by qrScan.view.collectAsState()
     val droneFlying = { app.telemetry.value.flying || DjiDrone.telemetry.value.flying }
     val startQrScan = {
-        if (droneFlying()) toast(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
+        if (droneFlying()) app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
         else { qrScan.begin(); sheet = Sheet.QR_SCAN }
     }
     val cameraAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startQrScan() else toast(com.dronesurvey.app.fork.QrScanFeatures.NEEDS_CAMERA)
+        if (granted) startQrScan() else app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.NEEDS_CAMERA)
     }
     LaunchedEffect(qrView.finished) { if (qrView.finished && sheet == Sheet.QR_SCAN) sheet = Sheet.MISSION }
     LaunchedEffect(t.flying, real.flying) {
-        if (sheet == Sheet.QR_SCAN && (t.flying || real.flying)) { sheet = Sheet.MISSION; toast(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY) }
+        if (sheet == Sheet.QR_SCAN && (t.flying || real.flying)) { sheet = Sheet.MISSION; app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY) }
     }
     // the field builder's save screen; once saved, the mission opens in the review
     val missionSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -1037,14 +1037,14 @@ private fun FlyScreenBody(app: AppState) {
                         onScan = {
                             app.missions.clearMessage()
                             // the camera permission is asked at scan time, and only on the ground
-                            if (droneFlying()) toast(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
+                            if (droneFlying()) app.missions.note(com.dronesurvey.app.fork.QrScanFeatures.GROUND_ONLY)
                             else if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startQrScan()
                             else cameraAsk.launch(android.Manifest.permission.CAMERA)
                         })
                     // Scan from planner: the scanner as a centre sheet, so the flight actions, warnings and battery stay in sight
                     Sheet.QR_SCAN -> com.dronesurvey.app.ui.mission.QrScanSheet(panel, qrView,
                         onCode = { qrScan.onScanned(it) }, onStartOver = { qrScan.startOver() }, onKeep = { qrScan.keepCurrent() },
-                        onCameraFailed = { toast(com.dronesurvey.app.fork.QrScanFeatures.CAMERA_FAILED); sheet = Sheet.MISSION },
+                        onCameraFailed = { qrScan.cameraFailed() },
                         onClose = { sheet = Sheet.MISSION })
                     // pack 07 frames 21, 25-29: the field builder; while points are tapped it steps aside for the map
                     Sheet.BUILDER -> {
