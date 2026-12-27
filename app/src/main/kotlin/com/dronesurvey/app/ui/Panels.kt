@@ -133,6 +133,8 @@ fun MenuPanel(
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
     onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
     onAirports: () -> Unit = {},
+    /** Demo only: the demo drone's low battery, to try the return home countdown. */
+    onDemoLowBattery: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -157,6 +159,7 @@ fun MenuPanel(
         MenuCategory.FLIGHT -> listOfNotNull(
             MenuItem(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · each move waits for you" else "Off", tag = "menu-sticks", onClick = onSticks),
             MenuItem(DsIcons.Video, "Demo mode", "A pretend flight", checked = demo, onClick = onToggleDemo),
+            if (demo && onDemoLowBattery != null) MenuItem(DsIcons.Battery, "Try low battery", "Demo drone, while flying", tag = "menu-demo-low-battery", onClick = onDemoLowBattery) else null,
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
         )

@@ -228,6 +228,8 @@ class DemoDrone(private val center: LatLon) : DroneSource {
     private val _returnHeight = MutableStateFlow<Int?>(DemoSim.RTH_HEIGHT_M.toInt())
 
     /** Demo-only test controls: a weak or lost link, and the pilot nudging the sticks. */
+    /** Demo: the battery drops low and the demo drone starts the drone's own 10-second countdown to return home. */
+    fun demoLowBattery(): String? { var e: String? = null; publish { e = sim.startLowBattery() }; return e }
     fun demoWeakLink(on: Boolean) = publish { sim.linkPct = if (on) 20 else 90 }
     fun demoLoseLink(on: Boolean) = publish { sim.linkLost = on }
     fun demoNudgeSticks() {

@@ -448,6 +448,11 @@ object DjiDrone : DroneSource {
         }.onFailure { Log.w(TAG, "media file callback", it) }
     }
 
+    /** DJI's smart return-home state, read from the flight controller's state (nothing is sent). */
+    private fun smartRth(s: FlightControllerState): com.dronesurvey.core.SmartRth = runCatching {
+        com.dronesurvey.core.SmartRth.valueOf(s.goHomeAssessment?.smartRTHState?.name ?: "UNKNOWN")
+    }.getOrDefault(com.dronesurvey.core.SmartRth.UNKNOWN)
+
     private fun gpsLevel(l: GPSSignalLevel?): Int? = when (l) {
         null, GPSSignalLevel.NONE -> null
         else -> l.name.removePrefix("LEVEL_").toIntOrNull()?.coerceAtMost(5)
@@ -488,6 +493,10 @@ object DjiDrone : DroneSource {
                 satellites = s.satelliteCount,
                 batteryLow = s.isLowerThanBatteryWarningThreshold,
                 batteryCritical = s.isLowerThanSeriousBatteryWarningThreshold,
+                // DJI's low-battery return home countdown: read only (the app never confirms or cancels it itself)
+                smartRth = smartRth(s),
+                smartRthCountdownSec = runCatching { s.goHomeAssessment?.smartRTHCountdown }.getOrNull()?.takeIf { smartRth(s) == com.dronesurvey.core.SmartRth.COUNTING_DOWN },
+                rthBatteryNeededPct = runCatching { s.goHomeAssessment?.batteryPercentageNeededToGoHome }.getOrNull()?.takeIf { it in 1..100 },
                 gimbalPitchDeg = pitch,
                 gimbalUpLimitDeg = upLimitDeg,
                 gimbalPitchReported = g.reported && g.pitch != null,

@@ -153,4 +153,67 @@ class MissionDemoTest {
         compose.runOnUiThread { Ds.app().scan.end(); Ds.app().missions.close() }
         idle(800)
     }
+
+    /**
+     * Dronelink-style additions on the sample: its battery parts, point of interest and planning zone in the review; Save to
+     * library; progress saved spot by spot and offered as Resume after the route ends; the route bar naming the part; the
+     * library listing the saved mission. Spots are marked done directly (as a photo or a hold would). Nothing flies.
+     */
+    @Test fun sampleMissionPartsLibraryAndResume() {
+        Thread.sleep(6000)
+        val app = Ds.app()
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { has("Demo sample mission") }
+        idle(800)
+        // the review: source, parts with their own estimates, the POI and the planning zone
+        assertTrue("source line", textOf("mission-source").startsWith("Demo sample"))
+        assertTrue("parts", has("Part 1 of 2 · spots 1–3") && has("Part 2 of 2 · spots 4–5") && hasTag("part-start-1"))
+        assertTrue("extras", has("1 point of interest · 1 planning zone") && has("aren't drone geofences"))
+        assertTrue("no progress yet", !hasTag("plan-progress"))
+        compose.onNodeWithTag("mission-save-lib", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(6_000) { has("saved in library") }
+        shot("dl1_review_parts")
+
+        // fly spots 1-3 (marked done as a photo would), then end the route: the progress is kept
+        compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); idle(1500)
+        assertTrue(has("Spot 1 of 5"))
+        compose.runOnUiThread { app.scan.markDone(0); app.scan.markDone(1); app.scan.markDone(2) }
+        compose.waitUntil(6_000) { app.missions.progress.value?.doneCount == 3 }
+        compose.runOnUiThread { app.scan.end() }
+        idle(800)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.waitUntil(6_000) { has("Done: spots 1–3 of 5 · Resume from spot 4") }
+        // the main button itself carries on from the progress
+        assertTrue("main button", compose.onAllNodesWithText("Resume from spot 4", substring = false, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        shot("dl2_resume")
+        // resume: the route bar starts at spot 4, in part 2
+        compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); idle(1500)
+        compose.waitUntil(6_000) { has("Spot 4 of 5") }
+        assertTrue("route bar names the part: ${textOf("route-leg")}", textOf("route-leg").startsWith("Part 2 of 2"))
+        shot("dl3_resumed_route")
+
+        // start from a part instead, then clear the progress
+        compose.runOnUiThread { app.scan.end() }
+        idle(600)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("part-start-0", useUnmergedTree = true).performScrollTo().performClick(); idle(1500)
+        compose.waitUntil(6_000) { has("Spot 1 of 5") }
+        compose.runOnUiThread { app.scan.end() }
+        idle(600)
+        compose.runOnUiThread { app.missions.clearProgress() }
+        compose.waitUntil(4_000) { app.missions.progress.value == null }
+
+        // the library keeps the saved mission after it's closed
+        compose.runOnUiThread { app.missions.close() }
+        idle(600)
+        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.onNodeWithTag("mission-library", useUnmergedTree = true).performScrollTo().performClick(); idle()
+        assertTrue("library lists the sample", has("Demo sample mission") && has("SAVED"))
+        shot("dl4_library")
+        compose.onAllNodesWithTag("library-open", useUnmergedTree = true)[0].performClick()
+        compose.waitUntil(6_000) { hasTag("mission-source") }
+        compose.runOnUiThread { app.missions.close() }
+        idle(600)
+    }
 }

@@ -47,6 +47,7 @@ import com.dronesurvey.core.TakeoffChoice
 import com.dronesurvey.core.TakeoffShift
 import com.dronesurvey.core.TakeoffState
 import com.dronesurvey.core.Units
+import com.dronesurvey.core.partLabel
 import java.util.Locale
 import kotlin.math.abs
 
@@ -82,19 +83,28 @@ fun MissionsSheet(
     onFlyByHand: () -> Unit, onOverride: () -> Unit, onClose: () -> Unit,
     /** Scan from planner: scan the QR code in the planner's Send to phone window (docs/MISSION_TRANSFER.md). */
     onScan: () -> Unit = {},
+    /** The mission library, saved progress and where a run starts (Dronelink-style features). */
+    extras: MissionExtrasUi = MissionExtrasUi(),
 ) {
     val m = open?.mission
-    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose); return }
+    // the library list replaces the Missions home until Back; opening a mission from it shows the review
+    var showLibrary by remember(m == null) { mutableStateOf(false) }
+    if (m == null && showLibrary) {
+        MissionLibrarySheet(modifier, extras.library, extras, message, onBack = { showLibrary = false }, onClose = { showLibrary = false; onClose() })
+        return
+    }
+    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size) { showLibrary = true }; return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
     var showPlan by remember(open) { mutableStateOf(false) }
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
     else PlanReview(modifier, open, message, home, connected, running, session, sticksActive, shift, takeoff,
-        onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose)
+        onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose, x = extras)
 }
 
 @Composable
 private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean,
-                         onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit) {
+                         onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit,
+                         libraryCount: Int = 0, onLibrary: () -> Unit = {}) {
     val p = LocalPalette.current
     MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = "ON THIS PHONE") {
         if (message != null) { MNote(message, tone = MTone.CAUTION, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
@@ -107,6 +117,11 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MButton("New field mission", Modifier.weight(1f).testTag("mission-new"), icon = MIcons.Plus, onClick = onNew)
             if (demo) MButton("Demo sample", Modifier.weight(1f).testTag("mission-sample"), icon = MIcons.Play, onClick = onSample)
+        }
+        if (libraryCount > 0) {
+            Gap(8.dp)
+            MTile(MIcons.Missions, "Mission library", "$libraryCount mission${if (libraryCount == 1) "" else "s"} on this phone: received, made in the field or opened",
+                Modifier.fillMaxWidth().testTag("mission-library"), chevron = true, onClick = onLibrary)
         }
         if (recent != null) {
             Gap(6.dp)
@@ -128,10 +143,12 @@ private fun PlanReview(
     modifier: Modifier, open: OpenMission, message: String?, home: LatLon?, connected: DroneModel?, running: Boolean, session: ScanSession?,
     sticksActive: Boolean, shift: TakeoffShift?, takeoff: TakeoffState,
     onUse: () -> Unit, onCloseMission: () -> Unit, onShowRoute: () -> Unit, onEndRoute: () -> Unit, onReviewLeg: () -> Unit,
-    onTakeoff: () -> Unit, onClose: () -> Unit,
+    onTakeoff: () -> Unit, onClose: () -> Unit, x: MissionExtrasUi = MissionExtrasUi(),
 ) {
     val p = LocalPalette.current
     val m = open.mission
+    val entry = x.library.firstOrNull { it.id == open.libraryId }
+    val resume = com.dronesurvey.core.MissionResume.resumeWords(x.progress)
     val field = m.createdBy?.startsWith("DroneSurvey app") == true
     val warnings = remember(m, home, connected) { MissionCheck.warnings(m, home, connected) }
     MSheet(m.name, onClose, modifier.testTag("mission-panel"), icon = MIcons.Route,
@@ -143,7 +160,8 @@ private fun PlanReview(
                 MButton("Show route", Modifier.weight(1f).testTag("mission-show"), kind = MKind.PRIMARY, icon = MIcons.Route, onClick = onShowRoute)
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MButton("Close mission", Modifier.weight(1f).testTag("mission-close"), onClick = onCloseMission)
-                MButton("Use as guided route", Modifier.weight(1.6f).testTag("mission-start"), kind = MKind.PRIMARY, icon = MIcons.Route,
+                // with saved progress the main button carries on from it; Start from spot and the parts are in the review
+                MButton(resume ?: "Use as guided route", Modifier.weight(1.6f).testTag("mission-start"), kind = MKind.PRIMARY, icon = MIcons.Route,
                     enabled = session == null, onClick = onUse)
             }
         }) {
@@ -160,7 +178,8 @@ private fun PlanReview(
         Gap(6.dp)
         if (running && session != null) {
             MNote("${session.doneCount} of ${session.total} spots done", session.targetSpot?.let { s ->
-                "Next: spot ${s.index + 1} · ${Units.ft(s.heightM)} above takeoff" + (m.route.getOrNull(s.index)?.let { " · ${it.actionsLabel}" } ?: "") },
+                "Next: spot ${s.index + 1}" + (m.partLabel(s.index)?.let { " · $it" } ?: "") + " · ${Units.ft(s.heightM)} above takeoff" +
+                    (m.route.getOrNull(s.index)?.let { " · ${it.actionsLabel}" } ?: "") },
                 tone = MTone.OK, icon = MIcons.Route)
             Gap(6.dp)
         }
@@ -172,6 +191,15 @@ private fun PlanReview(
         }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
+        // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
+        if (!running) { Gap(6.dp); RunChoices(m, x, canStart = session == null) }
+        Gap(4.dp)
+        // where the file came from ("Received from planner · checked") and whether it's kept in the library
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(open.sourceWords + if (entry?.saved == true) " · saved in library" else "", color = if (open.checked) p.accent else p.secondary,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("mission-source"))
+            if (entry?.saved != true) MButton("Save to library", Modifier.testTag("mission-save-lib"), kind = MKind.OUTLINE, icon = MIcons.Save, onClick = x.onSaveToLibrary)
+        }
         if (message != null) { Gap(6.dp); Text(message, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-message")) }
         if (session != null && !running) {
             Gap(6.dp)

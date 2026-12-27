@@ -448,7 +448,9 @@ class AutoSticksController(
         val t = inp.t
         val pos = t.position?.takeIf { it.valid } ?: return null
         val h = t.heightM ?: return null
-        val spec = running ?: LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, h, revision(s))
+        // a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already over it; any other
+        // spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
+        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s))
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
             listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
     }
