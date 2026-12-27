@@ -228,3 +228,35 @@ M4. **New mission:** Menu › New mission › Waypoint mission, tap three points
 M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Automated sticks › hold to turn on, arm, start
     one leg at 15 m with nothing nearby. Touch the sticks during the warning: it must cancel. Touch them during the leg: it
     must stop and give the drone back. Press the remote's pause button: same.
+
+
+## Above-obstacles missions (heights set above treetops and roofs; Mavic Air 2 first, then Mini 2)
+
+The Windows planner can set each spot a clearance above the highest lidar surface (treetops, roofs) instead of above bare
+ground (docs/MISSION_FORMAT.md, "Above-obstacles heights"). The app flies the saved heights exactly like any other mission:
+every lock, limit, hold and warning is the same. Lidar can be years old and misses thin wires, bare dead snags and anything
+built or grown since. It is a planning aid, not a promise of clearance.
+
+O1. **Open it (bench, props off):** in the planner, turn on Above obstacles, save a short mission over trees you know, copy
+    it to the phone and open it from Missions. Under "Heights above planned takeoff" a box should show:
+    - "Height: 33 ft above treetops and buildings (lidar)" (or the clearance you set),
+    - one line per source with its year and age, for example "USGS 3DEP lidar, CA_X_2018 (2018, 8 years old)",
+    - a caution when the lidar is more than 5 years old,
+    - any assumed height or spot with no lidar marked "Unknown ·" with a "?" (amber, never green),
+    - always: "Thin wires, bare dead snags and anything built or grown since the lidar can be missed. Watch the drone."
+    Check that Highest and each spot's height match the planner, and that the warnings, takeoff check and buttons are the same
+    as for any other mission. Open a normal (above ground) mission: no box.
+O2. **First real flight: plan it.** Pick a spot with open sky around the takeoff, good light, little wind and one tall tree
+    or building you can see the whole time. Plan the first above-obstacles mission with a big clearance (65 ft / 20 m or
+    more), short (3 or 4 spots), along a line you can walk under, and with no "Unknown" lines in the box.
+O3. **Start high.** Take off and climb by hand above the tallest thing near the route before starting any leg. Fly spot 1
+    by hand first (Lead me), then one leg at a time.
+O4. **Watch the clearance over the tallest tree.** Have a spotter stand to the side (not under the route) where they can see
+    the gap between the drone and the treetop. Use the camera tilted down as a second check. The gap should look like at
+    least the planned clearance.
+O5. **Abort straight away (sticks, pause button, or climb) if:** the gap over any tree or roof looks smaller than about half
+    the planned clearance; you see wires, a mast or a dead snag near the line; the drone drifts toward something; you lose
+    sight of it; the link weakens; or anything in the box said "Unknown" for this part of the route. Climb first, then move.
+O6. **After the flight:** write down, per tall object, the planned clearance and what you saw (and the lidar's year). If
+    trees were clearly taller than planned, raise the clearance or the tree growth setting for that area, or do a camera
+    check first.

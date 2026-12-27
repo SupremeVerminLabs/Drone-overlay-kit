@@ -44,6 +44,8 @@ data class MissionSettings(
     val safeStartM: Double? = null,
     /** True when the file (or the field builder) said what the safe start is, so null means off and is written as null. */
     val safeStartSaid: Boolean = false,
+    /** Above-obstacles heights (core/SurfaceHeights.kt), or null when the file has none of those settings. Flying is unchanged. */
+    val surface: MissionSurface? = null,
 )
 
 /** The planner's own estimate, for display only. */
@@ -63,6 +65,9 @@ data class MissionWaypoint(
     val gimbalPitchDeg: Double = -90.0,
     val actions: List<MissionAction> = emptyList(),
     val item: Int? = null,
+    /** Above-obstacles mode: highest surface near this spot, metres above sea level (null: unknown or not given), and its source id. */
+    val surfaceM: Double? = null,
+    val surfaceSource: String? = null,
 ) {
     val takesPhoto: Boolean get() = actions.any { it.type == MissionActionType.PHOTO }
     val hoverSeconds: Double get() = actions.filter { it.type == MissionActionType.HOVER }.sumOf { it.seconds ?: 0.0 }
@@ -154,7 +159,8 @@ object MissionFormat {
         val maxLeg = st?.let { num(it, "maxLegM", "The longest leg setting") }?.takeIf { it > 0 }
         val settings = MissionSettings(defSpeed, st?.get("terrainFollow") == true, st?.get("elevationSource") as? String,
             (st?.get("finishAction") as? String)?.takeIf { it == "returnHome" } ?: "hover", maxLeg,
-            (st?.get("safeStartM") as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0 }, st?.containsKey("safeStartM") == true)
+            (st?.get("safeStartM") as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0 }, st?.containsKey("safeStartM") == true,
+            surface = MissionSurface.read(st))
 
         val est = (o["estimate"] as? Map<*, *>)?.let { e ->
             MissionEstimate((e["distanceM"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 }, (e["flightTimeS"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
@@ -204,7 +210,8 @@ object MissionFormat {
         }
         val item = (m["item"] as? Number)?.toInt()
         return MissionWaypoint(i, pos, alt, num(m, "aglM", "Waypoint $n's height above ground"), num(m, "groundM", "Waypoint $n's ground height"),
-            speed, heading, pitch, actions, item)
+            speed, heading, pitch, actions, item,
+            surfaceM = MissionSurface.num(m["surfaceM"]), surfaceSource = (m["surfaceSource"] as? String)?.take(80))
     }
 
     private fun position(m: Map<*, *>): LatLon? {
@@ -233,13 +240,13 @@ object MissionFormat {
         root["drone"] = m.droneName
         root["takeoff"] = ll(m.takeoff.position).apply { put("groundM", m.takeoff.groundM) }
         root["settings"] = linkedMapOf<String, Any?>("speedMps" to m.settings.speedMps, "terrainFollow" to m.settings.terrainFollow,
-            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction).apply { m.settings.maxLegM?.let { put("maxLegM", it) }; if (m.settings.safeStartM != null || m.settings.safeStartSaid) put("safeStartM", m.settings.safeStartM) }
+            "elevationSource" to m.settings.elevationSource, "finishAction" to m.settings.finishAction).apply { m.settings.maxLegM?.let { put("maxLegM", it) }; if (m.settings.safeStartM != null || m.settings.safeStartSaid) put("safeStartM", m.settings.safeStartM); m.settings.surface?.let { putAll(it.raw) } }
         m.estimate?.let { e -> root["estimate"] = linkedMapOf<String, Any?>("distanceM" to e.distanceM, "flightTimeS" to e.flightTimeS, "photos" to e.photos, "batteries" to e.batteries) }
         root["route"] = m.route.map { w ->
             linkedMapOf<String, Any?>("index" to w.index, "lat" to w.position.lat, "lon" to w.position.lon, "altM" to w.altM, "aglM" to w.aglM, "groundM" to w.groundM,
                 "speedMps" to w.speedMps, "headingDeg" to w.headingDeg, "gimbalPitchDeg" to w.gimbalPitchDeg,
                 "actions" to w.actions.map { a -> linkedMapOf<String, Any?>("type" to a.type.json).apply { if (a.type == MissionActionType.HOVER) put("seconds", a.seconds) } },
-                "item" to w.item)
+                "item" to w.item).apply { if (m.settings.surface != null || w.surfaceM != null) { put("surfaceM", w.surfaceM); put("surfaceSource", w.surfaceSource) } }
         }
         root["plan"] = linkedMapOf<String, Any?>("items" to m.items.map { it.raw })
         return MissionJson.write(root)
