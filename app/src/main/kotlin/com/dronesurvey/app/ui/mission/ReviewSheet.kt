@@ -362,15 +362,15 @@ private fun FittedPicture(b: Bitmap, modifier: Modifier) {
 private fun SwipePictures(left: Bitmap, right: Bitmap, divider: Float, onDivider: (Float) -> Unit, modifier: Modifier) {
     val p = LocalPalette.current
     val li = remember(left) { left.asImageBitmap() }; val ri = remember(right) { right.asImageBitmap() }
-    var widthPx by remember { mutableIntStateOf(1) }
-    Canvas(modifier.onSizeChanged { widthPx = it.width }.pointerInput(Unit) {
+    val move by androidx.compose.runtime.rememberUpdatedState(onDivider)
+    Canvas(modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            onDivider(down.position.x / size.width)
+            move((down.position.x / size.width).coerceIn(0f, 1f))
             while (true) {
                 val e = awaitPointerEvent()
                 val c = e.changes.firstOrNull { it.pressed } ?: break
-                onDivider((c.position.x / size.width).coerceIn(0f, 1f))
+                move((c.position.x / size.width).coerceIn(0f, 1f))
                 e.changes.forEach { it.consume() }
             }
         }
