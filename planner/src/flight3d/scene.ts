@@ -1,0 +1,292 @@
+import * as T from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { halfFovTangents } from "../core/camera";
+import type { DroneKind } from "../core/types";
+import type { Pose } from "./path";
+
+const vec = (p: Pose) => new T.Vector3(p.x, p.h, -p.y);
+function clear(group: T.Group) {
+  group.traverse((o) => {
+    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points) {
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+  });
+  group.clear();
+}
+function line(parent: T.Group, points: T.Vector3[], color: number, opacity = 1) {
+  const mesh = new T.Line(
+    new T.BufferGeometry().setFromPoints(points),
+    new T.LineBasicMaterial({ color, transparent: true, opacity }),
+  );
+  parent.add(mesh);
+  return mesh;
+}
+function ribbon(parent: T.Group, path: Pose[], color: number, r: number) {
+  const segments: T.Vector3[] = [];
+  for (let i = 1; i < path.length; i++) {
+    const a = vec(path[i - 1]),
+      b = vec(path[i]);
+    if (a.distanceTo(b) < 0.01) continue;
+    for (const side of [new T.Vector3(0, r, 0), new T.Vector3(r, 0, 0), new T.Vector3(0, 0, r)]) {
+      const v = a.clone().sub(side),
+        w = a.clone().add(side),
+        x = b.clone().sub(side),
+        y = b.clone().add(side);
+      segments.push(v, w, x, x, w, y);
+    }
+  }
+  parent.add(
+    new T.Mesh(
+      new T.BufferGeometry().setFromPoints(segments),
+      new T.MeshBasicMaterial({ color, side: T.DoubleSide }),
+    ),
+  );
+}
+export type Sample = (x: number, y: number) => { ground: number | null; top: number | null };
+export class World {
+  scene = new T.Scene();
+  camera = new T.PerspectiveCamera(44, 1, 0.2, 50000);
+  lens = new T.PerspectiveCamera(60, 1, 0.2, 50000);
+  renderer = new T.WebGLRenderer({ antialias: true, alpha: false });
+  orbit: OrbitControls;
+  land = new T.Group();
+  routes = new T.Group();
+  marker = new T.Group();
+  grid = new T.Group();
+  aim = new T.Group();
+  canopy = new T.Group();
+  dots: T.Mesh[] = [];
+  terrain?: T.Mesh;
+  origin = new T.Vector3();
+  size = 360;
+  dirty = true;
+  constructor(
+    readonly root: HTMLElement,
+    drone: DroneKind,
+  ) {
+    const { tanH, tanV } = halfFovTangents(drone);
+    this.lens.fov = (2 * Math.atan(tanV) * 180) / Math.PI;
+    this.lens.aspect = tanH / tanV;
+    this.lens.updateProjectionMatrix();
+    this.scene.background = new T.Color(0x0b1b29);
+    this.scene.fog = new T.FogExp2(0x102638, 0.00065);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    this.renderer.autoClear = false;
+    root.prepend(this.renderer.domElement);
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.maxPolarAngle = Math.PI * 0.485;
+    this.orbit.minDistance = 12;
+    this.orbit.addEventListener("change", () => (this.dirty = true));
+    this.scene.add(this.land, this.grid, this.canopy, this.routes, this.marker, this.aim);
+    const sun = new T.DirectionalLight(0xfff5dc, 2.05);
+    sun.position.set(-0.8, 1, 0.4);
+    this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
+    const droneMesh = new T.Mesh(new T.OctahedronGeometry(2.6), new T.MeshBasicMaterial({ color: 0xffffff }));
+    this.marker.add(droneMesh);
+    const corners = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ].map(([x, y]) => new T.Vector3(x * tanH * 21, y * tanV * 21, -21));
+    line(this.aim, [...corners, corners[0]], 0xffd07a);
+    for (const c of corners) line(this.aim, [new T.Vector3(), c], 0xffd07a, 0.82);
+  }
+  fit(path: Pose[]) {
+    const box = new T.Box3().setFromPoints([new T.Vector3(), ...path.map(vec)]);
+    box.getCenter(this.origin);
+    const span = box.getSize(new T.Vector3());
+    this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6);
+    this.reset();
+  }
+  reset() {
+    this.orbit.target.copy(this.origin);
+    this.camera.position.copy(this.origin).addScaledVector(new T.Vector3(0.37, 0.68, 0.83), this.size);
+    this.camera.far = Math.max(50000, this.size * 5);
+    this.camera.updateProjectionMatrix();
+    this.orbit.update();
+    this.dirty = true;
+  }
+  build(sample: Sample) {
+    clear(this.land);
+    clear(this.grid);
+    clear(this.canopy);
+    const n = 108,
+      width = this.size * 1.6,
+      step = width / n;
+    const vertices: number[] = [],
+      colors: number[] = [],
+      faces: number[] = [],
+      trees: number[] = [],
+      known: boolean[] = [];
+    const heights: number[] = [];
+    for (let row = 0; row <= n; row++)
+      for (let col = 0; col <= n; col++) {
+        const x = this.origin.x + (col - n / 2) * step,
+          z = this.origin.z + (row - n / 2) * step;
+        const { ground, top } = sample(x, -z);
+        const h = ground ?? 0;
+        const i = known.length;
+        known.push(ground != null);
+        heights.push(h);
+        vertices.push(x, h, z);
+        if (ground != null && top != null && top > h + 0.5) trees.push(x, top, z);
+        if (row && col) {
+          const a = i - n - 2,
+            b = i - n - 1,
+            c = i - 1;
+          if (known[a] && known[b] && known[c] && known[i]) faces.push(a, c, b, c, i, b);
+        }
+      }
+    const low = Math.min(...heights),
+      span = Math.max(20, Math.max(...heights) - low);
+    for (const h of heights) {
+      const c = new T.Color(0x164047).lerp(new T.Color(0x7b9b65), (h - low) / span);
+      colors.push(c.r, c.g, c.b);
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    geo.setIndex(faces);
+    geo.computeVertexNormals();
+    this.terrain = new T.Mesh(
+      geo,
+      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true }),
+    );
+    this.land.add(this.terrain);
+    // Break contour lines at every missing cell.
+    const contours: T.Vector3[] = [];
+    for (let j = 0; j < faces.length; j += 3) {
+      const ids = faces.slice(j, j + 3),
+        hs = ids.map((i) => heights[i]);
+      const interval = Math.max(5, Math.ceil(span / 25));
+      for (let y = Math.ceil(Math.min(...hs) / interval) * interval; y < Math.max(...hs); y += interval) {
+        for (let k = 0; k < 3; k++) {
+          const i = ids[k],
+            b = ids[(k + 1) % 3],
+            a = heights[i],
+            d = heights[b];
+          if (a <= y === d <= y) continue;
+          contours.push(
+            new T.Vector3()
+              .fromArray(vertices, i * 3)
+              .lerp(new T.Vector3().fromArray(vertices, b * 3), (y - a) / (d - a))
+              .add(new T.Vector3(0, 0.14, 0)),
+          );
+        }
+      }
+    }
+    this.land.add(
+      new T.LineSegments(
+        new T.BufferGeometry().setFromPoints(contours),
+        new T.LineBasicMaterial({ color: 0xb5dbc1, opacity: 0.28, transparent: true }),
+      ),
+    );
+    const grid = new T.GridHelper(width, 36, 0x608aa5, 0x29455b);
+    grid.position.set(this.origin.x, Math.min(-2, low - 1), this.origin.z);
+    this.grid.add(grid);
+    const cloud = new T.BufferGeometry();
+    cloud.setAttribute("position", new T.Float32BufferAttribute(trees, 3));
+    this.canopy.add(
+      new T.Points(
+        cloud,
+        new T.PointsMaterial({
+          color: 0x9cdd80,
+          size: 2.7,
+          sizeAttenuation: false,
+          opacity: 0.68,
+          transparent: true,
+        }),
+      ),
+    );
+    this.dirty = true;
+    return {
+      coverage: Math.floor((100 * known.filter(Boolean).length) / known.length),
+      trees: trees.length / 3,
+    };
+  }
+  drawPath(base: Pose[], pins: Pose[], curve: Pose[], active: number, sample: Sample, zoneLines: Pose[][]) {
+    clear(this.routes);
+    this.dots = [];
+    const r = Math.max(0.28, this.size / 630);
+    ribbon(this.routes, base, 0x87bcff, r * 0.85);
+    for (const zone of zoneLines) line(this.routes, zone.map(vec), 0xff866f);
+    line(this.routes, pins.map(vec), 0xffbd69, 0.94);
+    ribbon(this.routes, curve, 0x57ffe0, r);
+    pins.forEach((p, i) => {
+      const v = vec(p),
+        g = sample(p.x, p.y).ground;
+      const color = active === i ? 0xffbf59 : 0x80ffed;
+      const dot = new T.Mesh(
+        new T.SphereGeometry(r * (active === i ? 6 : 4), 12, 10),
+        new T.MeshBasicMaterial({ color }),
+      );
+      dot.position.copy(v);
+      this.routes.add(dot);
+      this.dots.push(dot);
+      if (g != null) line(this.routes, [v, new T.Vector3(v.x, g, v.z)], color, 0.6);
+    });
+    this.dirty = true;
+  }
+  pick(e: MouseEvent, add: boolean) {
+    const b = this.renderer.domElement.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(
+      new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height),
+      this.camera,
+    );
+    if (add && this.terrain) {
+      const hit = ray.intersectObject(this.terrain)[0];
+      return hit ? { x: hit.point.x, y: -hit.point.z } : null;
+    }
+    const hit = ray.intersectObjects(this.dots)[0];
+    return hit ? this.dots.indexOf(hit.object as T.Mesh) : null;
+  }
+  render(p: Pose, fpv: boolean) {
+    const w = this.root.clientWidth,
+      h = this.root.clientHeight;
+    if (!w || !h) return;
+    const r = this.renderer;
+    if (
+      r.domElement.clientWidth !== w ||
+      r.domElement.clientHeight !== h ||
+      r.domElement.style.width !== w + "px"
+    ) {
+      r.setSize(w, h);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+    }
+    this.orbit.enabled = !fpv;
+    this.lens.position.copy(vec(p));
+    this.lens.rotation.set((p.pitch * Math.PI) / 180, (-p.yaw * Math.PI) / 180, 0, "YXZ");
+    this.aim.position.copy(this.lens.position);
+    this.marker.position.copy(this.lens.position);
+    this.aim.quaternion.copy(this.lens.quaternion);
+    this.marker.visible = this.aim.visible = this.routes.visible = !fpv;
+    r.setScissorTest(false);
+    r.setViewport(0, 0, w, h);
+    r.clear();
+    if (!fpv) r.render(this.scene, this.camera);
+    const iw = fpv ? Math.min(w, h * this.lens.aspect) : Math.min(246, w * 0.35),
+      ih = iw / this.lens.aspect;
+    const x = fpv ? (w - iw) / 2 : w - iw - 18,
+      y = fpv ? (h - ih) / 2 : h - ih - 18;
+    this.marker.visible = this.aim.visible = this.routes.visible = false;
+    r.setScissorTest(true);
+    r.setScissor(x, y, iw, ih);
+    r.setViewport(x, y, iw, ih);
+    r.setClearColor(0x162e42);
+    r.clear();
+    r.render(this.scene, this.lens);
+    r.setScissorTest(false);
+    this.routes.visible = true;
+    this.dirty = false;
+  }
+  dispose() {
+    this.orbit.dispose();
+    [this.land, this.grid, this.canopy, this.routes, this.marker, this.aim].forEach(clear);
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

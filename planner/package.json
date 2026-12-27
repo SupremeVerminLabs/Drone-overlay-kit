@@ -1,7 +1,7 @@
 {
   "name": "dronesurvey-planner",
   "productName": "DroneSurvey Planner",
-  "version": "0.6.1",
+  "version": "0.6.2-beta.1",
   "description": "Mission planner for the DroneSurvey drone app. Plans only; never connects to a drone.",
   "author": "SupremeVerminLabs",
   "license": "UNLICENSED",
@@ -17,9 +17,11 @@
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
+    "@types/three": "^0.180.0",
     "jszip": "^3.10.2",
     "laz-perf": "^0.0.7",
-    "maplibre-gl": "^5.24.2"
+    "maplibre-gl": "^5.24.2",
+    "three": "^0.180.0"
   },
   "build": {
     "appId": "com.supremeverminlabs.dronesurveyplanner",

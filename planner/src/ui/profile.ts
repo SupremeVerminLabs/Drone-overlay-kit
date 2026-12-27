@@ -135,7 +135,7 @@ export class ProfileStrip {
     const s = this.surface;
     if (!s || !this.groundKnown) return;
     const off = this.surfaceOffsetM;
-    const surf = css("--surface", "#d7a8ff"), danger = css("--danger", "#ff6b6b");
+    const surf = css("--surface-model", "#d7a8ff"), danger = css("--danger", "#ff6b6b");
     const x = (i: number) => X(s[i].distM + off);
     const runs = surfaceRuns(s);
     ctx.save();

@@ -7,7 +7,7 @@ name: Windows planner
 on:
   workflow_dispatch:
   push:
-    branches: [main, planner/pack07, experimental/dronelink, experimental/above-obstacles]
+    branches: [main, planner/pack07, experimental/dronelink, experimental/above-obstacles, experimental/flight-studio]
     paths: ["planner/**", ".github/workflows/planner.yml"]
   pull_request:
     paths: ["planner/**", ".github/workflows/planner.yml"]
@@ -234,3 +234,18 @@ jobs:
           EOF
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, test build)" \
             --notes-file notes.md --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt
+      - name: Publish a test pre-release for a new version (experimental/flight-studio branch only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/flight-studio'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="planner-v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; bump planner/package.json version to publish a new one."
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, 3D test build)" \
+            --notes "Test build with the 3D Flight studio (3D button beside Review & save). Planning preview only, never connects to a drone. Not merged into main." \
+            --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt

@@ -1,7 +1,7 @@
 /* Above-obstacles mode (pack 07 tokens). Unknown obstacle heights use the danger colour with hatching, never a colour
    that reads as OK; assumed heights use the warning colour, dashed. */
-:root { --surface: #d7a8ff; }
-:root[data-theme="sun"] { --surface: #7a2fc0; }
+:root { --surface-model: #d7a8ff; }
+:root[data-theme="sun"] { --surface-model: #7a2fc0; }
 .surface-only[hidden], #surface-assume[hidden], .surface-card[hidden] { display: none !important; }
 .surface-note { margin-top: 2px; }
 .surface-card { margin: 10px 0 6px; padding-top: 6px; border-top: 1px solid var(--divider); }
@@ -12,8 +12,8 @@
 .surface-facts li.assumed { color: var(--warning); }
 .surface-limits { font-size: 12.5px; }
 .hc-table td.assumed { color: var(--warning); }
-.sum-surface { font-size: 13px; margin: 10px 0 0; padding: 4px 8px; border-left: 3px solid var(--surface); }
+.sum-surface { font-size: 13px; margin: 10px 0 0; padding: 4px 8px; border-left: 3px solid var(--surface-model); }
 .sum-surface.bad, .status-line#surface-status.bad { border-left-color: var(--danger); color: var(--danger); }
-.lg.surface::before { background: var(--surface); }
+.lg.surface::before { background: var(--surface-model); }
 .lg.unknown::before { height: 12px; width: 16px; background: repeating-linear-gradient(45deg, var(--danger) 0 2px, transparent 2px 5px); opacity: 0.9; }
 .lg.assumed::before { background: repeating-linear-gradient(90deg, var(--warning) 0 6px, transparent 6px 10px); }
