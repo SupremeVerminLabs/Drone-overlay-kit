@@ -4,6 +4,8 @@
 import maplibregl, { type MapMouseEvent } from "maplibre-gl";
 import type { LatLon, Plan, PlanItem } from "../core/types";
 import { newItem } from "../core/missionFile";
+import { newInspectionPoint } from "../core/shapeFile";
+import { newPoi, removePoi } from "../core/shapes";
 import { bearingDeg, centroid, destination, distanceM } from "../core/geo";
 import { edgeMidpoints, insertCorner, minPatrolPoints, pathMidpoints, removeCorner, removePathPoint, type Store, type Tool } from "./state";
 import type { MapView } from "./map";
@@ -170,6 +172,10 @@ export class Draw {
     } else if (t.kind === "patrol") {
       this.finishPatrol(true);
       return;
+    } else if (t.kind === "corridor") {
+      if (t.points.length < 2) { this.flashHint("A corridor needs a line of at least 2 points."); return; }
+      const path = t.points.map((p) => ({ lat: p.lat, lon: p.lon }));
+      this.addItem("corridor", centroid(path), (it) => { if (it.type === "corridor") it.path = path; });
     }
     this.store.setTool({ kind: "none" });
   }
@@ -241,6 +247,16 @@ export class Draw {
       }
       case "facade": text = t.start ? "Now click the other end of the wall. The drone flies on the left side (start → end); swap later if needed." : "Click one end of the wall (the facade start)."; break;
       case "target": text = "Click the thing the camera should look at (the target). Esc cancels."; break;
+      case "corridor": {
+        const n = t.points.length;
+        text = n < 2 ? `Click along the road, stream or line to follow (${n} so far, need 2+).` : `${n} points. Click to add more; double-click or Finish to end the line.`;
+        canFinish = true;
+        break;
+      }
+      case "panorama": text = "Click where the drone should stop and take the panorama."; break;
+      case "inspection": text = "Click each spot to take photos from. Set each spot's shots in the Shape tab. Esc or Done when finished."; canFinish = true; break;
+      case "tower": text = "Click the middle of the tower, tank or headframe. Set its size in the Shape tab."; break;
+      case "poi": text = "Click the point of interest (an adit, a building, a tree). Spots and shapes can then face it."; break;
       case "takeoff":
         text = this.pending
           ? `Step 1 of 2: click where you'll launch from (every height is measured from here). Next: ${this.pending.label}.`
@@ -251,7 +267,7 @@ export class Draw {
     span.className = "hint-text";
     span.textContent = text;
     h.append(span);
-    if (canFinish) h.append(button(t.kind === "area" ? "Finish" : "Done", () => this.finish(), "primary"));
+    if (canFinish) h.append(button(t.kind === "area" || t.kind === "corridor" ? "Finish" : "Done", () => this.finish(), "primary"));
     if (t.kind === "patrol") {
       const loop = button("Finish (loop)", () => this.finishPatrol(true), "primary");
       loop.id = "hint-finish-loop";
@@ -310,6 +326,40 @@ export class Draw {
           const start = t.start;
           this.addItem("facade", start, (it) => { if (it.type === "facade") { it.start = start; it.end = p; } });
         }
+        this.store.setTool({ kind: "none" });
+        return;
+      case "corridor":
+        t.points.push(p);
+        this.renderPreview();
+        this.renderHint();
+        return;
+      case "panorama":
+        this.addItem("panorama", p);
+        this.store.setTool({ kind: "none" });
+        return;
+      case "inspection": {
+        const existing = t.itemId ? this.store.item(t.itemId) : undefined;
+        if (existing && existing.type === "inspection") {
+          this.store.change(() => existing.points.push(newInspectionPoint(p, existing.aglM, existing.gimbalPitchDeg)), "map");
+          this.store.select(existing.id, existing.points.length - 1);
+        } else {
+          const it = this.addItem("inspection", p);
+          this.store.tool = { kind: "inspection", itemId: it.id };
+          this.store.select(it.id, 0);
+        }
+        this.renderHint();
+        return;
+      }
+      case "tower":
+        this.addItem("facade", p, (it) => {
+          if (it.type !== "facade") return;
+          Object.assign(it, { shape: "circle", center: p, radiusM: 8, distanceM: 12, start: destination(p, 270, 8), end: destination(p, 90, 8) });
+          it.name = it.name.replace(/^Facade/, "Tower");
+        });
+        this.store.setTool({ kind: "none" });
+        return;
+      case "poi":
+        this.store.change((plan) => { plan.pois = [...(plan.pois ?? []), newPoi(p, plan.pois)]; }, "map");
         this.store.setTool({ kind: "none" });
         return;
       case "target":
@@ -388,7 +438,7 @@ export class Draw {
 
   private onDoubleClick(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && t.kind !== "patrol") return;
+    if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "corridor") return;
     e.preventDefault();
     // A double-click also sent two clicks; the second one added a corner on top of the first.
     const c = t.kind === "area" ? t.corners : t.points;
@@ -402,7 +452,7 @@ export class Draw {
 
   private onMove(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && t.kind !== "patrol" && !(t.kind === "facade" && t.start)) return;
+    if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "corridor" && !(t.kind === "facade" && t.start)) return;
     this.cursor = toLL(e.lngLat);
     this.renderPreview();
   }
@@ -412,7 +462,7 @@ export class Draw {
     if (t.kind === "area") {
       const pts = this.cursor && t.corners.length ? [...t.corners, this.cursor] : t.corners;
       this.view.renderDrawing(pts, true);
-    } else if (t.kind === "patrol") {
+    } else if (t.kind === "patrol" || t.kind === "corridor") {
       const pts = this.cursor && t.points.length ? [...t.points, this.cursor] : t.points;
       this.view.renderDrawing(pts, false);
     } else if (t.kind === "facade" && t.start && this.cursor) {
@@ -458,7 +508,7 @@ export class Draw {
     marker.on("dragstart", () => { this.dragging = true; live.h.onDragStart?.(); });
     marker.on("drag", () => live.h.onDrag(toLL(marker.getLngLat())));
     marker.on("dragend", () => { this.dragging = false; this.group = null; this.sync(); });
-    el.addEventListener("click", (ev) => { ev.stopPropagation(); if (this.store.tool.kind === "none" || this.store.tool.kind === "waypoints") live.h.onClick?.(ev); });
+    el.addEventListener("click", (ev) => { ev.stopPropagation(); const k = this.store.tool.kind; if (k === "none" || k === "waypoints" || k === "inspection") live.h.onClick?.(ev); });
     el.addEventListener("contextmenu", (ev) => { ev.preventDefault(); ev.stopPropagation(); live.h.onRightClick?.(); });
   }
 
@@ -470,6 +520,19 @@ export class Draw {
       out.push({
         key: "takeoff", at: plan.takeoff, cls: "h-takeoff", label: "H", title: "Takeoff point (drag to move)", draggable: true,
         onDrag: (p) => s.change((pl) => { pl.takeoff = p; }, "drag", "takeoff"),
+      });
+    }
+    for (const poi of plan.pois ?? []) {
+      const pid = poi.id;
+      out.push({
+        key: `poi:${pid}`, at: poi, cls: "h-poi", label: "◆",
+        title: `${poi.name} (point of interest). Drag to move, right-click to delete. Spots and shapes can face it from the Shape tab.`,
+        draggable: true,
+        onDrag: (p) => s.change((pl) => { const q = pl.pois?.find((x) => x.id === pid); if (q) { q.lat = p.lat; q.lon = p.lon; q.groundM = null; } }, "drag", `poi:${pid}`),
+        onRightClick: () => {
+          if (!window.confirm(`Delete the point of interest "${poi.name}"? Spots that face it keep their last facing. (Ctrl+Z brings it back.)`)) return;
+          s.change((pl) => removePoi(pl, pid), "map");
+        },
       });
     }
     plan.items.forEach((it) => {
@@ -591,6 +654,20 @@ export class Draw {
         }
         case "facade":
           if (!isSel) break;
+          if (it.shape === "circle" && it.center) {
+            const c = it.center;
+            out.push(
+              {
+                key: `fc:${id}`, at: c, cls: "h-facade", label: "◎", title: "Middle of the tower. Drag to move.", draggable: true,
+                onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "facade" && x.center) { x.center = p; syncCircleEnds(x); } }, "drag", `fc:${id}`),
+              },
+              {
+                key: `fr:${id}`, at: destination(c, 90, Math.max(0.5, it.radiusM ?? 10)), cls: "h-radius", title: "Drag to change the tower's radius (to its surface).", draggable: true,
+                onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "facade" && x.center) { x.radiusM = Math.max(0.5, Math.round(distanceM(x.center, p) * 10) / 10); syncCircleEnds(x); } }, "drag", `fr:${id}`),
+              },
+            );
+            break;
+          }
           out.push(
             {
               key: `fs:${id}`, at: it.start, cls: "h-facade", label: "A", title: "Wall start. Drag to move.", draggable: true,
@@ -607,10 +684,71 @@ export class Draw {
             out.push({ key: `fside:${id}`, at: destination(mid, bearingDeg(it.start, it.end) - 90, Math.max(0.5, it.distanceM)), cls: "h-side", label: "✈", title: "The drone flies on this side of the wall.", draggable: false, onDrag: () => {} });
           }
           break;
+        case "corridor": {
+          if (!isSel) break;
+          it.path.forEach((pt, i) => {
+            out.push({
+              key: `cp:${id}:${i}`, at: pt, cls: "h-patrol h-corridor", label: String(i + 1),
+              title: `${it.name}, line point ${i + 1}. Drag to move, right-click to delete.`, draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "corridor" && x.path[i]) x.path[i] = p; }, "drag", `cp:${id}:${i}`),
+              onClick: selectMe,
+              onRightClick: () => {
+                const x = find(s.plan, id);
+                if (x?.type !== "corridor") return;
+                if (x.path.length <= 2) { this.flashHint("A corridor needs a line of at least 2 points."); return; }
+                s.change((pl) => { const y = find(pl, id); if (y?.type === "corridor") removePathPoint(y.path, i, 2); }, "map");
+              },
+            });
+          });
+          pathMidpoints(it.path, false).forEach((m, i) => {
+            const key = `cmid:${id}:${i}`;
+            out.push({
+              key, at: m, cls: "h-mid h-mid-patrol", title: "Drag to add a point here.", draggable: true,
+              onDragStart: () => s.change((pl) => { const x = find(pl, id); if (x?.type === "corridor") insertCorner(x.path, i, m); }, "drag", key),
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "corridor" && x.path[i + 1]) x.path[i + 1] = p; }, "drag", key),
+            });
+          });
+          break;
+        }
+        case "panorama":
+          out.push({
+            key: `pano:${id}`, at: it.center, cls: `h-orbit h-pano${isSel ? " sel" : ""}`, label: it.kind === "180" ? "◠" : "◉",
+            title: `${it.name}: panorama spot. Drag to move.`, draggable: true,
+            onDrag: (p) => s.change((pl) => { const x = find(pl, id); if (x?.type === "panorama") x.center = p; }, "drag", `pano:${id}`),
+            onClick: selectMe,
+          });
+          break;
+        case "inspection":
+          it.points.forEach((pt, i) => {
+            out.push({
+              key: `ip:${id}:${i}`, at: pt, label: String(i + 1),
+              cls: `h-insp${isSel ? " sel-item" : ""}${isSel && sel.point === i ? " sel" : ""}`,
+              title: `${it.name}, spot ${i + 1} (${pt.shots.length} photo${pt.shots.length === 1 ? "" : "s"}). Click to edit its shots, drag to move, right-click to delete.`,
+              draggable: true,
+              onDrag: (p) => s.change((pl) => { const x = find(pl, id); const q = x?.type === "inspection" ? x.points[i] : undefined; if (q) { q.lat = p.lat; q.lon = p.lon; } }, "drag", `ip:${id}:${i}`),
+              onClick: () => s.select(id, i),
+              onRightClick: () => {
+                const x = find(s.plan, id);
+                if (x?.type !== "inspection") return;
+                if (x.points.length <= 1) { this.flashHint("An inspection needs at least one spot. Delete the whole shape from the list instead."); return; }
+                s.change((pl) => { const y = find(pl, id); if (y?.type === "inspection") y.points.splice(i, 1); }, "map");
+                s.select(id, null);
+              },
+            });
+          });
+          break;
       }
     });
     return out;
   }
+}
+
+/** A round facade keeps a start and end on its circle, so code that reads a wall still has one. */
+function syncCircleEnds(x: Extract<PlanItem, { type: "facade" }>): void {
+  if (!x.center) return;
+  const r = Math.max(0.5, x.radiusM ?? 10);
+  x.start = destination(x.center, 270, r);
+  x.end = destination(x.center, 90, r);
 }
 
 /** Swaps our own classes without touching the ones MapLibre puts on a marker. */

@@ -2,11 +2,12 @@
 // interest, and turn-and-shoot spots. Pure maths, no DOM. Contract: docs/MISSION_FORMAT.md, "Additions for the
 // Dronelink-style features".
 import type {
-  AimPoint, CorridorItem, DroneKind, InspectionItem, LatLon, PanoramaItem, Poi, RawWaypoint,
+  AimPoint, CorridorItem, DroneKind, InspectionItem, LatLon, OrbitItem, PanoramaItem, PlanItem, Poi, RawWaypoint,
 } from "./types";
-import { bearingDeg, distanceM, fromLocal, normDeg, toLocal, centroid, type XY } from "./geo";
+import { bearingDeg, destination, distanceM, fromLocal, normDeg, toLocal, centroid, type XY } from "./geo";
 import { spacingM } from "./camera";
 import { pitchFor } from "./targeting";
+import { APP_SECONDS_PER_WAYPOINT } from "./estimate";
 
 /** Same limit as generate.ts MAX_WAYPOINTS (kept here so this file doesn't import generate.ts). */
 const MAX_SPOTS = 5000;
@@ -215,10 +216,24 @@ export function panoramaShots(item: Pick<PanoramaItem, "kind" | "headingDeg" | "
   return out;
 }
 
+/** Hover before each panorama photo, seconds (0 to 60, default 1). */
+export function panoramaHoverS(item: Pick<PanoramaItem, "hoverS">): number {
+  return Math.min(60, Math.max(0, Number.isFinite(item.hoverS) ? item.hoverS : 1));
+}
+
+/**
+ * Photos and time for a panorama, the way the drone app flies it: each shot is one reviewed turn-and-shoot step
+ * (the app's per-spot allowance) plus its hover. Throws like panoramaShots when there are too many photos.
+ */
+export function panoramaStats(item: PanoramaItem): { photos: number; timeS: number } {
+  const n = panoramaShots(item).length;
+  return { photos: n, timeS: n * (APP_SECONDS_PER_WAYPOINT + panoramaHoverS(item)) };
+}
+
 /** A panorama: every shot is a turn-and-shoot spot over the centre, hover then photo, tagged with its place in the set. */
 export function genPanorama(item: PanoramaItem, itemIndex: number): RawWaypoint[] {
   const shots = panoramaShots(item);
-  const hover = Math.min(60, Math.max(0, Number.isFinite(item.hoverS) ? item.hoverS : 1));
+  const hover = panoramaHoverS(item);
   return shots.map((s, i) => ({
     lat: item.center.lat, lon: item.center.lon, aglM: item.aglM, speedMps: item.speedMps,
     headingDeg: s.headingDeg, gimbalPitchDeg: s.pitchDeg,
@@ -256,3 +271,112 @@ export function genInspection(item: InspectionItem, itemIndex: number, pois?: Po
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Orbit outline (map)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The line an arc or spiral orbit follows, one point every 5 degrees, for drawing on the map. null for a plain full
+ * circle (the map draws that as a filled circle).
+ */
+export function orbitOutline(it: Pick<OrbitItem, "center" | "radiusM" | "clockwise" | "startAngleDeg" | "laps" | "arcDeg" | "endRadiusM">): LatLon[] | null {
+  const laps = Math.min(10, Math.max(1, Math.round(Number.isFinite(it.laps) ? (it.laps as number) : 1)));
+  const arc = Math.min(360, Math.max(30, Number.isFinite(it.arcDeg) ? (it.arcDeg as number) : 360));
+  const r0 = it.radiusM, r1 = Number.isFinite(it.endRadiusM) ? Math.max(1, it.endRadiusM as number) : r0;
+  const spiral = Math.abs(r1 - r0) > 1e-6;
+  const full = arc >= 360 - 1e-6;
+  if (full && !spiral) return null;
+  // A spiral is drawn over every lap (a full-circle spiral) or once across the arc; an arc without spiral once.
+  const sweep = full ? 360 * laps : arc;
+  const n = Math.max(2, Math.ceil(sweep / 5));
+  const dir = it.clockwise ? 1 : -1;
+  const out: LatLon[] = [];
+  for (let i = 0; i <= n; i++) {
+    const f = i / n;
+    out.push(destination(it.center, normDeg(it.startAngleDeg + dir * sweep * f), r0 + (r1 - r0) * f));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Extent (map fit, ground and airspace loading)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Points that outline where a shape flies, marginM further out where the shape has a width (orbit radius, a facade's
+ * stand-off line, a corridor's strip). For zooming to the plan and for loading ground heights around it.
+ */
+export function shapeExtentPoints(it: PlanItem, marginM = 0): LatLon[] {
+  const ring = (c: LatLon, r: number) => [0, 90, 180, 270].map((b) => destination(c, b, r));
+  switch (it.type) {
+    case "waypoints": return it.points.map((p) => ({ lat: p.lat, lon: p.lon }));
+    case "grid": return it.polygon.slice();
+    case "patrol": return it.path.slice();
+    case "orbit": {
+      const r = Math.max(it.radiusM, Number.isFinite(it.endRadiusM) ? (it.endRadiusM as number) : 0);
+      return [{ ...it.center }, ...ring(it.center, r + marginM)];
+    }
+    case "facade": {
+      if (it.shape === "circle" && it.center) return [{ ...it.center }, ...ring(it.center, Math.max(0.5, it.radiusM ?? 10) + Math.max(0.5, it.distanceM) + marginM)];
+      const along = bearingDeg(it.start, it.end), d = Math.max(0.5, it.distanceM) + marginM;
+      return [it.start, it.end, destination(it.start, along - 90, d), destination(it.end, along - 90, d)];
+    }
+    case "corridor": {
+      if (it.path.length < 2) return it.path.slice();
+      const origin = centroid(it.path);
+      const local = it.path.map((p) => toLocal(origin, p));
+      const half = Math.max(1, it.widthM / 2) + marginM;
+      return [...offsetLine(local, -half), ...offsetLine(local, half)].map((q) => fromLocal(origin, q));
+    }
+    case "panorama": return marginM > 0 ? [{ ...it.center }, ...ring(it.center, marginM)] : [{ ...it.center }];
+    case "inspection": return it.points.map((p) => ({ lat: p.lat, lon: p.lon }));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// POI bookkeeping
+// ---------------------------------------------------------------------------------------------------------------
+
+/** How many spots and shapes face this POI (path spots, orbits, inspection spots). */
+export function poiUses(plan: { items: PlanItem[] }, id: string): number {
+  let n = 0;
+  for (const it of plan.items) {
+    if (it.type === "orbit" && it.poiId === id) n++;
+    else if (it.type === "waypoints") n += it.points.filter((p) => p.poiId === id).length;
+    else if (it.type === "inspection") n += it.points.filter((p) => p.poiId === id).length;
+  }
+  return n;
+}
+
+/**
+ * Deletes a POI and every reference to it. Spots that faced it keep the heading and tilt they last had (written onto
+ * the spot), so the route doesn't change under the pilot. Returns true when it was there.
+ */
+export function removePoi(plan: { items: PlanItem[]; pois?: Poi[] }, id: string): boolean {
+  const poi = findPoi(plan.pois, id);
+  if (!poi) return false;
+  for (const it of plan.items) {
+    if (it.type === "orbit" && it.poiId === id) {
+      delete it.poiId;
+    } else if (it.type === "waypoints") {
+      for (const p of it.points) {
+        if (p.poiId !== id) continue;
+        const f = facePoi(p, p.aglM ?? it.aglM, poi);
+        if (f.headingDeg !== null) p.headingDeg = f.headingDeg;
+        p.gimbalPitchDeg = f.pitchDeg;
+        delete p.poiId;
+      }
+    } else if (it.type === "inspection") {
+      for (const p of it.points) {
+        if (p.poiId !== id) continue;
+        const f = facePoi(p, p.aglM, poi);
+        if (p.shots[0]) p.shots[0] = { headingDeg: f.headingDeg ?? p.shots[0].headingDeg, gimbalPitchDeg: f.pitchDeg };
+        delete p.poiId;
+      }
+    }
+  }
+  plan.pois = (plan.pois ?? []).filter((p) => p.id !== id);
+  if (plan.pois.length === 0) delete plan.pois;
+  return true;
+}
