@@ -10,11 +10,14 @@ import { addSafeStart, type SafeStartResult } from "../core/safeStart";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { effectiveOverlap, gsdCmPerPx, spacingM } from "../core/camera";
-import { areaM2 } from "../core/geo";
+import { areaM2, distanceM } from "../core/geo";
 import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
 import { retargetOrbitGimbals } from "../core/targeting";
 import { heightChecks, warningChecks, type Check } from "../core/checks";
+import { checkZones, zoneWarnings, ZONE_DISCLAIMER, type ZoneConflict } from "../core/zones";
+import { defaultPartTimeS, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
+import { APP_MAX_LEG_M } from "../core/warnings";
 
 /** What the ground-height loader is doing (ui/terrain.ts). */
 export type TerrainLoaderStatus = "idle" | "loading" | "ready" | "partial" | "offline" | "tooBig";
@@ -23,6 +26,8 @@ export interface TerrainLoaderInfo {
   status: TerrainLoaderStatus;
   /** False when some of these points lie in tiles the loader hasn't tried yet (the plan changed since the last load). */
   isFresh?: (points: LatLon[]) => boolean;
+  /** A loaded ground model (File › Load ground model…): whether it has a height at p, and its name. */
+  groundModel?: { name: string; covers: (p: LatLon) => boolean };
 }
 
 export type HeightsState = "none" | "loading" | "stale" | "unavailable" | "incomplete" | "ready";
@@ -65,6 +70,13 @@ export interface Computed {
   heightChecks: Check[];
   /** Every other warning (not info) as a check row with its place on the map, when it names one. */
   otherChecks: Check[];
+  /** Split by battery (null when off); parts is empty when the route fits one battery. */
+  split: SplitResult | null;
+  parts: MissionPart[];
+  /** Where the route breaks the pilot's own zones (one per zone). */
+  zoneConflicts: ZoneConflict[];
+  /** With a ground model loaded: route spots it doesn't cover (online tiles used there), and whether the takeoff is outside. */
+  outsideGroundModel: { spots: number[]; takeoff: boolean } | null;
 }
 
 const ORDER: Record<Warning["level"], number> = { danger: 0, caution: 1, info: 2 };
@@ -160,7 +172,16 @@ export function computeMission(
   const aimed = s.terrainFollow && heighted.length && heighted.every((w) => w.groundM != null) ? retargetOrbitGimbals(heighted, plan, elev) : heighted;
   // Safe start: climb straight up over the takeoff before the first leg (missing setting = off here; new plans set it).
   const safeStart = addSafeStart(aimed, plan.takeoff, takeoffGroundM, s.safeStartM ?? null);
-  const route = safeStart.route;
+  // Split by battery (core/split.ts): part marks on every spot and, if asked, a climb at the start of each later part.
+  let split: SplitResult | null = null;
+  const bs = s.batterySplit;
+  if (bs && safeStart.route.length) {
+    split = splitByBattery(safeStart.route, plan.takeoff, {
+      budgetS: bs.flightTimeS ?? defaultPartTimeS(plan.drone), climbEachPart: bs.climbEachPart, safeStartM: s.safeStartM,
+      takeoffGroundM, drone: plan.drone, speedMps: s.speedMps, maxLegM: s.maxLegM, elev,
+    });
+  }
+  const route = split ? split.route : safeStart.route;
   const clearances = legClearances(route, plan.takeoff, elev);
   const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
   const elevKnown = takeoffGroundM != null && (route.length === 0 || route.every((w) => w.groundM != null));
@@ -222,6 +243,49 @@ export function computeMission(
     }
   }
 
+  // The pilot's own no-fly and keep-in zones (planning checks only), overridden like obstacles as "zone:<id>".
+  let zoneConflicts: ZoneConflict[] = [];
+  if (plan.zones?.length && (route.length || plan.takeoff)) {
+    const zoneOverrides = (s.ignoredObstacles ?? []).filter((id) => id.startsWith("zone:")).map((id) => id.slice(5));
+    zoneConflicts = checkZones(route, plan.takeoff, elev, takeoffGroundM, plan.zones, zoneOverrides);
+    warnings.push(...zoneWarnings(zoneConflicts, plan.zones, route));
+    warnings.push({ level: "info", text: `Checked against your ${plan.zones.length} zone${plan.zones.length === 1 ? "" : "s"}. ${ZONE_DISCLAIMER}` });
+  }
+
+  // A loaded ground model: say where it doesn't reach (the online tiles fill in there).
+  let outsideGroundModel: Computed["outsideGroundModel"] = null;
+  const gm = loader?.groundModel;
+  if (gm && (route.length || plan.takeoff)) {
+    const spots = route.filter((w) => !gm.covers(w)).map((w) => w.index);
+    const takeoffOut = !!plan.takeoff && !gm.covers(plan.takeoff);
+    outsideGroundModel = { spots, takeoff: takeoffOut };
+    if (spots.length || takeoffOut) {
+      const what = [takeoffOut ? "the takeoff" : "", spots.length ? `${spots.length} of ${route.length} spots (first: spot ${spots[0] + 1})` : ""].filter(Boolean).join(" and ");
+      warnings.push({ level: "caution", waypoint: spots[0], text: `Your ground model "${gm.name}" doesn't cover ${what}: the online ground tiles are used there, which are coarser. Load a bigger model or check those heights yourself.` });
+    }
+  }
+
+  const parts = split?.parts ?? [];
+  if (split && parts.length) {
+    const mins = Math.round(split.budgetS / 60);
+    warnings.push({ level: "info", text: `Split into ${parts.length} parts of up to ${mins} min each (one battery per part${split.climbs ? ", each starting with the climb over the takeoff" : ""}). Land and swap the battery between parts; the drone app never flies parts by itself.` });
+    for (const n of split.overBudget) {
+      const pt = parts[n - 1];
+      warnings.push({ level: "caution", waypoint: pt?.from, text: `Part ${n} takes longer than one battery (${mins} min): a turn-and-shoot group or panorama there can't be cut. Make that shape smaller or allow more flight time per battery.` });
+    }
+    for (const n of split.tooFar) {
+      const pt = parts[n - 1];
+      warnings.push({ level: "caution", waypoint: pt?.from, text: `Part ${n} starts so far from the takeoff that flying out to it takes more than one battery (${mins} min) by itself. Move the takeoff closer, or make it a separate mission.` });
+    }
+    if (plan.takeoff && !split.climbs) {
+      for (const pt of parts.slice(1)) {
+        const w = route[pt.from];
+        const d = w ? distanceM(plan.takeoff, w) : 0;
+        if (d > APP_MAX_LEG_M) warnings.push({ level: "caution", waypoint: pt.from, text: `${pt.name} starts ${Math.round(d)} m (${Math.round(d * 3.28084)} ft) from the takeoff, more than one ${APP_MAX_LEG_M} m leg. Turn on "Climb over takeoff at each part" to add a way out, or fly there by hand.` });
+      }
+    }
+  }
+
   let boundary: BoundaryResult | null = null;
   if (s.reviewBoundary && (route.length || plan.takeoff)) {
     boundary = checkBoundary(route, plan.takeoff, plan, s.reviewBoundary);
@@ -242,7 +306,7 @@ export function computeMission(
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
   const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
   const otherChecks = warningChecks(warnings, route, plan.takeoff);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel };
 }
 
 export interface GridStats {

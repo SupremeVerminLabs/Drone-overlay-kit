@@ -1,0 +1,178 @@
+// Split by battery (core/split.ts): parts that each fit one battery, never cut inside a turn-in-place or panorama group,
+// the climb at each part's start with a way out under the drone app's leg limit, and the file's `parts`. Synthetic only.
+import { describe, it, expect } from "vitest";
+import {
+  appLegTimeS, canStartPartAt, defaultPartTimeS, isTurnInPlace, parseParts, partsOfRoute, splitByBattery, MIN_PART_S,
+} from "../src/core/split";
+import { destination, distanceM } from "../src/core/geo";
+import { APP_SECONDS_PER_WAYPOINT } from "../src/core/estimate";
+import { buildMissionFile, defaultPlan, newItem, parseMissionFile, serializeMission } from "../src/core/missionFile";
+import { computeMission } from "../src/ui/compute";
+import type { ElevationFn, LatLon, RouteWaypoint, WaypointsItem } from "../src/core/types";
+
+const C: LatLon = { lat: 40.0, lon: -105.0 };
+const flat: ElevationFn = () => 1600;
+
+function wp(p: LatLon, i: number, altM = 40, extra: Partial<RouteWaypoint> = {}): RouteWaypoint {
+  return {
+    lat: p.lat, lon: p.lon, index: i, item: 0, altM, aglM: altM, groundM: 1600, heightRef: "terrain",
+    speedMps: 3, headingDeg: null, gimbalPitchDeg: -90, actions: [{ type: "photo" }], ...extra,
+  };
+}
+
+/** n spots in a line going east from 30 m north of C, `step` metres apart. */
+function line(n: number, step = 20): RouteWaypoint[] {
+  const start = destination(C, 0, 30);
+  return Array.from({ length: n }, (_, i) => wp(destination(start, 90, i * step), i));
+}
+
+/** The drone app's time for spots a..b of a split route, out from the takeoff (as core/split.ts counts it). */
+function partTime(r: RouteWaypoint[], a: number, b: number, takeoff: LatLon): number {
+  let t = appLegTimeS(distanceM(takeoff, r[a]), r[a].altM);
+  for (let k = a; k <= b; k++) {
+    if (k > a) t += appLegTimeS(distanceM(r[k - 1], r[k]), r[k].altM - r[k - 1].altM);
+    t += APP_SECONDS_PER_WAYPOINT;
+  }
+  return t;
+}
+
+describe("split by battery", () => {
+  it("leaves a route that fits one battery as one part (no parts listed, nothing added)", () => {
+    const r = line(5);
+    const s = splitByBattery(r, C, { budgetS: 600, climbEachPart: true });
+    expect(s.parts).toEqual([]);
+    expect(s.route).toHaveLength(5);
+    expect(s.climbs).toBe(0);
+    expect(s.route.every((w) => w.part === 0)).toBe(true);
+  });
+
+  it("cuts a long route into parts that each fit the battery and cover it all, in order", () => {
+    const r = line(40);
+    const s = splitByBattery(r, C, { budgetS: 600, climbEachPart: false });
+    expect(s.parts.length).toBeGreaterThan(1);
+    expect(s.route).toHaveLength(40);
+    expect(s.parts[0].from).toBe(0);
+    expect(s.parts[s.parts.length - 1].to).toBe(39);
+    for (let k = 1; k < s.parts.length; k++) expect(s.parts[k].from).toBe(s.parts[k - 1].to + 1);
+    for (const p of s.parts) {
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(600 + 1e-6);
+      expect(p.name).toBe(`Part ${p.index + 1}`);
+      for (let k = p.from; k <= p.to; k++) expect(s.route[k].part).toBe(p.index);
+      expect(p.estimate.photos).toBe(p.to - p.from + 1);
+    }
+    expect(s.overBudget).toEqual([]);
+    expect(s.tooFar).toEqual([]);
+  });
+
+  it("flags parts so far out that reaching them takes a whole battery, and sizes them by their own flying", () => {
+    const s = splitByBattery(line(60), C, { budgetS: 300, climbEachPart: false });
+    expect(s.tooFar.length).toBeGreaterThan(0);
+    const firstFar = s.parts[s.tooFar[0] - 1];
+    expect(partTime(s.route, firstFar.from, firstFar.from, C)).toBeGreaterThan(300);
+    expect(firstFar.to).toBeGreaterThan(firstFar.from); // not one spot per part
+    expect(s.parts.length).toBeLessThan(20);
+  });
+
+  it("never starts a part inside a turn-in-place or panorama group", () => {
+    const r = line(40);
+    // Spots 10-14 are one place (turn and shoot); 20-23 a panorama group.
+    for (let k = 11; k <= 14; k++) { r[k] = { ...r[10], index: k, headingDeg: (k - 10) * 45 }; }
+    for (let k = 20; k <= 23; k++) (r[k] as RouteWaypoint & { pano?: object }).pano = { group: "pano-1", shot: k - 20, of: 4 };
+    expect(isTurnInPlace(r, 12)).toBe(true);
+    expect(canStartPartAt(r, 12)).toBe(false);
+    expect(canStartPartAt(r, 21)).toBe(false);
+    expect(canStartPartAt(r, 20)).toBe(true);
+    for (const budget of [MIN_PART_S, 150, 200, 250, 320]) {
+      const s = splitByBattery(r, C, { budgetS: budget, climbEachPart: false });
+      for (const p of s.parts.slice(1)) {
+        expect(p.from === 11 || p.from === 12 || p.from === 13 || p.from === 14, `budget ${budget}`).toBe(false);
+        expect(p.from >= 21 && p.from <= 23, `budget ${budget}`).toBe(false);
+      }
+    }
+  });
+
+  it("keeps a group longer than one battery whole and says which part is over", () => {
+    const r = line(12);
+    for (let k = 3; k <= 11; k++) r[k] = { ...r[2], index: k, actions: [{ type: "photo" }, { type: "hover", seconds: 30 }] };
+    const s = splitByBattery(r, C, { budgetS: MIN_PART_S, climbEachPart: false });
+    expect(s.overBudget.length).toBeGreaterThan(0);
+    expect(s.parts.some((p) => p.from <= 2 && p.to >= 11)).toBe(true);
+  });
+
+  it("with the climb at each part: a climb over the takeoff, then a way out with no leg over the limit", () => {
+    const r = line(60, 25);
+    const s = splitByBattery(r, C, { budgetS: 300, climbEachPart: true, safeStartM: 50, takeoffGroundM: 1600, maxLegM: 95, elev: flat });
+    expect(s.climbs).toBe(s.parts.length - 1);
+    for (const p of s.parts.slice(1)) {
+      const first = s.route[p.from];
+      expect(first.added).toBe("climb");
+      expect(distanceM(first, C)).toBeLessThan(0.01);
+      expect(first.altM).toBe(50);
+      expect(first.actions).toEqual([]);
+      // The way out: every leg up to the first real spot is at most 95 m, at the climb height.
+      let k = p.from + 1;
+      while (s.route[k].added === "split") { expect(s.route[k].altM).toBe(50); expect(s.route[k].groundM).toBe(1600); k++; }
+      for (let j = p.from + 1; j <= k; j++) expect(distanceM(s.route[j - 1], s.route[j])).toBeLessThanOrEqual(95.01);
+    }
+    expect(s.route.map((w) => w.index)).toEqual(s.route.map((_, i) => i));
+    // The original spots are all still there, in order.
+    expect(s.route.filter((w) => !w.added)).toHaveLength(60);
+  });
+
+  it("uses 70% of the drone's rated flight time by default", () => {
+    expect(defaultPartTimeS("MAVIC_AIR_2")).toBeCloseTo(0.7 * 34 * 60, 5);
+    expect(defaultPartTimeS("MINI_2")).toBeCloseTo(0.7 * 31 * 60, 5);
+  });
+});
+
+describe("parts in the file", () => {
+  it("parts from the route's marks, and back from the file; a gap or one part reads as none", () => {
+    const s = splitByBattery(line(60), C, { budgetS: 300, climbEachPart: false });
+    const parts = partsOfRoute(s.route, C, "MAVIC_AIR_2", 3);
+    expect(parts).toEqual(s.parts);
+    expect(parseParts(JSON.parse(JSON.stringify(parts)), s.route.length)).toEqual(parts);
+    expect(parseParts(parts, s.route.length + 1)).toBeUndefined();
+    const gappy = JSON.parse(JSON.stringify(parts));
+    gappy[1].from += 1;
+    expect(parseParts(gappy, s.route.length)).toBeUndefined();
+    expect(parseParts([parts![0]], s.route.length)).toBeUndefined();
+    expect(partsOfRoute(line(5), C, "MAVIC_AIR_2", 3)).toBeUndefined();
+  });
+
+  it("computeMission splits the route, and the saved file carries parts, part marks and the setting", () => {
+    const p = defaultPlan();
+    p.takeoff = { ...C };
+    const it = newItem("waypoints", destination(C, 0, 30), p.drone) as WaypointsItem;
+    it.points = Array.from({ length: 50 }, (_, i) => destination(destination(C, 0, 30), 90, i * 20));
+    it.aglM = 40;
+    p.items.push(it);
+    p.settings.batterySplit = { flightTimeS: 300, climbEachPart: true };
+    const c = computeMission(p, flat, []);
+    expect(c.parts.length).toBeGreaterThan(1);
+    expect(c.warnings.some((w) => w.level === "info" && /^Split into \d+ parts of up to 5 min each/.test(w.text))).toBe(true);
+    // The way back to the next part's climb isn't flagged as a long leg.
+    expect(c.warnings.some((w) => /refuses legs over/.test(w.text))).toBe(false);
+    const json = JSON.parse(serializeMission(buildMissionFile(p, c.route, c.est, "t", "now", 1600)));
+    expect(json.parts).toHaveLength(c.parts.length);
+    expect(json.parts[0].from).toBe(0);
+    expect(json.parts[json.parts.length - 1].to).toBe(json.route.length - 1);
+    expect(json.route.every((w: { part?: number }) => Number.isInteger(w.part))).toBe(true);
+    expect(json.settings.batterySplit).toEqual({ flightTimeS: 300, climbEachPart: true });
+    const back = parseMissionFile(JSON.stringify(json));
+    expect(back.plan.settings.batterySplit).toEqual({ flightTimeS: 300, climbEachPart: true });
+    expect(back.route.map((w) => w.part)).toEqual(json.route.map((w: { part: number }) => w.part));
+    expect(parseParts(json.parts, json.route.length)).toHaveLength(c.parts.length);
+  });
+
+  it("without the climb, says when a part starts more than one leg from the takeoff", () => {
+    const p = defaultPlan();
+    p.takeoff = { ...C };
+    p.settings.safeStartM = null;
+    const it = newItem("waypoints", destination(C, 0, 30), p.drone) as WaypointsItem;
+    it.points = Array.from({ length: 50 }, (_, i) => destination(destination(C, 0, 30), 90, i * 20));
+    p.items.push(it);
+    p.settings.batterySplit = { flightTimeS: 300, climbEachPart: false };
+    const c = computeMission(p, flat, []);
+    expect(c.warnings.some((w) => w.level === "caution" && /^Part \d starts \d+ m .* from the takeoff/.test(w.text))).toBe(true);
+  });
+});

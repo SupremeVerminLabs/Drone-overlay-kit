@@ -149,6 +149,17 @@ item fields, the planner checks worker owns `pois`, `zones` and `parts`, the app
 | `zones` | The pilot's own planning zones: `[{ "id": "zone-1", "name", "kind": "noFly" \| "keepIn", "shape": "circle" \| "polygon", "center": {lat, lon}, "radiusM", "polygon": [{lat, lon}], "floorM": null, "ceilingM": null }]`. Circle uses `center` + `radiusM`, polygon uses `polygon` (3+ corners). `floorM`/`ceilingM` are above the ground; `null` = from the ground / no ceiling (a no-fly zone with both null is a full column). These are planning checks only: nothing in the file makes the drone obey them, and the drone app never writes them to the drone. Overrides use `settings.ignoredObstacles` with ids `zone:<id>`. |
 | `parts` | Split by battery: `[{ "index": 0, "name": "Part 1", "from": 0, "to": 41, "estimate": { "distanceM", "flightTimeS", "photos" } }]`, `from`/`to` route indexes, inclusive, in order, covering the whole route without gaps. Missing = one part. The drone app shows "Part n of N" and can start from a part's first spot; it never flies parts by itself. |
 
+### Settings
+
+| Field | Meaning |
+|---|---|
+| `batterySplit` | Planner only: `{ "flightTimeS": 1428 \| null, "climbEachPart": true }`, how the planner made `parts` (null time = the drone's planning time, 70 % of its rated flight time). Missing or null = no split. The drone app ignores it and reads `parts`. |
+| `elevationSource` | Unchanged meaning. When the pilot loaded a lidar ground model it reads `Ground model: <file name> (AWS Terrain Tiles outside it)`. |
+
+When `parts` are written, each part after the first may start with a climb spot straight above the takeoff (like the
+safe start) followed by plain spots on the way out at that height; the leg from the end of one part back to the next
+part's climb is not meant to be flown (the pilot lands and swaps the battery there).
+
 ### Route spots
 
 | Field | Meaning |

@@ -3,7 +3,8 @@ import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { FeatureCollection } from "geojson";
 import { BASEMAPS, empty, style } from "./mapStyle";
-import type { LatLon, Plan, RouteWaypoint } from "../core/types";
+import type { LatLon, Plan, PlanZone, RouteWaypoint } from "../core/types";
+import { zoneLabelPoint, zoneRing } from "../core/zones";
 import type { Zone } from "../core/airspace";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
 import { bearingDeg, bbox, destination } from "../core/geo";
@@ -69,6 +70,9 @@ export class MapView {
   /** The expand button under zoom (set by main). */
   onFit: () => void = () => {};
   private climbMarker: maplibregl.Marker | null = null;
+  /** Text labels on the map (there are no map fonts): the pilot's zones and battery-split part starts. */
+  private zoneTags: maplibregl.Marker[] = [];
+  private partTags: maplibregl.Marker[] = [];
   readonly ready: Promise<void>;
   private loaded = false;
   private basemap = "usgsImagery";
@@ -151,17 +155,19 @@ export class MapView {
     // Consecutive spots of the same shape become one line; the link between shapes belongs to the next shape.
     let run: [number, number][] = [];
     let runItem = -2;
+    let runPart: number | undefined;
     const flush = () => {
       if (run.length >= 2 && !hiddenIdx.has(runItem)) {
-        legs.features.push({ type: "Feature", properties: { kind: "leg", item: runItem, sel: runItem === selIdx }, geometry: { type: "LineString", coordinates: run } });
+        legs.features.push({ type: "Feature", properties: { kind: "leg", item: runItem, sel: runItem === selIdx, ...(runPart !== undefined ? { part: runPart } : {}) }, geometry: { type: "LineString", coordinates: run } });
       }
     };
     for (let i = 0; i < route.length; i++) {
       const w = route[i];
-      if (w.item !== runItem) {
+      if (w.item !== runItem || w.part !== runPart) {
         flush();
         run = i > 0 ? [ll(route[i - 1])] : [];
         runItem = w.item;
+        runPart = w.part;
       }
       run.push(ll(w));
       if (!hiddenIdx.has(w.item)) {
@@ -172,6 +178,44 @@ export class MapView {
     flush();
     this.set("route", legs);
     this.set("spots", spots);
+  }
+
+  /** The pilot's own zones, each with a label naming its kind (not shown by colour alone); hit = the route breaks it. */
+  renderZones(zones: PlanZone[], hitIds: Set<string>): void {
+    const fc = empty();
+    for (const z of zones) {
+      const ring = zoneRing(z).map(ll);
+      if (ring.length < 3) continue;
+      ring.push(ring[0]);
+      fc.features.push({ type: "Feature", properties: { id: z.id, kind: z.kind, hit: hitIds.has(z.id) }, geometry: { type: "Polygon", coordinates: [ring] } });
+    }
+    this.set("zones", fc);
+    for (const m of this.zoneTags) m.remove();
+    this.zoneTags = zones.map((z) => {
+      const el = document.createElement("div");
+      el.className = `zone-tag ${z.kind === "noFly" ? "nofly" : "keepin"}${hitIds.has(z.id) ? " hit" : ""}`;
+      el.textContent = `${z.kind === "noFly" ? "No-fly" : "Keep-in"}: ${z.name}`;
+      el.title = "Your planning zone. The drone doesn't know about it.";
+      return new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(ll(zoneLabelPoint(z))).addTo(this.map);
+    });
+  }
+
+  /** A loaded ground model's edge, or null to clear it. */
+  renderGroundModel(outline: LatLon[] | null): void {
+    const fc = empty();
+    if (outline && outline.length >= 3) fc.features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...outline.map(ll), ll(outline[0])] } });
+    this.set("groundmodel", fc);
+  }
+
+  /** "Part 2" labels where each battery-split part starts (empty clears them). */
+  setPartTags(tags: { at: LatLon; text: string }[]): void {
+    for (const m of this.partTags) m.remove();
+    this.partTags = tags.map((t) => {
+      const el = document.createElement("div");
+      el.className = "part-tag";
+      el.textContent = t.text;
+      return new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -10] }).setLngLat(ll(t.at)).addTo(this.map);
+    });
   }
 
   renderAirspace(zones: Zone[]): void {

@@ -2,12 +2,13 @@
 // set takeoff), and the draggable handles for every shape. Handles are kept and moved rather than rebuilt, so a drag
 // never loses the marker under the mouse.
 import maplibregl, { type MapMouseEvent } from "maplibre-gl";
-import type { LatLon, Plan, PlanItem } from "../core/types";
+import type { LatLon, Plan, PlanItem, PlanZone } from "../core/types";
 import { newItem } from "../core/missionFile";
 import { bearingDeg, centroid, destination, distanceM } from "../core/geo";
 import { edgeMidpoints, insertCorner, minPatrolPoints, pathMidpoints, removeCorner, removePathPoint, type Store, type Tool } from "./state";
 import type { MapView } from "./map";
 import { typingInField } from "./dom";
+import { circleZone, polygonZone, zoneRing } from "../core/zones";
 
 interface Handle {
   key: string;
@@ -170,8 +171,22 @@ export class Draw {
     } else if (t.kind === "patrol") {
       this.finishPatrol(true);
       return;
+    } else if (t.kind === "zone") {
+      if (t.shape === "circle") return; // a circle finishes on its second click
+      if (t.corners.length < 3) { this.flashHint("A zone outline needs at least 3 corners."); return; }
+      this.addZone(t.zoneKind, (name) => polygonZone(name, t.zoneKind, t.corners));
     }
     this.store.setTool({ kind: "none" });
+  }
+
+  /** Called with the new zone's id after a zone is drawn (main shows it in the Mission tab). */
+  onZoneAdded: (id: string) => void = () => {};
+
+  private addZone(kind: "noFly" | "keepIn", make: (name: string) => PlanZone): void {
+    const n = (this.store.plan.zones ?? []).filter((z) => z.kind === kind).length + 1;
+    const z = make(`${kind === "noFly" ? "No-fly zone" : "Keep-in zone"} ${n}`);
+    this.store.change((p) => { p.zones = [...(p.zones ?? []), z]; }, "map");
+    this.onZoneAdded(z.id);
   }
 
   /** Ends a patrol being drawn: closed = a loop back to the first point, else an out-and-back path. */
@@ -241,6 +256,16 @@ export class Draw {
       }
       case "facade": text = t.start ? "Now click the other end of the wall. The drone flies on the left side (start → end); swap later if needed." : "Click one end of the wall (the facade start)."; break;
       case "target": text = "Click the thing the camera should look at (the target). Esc cancels."; break;
+      case "zone": {
+        const what = t.zoneKind === "noFly" ? "no-fly zone" : "keep-in zone";
+        if (t.shape === "circle") text = t.corners.length ? `Now click the edge of the ${what} (sets its size).` : `Click the centre of the ${what}.`;
+        else {
+          const n = t.corners.length;
+          text = n < 3 ? `Click the corners of the ${what} (${n} so far, need 3+).` : `${n} corners. Click to add more; double-click or Finish to close the ${what}.`;
+          canFinish = true;
+        }
+        break;
+      }
       case "takeoff":
         text = this.pending
           ? `Step 1 of 2: click where you'll launch from (every height is measured from here). Next: ${this.pending.label}.`
@@ -251,7 +276,7 @@ export class Draw {
     span.className = "hint-text";
     span.textContent = text;
     h.append(span);
-    if (canFinish) h.append(button(t.kind === "area" ? "Finish" : "Done", () => this.finish(), "primary"));
+    if (canFinish) h.append(button(t.kind === "area" || t.kind === "zone" ? "Finish" : "Done", () => this.finish(), "primary"));
     if (t.kind === "patrol") {
       const loop = button("Finish (loop)", () => this.finishPatrol(true), "primary");
       loop.id = "hint-finish-loop";
@@ -311,6 +336,19 @@ export class Draw {
           this.addItem("facade", start, (it) => { if (it.type === "facade") { it.start = start; it.end = p; } });
         }
         this.store.setTool({ kind: "none" });
+        return;
+      case "zone":
+        if (t.shape === "circle" && t.corners.length) {
+          const center = t.corners[0];
+          const r = distanceM(center, p);
+          if (r < 1) { this.flashHint("Click further from the centre to set the zone's size."); return; }
+          this.addZone(t.zoneKind, (name) => circleZone(name, t.zoneKind, center, r));
+          this.store.setTool({ kind: "none" });
+          return;
+        }
+        t.corners.push(p);
+        this.renderPreview();
+        this.renderHint();
         return;
       case "target":
         this.store.target = { at: p, heightM: this.store.target?.heightM ?? 0 };
@@ -388,10 +426,10 @@ export class Draw {
 
   private onDoubleClick(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && t.kind !== "patrol") return;
+    if (t.kind !== "area" && t.kind !== "patrol" && !(t.kind === "zone" && t.shape === "polygon")) return;
     e.preventDefault();
     // A double-click also sent two clicks; the second one added a corner on top of the first.
-    const c = t.kind === "area" ? t.corners : t.points;
+    const c = t.kind === "patrol" ? t.points : t.corners;
     if (c.length >= 2) {
       const a = this.view.map.project([c[c.length - 1].lon, c[c.length - 1].lat]);
       const b = this.view.map.project([c[c.length - 2].lon, c[c.length - 2].lat]);
@@ -402,7 +440,7 @@ export class Draw {
 
   private onMove(e: MapMouseEvent): void {
     const t = this.store.tool;
-    if (t.kind !== "area" && t.kind !== "patrol" && !(t.kind === "facade" && t.start)) return;
+    if (t.kind !== "area" && t.kind !== "patrol" && t.kind !== "zone" && !(t.kind === "facade" && t.start)) return;
     this.cursor = toLL(e.lngLat);
     this.renderPreview();
   }
@@ -415,6 +453,15 @@ export class Draw {
     } else if (t.kind === "patrol") {
       const pts = this.cursor && t.points.length ? [...t.points, this.cursor] : t.points;
       this.view.renderDrawing(pts, false);
+    } else if (t.kind === "zone") {
+      if (t.shape === "circle") {
+        const c = t.corners[0];
+        const r = c && this.cursor ? distanceM(c, this.cursor) : 0;
+        this.view.renderDrawing(c && r >= 1 ? zoneRing(circleZone("", t.zoneKind, c, r)) : [], true);
+      } else {
+        const pts = this.cursor && t.corners.length ? [...t.corners, this.cursor] : t.corners;
+        this.view.renderDrawing(pts, true);
+      }
     } else if (t.kind === "facade" && t.start && this.cursor) {
       this.view.renderDrawing([t.start, this.cursor], false);
     } else {

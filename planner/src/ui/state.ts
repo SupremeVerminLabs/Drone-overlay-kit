@@ -171,7 +171,9 @@ export type Tool =
   | { kind: "facade"; start: LatLon | null }
   | { kind: "takeoff" }
   /** Pick a camera target (point of interest) on the map, for the selected path. */
-  | { kind: "target" };
+  | { kind: "target" }
+  /** The pilot's own planning zone (core/zones.ts): an outline clicked corner by corner, or a circle (centre, then edge). */
+  | { kind: "zone"; zoneKind: "noFly" | "keepIn"; shape: "polygon" | "circle"; corners: LatLon[] };
 
 export interface Selection { itemId: string | null; point: number | null }
 

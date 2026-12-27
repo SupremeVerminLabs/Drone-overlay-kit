@@ -93,6 +93,9 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
   for (let i = 0; i < route.length; i++) {
     const from = i === 0 ? plan.takeoff : route[i - 1];
     if (!from) continue;
+    // Split by battery: the way back to the next part's climb over the takeoff isn't a leg to fly (you land and
+    // swap batteries there; the drone app refuses it if it's over its limit).
+    if (i > 0 && route[i].added === "climb" && route[i].part !== undefined && route[i].part !== route[i - 1].part) continue;
     const d = distanceM(from, route[i]);
     if (d > APP_MAX_LEG_M) {
       long.push({ waypoint: route[i].index, text: `${cap(legName({ fromIndex: i === 0 ? -1 : route[i - 1].index, toIndex: route[i].index }))} is ${Math.round(d)} m long. The drone app refuses legs over ${APP_MAX_LEG_M} m.` });
