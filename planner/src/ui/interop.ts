@@ -106,7 +106,7 @@ export function openExportDialog(deps: ExportDeps, initial?: "litchi" | "wpml"):
     const c = deps.computed();
     if (c.route.length === 0) { window.alert("There's nothing to export yet: the route is empty. Add a shape first."); return; }
     // Same block as saving a flight file: with terrain follow on and ground heights missing, no file is written.
-    if (c.heights.blocked) { showBlocked(deps, c, choice); return; }
+    if (c.heights.blocked || c.surfaceReport?.blocked) { showBlocked(deps, c, choice); return; }
     if (choice === "litchi") showLitchiPreview(deps, c);
     else await showWpmlPreview(deps, c);
   }
@@ -117,9 +117,10 @@ export function openExportDialog(deps: ExportDeps, initial?: "litchi" | "wpml"):
 /** Export blocked: terrain follow is on but the heights can't all be set against the ground. */
 function showBlocked(deps: ExportDeps, c: Computed, choice: "litchi" | "wpml"): void {
   const { body, foot } = dialogShell(choice === "litchi" ? "Export for Litchi" : "Export DJI WPML KMZ (interchange only)");
+  const above = !!c.surfaceReport?.blocked;
   body.append(
-    h("p", { class: "interop-banner", text: "Can't export yet: terrain follow is on, but the heights can't all be set against the ground." }),
-    h("ul", {}, ...c.heights.blockLines.map((t) => h("li", { text: t }))),
+    h("p", { class: "interop-banner", text: above ? "Can't export yet: heights are set above obstacles, but the obstacle heights aren't complete." : "Can't export yet: terrain follow is on, but the heights can't all be set against the ground." }),
+    h("ul", {}, ...[...c.heights.blockLines, ...(c.surfaceReport?.blockLines ?? [])].map((t) => h("li", { text: t }))),
     h("p", { text: "Wait for the ground heights to load, or plan every height relative to the launch point instead. That turns terrain follow off and recomputes the whole route." }),
   );
   foot.append(
@@ -128,7 +129,7 @@ function showBlocked(deps: ExportDeps, c: Computed, choice: "litchi" | "wpml"): 
     btn("Plan heights relative to launch instead", () => {
       deps.launchRelative();
       const again = deps.computed();
-      if (again.heights.blocked) showBlocked(deps, again, choice);
+      if (again.heights.blocked || again.surfaceReport?.blocked) showBlocked(deps, again, choice);
       else if (choice === "litchi") showLitchiPreview(deps, again);
       else void showWpmlPreview(deps, again);
     }, "danger"),

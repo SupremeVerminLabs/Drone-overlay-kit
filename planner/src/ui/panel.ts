@@ -8,6 +8,8 @@ import { DEFAULT_SAFE_START_M, MIN_SAFE_START_M } from "../core/safeStart";
 
 /** The last safe start height, so turning it off and on again keeps the pilot's choice. */
 let lastSafeStart: number | null = null;
+/** Assumed obstacle height offered when the pilot first picks "Assume obstacles this tall", metres (148 ft). */
+const DEFAULT_ASSUME_M = 45;
 import { cameraSpec } from "../core/camera";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
 import { longestSideAngle, moveItem, removeItem, type Store } from "./state";
@@ -20,6 +22,8 @@ import {
 } from "../core/batch";
 import { aimPoints, type PointAim } from "../core/targeting";
 import { icon } from "./icons";
+import { SURFACE_LIMITS_TEXT } from "../core/surface";
+import { surfaceSettings } from "../core/surfaceReport";
 
 /** Batch edit fields as typed (blank = leave unchanged). */
 interface BatchDraft { setAgl: string; offsetAgl: string; headingMode: "" | "set" | "follow"; heading: string; gimbal: string; speed: string; photo: "" | "add" | "remove"; hover: string }
@@ -61,6 +65,8 @@ export class Panel {
   onAddPoints: (itemId: string) => void = () => {};
   /** Ground height lookup (set by main), for terrain-correct camera aiming. */
   elevation: () => ElevationFn | null = () => null;
+  /** "Plan a camera check flight" (above-obstacles mode): main builds and saves the separate mission. */
+  onCameraCheck: () => void = () => {};
   /** Drafts of the multi-point tools, kept across panel rebuilds. */
   private draft: BatchDraft = { ...EMPTY_DRAFT };
   private offsetDraft = { n: "", e: "" };
@@ -212,7 +218,7 @@ export class Panel {
     const s = this.store;
     const note = h("p", { class: "field-note" });
     const el = this.select<"ground" | "takeoff">("Height reference", [["takeoff", "Above takeoff"], ["ground", "Above ground (terrain follow)"]],
-      () => (s.plan.settings.terrainFollow ? "ground" : "takeoff"), (v) => { s.plan.settings.terrainFollow = v === "ground"; },
+      () => (s.plan.settings.terrainFollow ? "ground" : "takeoff"), (v) => { s.plan.settings.terrainFollow = v === "ground"; if (v !== "ground") s.plan.settings.heightMode = "ground"; },
       "Above ground keeps each spot its set height above the ground under it, using elevation data (needed to save). Above takeoff measures every height from the takeoff point.",
       id);
     el.append(note);
@@ -233,6 +239,7 @@ export class Panel {
       h("h2", {}, "Mission settings"),
       this.form(
         this.heightRef("sel-height-ref"),
+        ...this.surfaceFields(),
         this.slider({ label: "Cruise speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, unit: "speed", key: "set:speed", get: () => st().speedMps, set: (v) => { st().speedMps = v; }, hint: "Default speed for new shapes and for the smooth preview. The drone app flies automated legs at up to 3 m/s (6.7 mph)." }),
         this.slider({ label: "First climb", min: MIN_SAFE_START_M, max: APP_MAX_ALT_M, step: 1, unit: "len", key: "set:safestart", get: () => st().safeStartM ?? lastSafeStart ?? DEFAULT_SAFE_START_M, set: (v) => { st().safeStartM = v; lastSafeStart = v; }, hint: "Height above the takeoff point to climb straight up to before moving toward the first spot. Pick it above the tallest trees or buildings around the takeoff. Changing it turns the climb on." }),
         this.check("Climb over takeoff first", () => st().safeStartM != null, (v) => { st().safeStartM = v ? (lastSafeStart ?? DEFAULT_SAFE_START_M) : null; },
@@ -941,6 +948,75 @@ export class Panel {
         btn("Fly the other side of the wall", () => this.change(() => { const x = L(); [x.start, x.end] = [x.end, x.start]; }, `${it.id}:swap:${Math.random()}`), "small"),
       ),
       h("p", { class: "note" }, "The camera looks level at the wall. The dashed line and ✈ show where the drone flies. Drag A and B to move the wall's ends."),
+    ];
+  }
+
+  // ---------------------------------------------------------------- above-obstacles heights
+
+  /**
+   * "Height measured from: Ground / Above obstacles (lidar)" and, above obstacles, its clearance, buffer, tree growth,
+   * what to do where lidar is missing, and the camera check button. Logic lives in core/surface.ts and surfaceReport.ts.
+   */
+  private surfaceFields(): HTMLElement[] {
+    const s = this.store;
+    const st = () => s.plan.settings;
+    const on = () => st().heightMode === "obstacles";
+    const v = () => surfaceSettings(st());
+    const from = this.select<"ground" | "obstacles">("Height measured from", [["ground", "Ground"], ["obstacles", "Above obstacles (lidar)"]],
+      () => (on() ? "obstacles" : "ground"),
+      (x) => { st().heightMode = x; if (x === "obstacles") st().terrainFollow = true; },
+      "Above obstacles: each spot flies the clearance above the highest treetop, roof or tower within the buffer, from USGS 3DEP lidar (height above ground, 2 m detail). Needs ground heights and lidar for the whole route to save.",
+      "sel-height-from");
+    const only = (el: HTMLElement) => {
+      el.classList.add("surface-only");
+      this.syncers.push(() => { el.hidden = !on(); });
+      return el;
+    };
+    // Tree growth: a small number per year, so its own box with a finer step than the other lengths.
+    const toUnit = (m: number) => (getUnits() === "imperial" ? m * 3.28084 : m);
+    const growthNum = h("input", { type: "number", step: 0.1, min: 0, id: "inp-surface-growth", "aria-label": "Tree growth allowance per year" });
+    const growthUnit = h("span", { class: "unit" });
+    growthNum.addEventListener("change", () => {
+      const raw = Number(growthNum.value);
+      if (!Number.isFinite(raw)) return;
+      const m = Math.min(3, Math.max(0, fromEntry("len", raw)));
+      this.change(() => { st().surfaceGrowthMPerYear = m; }, "set:surf-growth");
+    });
+    this.syncers.push(() => {
+      if (document.activeElement !== growthNum) growthNum.value = String(Math.round(toUnit(v().growthMPerYear) * 10) / 10);
+      growthUnit.textContent = `${entryUnit("len")} per year`;
+    });
+    const growth = h("div", { class: "field half" },
+      h("label", {}, "Tree growth allowance", tip("Added to trees and other things over 2 m (7 ft) tall for every year since the lidar was flown, because trees keep growing. 0.5 m (1.6 ft) per year by default.")),
+      h("div", { class: "box" }, growthNum, growthUnit));
+
+    let lastAssume = st().surfaceAssumeUnknownM ?? DEFAULT_ASSUME_M;
+    const missing = this.select<"block" | "assume">("Where lidar is missing", [["block", "Don't save"], ["assume", "Assume obstacles this tall"]],
+      () => (v().assumeUnknownM == null ? "block" : "assume"),
+      (x) => { st().surfaceAssumeUnknownM = x === "assume" ? lastAssume : null; },
+      "Don't save (default): the planner refuses to save while any part of the route has no lidar, because unknown is never treated as clear. Assume: places without lidar count as having obstacles this tall above the ground (shown as assumed everywhere).",
+      "sel-surface-missing");
+    const assume = this.optionalNumber("Assumed obstacle height", "off", () => v().assumeUnknownM, (x) => { st().surfaceAssumeUnknownM = x; if (x != null) lastAssume = x; }, 0, 100,
+      "Height above the ground assumed where no lidar exists. Pick it above the tallest trees around.", "len");
+    assume.id = "surface-assume";
+    this.syncers.push(() => { assume.hidden = !on() || v().assumeUnknownM == null; });
+
+    const note = h("p", { class: "field-note surface-note" });
+    this.syncers.push(() => {
+      note.textContent = "Shape heights aren't used in this mode: every spot flies the clearance above the highest surface within the buffer. " + SURFACE_LIMITS_TEXT;
+    });
+    const check = btn("Plan a camera check flight", () => this.onCameraCheck(), "small",
+      "Saves a separate mission: a circle of straight-down photos high above your plan. Its photos can later raise the obstacle heights where they see something taller than the lidar (never lower them).");
+    check.id = "btn-camera-check";
+    return [
+      from,
+      only(this.slider({ label: "Clearance", min: 3, max: 60, step: 1, unit: "len", key: "set:surf-clear", get: () => v().clearanceM, set: (x) => { st().surfaceClearanceM = x; }, hint: "How far above the highest treetop, roof or tower within the buffer each spot flies. 10 m (33 ft) by default." })),
+      only(this.slider({ label: "Buffer either side", min: 0, max: 50, step: 1, unit: "len", key: "set:surf-buf", get: () => v().bufferM, set: (x) => { st().surfaceBufferM = x; }, hint: "Surfaces this far either side of the flight line and around each spot count. 10 m (33 ft) by default." })),
+      only(growth),
+      only(missing),
+      assume,
+      only(note),
+      only(h("div", { class: "row gap" }, check)),
     ];
   }
 }

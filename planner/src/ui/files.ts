@@ -2,7 +2,7 @@
 // <input type=file> / download link when the page runs in a plain browser (npm run dev).
 import type { OpenedFile, FileKind } from "../../electron/bridge";
 import type { Plan, RouteWaypoint } from "../core/types";
-import { buildMissionFile, parseMissionFile, serializeMission, type MissionFileJson } from "../core/missionFile";
+import { buildMissionFile, parseMissionFile, serializeMission, type MissionFileJson, type SurfaceSaveInfo } from "../core/missionFile";
 import { exportKml, exportKmz, importKml, importKmz, type ImportResult } from "../core/kml";
 import type { Computed } from "./compute";
 
@@ -81,7 +81,13 @@ export function baseName(plan: Plan): string {
 
 /** The mission file a save would write right now. Throws HeightsIncompleteError when terrain follow can't be applied. */
 export function missionJson(plan: Plan, c: Computed): MissionFileJson {
-  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM);
+  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM, surfaceSaveInfo(c));
+}
+
+/** What the save needs to know about the obstacle heights (above-obstacles mode), or null in ground mode. */
+export function surfaceSaveInfo(c: Computed): SurfaceSaveInfo | null {
+  const r = c.surfaceReport;
+  return r ? { blocked: r.blocked, lines: r.blockLines, sources: c.surface?.sources ?? [] } : null;
 }
 
 /** Writes a mission file through the save dialog, suggesting defaultName. Returns the saved name, or null when cancelled. */

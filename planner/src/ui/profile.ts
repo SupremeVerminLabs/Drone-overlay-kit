@@ -6,6 +6,7 @@ import type { ElevationFn, LatLon, RouteWaypoint } from "../core/types";
 import { profile, type ProfileSample } from "../core/heights";
 import type { Check, CheckLocation } from "../core/checks";
 import { entryUnit, fmtShortDistance, toEntry } from "./units";
+import type { SurfaceProfileSample } from "../core/surface";
 
 /** Most spot labels on the distance axis before it switches to distances. */
 const MAX_SPOT_LABELS = 24;
@@ -42,6 +43,10 @@ export class ProfileStrip {
   private elev: ElevationFn | null = null;
   private checkLegs = new Set<string>();
   private focus: CheckLocation | null = null;
+  /** Above-obstacles mode: highest surface within the buffer along the route (null in ground mode). */
+  private surface: SurfaceProfileSample[] | null = null;
+  /** Distance from the profile's start (the takeoff) to the surface samples' start (the first spot). */
+  private surfaceOffsetM = 0;
 
   constructor(private readonly root: HTMLElement) {
     this.canvas = root.querySelector("canvas") as HTMLCanvasElement;
@@ -90,6 +95,82 @@ export class ProfileStrip {
     this.noteWrap?.classList.toggle("warn", warn);
   }
 
+  /** Above-obstacles mode: the surface within the buffer (null clears it). offsetM: takeoff to the first spot. */
+  setSurface(samples: SurfaceProfileSample[] | null, offsetM = 0): void {
+    this.surface = samples && samples.length > 1 ? samples : null;
+    this.surfaceOffsetM = offsetM;
+    const runs = this.surface ? surfaceRuns(this.surface) : [];
+    this.root.querySelector<HTMLElement>("#lg-surface")?.toggleAttribute("hidden", !this.surface);
+    this.root.querySelector<HTMLElement>("#lg-unknown")?.toggleAttribute("hidden", !runs.some((r) => r.kind === "unknown"));
+    this.root.querySelector<HTMLElement>("#lg-assumed")?.toggleAttribute("hidden", !runs.some((r) => r.kind === "assumed"));
+    this.draw();
+  }
+
+  /**
+   * The surface line (treetops, roofs within the buffer) under the drone line; stretches with no lidar hatched red and
+   * labelled Unknown (never a colour that reads as OK); stretches using the pilot's assumed height dashed and labelled.
+   */
+  private drawSurface(ctx: CanvasRenderingContext2D, X: (d: number) => number, Y: (m: number) => number, rel: (m: number) => number, top: number, yBottom: number): void {
+    const s = this.surface;
+    if (!s || !this.groundKnown) return;
+    const off = this.surfaceOffsetM;
+    const surf = css("--surface", "#d7a8ff"), danger = css("--danger", "#ff6b6b");
+    const x = (i: number) => X(s[i].distM + off);
+    const runs = surfaceRuns(s);
+    ctx.save();
+    for (const r of runs) {
+      if (r.kind === "unknown") {
+        const x0 = r.from > 0 ? (x(r.from - 1) + x(r.from)) / 2 : x(r.from);
+        const x1 = r.to + 1 < s.length ? (x(r.to) + x(r.to + 1)) / 2 : x(r.to);
+        const bw = Math.max(3, x1 - x0), bh = yBottom - top;
+        ctx.save();
+        ctx.fillStyle = "rgba(255, 107, 107, 0.12)";
+        ctx.fillRect(x0, top, bw, bh);
+        ctx.beginPath();
+        ctx.rect(x0, top, bw, bh);
+        ctx.clip();
+        ctx.beginPath();
+        for (let xx = x0 - bh; xx < x0 + bw; xx += 6) { ctx.moveTo(xx, top); ctx.lineTo(xx + bh, yBottom); }
+        ctx.strokeStyle = "rgba(255, 107, 107, 0.6)";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+        if (bw > 64) {
+          ctx.fillStyle = danger;
+          ctx.textAlign = "center";
+          ctx.fillText("Unknown", x0 + bw / 2, top + 14);
+        }
+        continue;
+      }
+      const a = Math.max(0, r.from - 1), b = r.to;
+      // Join to the neighbour on the left only when it is known too, so a gap is never bridged.
+      const start = a < r.from && s[a].surfaceM != null && !s[a].unknown ? a : r.from;
+      ctx.beginPath();
+      for (let i = start; i <= b; i++) {
+        const yy = Y(rel(s[i].surfaceM as number));
+        if (i === start) ctx.moveTo(x(i), yy); else ctx.lineTo(x(i), yy);
+      }
+      if (start === b) { ctx.moveTo(x(b) - 2, Y(rel(s[b].surfaceM as number))); ctx.lineTo(x(b) + 2, Y(rel(s[b].surfaceM as number))); }
+      ctx.setLineDash(r.kind === "assumed" ? [6, 4] : []);
+      ctx.strokeStyle = r.kind === "assumed" ? "rgba(255, 174, 73, 0.95)" : surf;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (r.kind === "assumed" && x(b) - x(start) > 64) {
+        ctx.fillStyle = css("--warning", "#ffae49");
+        ctx.textAlign = "center";
+        ctx.fillText("Assumed", (x(start) + x(b)) / 2, Y(rel(s[start].surfaceM as number)) - 6);
+      }
+    }
+    ctx.restore();
+    const unknown = runs.some((r) => r.kind === "unknown");
+    if (!this.proposal) {
+      this.setNote(unknown
+        ? "Red hatched spans have no lidar: the obstacle heights there are unknown, not clear."
+        : "Purple: highest treetop or roof within the buffer (lidar). Thin wires and bare snags can be missed.", unknown);
+    }
+  }
+
   draw(): void {
     if (this.root.classList.contains("collapsed")) return;
     const c = this.canvas;
@@ -129,6 +210,7 @@ export class ProfileStrip {
       hi = Math.max(hi, rel(p.droneM));
       if (p.groundM != null && this.groundKnown) { lo = Math.min(lo, rel(p.groundM)); hi = Math.max(hi, rel(p.groundM)); }
     }
+    if (this.groundKnown) for (const p of this.surface ?? []) if (p.surfaceM != null) hi = Math.max(hi, rel(p.surfaceM));
     if (hi - lo < 10) hi = lo + 10;
     hi += (hi - lo) * 0.12;
     const X = (d: number) => padL + ((w - padL - padR) * d) / maxD;
@@ -216,6 +298,8 @@ export class ProfileStrip {
       }
     }
 
+    this.drawSurface(ctx, X, Y, rel, padT, yBottom);
+
     // Route, with legs that have a height check in orange.
     const ends = legEnds(s);
     let from = s[0].spot ?? -1;
@@ -274,6 +358,20 @@ export class ProfileStrip {
       }
     }
   }
+}
+
+export interface SurfaceDrawRun { from: number; to: number; kind: "known" | "assumed" | "unknown" }
+
+/** Runs of surface samples by kind (known, assumed, unknown), for drawing. Exported for tests. */
+export function surfaceRuns(s: Pick<SurfaceProfileSample, "surfaceM" | "unknown" | "assumed">[]): SurfaceDrawRun[] {
+  const out: SurfaceDrawRun[] = [];
+  const kind = (p: (typeof s)[number]) => (p.unknown || p.surfaceM == null ? "unknown" : p.assumed ? "assumed" : "known");
+  for (let i = 0; i < s.length; i++) {
+    const k = kind(s[i]);
+    const last = out[out.length - 1];
+    if (last && last.kind === k && last.to === i - 1) last.to = i; else out.push({ from: i, to: i, kind: k });
+  }
+  return out;
 }
 
 function niceStep(raw: number): number {

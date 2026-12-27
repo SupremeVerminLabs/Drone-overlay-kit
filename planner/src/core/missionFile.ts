@@ -148,6 +148,7 @@ export function tooManySpotsText(n: number): string {
 
 /** For exporters with no takeoff ground: throws when terrain follow is on and any spot's ground height is missing. */
 export function assertRouteHeightsComplete(plan: Plan, route: RouteWaypoint[]): void {
+  assertSurfaceRoute(plan, route);
   if (!plan.settings.terrainFollow) return;
   const missing = route.filter((w) => w.groundM == null || w.heightRef === "launch").map((w) => w.index);
   if (missing.length) throw new HeightsIncompleteError(false, missing);
@@ -560,6 +561,16 @@ export function assertSurfaceComplete(plan: Plan, route: RouteWaypoint[], takeof
   const notSet = route.filter((w) => w.heightRef !== "surface" || w.surfaceSource === "unknown").map((w) => w.index);
   if (notSet.length && !lines.length) lines.push(`The obstacle height is unknown at ${notSet.length} of ${route.length} spots: ${spotList(notSet)}.`);
   if (lines.length) throw new SurfaceIncompleteError(lines);
+}
+
+/**
+ * For exporters (Litchi, WPML), which see only the route: above obstacles, every spot must have its ground and an
+ * obstacle height from a known source. The exporters' callers also check the full surface report (legs included).
+ */
+export function assertSurfaceRoute(plan: Plan, route: RouteWaypoint[]): void {
+  if (!isObstacles(plan.settings)) return;
+  const bad = route.filter((w) => w.groundM == null || w.heightRef !== "surface" || w.surfaceM == null || !w.surfaceSource || w.surfaceSource === "unknown").map((w) => w.index);
+  if (bad.length) throw new SurfaceIncompleteError([`The obstacle height is unknown at ${bad.length} of ${route.length} spots: ${spotList(bad)}.`]);
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
