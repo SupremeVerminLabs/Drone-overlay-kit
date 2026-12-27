@@ -312,16 +312,25 @@ async function exportAnalysis(rev: unknown, files: unknown, sidecar: unknown): P
   if (r.canceled || !r.filePaths[0]) return null;
   const dest = r.filePaths[0];
   let copied = 0, bytes = 0;
+  const sizes = new Map<string, number>();
   for (const f of files) {
     if (typeof f !== "string") continue;
     const src = path.join(root, f);
     if (!inside(root, src)) continue;
-    const out = path.join(dest, f.replace(/[\\/]/g, "_"));
-    await fs.copyFile(src, out);
-    const st = await fs.stat(out);
+    const name = f.replace(/[\\/]/g, "_");
+    await fs.copyFile(src, path.join(dest, name));
+    const st = await fs.stat(path.join(dest, name));
+    sizes.set(name, st.size);
     bytes += st.size; copied++;
   }
-  await fs.writeFile(path.join(dest, "provenance.json"), sidecar);
+  // The sidecar records each copied file's size as written.
+  let text = sidecar;
+  try {
+    const j = JSON.parse(sidecar) as { products?: Array<{ file: string; bytes: number }> };
+    for (const p of j.products ?? []) p.bytes = sizes.get(p.file) ?? 0;
+    text = JSON.stringify(j, null, 2);
+  } catch { /* keep the page's text */ }
+  await fs.writeFile(path.join(dest, "provenance.json"), text);
   return { folder: path.basename(dest), copied, bytes };
 }
 

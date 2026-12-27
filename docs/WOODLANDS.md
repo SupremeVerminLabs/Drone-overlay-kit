@@ -58,5 +58,4 @@ to a drone.
   the model's base and labelled as a shape comparison.
 - **Exports:** the picture is the viewer canvas (title optional). The GLB holds points only (no mesh or textures).
   The phone copy has no image layer (decoding the GeoTIFF orthophoto is later work) and is thinned from the viewer's
-  points (at most 4 million) to 2 million. Analysis files: product sizes in provenance.json are recorded as 0
-  (copied files are counted in the result message instead).
+  points (at most 4 million) to 2 million.
