@@ -28,7 +28,8 @@ import { HeightsCard } from "./ui/heightsCard";
 import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
 import { overrideNote } from "./ui/compute";
 import { pickTestPattern } from "./ui/testPatternPick";
-import { hydrateIcons } from "./ui/icons";
+import { hydrateIcons, icon } from "./ui/icons";
+import { partOfIndex } from "./core/split";
 import { ChecksPanel } from "./ui/checksPanel";
 import type { Check } from "./core/checks";
 import { countIssues } from "./core/checks";
@@ -156,13 +157,15 @@ function runCompute(): void {
   view.setPartTags(later.map((p) => ({ at: computed.route[p.from], text: p.name })).filter((t) => !!t.at));
   profileStrip.setParts(later.map((p) => p.from));
   extras.update(computed);
-  view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
+  view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId, extras.startAt(computed));
+  profileStrip.setStart(extras.startAt(computed));
   summary.update(computed);
   checksPanel.update(computed);
   const issues = countIssues([...computed.heightChecks, ...computed.otherChecks]);
   $("checks-count").textContent = issues.total ? String(issues.total) : "";
   profileStrip.update(computed.route, store.plan.takeoff, elevFn(), computed.heightChecks);
   updateProposal();
+  updateChip();
   const climb = computed.safeStart?.climbM;
   view.setClimbTag(climb != null && store.plan.takeoff ? store.plan.takeoff : null, climb != null ? `Climb to ${fmtEntry("len", climb)}` : "");
   playback.update(computed.route, store.plan.takeoff, store.plan.drone, elevFn());
@@ -207,7 +210,7 @@ store.on((kind, source) => {
       updateChip();
       break;
     case "plan":
-      if (source === "file") chooser.hide(); // a file was opened or imported over the chooser
+      if (source === "file") { chooser.hide(); extras.clearStart(); } // a file was opened or imported over the chooser
       // The review shows the file built from the plan as it was; any change makes it out of date, so close it.
       if (saveReview.visible) { saveReview.close(); toast("The plan changed, so the save review was closed. Save again to review the new version."); }
       view.renderPlan(store.plan, store.hidden, store.selection.itemId);
@@ -221,7 +224,7 @@ store.on((kind, source) => {
     case "selection":
     case "view":
       view.renderPlan(store.plan, store.hidden, store.selection.itemId);
-      view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId);
+      view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId, extras.startAt(computed));
       draw.sync();
       panel.update();
       // A shape picked on the map (or several spots) brings up the Shape tab, unless the Checks tab is in use.
@@ -288,8 +291,21 @@ function updateChip(): void {
     chip.hidden = false;
     return;
   }
-  chip.hidden = true;
+  // Otherwise (pack 08 frames P10, P11): the start the pilot picked, or the battery parts.
+  const at = extras.startAt(computed);
+  const parts = computed.parts;
+  const spots = computed.route.length;
+  if (at != null) chip.replaceChildren(icon("resume", 18), `Start at spot ${at + 1}${parts.length ? ` / Part ${partOfIndex(parts, at) + 1}` : ""} · Planner preview only`);
+  else if (parts.length) chip.replaceChildren(icon("split", 18), `${parts.length} parts / 30% reserve / ${spots} spots`);
+  else { chip.hidden = true; return; }
+  chip.hidden = false;
 }
+extras.onStartChange = () => {
+  const at = extras.startAt(computed);
+  view.renderRoute(computed.route, store.plan.takeoff, store.plan, store.hidden, store.selection.itemId, at);
+  profileStrip.setStart(at);
+  updateChip();
+};
 
 function clearFocus(): void {
   if (!focusChip) return;
@@ -441,6 +457,13 @@ for (const b of toolButtons) {
       return;
     }
     draw.start(TOOLS[name]());
+  });
+}
+// Zones menu on the drawing bar (pack 08 frame P17): the same drawing as the Mission tab's zone buttons.
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-zone]")) {
+  b.addEventListener("click", () => {
+    const [kind, shape] = (b.dataset.zone as string).split(":");
+    extras.onDrawZone(kind === "keepIn" ? "keepIn" : "noFly", shape === "circle" ? "circle" : "polygon");
   });
 }
 $("tool-test").addEventListener("click", () => { chooser.hide(); draw.cancel(); pickTestPattern(view, store, toast); });

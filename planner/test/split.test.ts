@@ -138,16 +138,17 @@ describe("split by battery", () => {
 
 describe("split by battery: the way home and where the cut falls (Astra 11)", () => {
   it("counts the flight back home in each part: far spots that fit one way don't fit out and back", () => {
-    // 6 spots 600 m out: out + spots alone fit 700 s, out and back don't.
+    // 6 spots 600 m out: out + spots alone fit 720 s, out and back don't.
     const far = destination(C, 0, 600);
     const r = Array.from({ length: 6 }, (_, i) => wp(destination(far, 90, i * 20), i));
     const oneWay = appLegTimeS(distanceM(C, r[0]), 40) + 5 * appLegTimeS(20, 0) + 6 * APP_SECONDS_PER_WAYPOINT;
-    expect(oneWay).toBeLessThan(700);
-    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(700);
-    const s = splitByBattery(r, C, { budgetS: 700, climbEachPart: false });
+    expect(oneWay).toBeLessThan(720);
+    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(720);
+    const s = splitByBattery(r, C, { budgetS: 720, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
+    expect(s.tooFar).toEqual([]);
     for (const p of s.parts) {
-      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(700 + 1e-6);
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(720 + 1e-6);
       // The file's estimate includes the way back.
       expect(p.estimate.flightTimeS).toBe(Math.round(partTime(s.route, p.from, p.to, C)));
     }
