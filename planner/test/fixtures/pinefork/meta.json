@@ -1,0 +1,37 @@
+{
+  "about": "Synthetic Pine Fork stereo pair (fictional scene, no real place). Built by tools/fixtures/make_pinefork_fixtures.py.",
+  "image": {
+    "width": 576,
+    "height": 384,
+    "fx": 544.0,
+    "fy": 544.0,
+    "cx": 287.5,
+    "cy": 191.5,
+    "axes": "right +east, down -north, optical axis down; pixel 0,0 centre of the upper left pixel"
+  },
+  "left_center_m": [
+    -5,
+    -10,
+    155
+  ],
+  "right_center_m": [
+    5,
+    -10,
+    155
+  ],
+  "dsm": {
+    "west": -100.0,
+    "north": 60.0,
+    "cellM": 0.5,
+    "cols": 400,
+    "rows": 280,
+    "nodata": -32768
+  },
+  "ground": {
+    "west": -100.0,
+    "north": 60.0,
+    "stepM": 1.0,
+    "cols": 201,
+    "rows": 141
+  }
+}
