@@ -215,6 +215,7 @@ store.on((kind, source) => {
 });
 
 panel.onAddPoints = (itemId) => draw.start({ kind: "waypoints", itemId });
+panel.onAddInspectionSpots = (itemId) => draw.start({ kind: "inspection", itemId });
 
 // ------------------------------------------------------------------ tabs, chips, locating checks
 
@@ -717,6 +718,10 @@ function deleteSelection(): void {
     store.deleteSelectedPoints(); // every selected point, one undo step
   } else if (it.type === "waypoints" && pt !== null) {
     store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "waypoints") x.points.splice(pt, 1); }, "other");
+  } else if (it.type === "inspection" && pt !== null && it.points.length > 1) {
+    // One inspection spot (the shape keeps at least one).
+    store.change((p) => { const x = p.items.find((y) => y.id === it.id); if (x?.type === "inspection") x.points.splice(pt, 1); }, "other");
+    store.select(it.id, null);
   } else {
     panel.deleteItem(it);
   }
