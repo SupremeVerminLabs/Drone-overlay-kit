@@ -158,7 +158,12 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
   const tooFar: number[] = [];
   let i = 0;
   while (i < n) {
-    if (ranges.length === MAX_PARTS - 1) { ranges.push([i, n - 1]); break; }
+    if (ranges.length === MAX_PARTS - 1) {
+      // The last part allowed takes the rest; say so when that's more than one battery.
+      if (partTime(i, n - 1) > budgetS) (partTime(i, i) > budgetS ? tooFar : overBudget).push(ranges.length + 1);
+      ranges.push([i, n - 1]);
+      break;
+    }
     // Too far out for one battery even to reach: size the part by its own flying and flag it.
     const far = partTime(i, i) > budgetS;
     if (far) tooFar.push(ranges.length + 1);

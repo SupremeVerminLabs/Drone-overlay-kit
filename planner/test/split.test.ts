@@ -173,6 +173,9 @@ describe("parts in the file", () => {
     p.items.push(it);
     p.settings.batterySplit = { flightTimeS: 300, climbEachPart: false };
     const c = computeMission(p, flat, []);
-    expect(c.warnings.some((w) => w.level === "caution" && /^Part \d starts \d+ m .* from the takeoff/.test(w.text))).toBe(true);
+    expect(c.warnings.some((w) => w.level === "caution" && /^Parts? [\d, ]+(and \d+ more )?starts? more than one 100 m leg from the takeoff \(Part \d+: \d+ m/.test(w.text))).toBe(true);
+    // A long split gives one row per kind of problem, not one per part.
+    expect(c.warnings.filter((w) => /so far from the takeoff/.test(w.text)).length).toBeLessThanOrEqual(1);
+    expect(c.warnings.filter((w) => /leg from the takeoff/.test(w.text))).toHaveLength(1);
   });
 });

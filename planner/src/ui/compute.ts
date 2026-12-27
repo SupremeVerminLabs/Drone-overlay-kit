@@ -269,19 +269,26 @@ export function computeMission(
   if (split && parts.length) {
     const mins = Math.round(split.budgetS / 60);
     warnings.push({ level: "info", text: `Split into ${parts.length} parts of up to ${mins} min each (one battery per part${split.climbs ? ", each starting with the climb over the takeoff" : ""}). Land and swap the battery between parts; the drone app never flies parts by itself.` });
-    for (const n of split.overBudget) {
-      const pt = parts[n - 1];
-      warnings.push({ level: "caution", waypoint: pt?.from, text: `Part ${n} takes longer than one battery (${mins} min): a turn-and-shoot group or panorama there can't be cut. Make that shape smaller or allow more flight time per battery.` });
+    // One row per kind of problem, naming the parts, so a long split doesn't flood the list.
+    const names = (ns: number[]) => {
+      const shown = ns.slice(0, 6).map((n) => `${n}`);
+      return ns.length === 1 ? `Part ${ns[0]}` : `Parts ${shown.join(", ")}${ns.length > 6 ? ` and ${ns.length - 6} more` : ""}`;
+    };
+    const verb = (ns: number[], one: string, many: string) => (ns.length === 1 ? one : many);
+    if (split.overBudget.length) {
+      const ns = split.overBudget;
+      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from, text: `${names(ns)} ${verb(ns, "takes", "take")} longer than one battery (${mins} min): a turn-and-shoot group or panorama there can't be cut, or the split reached its ${parts.length}-part limit. Make the shape smaller or allow more flight time per battery.` });
     }
-    for (const n of split.tooFar) {
-      const pt = parts[n - 1];
-      warnings.push({ level: "caution", waypoint: pt?.from, text: `Part ${n} starts so far from the takeoff that flying out to it takes more than one battery (${mins} min) by itself. Move the takeoff closer, or make it a separate mission.` });
+    if (split.tooFar.length) {
+      const ns = split.tooFar;
+      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from, text: `${names(ns)} ${verb(ns, "starts", "start")} so far from the takeoff that flying out takes more than one battery (${mins} min) by itself. Move the takeoff closer, allow more flight time per battery, or make it a separate mission.` });
     }
     if (plan.takeoff && !split.climbs) {
-      for (const pt of parts.slice(1)) {
-        const w = route[pt.from];
-        const d = w ? distanceM(plan.takeoff, w) : 0;
-        if (d > APP_MAX_LEG_M) warnings.push({ level: "caution", waypoint: pt.from, text: `${pt.name} starts ${Math.round(d)} m (${Math.round(d * 3.28084)} ft) from the takeoff, more than one ${APP_MAX_LEG_M} m leg. Turn on "Climb over takeoff at each part" to add a way out, or fly there by hand.` });
+      const far = parts.slice(1).filter((pt) => { const w = route[pt.from]; return !!w && distanceM(plan.takeoff as LatLon, w) > APP_MAX_LEG_M; });
+      if (far.length) {
+        const ns = far.map((pt) => pt.index + 1);
+        const d = distanceM(plan.takeoff, route[far[0].from]);
+        warnings.push({ level: "caution", waypoint: far[0].from, text: `${names(ns)} ${verb(ns, "starts", "start")} more than one ${APP_MAX_LEG_M} m leg from the takeoff (Part ${ns[0]}: ${Math.round(d)} m, ${Math.round(d * 3.28084)} ft). Turn on "Climb over takeoff at each part" to add a way out, or fly there by hand.` });
       }
     }
   }
