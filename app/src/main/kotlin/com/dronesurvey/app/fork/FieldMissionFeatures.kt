@@ -243,9 +243,13 @@ class FieldMissionFeatures(
         val m = first.mission ?: run { _ground.value = null; return }
         val takeoff = d.takeoff ?: return
         val want = (listOf(takeoff) + m.route.map { it.position }).map { cellKey(it) }.distinct().filter { !cells.containsKey(it) }
-        if (want.isEmpty()) { _ground.value = groundNote(first); return }
+        // the takeoff's ground is looked up at its exact point, not a cell centre: the takeoff check compares it with the
+        // ground at the drone's real home point, and on a slope a cell centre tens of feet away read as "Takeoff moved"
+        val needTakeoff = exactGround.let { it == null || it.first != takeoff || it.second == null }
+        if (want.isEmpty() && !needTakeoff) { _ground.value = groundNote(first); return }
         job = scope.launch {
             delay(500)   // wait for the pilot to stop tapping
+            if (needTakeoff) exactGround = takeoff to runCatching { elevation.cached(takeoff) ?: elevation.height(takeoff) }.getOrNull()
             for ((i, k) in want.withIndex()) {
                 if (!isActive) return@launch
                 if (!cells.containsKey(k)) cells[k] = runCatching { elevation.cached(cellCentre(k)) ?: elevation.height(cellCentre(k)) }.getOrNull()
@@ -269,7 +273,9 @@ class FieldMissionFeatures(
         // lookup cells sized to the shape, so even a big area needs only a few hundred lookups
         cellDeg = cellSizeM(d) / 111_320.0
         return runCatching {
-            FieldPlanner.build(d, { p -> cells[cellKey(p)] }, "DroneSurvey app ${BuildConfig.VERSION_NAME}")
+            val exact = exactGround
+            FieldPlanner.build(d, { p -> if (exact != null && exact.first == p && exact.second != null) exact.second else cells[cellKey(p)] },
+                "DroneSurvey app ${BuildConfig.VERSION_NAME}")
         }.getOrElse { e -> Log.w(TAG, "build", e); FieldResult(null, "Couldn't build that: ${e.message}") }
     }
 
@@ -282,6 +288,9 @@ class FieldMissionFeatures(
         val h = en.maxOf { it.second } - en.minOf { it.second }
         return max(20.0, sqrt(max(1.0, w * h) / 250.0))
     }
+
+    /** The takeoff's ground height above sea level at its exact point (null second = not known), for the takeoff check. */
+    @Volatile private var exactGround: Pair<LatLon, Double?>? = null
 
     private fun cellKey(p: LatLon) = "${(p.lat / cellDeg).roundToLong()},${(p.lon / cellDeg).roundToLong()}|${String.format(Locale.ROOT, "%.8f", cellDeg)}"
     private fun cellCentre(key: String): LatLon {
