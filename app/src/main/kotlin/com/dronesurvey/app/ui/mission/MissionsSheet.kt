@@ -86,6 +86,8 @@ fun MissionsSheet(
     onFlyByHand: () -> Unit, onOverride: () -> Unit, onClose: () -> Unit,
     /** Scan from planner: scan the QR code in the planner's Send to phone window (docs/MISSION_TRANSFER.md). */
     onScan: () -> Unit = {},
+    /** Models: open a review copy made on the PC (looking only, on the ground). */
+    onReview: () -> Unit = {},
     /** The mission library, saved progress and where a run starts (Dronelink-style features). */
     extras: MissionExtrasUi = MissionExtrasUi(),
 ) {
@@ -96,7 +98,7 @@ fun MissionsSheet(
         MissionLibrarySheet(modifier, extras.library, extras, message, onBack = { showLibrary = false }, onClose = { showLibrary = false; onClose() })
         return
     }
-    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size) { showLibrary = true }; return }
+    if (m == null) { MissionsHome(modifier, message, recent, demo, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size, { showLibrary = true }, onReview); return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
     var showPlan by remember(open) { mutableStateOf(false) }
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
@@ -107,7 +109,7 @@ fun MissionsSheet(
 @Composable
 private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, demo: Boolean,
                          onImport: () -> Unit, onScan: () -> Unit, onNew: () -> Unit, onSample: () -> Unit, onRecent: () -> Unit, onClose: () -> Unit,
-                         libraryCount: Int = 0, onLibrary: () -> Unit = {}) {
+                         libraryCount: Int = 0, onLibrary: () -> Unit = {}, onReview: () -> Unit = {}) {
     val p = LocalPalette.current
     MSheet("Missions", onClose, modifier.testTag("mission-panel"), icon = MIcons.Missions, tag = "ON THIS PHONE") {
         if (message != null) { MNote(message, tone = MTone.CAUTION, modifier = Modifier.testTag("mission-message")); Gap(8.dp) }
@@ -126,6 +128,9 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
             MTile(MIcons.Missions, "Mission library", "$libraryCount mission${if (libraryCount == 1) "" else "s"} on this phone: received, made in the field or opened",
                 Modifier.fillMaxWidth().testTag("mission-library"), chevron = true, onClick = onLibrary)
         }
+        Gap(8.dp)
+        MTile(MIcons.Cube, "Models", "Open a review copy made on the PC to look at points and ground. Flies nothing.",
+            Modifier.fillMaxWidth().testTag("mission-models"), chevron = true, onClick = onReview)
         if (recent != null) {
             Gap(6.dp)
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onRecent).padding(horizontal = 6.dp)
