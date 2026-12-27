@@ -57,7 +57,10 @@ class DronelinkFeaturesTest {
         assertEquals("tilt the camera to -30°, take a photo", m.route[1].actionsLabel)
         assertEquals(MissionPano("pano-1", 1, 5), m.route[2].pano)
         // AR pin height: POI ground 805 - takeoff ground 800 + aim 2 = 7 m above takeoff
-        val pin = MissionPois.arPins(m).single()
+        val pins = MissionPois.arPins(m)
+        assertEquals(m.zones.size + m.pois.size, pins.size)
+        val pin = pins.first()
+        assertFalse(pins.last().heightKnown)
         assertEquals(7.0, pin.heightAboveHomeM, 1e-9)
         assertTrue(pin.heightKnown)
         // the app's rewrite keeps every addition
