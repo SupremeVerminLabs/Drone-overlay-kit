@@ -116,6 +116,8 @@ data class Mission(
     /** As the file gives them; [partsOrWhole] is what the screens use. */
     val parts: List<MissionPart> = emptyList(),
     val planningExceptions: List<String> = emptyList(),
+    /** Power lines the route crosses, as the planner worked them out (docs/POWER_LINES.md). Shown only; flying is unchanged. */
+    val powerLines: List<MissionPowerLine> = emptyList(),
 ) {
     /** Straight-line length from the planned takeoff through every waypoint in order, metres. */
     val distanceM: Double get() = (listOf(takeoff.position) + route.map { it.position }).zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
@@ -203,7 +205,7 @@ object MissionFormat {
             pois, zones, parts, (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
                 val note = (st["obstacleOverrideNotes"] as? Map<*, *>)?.get(id) as? String
                 listOfNotNull(id.take(100), note?.take(200)).joinToString(" · ")
-            }.orEmpty())
+            }.orEmpty(), powerLines = runCatching { MissionPowerLines.read(o["powerLines"]) }.getOrDefault(emptyList()))
     }
 
     private fun waypoint(i: Int, w: Any?, defSpeed: Double, skipped: MutableList<String>): MissionWaypoint {
@@ -291,6 +293,7 @@ object MissionFormat {
         if (m.pois.isNotEmpty()) root["pois"] = m.pois.map { MissionExtras.write(it) }
         if (m.zones.isNotEmpty()) root["zones"] = m.zones.map { MissionExtras.write(it) }
         if (m.parts.isNotEmpty()) root["parts"] = m.parts.map { MissionExtras.write(it) }
+        if (m.powerLines.isNotEmpty()) root["powerLines"] = m.powerLines.map { MissionPowerLines.write(it) }
         root["plan"] = linkedMapOf<String, Any?>("items" to m.items.map { it.raw })
         return MissionJson.write(root)
     }

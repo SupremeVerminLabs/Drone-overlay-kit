@@ -40,6 +40,11 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 4b. **Video views:** Menu › Camera overlays › Video view. Survey: the heading box matches the top bar heading, the horizon
    line sits on the real horizon when you tilt (± a few degrees), TILT follows the wheel. Clean: nothing over the picture
    but the buttons and warnings. Put it back to Standard.
+4c. **Synthetic view (fog view):** Menu › Camera overlays › Synthetic ground. With signal, the grid and ridge line appear
+   within a few seconds; the ridges should line up with the real skyline when you pan and tilt (± a few degrees). Tap the
+   SYNTHETIC label: 70% › Full › 40%. In Full the video is hidden behind the drawing. Turn off Wi-Fi and data, pan to a
+   new direction: ground that wasn't loaded shows orange hatching, never plain ground. Open a planner mission that crosses a
+   power line: the line shows in orange with a label saying how far its top is above or below the drone. Fly leaves it.
 5. **DJI simulator:** Menu › DJI simulator. Take off and land in the simulator; the motors must stay off. Restart the drone after.
 6. **Back button:** with the simulator flying, press back once: a message asks for a second press instead of closing the app.
 
@@ -50,6 +55,14 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
    by "To home" points back at you.
 9. **Return home** from 50 m out; then **Stop return home** halfway on a second try.
 10. Landing protection: land on grass and see if "Confirm landing" appears and works.
+
+### Synthetic view in the air (clear day, line of sight)
+
+11. At 50 m, compare the synthetic ridge line with the real horizon in each direction, and the height above the ground
+    reading with DJI Fly's. Note any direction where they disagree by more than a few degrees or 20 ft.
+12. Fly toward rising ground at a safe height: the "Ground ... below the drone" note should come before it's close.
+13. With a mission that crosses a power line open, hover where you can see the line: the drawn wire should sit on the real
+    one, and the review's Power lines lines should match what the planner showed.
 
 ## Switching between DJI Fly and DroneSurvey
 

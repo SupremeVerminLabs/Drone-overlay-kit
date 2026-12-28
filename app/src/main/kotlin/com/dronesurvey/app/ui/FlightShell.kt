@@ -122,13 +122,16 @@ fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = fa
     val widths = listOf(48f, 60f, 54f)
     Row(modifier.width(Pack07.VIEW_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
         .testTag("view-switch").padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        VideoView.entries.forEachIndexed { i, v ->
-            val on = !svs && v == view
-            if (i > 0 && !on && VideoView.entries[i - 1] != view) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
+        // Synthetic shows on the Survey segment (it is Survey plus the synthetic ground); it is picked in Camera overlays
+        val shownView = if (view == VideoView.SYNTHETIC) VideoView.SURVEY else view
+        VideoView.switchable.forEachIndexed { i, v ->
+            val on = !svs && v == shownView
+            if (i > 0 && !on && VideoView.switchable[i - 1] != shownView) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
             Box(Modifier.weight(widths[i]).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else Color.Transparent)
                 .clickable { if (!on) onPick(v) }.testTag("video-view-${v.name}")
                 .semantics { contentDescription = "${v.label} view" + if (on) ", in use" else "" }, contentAlignment = Alignment.Center) {
-                FitText(if (v == VideoView.STANDARD) "Fly" else v.label, if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
+                FitText(if (v == VideoView.STANDARD) "Fly" else if (v == VideoView.SURVEY && view == VideoView.SYNTHETIC) "Fog" else v.label,
+                    if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
             }
         }
         Box(Modifier.weight(48f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
