@@ -87,7 +87,7 @@ fun CutText(
     val hold = LocalViewConfiguration.current.longPressTimeoutMillis
     // no wrapping layout, so a weight or test tag in [modifier] still lands on the text itself; the bubble is its own window
     run {
-        Text(text, modifier.then(if (cut) Modifier.pointerInput(text) {
+        Text(text = text, modifier = modifier.then(if (cut) Modifier.pointerInput(text) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 // a short tap is left alone for the row or button underneath; holding opens the whole text
@@ -102,8 +102,10 @@ fun CutText(
                     }
                 }
             }
-        } else Modifier), color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration, textAlign, lineHeight,
-            overflow, softWrap, maxLines, minLines, onTextLayout = { cut = it.hasVisualOverflow }, style = style)
+        } else Modifier), color = color, fontSize = fontSize, fontStyle = fontStyle, fontWeight = fontWeight, fontFamily = fontFamily,
+            letterSpacing = letterSpacing, textDecoration = textDecoration, textAlign = textAlign, lineHeight = lineHeight,
+            overflow = overflow, softWrap = softWrap, maxLines = maxLines, minLines = minLines,
+            onTextLayout = { r: androidx.compose.ui.text.TextLayoutResult -> cut = r.hasVisualOverflow }, style = style)
         if (open) FullTextBubble(text) { open = false }
     }
 }
