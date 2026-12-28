@@ -412,7 +412,16 @@ object DjiDrone : DroneSource {
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
         DjiSticks.attach(ac, s)
-        ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent) } }
+        ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent,
+            // DJI gives 0 for figures a battery doesn't report, so 0 is "not reported"
+            batteryCycles = b.numberOfDischarges.takeIf { v -> v > 0 }, batteryLifePct = b.lifetimeRemaining.takeIf { v -> v > 0 },
+            batteryCapacityMah = b.fullChargeCapacity.takeIf { v -> v > 0 }) } }
+        runCatching {
+            ac.battery?.getSerialNumber(object : CommonCallbacks.CompletionCallbackWith<String> {
+                override fun onSuccess(serial: String?) = _telemetry.update { if (s != session.get()) it else it.copy(batterySerial = serial?.takeIf { v -> v.isNotBlank() }) }
+                override fun onFailure(e: DJIError?) { Log.w(TAG, "battery serial number: ${e?.description}") }
+            })
+        }.onFailure { Log.w(TAG, "battery serial number", it) }
         // can this gimbal tilt above level? Read from the gimbal's own capability list; sends nothing to the drone
         upLimitDeg = runCatching {
             val ext = ac.gimbal?.capabilities?.get(dji.common.gimbal.CapabilityKey.PITCH_RANGE_EXTENSION)?.isSupported == true

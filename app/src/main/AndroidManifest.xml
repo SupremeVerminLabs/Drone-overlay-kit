@@ -43,6 +43,9 @@
         <!-- DJI app key, filled in at build time from local.properties or the DJI_API_KEY secret. See docs/DJI_APP_KEY.md. -->
         <meta-data android:name="com.dji.sdk.API_KEY" android:value="${djiApiKey}" />
 
+        <!-- Crash reports start only from CrashReports.kt, after the pilot says yes. -->
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

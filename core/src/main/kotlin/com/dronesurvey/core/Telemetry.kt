@@ -31,6 +31,11 @@ data class Telemetry(
     val gpsLevel: Int? = null,
     val satellites: Int? = null,
     val batteryPct: Int? = null,
+    /** The battery's own serial number, times discharged, remaining life (percent) and full charge; null when not reported. */
+    val batterySerial: String? = null,
+    val batteryCycles: Int? = null,
+    val batteryLifePct: Int? = null,
+    val batteryCapacityMah: Int? = null,
     val batteryLow: Boolean = false,
     val batteryCritical: Boolean = false,
     /** DJI's smart return-home (low battery) state, read only: see [LowBattery]. */

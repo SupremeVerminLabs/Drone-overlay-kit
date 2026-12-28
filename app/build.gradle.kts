@@ -20,6 +20,10 @@ val appVersionCode = if (ciRun != null) ciRun + 1 else 1
 val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 val djiApiKey: String = (localProps.getProperty("dji.apiKey") ?: System.getenv("DJI_API_KEY"))?.trim()?.takeIf { it.isNotEmpty() } ?: ""
 
+// ---- Crash reports (Sentry) ---------------------------------------------------------------------
+// local.properties sentry.dsn=... or the SENTRY_DSN environment variable (GitHub Actions secret). Without it nothing is ever sent.
+val sentryDsn: String = (localProps.getProperty("sentry.dsn") ?: System.getenv("SENTRY_DSN"))?.trim() ?: ""
+
 android {
     namespace = "com.dronesurvey.app"
     compileSdk = 36
@@ -36,6 +40,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         manifestPlaceholders["djiApiKey"] = djiApiKey.ifEmpty { "MISSING_DJI_KEY" }
         buildConfigField("boolean", "DJI_KEY_SET", djiApiKey.isNotEmpty().toString())
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
         // public repo that holds only the published APKs, read by the in-app updater (owner/name, no token needed)
         buildConfigField("String", "UPDATE_REPO", "\"SupremeVerminLabs/DroneSurvey-releases\"")
         buildConfigField("String", "REPO_RELEASES", "\"https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest\"")
@@ -114,6 +119,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.zxing.core)                    // second phone: the pairing QR
     implementation(libs.play.services.code.scanner)    // second phone: scanning it
+    implementation(libs.sentry.android.core)           // crash reports, only after the pilot says yes
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)

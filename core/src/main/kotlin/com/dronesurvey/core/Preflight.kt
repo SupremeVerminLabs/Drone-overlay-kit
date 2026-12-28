@@ -1,0 +1,35 @@
+package com.dronesurvey.core
+
+enum class CheckState { OK, LOOK, UNKNOWN, TICKED, TO_DO }
+
+/** One line of the pre-flight checklist. [byHand]: the app can't read it, so the pilot ticks it. */
+data class CheckItem(val key: String, val label: String, val state: CheckState, val detail: String, val byHand: Boolean = false)
+
+/** The pre-flight checklist. Advice only: nothing uses it to allow or block anything. */
+object Preflight {
+    fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String): List<CheckItem> {
+        val live = t.connected && t.stateFresh
+        val battery = t.batteryPct.takeIf { live }
+        val gps = t.gpsLevel.takeIf { live }
+        fun hand(key: String, label: String, detail: String) =
+            CheckItem(key, label, if (key in ticked) CheckState.TICKED else CheckState.TO_DO, detail, byHand = true)
+        return listOf(
+            CheckItem("battery", "Battery", when {
+                battery == null -> CheckState.UNKNOWN
+                battery <= FlightSafety.LOW_BATTERY || t.batteryLow || t.batteryCritical -> CheckState.LOOK
+                else -> CheckState.OK
+            }, if (battery == null) "Unknown. No live drone data." else "$battery%"),
+            hand("props", "Propellers", "Tight, clean, no chips or cracks."),
+            hand("compass", "Compass", "No compass warning, and away from cars and metal."),
+            CheckItem("home", "Home point", if (!live) CheckState.UNKNOWN else if (t.homeSet) CheckState.OK else CheckState.LOOK,
+                if (!live) "Unknown. No live drone data." else if (t.homeSet) "Recorded" else "Not recorded yet. Wait for GPS."),
+            CheckItem("gps", "GPS", if (gps == null) CheckState.UNKNOWN else if (gps >= 3) CheckState.OK else CheckState.LOOK,
+                if (gps == null) "Unknown. The drone hasn't reported it." else "Level $gps of 5, ${t.satellites?.toString() ?: "unknown"} satellites"),
+            CheckItem("weather", "Weather", when (weather.verdict) {
+                Verdict.GO -> CheckState.OK; Verdict.UNKNOWN -> CheckState.UNKNOWN; else -> CheckState.LOOK
+            }, (listOf(weather.verdict.label) + weather.reasons).joinToString(". ") { it.trimEnd('.') } + "."),
+            // never OK: even outside every grid the pilot still has to confirm it
+            CheckItem("airspace", "Airspace", if (airspace.startsWith("Unknown")) CheckState.UNKNOWN else CheckState.LOOK, airspace),
+        )
+    }
+}

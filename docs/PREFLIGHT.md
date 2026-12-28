@@ -1,0 +1,55 @@
+# Before you fly: weather, airspace, checklist, flight log, crash reports
+
+All of this only reads and shows information. None of it sends anything to the drone, and none of it blocks take-off.
+Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. The rules are in `core/` with unit tests.
+
+## Flight weather (`FlightWeather.kt`)
+
+- **Source:** the Open-Meteo forecast (free, no key), for the drone's place, or the phone's when no drone is linked. The place is
+  rounded to about 1 km before it is sent. Open-Meteo's free service is for non-commercial use.
+- **What counts:** the worse of this hour and the next one.
+
+| | Caution | No-go |
+|---|---|---|
+| Wind (10, 80 or 120 m) or gusts | from 7.35 m/s (16 mph) | over 10.5 m/s (23 mph) |
+| Rain or snow | 30% chance | 60% chance, or falling now |
+| Temperature | under 5 °C, or outside the drone's range (Mini 2: 0 to 40 °C, Air 2: -10 to 40 °C) | |
+| Visibility | under 3 miles, or fog | |
+
+- **Limits:** older than an hour, or for a place more than 10 km away, is Unknown. So is a forecast with a value missing, unless
+  another value is already a No-go. Gusts are a forecast at 10 m, not a measurement at the drone.
+
+## Airspace (`Airspace.kt`)
+
+- **Source:** the FAA's UAS Facility Map on ArcGIS (`CEILING`, `APT1_NAME`, `APT1_FAAID`, `APT1_LAANC`, `AIRSPACE_1`).
+- **Limits:** US only. It never says "clear". It doesn't show temporary restrictions, parks or military areas, so B4UFLY is still
+  needed. A result counts for 24 hours, within 250 m of where it was checked.
+- The FAA gives the same empty answer for "no grid here" and "not in the US". The nearest airport in the app's own list decides which,
+  so it can be wrong right at a border.
+- DroneSurvey does not file LAANC requests. The button opens the FAA page that lists approved companies.
+
+## Checklist and first-run guide (`Preflight.kt`)
+
+- Battery, home point, GPS, weather and airspace are read live. Propellers and compass are ticked by hand, and clear at take-off.
+  Airspace is never shown as OK, because the pilot still has to confirm it.
+- The guide opens once, after the safety notes are accepted for the first time. People who had already accepted them don't see it.
+  Menu › App › Quick guide opens it again.
+
+## Flight log (`FlightLog.kt`)
+
+- One JSON file per flight in the app's own storage, saved at take-off, every 30 seconds, and at landing. The track has a point about
+  every 5 m. A dropout under 10 minutes doesn't split a flight.
+- Battery serial number, charge cycles, life left and full-charge capacity come from DJI. DJI sends 0 for what a battery doesn't
+  report, so 0 shows as "not reported".
+- Demo and DJI simulator flights are marked and left out of the battery book.
+- Exports go only where the pilot saves them. **They hold exact locations.** Heights in GPX and KML are above take-off, not sea level.
+
+## Crash reports (`CrashReports.kt`)
+
+- **Off until the pilot says yes**, in the guide or in Menu › App. The switch works straight away, and turning it off deletes unsent reports.
+- Uses Sentry's `sentry-android-core` module: crashes and freezes in the app's own code. No tracing, session replay, screenshots,
+  automatic breadcrumbs or usage sessions. Crashes inside DJI's or the map's native code are not reported.
+- Before sending, the app removes the user, phone name, ids, time zone and language, and cleans coordinates, paths, links, email
+  addresses and serial numbers out of the text (`CrashScrub.kt`).
+- **To turn it on for real:** make a Sentry project, add its DSN as the `SENTRY_DSN` secret in this repo (or `sentry.dsn` in
+  `local.properties`), and turn on "Prevent Storing of IP Addresses" in the Sentry project, since any server sees the sender's IP address.
