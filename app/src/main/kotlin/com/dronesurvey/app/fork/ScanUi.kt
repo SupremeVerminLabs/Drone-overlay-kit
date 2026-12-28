@@ -82,7 +82,7 @@ private fun Btn(label: String, modifier: Modifier = Modifier, accent: Boolean = 
     val fg = when { !enabled -> p.disabledText; accent -> p.onLight; else -> p.text }
     Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, if (enabled) bg else p.border, RoundedCornerShape(8.dp))
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        com.dronesurvey.app.ui.CutText(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -326,7 +326,7 @@ private fun FileCell(name: String, modifier: Modifier) {
     Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(DsIcons.File, null, Modifier.size(20.dp), tint = p.accent)
-        Text(name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText(name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -476,9 +476,9 @@ fun ScanGuideCard(
                 }
             }
             Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                Text("${spot.index + 1} / ${session.total} · ${spot.pass.short}" + (guide?.let { " · " + Units.distance(it.distanceM) } ?: ""),
+                com.dronesurvey.app.ui.CutText("${spot.index + 1} / ${session.total} · ${spot.pass.short}" + (guide?.let { " · " + Units.distance(it.distanceM) } ?: ""),
                     color = title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(hints(guide, spot.pass, spot.pitchDeg, video), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                com.dronesurvey.app.ui.CutText(hints(guide, spot.pass, spot.pitchDeg, video), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // tilt: what the spot needs, sent with one tap (a gimbal request only); unavailable while the position is unknown

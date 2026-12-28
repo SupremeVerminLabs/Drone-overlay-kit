@@ -52,7 +52,7 @@ fun CameraTileText(cam: CameraState, line2: String) {
         val zoomed = ZoomFlow.factor(cam)?.let { it > 1.0 } == true
         Text(if (cam.zoom.pending != null) "… " + CamLabels.label(CamKey.ZOOM, cam.zoom.pending!!) else z,
             color = if (cam.zoom.pending != null) p.caution else if (zoomed) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(line2, color = p.text, fontSize = if (line2.length > 8) 9.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        com.dronesurvey.app.ui.CutText(line2, color = p.text, fontSize = if (line2.length > 8) 9.sp else 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

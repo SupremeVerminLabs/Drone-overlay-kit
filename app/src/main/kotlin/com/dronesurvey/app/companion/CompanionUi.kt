@@ -125,7 +125,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                             modifier = Modifier.testTag("companion-code"))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (pair != null) Text((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
+                        if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
                             color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
                     }
@@ -134,7 +134,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
             else -> {
                 // M3b: compact controls while connected (also in flight)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Camera holder · " + if (v.holder == CameraHolder.SECOND) "Second phone · ${v.peer}" else "This phone",
+                    com.dronesurvey.app.ui.CutText("Camera holder · " + if (v.holder == CameraHolder.SECOND) "Second phone · ${v.peer}" else "This phone",
                         color = if (v.holder == CameraHolder.SECOND) HOLDER_SECOND else p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).testTag("companion-holder"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOf(v.delayMs?.let { String.format(Locale.US, "%.1f s delay", it / 1000.0) } ?: "— delay",
@@ -146,7 +146,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 if (!pickingPicture) SpButton("Picture  /  ${v.picture.label}" + if (v.pictureNow != null && v.pictureNow != v.picture) " (sending ${v.pictureNow.label.lowercase()})" else "",
                     DsIcons.Video, Modifier.fillMaxWidth().testTag("companion-change-picture")) { pickingPicture = true }
                 else for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m); pickingPicture = false }
-                v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) Text(it, color = p.caution, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (v.path != null) SpButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), kind = SpKind.TINTED, onClick = onReviewPath)
             }
         }
@@ -165,7 +165,7 @@ private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, onClick: () -> Un
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
         Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
-        Text("  " + when (m) {
+        com.dronesurvey.app.ui.CutText("  " + when (m) {
             CompanionMode.VIEW -> "Video, map, pins, paths"
             CompanionMode.SHARED -> "Also tilt and zoom"
             CompanionMode.FULL -> "Also photo, video, mode"
@@ -185,7 +185,7 @@ private fun PictureRow(p: Palette, m: com.dronesurvey.core.PictureMode, on: Bool
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
         Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
-        Text("  " + when (m) {
+        com.dronesurvey.app.ui.CutText("  " + when (m) {
             com.dronesurvey.core.PictureMode.LIVE -> "The drone's own video, smooth. Needs strong Wi-Fi."
             com.dronesurvey.core.PictureMode.LIGHT -> "A small picture 4 times a second. Works on weak Wi-Fi."
         }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -235,7 +235,7 @@ fun PathReviewPanel(modifier: Modifier, r: PathReview, onDecline: () -> Unit, on
                 PathThumb(req.points, Modifier.width(176.dp).height(94.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${Units.distance(req.lengthM)}  ·  ${req.points.size} points", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("${Units.ft(req.aglM)} above ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "", color = p.secondary, fontSize = 12.sp,
+                    com.dronesurvey.app.ui.CutText("${Units.ft(req.aglM)} above ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "", color = p.secondary, fontSize = 12.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     ChecksSummary(lines, r.progress, Modifier.fillMaxWidth()) { if (pages.isNotEmpty()) page = 0 }
                 }
@@ -287,7 +287,7 @@ private fun CheckRow(p: Palette, l: CheckLine) {
             Text(l.title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         Text(l.text, color = p.text, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
-        Text("Source · " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText("Source · " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -349,7 +349,7 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
         Row(Modifier.width(230.dp).height(32.dp).clip(shape).background(fill).border(1.5.dp, border, shape).clickable(onClick = onOpen).padding(horizontal = 10.dp)
             .testTag("companion-chip"), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(17.dp), tint = fg)
-            Text(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
         if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onTakeBack)
             .padding(horizontal = 10.dp).testTag("companion-chip-takeback"), verticalAlignment = Alignment.CenterVertically) {

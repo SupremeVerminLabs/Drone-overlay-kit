@@ -144,3 +144,10 @@ Nothing here has flown or been tried with a real remote. Emulator demo-mode scre
   checked on the mission screens. The running leg bar, Stop leg in the flight column and the leg endings (frames 41-46) have
   no emulator screenshot: a demo leg only starts when the drone happens to be within 100 m of the next spot, so the test
   stops at the leg review; they were checked by reading the code against the automated-sticks states only.
+
+## Cut-off text (Dec 28)
+
+Vermin asked that text cut short with "…" can always be read. Every such text in the app now uses `CutText`
+(app/ui/CutText.kt): when the text is cut, pressing and holding it opens the whole text in a bubble, and a tap anywhere
+closes it. A short tap still goes to the row or button underneath, so nothing that was tappable changed. In the Windows
+planner the same texts now wrap onto another line instead.

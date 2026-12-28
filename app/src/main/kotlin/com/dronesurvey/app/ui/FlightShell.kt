@@ -106,7 +106,7 @@ fun ActionButton(
             Icon(icon, null, Modifier.size(22.dp), tint = fg)
             Spacer(Modifier.width(7.dp))
             Column {
-                Text(label, style = labelStyle, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                com.dronesurvey.app.ui.CutText(label, style = labelStyle, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
                 if (bothFit && sub != null) Text(sub, style = subStyle, color = if (!enabled) p.disabledText else if (style == ActionStyle.NORMAL) p.secondary else Color.White,
                     maxLines = 1, softWrap = false)
             }
@@ -267,7 +267,7 @@ fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (showWhy && note != null && !compact) {
-                Text(note, color = p.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                com.dronesurvey.app.ui.CutText(note, color = p.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("zoom-note"))
             } else {
                 // the crop warning stays even in the one-line form
@@ -426,10 +426,10 @@ fun StatusBar07(
         }
         Column(Modifier.widthIn(max = 124.dp).fillMaxHeight().clickable(onClick=onDetails).testTag("flight-details").padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub, open flight status" }, verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(name, modifier = Modifier.weight(1f, fill=false), color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                com.dronesurvey.app.ui.CutText(name, modifier = Modifier.weight(1f, fill=false), color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(" ▾", color = p.accent, fontSize = 12.sp)
             }
-            if (bothFit) Text(sub, color = if (demo) p.demo else if (t.connected && t.stateFresh) p.accent else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            if (bothFit) com.dronesurvey.app.ui.CutText(sub, color = if (demo) p.demo else if (t.connected && t.stateFresh) p.accent else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly, Missions and Menu off the screen
@@ -492,7 +492,7 @@ fun ToastLane(text: String, modifier: Modifier = Modifier) {
         .border(p.emphasisedBorder + 0.3.dp, p.accent, shape).testTag("notice-lane").padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(DsIcons.Check, null, Modifier.size(18.dp), tint = p.accent)
-        Text(text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText(text, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

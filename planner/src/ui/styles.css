@@ -113,7 +113,7 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 .menus .menu-btn:hover, .menus .menu-btn[aria-expanded="true"] { border-color: var(--divider); }
 .undo-group { display: flex; gap: 2px; padding-left: 12px; border-left: var(--bw) solid var(--divider); height: 40px; align-items: center; }
 .doc { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; max-width: 24vw; }
-.doc-title { font-weight: 700; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; cursor: pointer; }
+.doc-title { overflow-wrap: anywhere; font-weight: 700; font-size: 18px; max-width: 100%; cursor: pointer; }
 .doc-state { color: var(--secondary); font-size: 13px; min-height: 18px; }
 .app-actions { margin-left: auto; display: flex; align-items: center; gap: 14px; }
 .drone-pick { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px; height: 46px; border: var(--bw) solid var(--divider); border-radius: var(--radius); background: var(--surface); color: var(--secondary); }
@@ -161,7 +161,7 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 .sum-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 10px; margin: 0; }
 .sum-grid > div { display: flex; flex-direction: column; min-width: 0; }
 .sum-grid dt { color: var(--secondary); font-size: 14px; font-weight: 500; }
-.sum-grid dd { margin: 2px 0 0; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sum-grid dd { overflow-wrap: anywhere; margin: 2px 0 0; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sum-note { color: var(--secondary); font-size: 13.5px; margin: 10px 0 0; }
 
 /* ---------- tabs ---------- */
@@ -240,7 +240,7 @@ ul.items li.hidden .item-name { opacity: 0.5; font-style: italic; }
 ul.items li.empty { color: var(--secondary); }
 .item-icon { width: 28px; color: var(--primary); display: flex; justify-content: center; }
 input.rename { flex: 1; min-width: 0; }
-.item-name { flex: 1; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.item-name { overflow-wrap: anywhere; flex: 1; cursor: pointer; font-weight: 600; }
 
 /* ---------- checks tab ---------- */
 .check-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
@@ -287,7 +287,7 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
 .drawbar .sep { width: 1px; align-self: stretch; background: var(--divider); margin: 4px 2px; }
 .layerpick { position: absolute; top: 22px; right: 22px; z-index: 8; display: flex; gap: 14px; }
 .layerpick .menu-btn { height: 50px; min-width: 246px; padding: 0 14px; font-size: 15px; background: var(--surface); }
-.layerpick .layer-label { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.layerpick .layer-label { overflow-wrap: anywhere; flex: 1; text-align: left; max-width: 200px; }
 #btn-search { width: 48px; height: 50px; justify-content: center; background: var(--surface); }
 .maplibregl-ctrl-top-right { top: 86px !important; right: 12px !important; }
 .maplibregl-ctrl-group { background: var(--surface) !important; border: var(--bw) solid var(--divider); border-radius: var(--radius) !important; box-shadow: none !important; }
@@ -394,8 +394,8 @@ ul.warnings li.clickable:hover { border-color: var(--primary); }
 .profile-foot { display: flex; align-items: center; gap: 12px; padding: 6px 24px 8px; border-top: var(--bw) solid var(--divider); flex: none; min-height: 34px; font-size: 13.5px; }
 .profile-note-wrap { flex: 1; display: flex; gap: 8px; align-items: center; color: var(--secondary); min-width: 0; }
 .profile-note-wrap.warn { color: var(--warning); }
-.profile-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pb-readout { color: var(--text); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.profile-note { overflow-wrap: anywhere; }
+.pb-readout { overflow-wrap: anywhere; color: var(--text); font-weight: 700; max-width: 55%; }
 .pb-readout .note { color: var(--secondary); }
 .pb-readout .bad { color: var(--danger); }
 
@@ -508,7 +508,7 @@ details.subcard > summary { font-size: 13px; color: var(--secondary); text-trans
 /* Batch edit (pack 07 P03) */
 .batch-head { display: flex; align-items: baseline; gap: 10px; }
 .batch-head h2 { margin: 0; font-size: 22px; }
-.batch-ids { margin-left: auto; color: var(--primary); font-weight: 700; font-size: 15px; letter-spacing: 0.05em; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-ids { overflow-wrap: anywhere; margin-left: auto; color: var(--primary); font-weight: 700; font-size: 15px; letter-spacing: 0.05em; max-width: 50%; }
 .change-preview { background: var(--soft); border: var(--bw) solid var(--divider); border-radius: var(--radius); padding: 12px 14px; margin: 14px 0 8px; }
 .change-preview .cp-head { display: flex; justify-content: space-between; font-weight: 700; padding-bottom: 8px; border-bottom: var(--bw) solid var(--divider); margin-bottom: 6px; }
 .change-preview .cp-head span:last-child { color: var(--primary); }

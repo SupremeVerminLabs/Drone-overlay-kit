@@ -1,0 +1,122 @@
+package com.dronesurvey.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Text that may be cut short with "…" when there isn't room (Vermin, Dec 28: cut text must be readable). When it is
+ * cut, pressing and holding it shows the whole text in a bubble; a short tap still goes to whatever the text sits on
+ * (a row, a button), so nothing that was tappable changes. Drop-in for Text: same arguments.
+ */
+@Composable
+fun CutText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontStyle: FontStyle? = null,
+    fontWeight: FontWeight? = null,
+    fontFamily: FontFamily? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    textDecoration: TextDecoration? = null,
+    textAlign: TextAlign? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    softWrap: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
+    minLines: Int = 1,
+    style: TextStyle = LocalTextStyle.current,
+) = CutText(AnnotatedString(text), modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration,
+    textAlign, lineHeight, overflow, softWrap, maxLines, minLines, style)
+
+@Composable
+fun CutText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontStyle: FontStyle? = null,
+    fontWeight: FontWeight? = null,
+    fontFamily: FontFamily? = null,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    textDecoration: TextDecoration? = null,
+    textAlign: TextAlign? = null,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    softWrap: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
+    minLines: Int = 1,
+    style: TextStyle = LocalTextStyle.current,
+) {
+    var cut by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    val hold = LocalViewConfiguration.current.longPressTimeoutMillis
+    // no wrapping layout, so a weight or test tag in [modifier] still lands on the text itself; the bubble is its own window
+    run {
+        Text(text, modifier.then(if (cut) Modifier.pointerInput(text) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // a short tap is left alone for the row or button underneath; holding opens the whole text
+                val up = withTimeoutOrNull(hold) { waitForUpOrCancellation() }
+                if (up == null) {
+                    open = true
+                    down.consume()
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        e.changes.forEach { it.consume() }
+                        if (e.changes.none { it.pressed }) break
+                    }
+                }
+            }
+        } else Modifier), color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration, textAlign, lineHeight,
+            overflow, softWrap, maxLines, minLines, onTextLayout = { cut = it.hasVisualOverflow }, style = style)
+        if (open) FullTextBubble(text) { open = false }
+    }
+}
+
+/** The whole of a cut-off text, wrapped, over the screen; a tap anywhere closes it. */
+@Composable
+private fun FullTextBubble(text: AnnotatedString, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    Popup(alignment = Alignment.TopStart, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+        Box(Modifier.widthIn(max = 360.dp).background(p.raised, shape).border(1.5.dp, p.accent, shape).padding(10.dp)
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); onClose() } }.testTag("full-text")) {
+            Text(text, color = p.text, fontSize = 15.sp, lineHeight = 20.sp)
+        }
+    }
+}
