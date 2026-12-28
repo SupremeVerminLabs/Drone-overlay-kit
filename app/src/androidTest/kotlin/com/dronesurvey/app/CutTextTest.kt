@@ -34,11 +34,11 @@ class CutTextTest {
                 CutText(long, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("cut"))
             }
         }
-        compose.onNodeWithTag("cut").performClick()
+        compose.onNodeWithTag("cut", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         assertEquals(1, taps.get())
         compose.onNodeWithTag("full-text").assertDoesNotExist()
-        compose.onNodeWithTag("cut").performTouchInput { longClick() }
+        compose.onNodeWithTag("cut", useUnmergedTree = true).performTouchInput { longClick() }
         compose.waitForIdle()
         compose.onNodeWithTag("full-text").assertIsDisplayed()
         assertEquals(1, taps.get())
