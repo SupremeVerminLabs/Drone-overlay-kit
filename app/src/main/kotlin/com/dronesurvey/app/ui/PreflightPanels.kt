@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +60,13 @@ fun weatherCall(app: AppState, model: DroneModel): WeatherCall {
 private fun Line(text: String, color: Color = LocalPalette.current.text, size: Int = 13, bold: Boolean = false) =
     Text(text, color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else null)
 
+/** Opening a panel looks up what is missing or old, in the air too. */
+@Composable
+private fun RefreshOnOpen(app: AppState) = LaunchedEffect(app) { app.refreshChecks(force = false) }
+
 @Composable
 fun WeatherPanel(modifier: Modifier, app: AppState, model: DroneModel, onClose: () -> Unit) {
+    RefreshOnOpen(app)
     val p = LocalPalette.current
     val saved by app.weather.saved.collectAsState()
     val problem by app.weather.problem.collectAsState()
@@ -89,12 +95,13 @@ fun WeatherPanel(modifier: Modifier, app: AppState, model: DroneModel, onClose: 
             Line("Visibility: ${w.visibilityM?.let(Units::distance) ?: "not reported"}")
         }
         Gap(6.dp)
-        Line("A forecast for this hour and the next, from Open-Meteo.com. Look at the sky too. This is advice and never blocks take-off.", p.secondary, 12)
+        Line("A forecast for now and the next two hours, from Open-Meteo.com. Look at the sky too. This is advice and never blocks take-off.", p.secondary, 12)
     }
 }
 
 @Composable
 fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Unit, onClose: () -> Unit) {
+    RefreshOnOpen(app)
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val saved by app.airspace.saved.collectAsState()
@@ -124,6 +131,7 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
 
 @Composable
 fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: DroneModel, onWeather: () -> Unit, onAirspace: () -> Unit, onClose: () -> Unit) {
+    RefreshOnOpen(app)
     val p = LocalPalette.current
     val ticks by app.ticks.collectAsState()
     val airspace by app.airspace.saved.collectAsState()

@@ -7,7 +7,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 
 - **Source:** the Open-Meteo forecast (free, no key), for the drone's place, or the phone's when no drone is linked. The place is
   rounded to about 1 km before it is sent. Open-Meteo's free service is for non-commercial use.
-- **What counts:** the worse of this hour and the next one.
+- **What counts:** the worst of now and the next two hours.
 
 | | Caution | No-go |
 |---|---|---|

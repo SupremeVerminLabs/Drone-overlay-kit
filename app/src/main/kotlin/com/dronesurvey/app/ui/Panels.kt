@@ -106,6 +106,8 @@ fun HoldPanel(
         if (state is CommandState.Failed) Text("The drone said no: ${state.error}", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         if (weather != null) Text(weather.line, color = verdictColor(p, weather.verdict), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-weather"))
         for (part in pageParts(check.confirmText)) Text(part, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        // after the safety text, so long reasons never push that to a second page
+        weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }

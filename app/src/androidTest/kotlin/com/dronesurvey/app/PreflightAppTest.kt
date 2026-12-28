@@ -52,7 +52,11 @@ class PreflightAppTest : DemoAppTestBase() {
         launch()
         check(!shown("guide-panel")) { "someone who already accepted the safety notes got the guide" }
         for ((item, panel) in listOf("menu-checklist" to "checklist-panel", "menu-weather" to "weather-panel", "menu-airspace" to "airspace-panel")) {
-            menu("flight", item); waitFor(panel); Ds.shot("pf_$panel"); checkNoTextCutVertically(panel)
+            menu("flight", item); waitFor(panel)
+            // live answers are only logged and pictured: a test must not fail because a service or the network is down
+            runCatching { compose.waitUntil(15_000) { Ds.app().weather.saved.value != null && Ds.app().airspace.saved.value != null } }
+            Ds.log("$panel weather=${Ds.app().weather.saved.value?.value} ${Ds.app().weather.problem.value} airspace=${Ds.app().airspace.saved.value?.value} ${Ds.app().airspace.problem.value}")
+            compose.waitForIdle(); Ds.shot("pf_$panel"); checkNoTextCutVertically(panel)
             desc("Close").performClick(); compose.waitForIdle()
         }
         menu("app", "menu-guide"); waitFor("guide-panel")

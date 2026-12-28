@@ -47,8 +47,8 @@ class WebCheck<T : Any>(context: Context, name: String, private val parse: (Stri
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("DroneSurvey/Check", "${file.name}: ${e.javaClass.simpleName}")
-            _problem.value = "The last check didn't work. Is there internet?"
+            Log.w("DroneSurvey/Check", "${file.name}: ${com.dronesurvey.core.CrashScrub.text(e.toString())}")
+            _problem.value = if (e.message?.startsWith("HTTP") == true) "The last check didn't work: the service refused it. Try again later." else "The last check didn't work. Is there internet?"
         } finally {
             _busy.value = false
         }
@@ -59,7 +59,11 @@ class WebCheck<T : Any>(context: Context, name: String, private val parse: (Stri
             val c = URL(url).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 10000
             c.setRequestProperty("User-Agent", "DroneSurvey Android app")
-            return try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+            return try {
+                // the server's own reason, or a refusal looks the same as no internet
+                if (c.responseCode != 200) throw java.io.IOException("HTTP ${c.responseCode} ${c.errorStream?.bufferedReader()?.use { it.readText().take(200) }}")
+                c.inputStream.bufferedReader().use { it.readText() }
+            } finally { c.disconnect() }
         }
     }
 }

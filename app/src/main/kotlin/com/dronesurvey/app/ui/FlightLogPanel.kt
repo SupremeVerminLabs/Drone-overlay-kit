@@ -77,7 +77,7 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
         } else {
             if (flights.isEmpty()) Text("No flights yet. Each one is saved here by itself, on this phone only.", color = p.secondary, fontSize = 13.sp)
             for (x in flights) {
-                PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · landing not seen",
+                PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · still flying, or landing not seen",
                     Modifier.testTag("flight-row")) { open = x.startMs }
                 Gap(6.dp)
             }
@@ -90,7 +90,7 @@ private fun FlightFacts(f: Flight) {
     val p = LocalPalette.current
     val lines = listOfNotNull(
         if (f.demo) "Demo or simulator flight. Not counted in the battery book." else null,
-        if (f.landed) "Landed ${time(f.endMs)}" else "Landing not seen. Last seen flying ${time(f.endMs)}",
+        if (f.landed) "Landed ${time(f.endMs)}" else "Still flying, or landing not seen. Last saved ${time(f.endMs)}",
         "Drone: ${f.drone}",
         "Flight time: ${Units.clock(f.durationSec)}",
         "Highest: ${f.maxHeightM?.let(Units::ft) ?: NONE}",

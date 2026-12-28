@@ -30,8 +30,8 @@ class PreflightTest {
     }
 
     @Test fun coldLimitDependsOnTheDrone() {
-        assertTrue(call(calm.copy(tempC = -5.0)).line.contains("battery"))
-        assertTrue(call(calm.copy(tempC = -5.0), DroneModel.MINI_2).line.contains("outside"))
+        assertTrue(call(calm.copy(tempC = -5.0)).reasons.single().contains("battery"))
+        assertTrue(call(calm.copy(tempC = -5.0), DroneModel.MINI_2).reasons.single().contains("outside"))
     }
 
     @Test fun missingOldOrFarWeatherIsNeverGo() {

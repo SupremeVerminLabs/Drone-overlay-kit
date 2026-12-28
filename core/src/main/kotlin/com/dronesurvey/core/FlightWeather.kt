@@ -25,14 +25,14 @@ data class Saved<T>(val value: T, val at: LatLon, val fetchedMs: Long) {
 
 enum class Verdict(val label: String) { GO("Go"), CAUTION("Caution"), NO_GO("No-go"), UNKNOWN("Unknown") }
 
-/** The worst of this hour and the next one. Metres per second, degrees C, percent and metres; null when the forecast left it out. */
+/** The worst of now and the next two hours. Metres per second, degrees C, percent and metres; null when the forecast left it out. */
 data class Weather(
     val tempC: Double?, val precipMm: Double?, val code: Int?, val windLowMs: Double?, val gustMs: Double?,
     val wind80Ms: Double?, val wind120Ms: Double?, val rainPct: Double?, val visibilityM: Double?,
 )
 
 data class WeatherCall(val verdict: Verdict, val reasons: List<String>) {
-    val line: String get() = "Weather: ${verdict.label}" + if (reasons.isEmpty()) "" else ". " + reasons.joinToString(" ")
+    val line: String get() = "Weather: ${verdict.label}"
 }
 
 /** Flight weather from Open-Meteo, and the go / no-go line. Advice only: nothing here blocks or sends anything. */
@@ -47,7 +47,7 @@ object FlightWeather {
     fun url(p: LatLon): String = String.format(Locale.ROOT, "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f", p.lat, p.lon) +
         "&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
         "&hourly=wind_speed_80m,wind_speed_120m,precipitation_probability,visibility" +
-        "&wind_speed_unit=ms&timeformat=unixtime&forecast_hours=2"
+        "&wind_speed_unit=ms&timeformat=unixtime&forecast_hours=3"
 
     /** Null when the answer isn't a forecast (an error page or an error message). */
     fun parse(body: String): Weather? = runCatching {
@@ -55,7 +55,8 @@ object FlightWeather {
         val now = o["current"] as Map<*, *>
         val hours = o["hourly"] as Map<*, *>
         fun cur(k: String) = (now[k] as? Number)?.toDouble()
-        // both hours have to be there: one missing hour is missing data, not a calm one
+        // Open-Meteo's chance of rain is for the hour before each time, so three times cover the next two hours.
+        // every hour has to be there: one missing hour is missing data, not a calm one
         fun hourly(k: String): List<Double>? = (hours[k] as? List<*>)?.map { (it as? Number)?.toDouble() ?: return null }?.takeIf { it.isNotEmpty() }
         Weather(cur("temperature_2m"), cur("precipitation"), cur("weather_code")?.toInt(), cur("wind_speed_10m"), cur("wind_gusts_10m"),
             hourly("wind_speed_80m")?.max(), hourly("wind_speed_120m")?.max(), hourly("precipitation_probability")?.max(), hourly("visibility")?.min())
