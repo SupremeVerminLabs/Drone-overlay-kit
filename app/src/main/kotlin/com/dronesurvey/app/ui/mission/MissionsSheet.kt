@@ -272,6 +272,9 @@ private fun PlanReview(
         // above-obstacles plans: what the heights were set from, how old it is, and what it can miss (flying is unchanged)
         val surface = remember(m) { SurfaceReview.lines(m, java.time.LocalDate.now().year) }
         if (surface.isNotEmpty()) { Gap(6.dp); SurfaceNote(surface) }
+        // power line crossings the planner worked out (over, under or not planned), read only (docs/POWER_LINES.md)
+        val wires = remember(m) { com.dronesurvey.core.PowerLineReview.lines(m) }
+        if (wires.isNotEmpty()) { Gap(6.dp); SurfaceNote(wires, tag = "plan-power-lines", linePrefix = "power-line") }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
@@ -301,12 +304,12 @@ private fun PlanReview(
  * line. Unknown or assumed heights get their own "?" badge and word, never the OK (green) look.
  */
 @Composable
-private fun SurfaceNote(lines: List<SurfaceLine>) {
+private fun SurfaceNote(lines: List<SurfaceLine>, tag: String = "plan-surface", linePrefix: String = "surface-line") {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
-        .border(1.dp, p.caution, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("plan-surface")) {
+        .border(1.dp, p.caution, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag(tag)) {
         lines.forEachIndexed { i, l ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("surface-line-$i"), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("$linePrefix-$i"), verticalAlignment = Alignment.Top) {
                 when (l.tone) {
                     SurfaceTone.UNKNOWN -> Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(1.5.dp, p.caution, RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center) { Text("?", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }

@@ -10,9 +10,21 @@ enum class VideoView(val label: String) {
     /** Standard plus a survey viewport like the Field Survey Camera app: compass tape, horizon with a pitch ladder, readout. */
     SURVEY("Survey"),
     /** Nothing over the picture: no AR, no cross, no grid. The flight buttons and warnings stay. */
-    CLEAN("Clean");
+    CLEAN("Clean"),
+    /**
+     * Survey plus the synthetic view (SyntheticView.kt): the ground, the mission's power lines, the route and home drawn from
+     * map data over the picture, for when the video shows nothing (fog). Drawing only; nothing is sent to the drone.
+     */
+    SYNTHETIC("Synthetic");
 
-    companion object { fun of(s: String?): VideoView = entries.firstOrNull { it.name == s } ?: STANDARD }
+    /** True for the views that draw the survey viewport (compass tape, horizon, pitch ladder). */
+    val survey: Boolean get() = this == SURVEY || this == SYNTHETIC
+
+    companion object {
+        fun of(s: String?): VideoView = entries.firstOrNull { it.name == s } ?: STANDARD
+        /** The three segments of the bottom row's switch; Synthetic is picked in Camera overlays and shows on the Survey segment. */
+        val switchable: List<VideoView> = listOf(STANDARD, SURVEY, CLEAN)
+    }
 }
 
 /** One mark on the compass tape: [xFrac] across the tape (0 left, 1 right). */

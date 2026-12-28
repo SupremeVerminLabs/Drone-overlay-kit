@@ -14,6 +14,11 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
   at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
   is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
+- **Synthetic view (fog view):** Menu › Camera overlays › Synthetic ground draws the ground (USGS terrain), the open
+  mission's power lines, its route and home from map data in the camera's perspective, over the video or covering it, for
+  when the picture shows nothing ([docs/SYNTHETIC_VIEW.md](docs/SYNTHETIC_VIEW.md)). Drawing only; never a substitute for line of sight.
+- **Power line crossings:** a planner mission that crosses a power line lists each crossing in its review (over, under or
+  not planned, with the clearance), and the synthetic view draws the line ([docs/POWER_LINES.md](docs/POWER_LINES.md)).
 - **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
 - **Switch with DJI Fly mid-flight:** the DJI Fly ⇄ button hands the remote to DJI Fly; come back from Recents and
   DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.

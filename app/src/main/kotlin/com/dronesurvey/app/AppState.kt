@@ -33,6 +33,9 @@ class AppState(private val context: Context) {
     val settings = SettingsStore(context)
     val offlineHeights = com.dronesurvey.app.data.OfflineHeights(context)
     val elevation = Elevation(context, offlineHeights)
+    /** Area ground heights for the synthetic view (AWS Terrain Tiles, cached on the phone; Going offline areas first). */
+    val terrainTiles = com.dronesurvey.app.data.TerrainTiles(context, offlineHeights)
+    val synthTerrain = com.dronesurvey.app.data.SyntheticTerrainSource(terrainTiles, scope)
     /** The phone's own GPS, shown on the map and used for pins when no drone is linked. */
     val phoneGps = com.dronesurvey.app.data.PhoneGps(context)
     val airports = com.dronesurvey.app.data.AirportData(context)

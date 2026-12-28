@@ -221,3 +221,20 @@ straight line between two spots, so every looked-up point along the line keeps a
 A camera check can only **raise** heights: wherever its photos show something taller than the lidar, that taller value is
 used; it never lowers a height below the lidar's answer. Thin wires, bare dead snags and anything newer than the data
 can be missed. Lidar and camera heights are a planning aid, not a guarantee of clearance.
+
+## Power line crossings (optional)
+
+Where the route crosses a power line or an aerial cable, the planner writes what it knows about each crossing, and the
+pilot's choice to fly over or under it. Full method and every rule: `docs/POWER_LINES.md`. The drone app still flies
+`altM` exactly as for any other mission; a plan only adds plain spots (no actions) either side of the line.
+
+| Field | Meaning |
+|---|---|
+| `settings.powerLinePlans` | `{ "<obstacle id>": { "mode": "over" \| "under" \| "warn", "topAglM"?: number, "bottomAglM"?: number } }`: the pilot's choice for each line (`warn` = only the warning) and their own measurements above the ground at the crossing, metres. Flying under needs `bottomAglM`. |
+| `settings.powerLineUnderMarginM` | Flying under: how far below the lowest wire, metres. Missing = 5. |
+| `settings.powerLineUnderFloorM` | Flying under: the least height above the highest ground along the stretch, metres. Missing = 5. |
+| top-level `powerLines` | One entry per crossed line: `id`, `name`, `pts` (its shape near the route, at most 200 points), `topAglM` and `topSource` (`manual`, `osm-height`, `osm-default`, `tower`, `faa`, `lidar`), `bottomAglM` and `bottomSource` (`manual` or `null`), and `crossings[]` with `lat`, `lon`, `fromIndex`, `toIndex` (−1 = takeoff), `groundM`, `topMslM`, `bottomMslM`, `plan`, `droneMslM`, `clearanceM` and `ok`. Written again on every save; missing when the route crosses nothing. |
+| route `added` | Planner only, not saved: `"powerline"` on a plain spot either side of a planned crossing. |
+
+An unknown top uses the line's high default; an unknown lowest wire can't be planned under. Readers must ignore
+`powerLines` when it's missing or damaged.

@@ -36,16 +36,26 @@ private fun bearingText(deg: Double) = String.format(Locale.US, "%03.0f° %s", d
 @Composable
 fun ArLayersPanel(
     modifier: Modifier, kmlOn: Boolean, airportsOn: Boolean, zonesOn: Boolean, dataset: AirportDataset?, nearbyCount: Int,
-    view: VideoView = VideoView.STANDARD, onView: (VideoView) -> Unit = {},
+    view: VideoView = VideoView.STANDARD, onView: (VideoView) -> Unit = {}, synthOpacity: Int = 70, onSynthOpacity: () -> Unit = {},
     onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
         Gap(6.dp)
         // the view itself (Standard / Survey / Clean) is switched from the bottom row of the flying screen (pack 07)
-        Text("Video view: ${view.label} · change it with Standard, Survey and Clean at the bottom left.",
+        Text("Video view: ${view.label} · change it with Fly, Survey and Clean at the bottom left.",
             color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
+        // the synthetic view: Survey plus the ground drawn from map data, for when the video shows nothing (fog)
+        val synth = view == VideoView.SYNTHETIC
+        PanelRow(DsIcons.Terrain, "Synthetic ground (fog view)", "Ground, power lines, route and home drawn from map data over the video",
+            modifier = Modifier.testTag("ar-synthetic"), checked = synth, onClick = { onView(if (synth) VideoView.SURVEY else VideoView.SYNTHETIC) })
+        if (synth) {
+            Gap(6.dp)
+            PanelRow(null, "Cover the video: ${if (synthOpacity >= 100) "Full" else "$synthOpacity%"}", "Tap for 40%, 70% or Full (for thick fog)",
+                modifier = Modifier.testTag("ar-synthetic-strength"), onClick = onSynthOpacity)
+        }
+        Gap(6.dp)
         PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins; off hides every overlay below too",
             modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)
         Gap(6.dp)
