@@ -84,7 +84,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         }
         // a clean view draws nothing over the picture (the demo's pretend sky and ground above is the picture itself)
         if (view == VideoView.CLEAN) return@Canvas
-        if (view == VideoView.SURVEY && pose != null && !compact) drawSurveyViewport(pose, fov, hudTop.toPx(), density, label, small, box, edgeLine, tiltDeg, tiltReported, aglM)
+        if (view.survey && pose != null && !compact) drawSurveyViewport(pose, fov, hudTop.toPx(), density, label, small, box, edgeLine, tiltDeg, tiltReported, aglM)
         // centre cross with a gap in the middle (pack 01)
         val c = 10f * density; val g = 4f * density; val cs = 2f * density
         drawLine(Color.White, Offset(w / 2 - c - g, h / 2), Offset(w / 2 - g, h / 2), cs); drawLine(Color.White, Offset(w / 2 + g, h / 2), Offset(w / 2 + c + g, h / 2), cs)

@@ -45,6 +45,8 @@ data class AppSettings(
     val surveyStrip: Boolean = false,
     /** Clean view's way back (tap the left or right half of the picture) has been explained once (pack 07 frame 03). */
     val cleanExplained: Boolean = false,
+    /** Synthetic view: how strongly the drawn ground covers the video, percent (40, 70 or 100 = full, for fog). */
+    val syntheticOpacity: Int = 70,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -78,6 +80,7 @@ class SettingsStore(context: Context) {
             cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
             surveySave = o.optBoolean("surveySave", true), surveyStrip = o.optBoolean("surveyStrip", false),
             cleanExplained = o.optBoolean("cleanExplained", false),
+            syntheticOpacity = o.optInt("synthOpacity", 70).takeIf { it in SYNTH_OPACITY } ?: 70,
         )
     }.getOrDefault(AppSettings())
 
@@ -86,7 +89,11 @@ class SettingsStore(context: Context) {
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
+        .put("synthOpacity", s.syntheticOpacity)
 }
+
+/** The synthetic view's three strengths over the video, percent. */
+val SYNTH_OPACITY = listOf(40, 70, 100)
 
 /** The framing grids the camera settings panel offers, with their labels. */
 val GRIDS = linkedMapOf("NONE" to "Off", "THIRDS" to "Thirds", "THIRDS_DIAG" to "Thirds + diagonals", "CENTER" to "Centre")

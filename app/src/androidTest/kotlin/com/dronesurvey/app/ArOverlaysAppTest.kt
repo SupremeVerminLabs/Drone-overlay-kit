@@ -104,4 +104,32 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         val d = Ds.app().airports.dataset.value
         check(d != null && d.total > 70_000) { "the bundled airport list wasn't read: ${d?.total} airports" }
     }
+
+    // the synthetic view (docs/SYNTHETIC_VIEW.md): picked in Camera overlays, says it is drawn from map data, steps its strength
+    // with a tap on its label, and shows on the Survey segment as "Fog". Drawing only: nothing is sent to the demo drone.
+    @Test fun syntheticViewFromCameraOverlays() {
+        launch()
+        val app = Ds.app()
+        try {
+            openOverlays()
+            compose.onNodeWithTag("ar-synthetic").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "SYNTHETIC") { "the Synthetic ground switch didn't select the synthetic view" }
+            check(tagged("ar-synthetic-strength").isNotEmpty()) { "the strength row didn't show with the synthetic view on" }
+            compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
+            compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() }
+            check(has("drawn from map data, not the camera", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
+            check(has("Fog")) { "the view switch doesn't show the synthetic view on its Survey segment" }
+            Ds.shot("ar8_synthetic_view")
+            compose.onNodeWithTag("synthetic-label").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.syntheticOpacity == 100) { "a tap on the label didn't step from 70% to Full (now ${app.settings.settings.value.syntheticOpacity})" }
+            compose.waitForIdle()
+            Ds.shot("ar9_synthetic_full")
+            compose.onNodeWithTag("video-view-STANDARD").performClick(); compose.waitForIdle()
+            check(app.settings.settings.value.videoView == "STANDARD") { "Fly didn't leave the synthetic view" }
+            check(tagged("synthetic-label").isEmpty()) { "the synthetic label stayed after leaving the view" }
+        } finally {
+            app.settings.update { it.copy(videoView = "STANDARD", syntheticOpacity = 70) }
+        }
+        assertNoProblems("syntheticViewFromCameraOverlays")
+    }
 }

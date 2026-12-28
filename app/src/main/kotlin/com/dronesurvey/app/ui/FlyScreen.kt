@@ -548,6 +548,30 @@ private fun FlyScreenBody(app: AppState) {
     LaunchedEffect(t.connected) { if (t.connected) remoteAskedAt = null }
     val useRemote: () -> Unit = { remoteAskedAt = android.os.SystemClock.elapsedRealtime(); source.requestRemote() }
 
+    // ---- the synthetic view (Video view: Synthetic, docs/SYNTHETIC_VIEW.md): the ground, the open mission's power lines, its
+    // route and home drawn from map data in the camera's perspective, for when the video shows nothing (fog). Drawing only. ----
+    val synthOn = view == com.dronesurvey.core.VideoView.SYNTHETIC
+    val synthTerrain by app.synthTerrain.terrain.collectAsState()
+    val synthKey = if (synthOn) t.position?.takeIf { it.valid }?.let { "%.3f,%.3f".format(java.util.Locale.ROOT, it.lat, it.lon) } else null
+    // heights round the drone: sampled when it moves on, and tried again every 20 s while some are still missing
+    LaunchedEffect(synthKey) {
+        if (synthKey != null) while (true) { app.telemetry.value.position?.let { app.synthTerrain.update(it) }; delay(20_000) }
+    }
+    val synthHome = t.home?.takeIf { it.valid }
+    // the takeoff's height from the same tiles as the grids (so they agree), else the lidar point lookup, plus any deck height
+    val synthTakeoffMsl = synthHome?.let { h -> (app.synthTerrain.heightAt(h) ?: homeGround)?.let { it + settings.map.takeoffAboveGroundM } }
+    val synthMission = missionOpen?.mission
+    val synthFrame = if (synthOn && arPose != null) remember(arPose, fov, synthTerrain, synthTakeoffMsl, synthMission, t.velN, t.velE, t.velD, synthHome) {
+        com.dronesurvey.core.SyntheticView.frame(com.dronesurvey.core.SyntheticInput(arPose, fov, synthTakeoffMsl, synthTerrain,
+            t.velN, t.velE, -t.velD, synthHome, synthMission?.powerLines.orEmpty(), synthMission?.route?.map { it.position to it.altM }.orEmpty()))
+    } else null
+    val cycleSynthOpacity: () -> Unit = {
+        app.settings.update { s ->
+            val steps = com.dronesurvey.app.data.SYNTH_OPACITY
+            s.copy(syntheticOpacity = steps[(steps.indexOf(s.syntheticOpacity) + 1) % steps.size])
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(p.base)) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -593,7 +617,9 @@ private fun FlyScreenBody(app: AppState) {
                     tiltDeg = t.gimbalPitchDeg, tiltReported = t.gimbalPitchReported, aglM = groundPose?.heightM,
                     onPinTap = { pin -> if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT } },
                     onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
-                    viewCrop = cam.zoom.crop)
+                    viewCrop = cam.zoom.crop,
+                    synth = synthFrame, synthOn = synthOn, synthOpacity = settings.syntheticOpacity, tiltKnown = t.gimbalPitchDeg != null,
+                    onSynthOpacity = cycleSynthOpacity)
                 if (mapMain && !clean) PreviewTap("pip-video", "Show the video full screen", "Video") { mapMain = false }
             }
         }
@@ -621,7 +647,7 @@ private fun FlyScreenBody(app: AppState) {
             val actionH = if (warn) Pack07.ACTION_H_WARN else Pack07.ACTION_H
             val actionGap = if (warn) Pack07.ACTION_GAP_WARN else Pack07.ACTION_GAP
             // in Survey view the heading tape sits at the top of the centre, so the notices start under it
-            val tapeShift = if (view == com.dronesurvey.core.VideoView.SURVEY && !mapMain) 40.dp else 0.dp
+            val tapeShift = if (view.survey && !mapMain) 40.dp else 0.dp
             val handoffShown = handoffStep != null && handoffDismissed != handoffStep && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
                 zoneNotice == null && unlockZone == null && !cleanExplainOpen
             // the survey strip gives way to every centre panel (zone notice, unlock, warnings, confirm, storage, handoff)
@@ -795,7 +821,7 @@ private fun FlyScreenBody(app: AppState) {
                         }
                     })
             }
-            val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
+            val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view.survey || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
             if (stripShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
@@ -1063,7 +1089,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
                         offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
                     Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
-                        view = view,
+                        view = view, onView = { v -> pickView(v) }, synthOpacity = settings.syntheticOpacity, onSynthOpacity = cycleSynthOpacity,
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
                         onToggleAirports = { app.settings.update { it.copy(arAirports = !it.arAirports) } },
                         onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
@@ -1293,20 +1319,30 @@ private fun VideoArea(
     tiltDeg: Double? = null, tiltReported: Boolean = false, aglM: Double? = null,
     /** The app's own crop of the live picture (1.0 = none), where the drone can't zoom itself; [fov] already includes it. */
     viewCrop: Double = 1.0,
+    /** Synthetic view: the frame to draw (null while it can't be placed), whether the view is on, its strength and the tap to change it. */
+    synth: com.dronesurvey.core.SyntheticFrame? = null, synthOn: Boolean = false, synthOpacity: Int = 70, tiltKnown: Boolean = true,
+    onSynthOpacity: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val clean = view == com.dronesurvey.core.VideoView.CLEAN
     // the survey viewport doesn't depend on the AR pins switch; a clean view draws nothing over the picture
-    val overlayOn = !clean && (arOn || view == com.dronesurvey.core.VideoView.SURVEY)
+    val overlayOn = !clean && (arOn || view.survey)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn && !clean) pins else emptyList(), arRange, drawSyntheticView = true, target = target,
+                // the synthetic view sits between the demo's pretend picture and the AR drawing
+                val synthHere = synthOn && !small
+                if (synthHere) {
+                    ArOverlay(Modifier.fillMaxSize(), pose, fov, emptyList(), arRange, drawSyntheticView = true, view = com.dronesurvey.core.VideoView.CLEAN)
+                    SyntheticOverlay(Modifier.fillMaxSize(), synth, synthOpacity)
+                }
+                ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn && !clean) pins else emptyList(), arRange, drawSyntheticView = !synthHere, target = target,
                     extraPins = if (arOn && !clean) airportPins else emptyList(), zoneLines = if (arOn && !clean) zoneLines else emptyList(),
                     onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
-                    view = if (!clean && !arOn && view != com.dronesurvey.core.VideoView.SURVEY) com.dronesurvey.core.VideoView.CLEAN else view,
+                    view = if (!clean && !arOn && !view.survey) com.dronesurvey.core.VideoView.CLEAN else view,
                     hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
                 if (!small && !clean) GridOverlay(grid, Modifier.fillMaxSize())
+                if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -1323,12 +1359,15 @@ private fun VideoArea(
                 if (!videoSeen) Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                     Text("Waiting for video", color = p.secondary, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
                 }
+                // the synthetic view is drawn from map data, so it shows even over "Waiting for video" (a picture lost in fog)
+                if (synthOn && !small) SyntheticOverlay(Modifier.fillMaxSize(), synth, synthOpacity)
                 // nothing is projected over "Waiting for video" (pack 06 frame 26): AR needs a decoded picture to sit on
                 if (overlayOn && videoSeen) ArOverlay(Modifier.fillMaxSize(), pose, fov, if (arOn) pins else emptyList(), arRange, drawSyntheticView = false, target = target,
                     extraPins = if (arOn) airportPins else emptyList(), zoneLines = if (arOn) zoneLines else emptyList(),
                     onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
                     view = view, hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
                 if (!small && videoSeen && !clean) GridOverlay(grid, Modifier.fillMaxSize())
+                if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
