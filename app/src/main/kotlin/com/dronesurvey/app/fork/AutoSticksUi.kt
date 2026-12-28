@@ -161,7 +161,8 @@ fun describe(c: StickCommand?): String {
 
 /** The status line for each authority state: what the app may do now, never a claim about what the drone did. */
 fun statusLine(v: AutoSticksView): Pair<String, String?> {
-    val what = (v.motion as? Motion.Leg)?.let { "leg to spot ${it.spec.spotLabel}" } ?: (v.motion as? Motion.AxisCheck)?.move?.label
+    val what = (v.motion as? Motion.Leg)?.let { "leg to spot ${it.spec.spotLabel}" } ?: (v.motion as? Motion.Line)?.let { "line, spots ${it.spec.label}" }
+        ?: (v.motion as? Motion.AxisCheck)?.move?.label
     return when (v.auth) {
         Authority.OFF -> "Off" to null
         Authority.DISARMED -> "On, not armed" to v.note
@@ -172,7 +173,11 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.TRACK -> "Sending: $what" to v.legStep?.phase
         Authority.BRAKE -> "Braking: sending zero" to "Waiting for the drone to slow below 1 ft/s."
         Authority.RELEASE -> "Releasing virtual sticks" to "Waiting for the drone to confirm they're off."
-        Authority.ARRIVED -> "Released at the spot" to if (v.motion is Motion.Leg) "Take the photo. The next leg needs its own review." else v.note
+        Authority.ARRIVED -> "Released at the spot" to when (v.motion) {
+            is Motion.Leg -> "Take the photo. The next leg needs its own review."
+            is Motion.Line -> "Waiting for the last photo to save. Take it by hand if it doesn't."
+            else -> v.note
+        }
         Authority.CAPTURED -> "Spot saved" to v.note
         Authority.CANCELING -> "Canceling: virtual sticks being released" to v.reason
         Authority.UNKNOWN -> "Control unconfirmed" to (v.reason ?: "The drone hasn't confirmed virtual sticks are off.")
@@ -191,6 +196,8 @@ fun SticksPanel(
     modifier: Modifier, v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
     onTurnOn: () -> Unit, onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartAxis: (StickMove) -> String?,
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
+    /** Fly-through lines (default off): the switch, and starting the reviewed line. */
+    linesOn: Boolean = false, onLinesOn: (Boolean) -> Unit = {}, onStartLine: () -> String? = { null },
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -208,7 +215,8 @@ fun SticksPanel(
             Gap(8.dp)
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
-        } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe)
+        } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
+            linesOn, onLinesOn, onStartLine)
     }
 }
 
@@ -250,10 +258,12 @@ private fun SticksPanelOn(
     v: AutoSticksView, demo: Boolean, demoControls: DemoStickControls?,
     onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartAxis: (StickMove) -> String?,
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
+    linesOn: Boolean, onLinesOn: (Boolean) -> Unit, onStartLine: () -> String?,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
-    var legMode by remember { mutableStateOf(false) }
+    // 0 axis check, 1 one leg, 2 fly-through line
+    var mode by remember { mutableStateOf(0) }
     var chosenFs by remember { mutableStateOf<FailSafe?>(null) }
     var showTrace by remember { mutableStateOf(false) }
     Column {
@@ -300,11 +310,17 @@ private fun SticksPanelOn(
             }
             v.auth == Authority.ARMED -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Axis check", !legMode, false, Modifier.weight(1f)) { legMode = false }
-                    Chip("One leg", legMode, false, Modifier.weight(1f), enabled = v.leg != null) { legMode = true }
+                    Chip("Axis check", mode == 0, false, Modifier.weight(1f)) { mode = 0 }
+                    Chip("One leg", mode == 1, false, Modifier.weight(1f), enabled = v.leg != null) { mode = 1 }
+                    if (linesOn) Chip("Line", mode == 2, false, Modifier.weight(1f).testTag("mode-line"), enabled = v.line != null) { mode = 2 }
                 }
                 Gap(6.dp)
-                if (!legMode || v.leg == null) {
+                if (mode == 2 && v.line != null) {
+                    LineReviewCard(v)
+                    Gap(6.dp)
+                    if (v.lineBlock != null) Text(v.lineBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    LocalHold("Hold to start line, spots ${v.line.spec.label} · 1 s", listOf("line", v.line.spec.label, v.lineBlock == null), enabled = v.lineBlock == null) { onStartLine() }
+                } else if (mode == 0 || v.leg == null) {
                     Text("Axis checks are short timed moves to confirm each direction. Demo mode and DJI's simulator only.", color = p.secondary, fontSize = 12.sp)
                     Gap(4.dp)
                     TestMoves.all.chunked(4).forEach { row ->
@@ -362,8 +378,28 @@ private fun SticksPanelOn(
 
         if (!v.active && v.enabled) {
             Gap(10.dp)
+            // default off: nothing here has run in DJI's simulator (docs/AUTO_STICKS.md, "Fly-through lines")
+            SmallButton(if (linesOn) "Fly-through lines: on (test) · tap for off" else "Fly-through lines: off · tap to try in demo", Modifier.fillMaxWidth().testTag("lines-switch")) { onLinesOn(!linesOn) }
+            Gap(6.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }
+    }
+}
+
+/** A fly-through line, checked before it can be authorised: spots, length, speed, and every problem. */
+@Composable
+private fun LineReviewCard(v: AutoSticksView) {
+    val p = LocalPalette.current
+    val line = v.line ?: return
+    val s = line.spec
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(10.dp).testTag("review-line")) {
+        Text("AUTO / LINE · spots ${s.label} · ${s.spots.size} photos", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(String.format(Locale.US, "%s at %.0f mph, a photo about every %s", Units.ft(s.lengthM), s.speedMs * 2.23694,
+            Units.ft((s.alongM.last() - s.alongM.first()) / (s.spots.size - 1))), color = p.secondary, fontSize = 12.sp)
+        Text("Turns to face the line, speeds up, flies it steadily and asks for a photo at each spot, then stops at the last one. TEST: never tried in DJI's simulator.",
+            color = p.secondary, fontSize = 12.sp)
+        if (line.problems.isEmpty()) Text("Line and its overshoot room stay inside the flight boundary.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        else line.problems.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
     }
 }
 

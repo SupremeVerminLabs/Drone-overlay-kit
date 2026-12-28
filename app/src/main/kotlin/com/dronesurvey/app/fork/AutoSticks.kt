@@ -17,6 +17,8 @@ import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LegSpec
 import com.dronesurvey.core.LegStep
 import com.dronesurvey.core.LegSupervisor
+import com.dronesurvey.core.LineSpec
+import com.dronesurvey.core.LineSupervisor
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.PilotEdges
 import com.dronesurvey.core.PilotInput
@@ -51,6 +53,13 @@ data class LegReview(
     val problems: List<String>,
     /** For a planner mission's waypoint: what the plan asks for on arrival (shown, never done by the app). */
     val note: String? = null,
+)
+
+/** The fly-through line the pilot can authorise next (default off): from the spot the drone is over to the end of its scan line. */
+data class LineReview(
+    val spec: LineSpec,
+    /** Empty when the line passes review. */
+    val problems: List<String>,
 )
 
 /** What the screen shows about automated sticks. */
@@ -92,6 +101,9 @@ data class AutoSticksView(
     val leg: LegReview? = null,
     /** Why the reviewed leg can't start now (null when it can). */
     val legBlock: String? = null,
+    /** The fly-through line here, when lines are switched on and the drone is at the start of one. */
+    val line: LineReview? = null,
+    val lineBlock: String? = null,
     /** The running leg's latest step. */
     val legStep: LegStep? = null,
     /** On a real drone: what the leg would send now, worked out and never sent. */
@@ -129,6 +141,10 @@ class AutoSticksController(
     private val spotNote: (Int) -> String? = { null },
     /** Why the route refuses automated legs now (a mission's takeoff check), or null. Only ever adds a refusal. */
     private val legGate: () -> String? = { null },
+    /** Fly-through lines are switched on for the current route (default off). */
+    private val linesAllowed: () -> Boolean = { false },
+    /** Take the photo a fly-through line asks for, for spot n (its result is logged with [record]). */
+    private val shoot: (Int) -> Unit = {},
 ) {
     private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
     private var real = false
@@ -232,6 +248,8 @@ class AutoSticksController(
             // a command, only after the send boundary's own check: state, epoch and a confirmed mode
             out.send?.let { c -> if (vsOn && sendOp == 0 && out.epoch == guard.epoch && guard.auth in SENDING) submit(l, c, n) }
         }
+        // a fly-through line passed a spot: its photo, only for the run that asked
+        out.shootSpot?.let { i -> if (out.epoch == guard.epoch) { log("Line: photo asked for spot ${i + 1}"); shoot(i) } }
 
         traceChanges()
         persist()
@@ -279,6 +297,7 @@ class AutoSticksController(
     }
 
     private fun runningLeg(): LegSpec? = (guard.motion as? Motion.Leg)?.spec?.takeIf { guard.active || guard.auth == Authority.ARRIVED }
+    private fun runningLine(): LineSpec? = (guard.motion as? Motion.Line)?.spec?.takeIf { guard.active || guard.auth == Authority.ARRIVED }
 
     private fun input(n: Long, edges: PilotEdges = PilotEdges()): StickInput {
         val l = link
@@ -432,6 +451,7 @@ class AutoSticksController(
             return
         }
         val leg = legReview(inp)
+        val line = lineReview(inp)
         val shadow = if (real && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
         _view.value = AutoSticksView(
             auth = g.auth, enabled = g.enabled, motion = g.motion, reason = g.reason, note = g.note, message = message,
@@ -443,6 +463,7 @@ class AutoSticksController(
             offVerifiedAgeMs = inp.offVerifiedAgeMs?.let(::sec), uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct,
             armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),
             leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
+            line = line, lineBlock = line?.let { g.startBlock(Motion.Line(it.spec), inp) },
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
             returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
             locksSinceLanding = g.locksSinceLanding,
@@ -464,6 +485,18 @@ class AutoSticksController(
         val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s))
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
             listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
+    }
+
+    /** The line from where the drone is, when lines are on and it is at the start of one (or the one running). */
+    private fun lineReview(inp: StickInput): LineReview? {
+        val s = scanSession() ?: return null
+        val spec = runningLine() ?: run {
+            if (!linesAllowed()) return null
+            val target = s.targetSpot ?: return null
+            val pos = inp.t.position?.takeIf { it.valid } ?: return null
+            LineSupervisor.specFor(s.plan, s.done.keys, target, pos, inp.t.heightM ?: return null, revision(s)) ?: return null
+        }
+        return LineReview(spec, listOfNotNull(inp.routeBlock) + LineSupervisor.review(spec, inp.envelope, inp.t, requireTerrain = real))
     }
 
     private fun shadowStep(spec: LegSpec, t: Telemetry, n: Long): LegStep {
@@ -494,17 +527,23 @@ class AutoSticksController(
         val leg = legReview(inp) ?: return "No scan spot to fly to. Start a guided scan first.".also { message = it; step0() }
         return guard.start(Motion.Leg(leg.spec), now(), inp).also { message = it; step0() }
     }
+    fun startLine(): String? {
+        val inp = input(now())
+        val line = lineReview(inp) ?: return "No fly-through line here. Fly to the start of a scan line first.".also { message = it; step0() }
+        return guard.start(Motion.Line(line.spec), now(), inp).also { message = it; step0() }
+    }
     /** STOP: always allowed, never needs a hold. Release starts now, not on the next tick. */
     fun stop() { guard.stop(now()); link?.armed(false); releaseNow(); step0() }
     fun clearLock(): String? = guard.clearLock(now(), input(now())).also { message = it; step0() }
     fun refreshFailSafe() = link?.refreshFailSafe()
 
     /** Adds one line to the run log (a mission's takeoff decision, for example). */
-    fun record(line: String) {
+    fun record(line: String) { log(line); step0() }
+
+    private fun log(line: String) {
         trace.addLast("${clock.format(Date())}  $line")
         while (trace.size > TRACE_LINES) trace.removeFirst()
         Log.i(TAG, line)
-        step0()
     }
     fun setFailSafe(value: FailSafe, done: Done) {
         val l = link ?: run { done("No drone connected."); return }

@@ -91,6 +91,8 @@ data class LegStep(
     /** A reason to cancel the leg now (drift, no progress, timeout, bad input). */
     val fault: String? = null,
     val phase: String = "",
+    /** A fly-through line passed this spot on this tick: take its photo now (LineSupervisor). */
+    val shootSpot: Int? = null,
 )
 
 object LegSupervisor {
@@ -249,8 +251,10 @@ object LegSupervisor {
         private var bestM = Double.MAX_VALUE
         private var hSince = 0L
         private var bestH = Double.MAX_VALUE
-        /** Starts the closing-in watch again (and, at the start of a run, the turn watch with it). */
-        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) bestTurn = Double.MAX_VALUE }
+        /** A fly-through line's next spot to photograph (index into its spots); back to 0 at the start of a run. */
+        var nextMark = 0
+        /** Starts the closing-in watch again (and, at the start of a run, the turn watch and the photo count with it). */
+        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) { bestTurn = Double.MAX_VALUE; nextMark = 0 } }
         fun heightReset() { bestH = Double.MAX_VALUE }
         private var tSince = 0L
         private var bestTurn = Double.MAX_VALUE

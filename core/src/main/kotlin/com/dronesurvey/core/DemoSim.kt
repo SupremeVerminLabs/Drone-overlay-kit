@@ -90,7 +90,7 @@ class DemoSim(
     fun sendSticks(c: StickCommand): String? {
         if (linkLost) return "No link to the drone."
         if (phase != Phase.STICKS || sticks == null) return "Virtual sticks are off."
-        sticks = c.clamped(); stickAge = 0.0
+        sticks = c.clamped(StickCommand.CEILING_MS); stickAge = 0.0 // like DJI: takes up to its own ceiling; the guard caps each run
         return null
     }
 

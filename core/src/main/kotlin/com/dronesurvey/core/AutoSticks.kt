@@ -24,10 +24,14 @@ import kotlin.math.max
 data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, val upMs: Double = 0.0, val yawDegS: Double = 0.0) {
     val isZero: Boolean get() = forwardMs == 0.0 && rightMs == 0.0 && upMs == 0.0 && yawDegS == 0.0
 
-    /** Kept inside the app's own (deliberately slow) limits; the horizontal speed is limited as a whole, not per axis. */
-    fun clamped(): StickCommand {
+    /**
+     * Kept inside the app's own (deliberately slow) limits; the horizontal speed is limited as a whole, not per axis. [maxH] is
+     * [MAX_HORIZONTAL_MS] for everything but a fly-through line, and never more than [CEILING_MS].
+     */
+    fun clamped(maxH: Double = MAX_HORIZONTAL_MS): StickCommand {
+        val cap = maxH.coerceIn(0.0, CEILING_MS)
         val h = hypot(forwardMs, rightMs)
-        val k = if (h > MAX_HORIZONTAL_MS) MAX_HORIZONTAL_MS / h else 1.0
+        val k = if (h > cap) cap / h else 1.0
         return StickCommand(
             fin(forwardMs * k), fin(rightMs * k),
             fin(upMs).coerceIn(-MAX_VERTICAL_MS, MAX_VERTICAL_MS), fin(yawDegS).coerceIn(-MAX_YAW_DEG_S, MAX_YAW_DEG_S),
@@ -44,6 +48,8 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
         val ZERO = StickCommand()
         /** About 6.7 mph. DJI allows 15 m/s; this app stays well under it. */
         const val MAX_HORIZONTAL_MS = 3.0
+        /** About 13 mph: the most any command may ask for, and only a fly-through line asks for more than [MAX_HORIZONTAL_MS]. */
+        const val CEILING_MS = 6.0
         /** DJI allows 4 m/s. */
         const val MAX_VERTICAL_MS = 1.0
         const val MAX_YAW_DEG_S = 30.0
@@ -104,6 +110,7 @@ object DjiVirtualStick {
     data class Values(val pitch: Float, val roll: Float, val yaw: Float, val verticalThrottle: Float)
 
     fun of(c: StickCommand): Values {
+        // shortcut: the real drone's send boundary stays at 3 m/s while fly-through lines are demo only; raise to CEILING_MS after simulator passes
         val s = c.clamped()
         return Values(pitch = s.rightMs.toFloat(), roll = s.forwardMs.toFloat(), yaw = s.yawDegS.toFloat(), verticalThrottle = s.upMs.toFloat())
     }
@@ -137,6 +144,8 @@ data class PilotEdges(
 sealed class Motion(val label: String) {
     class AxisCheck(val move: StickMove) : Motion(move.label)
     class Leg(val spec: LegSpec) : Motion("Spot ${spec.spotLabel}")
+    /** A fly-through photo line (default off, demo only, core/LineSupervisor.kt). */
+    class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
 }
 
 /** Everything the guard looks at on each tick. Every age is measured by the controller from receipt times, never guessed. */
@@ -181,6 +190,8 @@ data class StickOutput(
     val send: StickCommand?,
     /** The run this output belongs to. Anything still in flight for an older epoch is obsolete. */
     val epoch: Int,
+    /** A fly-through line asks for this spot's photo now (only while tracking or on arrival). */
+    val shootSpot: Int? = null,
 )
 
 /**
@@ -400,6 +411,12 @@ class AutoStickGuard(
             Authority.ARRIVED -> when (val m = motion) {
                 is Motion.AxisCheck -> { event(AuthEvent.stop, nowMs); note = "Axis check done. Arm again for the next one." }
                 is Motion.Leg -> if (m.spec.spotIndex in i.spotsDone) { event(AuthEvent.shotMatchedAndSaved, nowMs); note = "Spot ${m.spec.spotLabel} saved. Review the next leg when ready." }
+                is Motion.Line -> if (m.spec.spots.last() in i.spotsDone) {
+                    event(AuthEvent.shotMatchedAndSaved, nowMs)
+                    val missed = m.spec.spots.filter { it !in i.spotsDone }
+                    note = "Line ${m.spec.label} done: ${m.spec.spots.size - missed.size} of ${m.spec.spots.size} photos saved." +
+                        (if (missed.isEmpty()) "" else " Missed spots ${missed.joinToString { "${it + 1}" }} stay on the plan.")
+                }
                 null -> event(AuthEvent.stop, nowMs)
             }
             else -> {}
@@ -422,6 +439,16 @@ class AutoStickGuard(
                     s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
                 }
             }
+            is Motion.Line -> {
+                val s = LineSupervisor.step(m.spec, i.t, nowMs, stateSince, progress)
+                legStep = s
+                requested = s.command
+                shoot = s.shootSpot
+                when {
+                    s.fault != null -> revoke(s.fault, nowMs)
+                    s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
+                }
+            }
             null -> revoke("No motion to run.", nowMs)
         }
     }
@@ -436,12 +463,17 @@ class AutoStickGuard(
         }
         filtered = send
         if (auth != Authority.TRACK) requested = if (send != null) StickCommand.ZERO else null
-        return StickOutput(vs, send, epoch)
+        // a photo only from the tick that asked for it, and only while that run is still tracking or just arrived
+        val photo = shoot?.takeIf { auth == Authority.TRACK || auth == Authority.BRAKE }
+        shoot = null
+        return StickOutput(vs, send, epoch, photo)
     }
 
     // ---------------- helpers ----------------
 
     private var lastT: Telemetry = Telemetry()
+    /** The photo the line asked for on this tick, handed out once by [out]. */
+    private var shoot: Int? = null
 
     private fun set(a: Authority, nowMs: Long) {
         if (a == auth) return
@@ -471,7 +503,7 @@ class AutoStickGuard(
         val h = t.heightM
         if (h == null || (h <= MIN_HEIGHT_M && up < 0)) up = max(up, 0.0)
         if (h != null && h >= MAX_HEIGHT_M && up > 0) up = 0.0
-        return c.copy(upMs = up).clamped()
+        return c.copy(upMs = up).clamped(if (motion is Motion.Line) LineSupervisor.MAX_SPEED_MS else StickCommand.MAX_HORIZONTAL_MS)
     }
 
     private fun stateFresh(i: StickInput): Boolean = (i.stateAgeMs ?: Long.MAX_VALUE) <= STALE_MS
@@ -511,9 +543,9 @@ class AutoStickGuard(
     }
 
     private fun planProblem(i: StickInput): String? {
-        val m = motion as? Motion.Leg ?: return null
+        val rev = when (val m = motion) { is Motion.Leg -> m.spec.planRevision; is Motion.Line -> m.spec.planRevision; else -> return null }
         if (auth != Authority.WARN && !auth.motionCapable) return null
-        return if (i.planRevision != m.spec.planRevision) "The scan plan changed (for example the heights were re-measured)." else null
+        return if (i.planRevision != rev) "The scan plan changed (for example the heights were re-measured)." else null
     }
 
     /** A cause that would fault again right away: clearing waits for it to go. */
@@ -554,6 +586,12 @@ class AutoStickGuard(
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
             else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
         }
+        is Motion.Line -> when {
+            i.real -> "Fly-through lines only fly the demo drone in this build."
+            i.routeBlock != null -> i.routeBlock
+            i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
+            else -> LineSupervisor.review(m.spec, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
+        }
     }
 
     /** Seconds left in the warning, rounded up, or null outside it. */
@@ -571,6 +609,11 @@ class AutoStickGuard(
         null -> null
         is Motion.AxisCheck -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) m.move.command else null
         is Motion.Leg -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) firstLegCommand(m.spec) else null
+        is Motion.Line -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) {
+            val err = lastT.aircraftYawDeg?.let { Geo.norm180(m.spec.bearingDeg - it) }
+            if (err != null && kotlin.math.abs(err) > LegSupervisor.FACE_DEG) StickCommand(yawDegS = err.coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
+            else StickCommand(forwardMs = LineSupervisor.MIN_SPEED_MS)
+        } else null
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {
