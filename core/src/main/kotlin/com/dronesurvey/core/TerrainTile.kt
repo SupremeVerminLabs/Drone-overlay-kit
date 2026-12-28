@@ -35,11 +35,7 @@ class HeightTile(val id: TileId, val size: Int, val heights: FloatArray) {
         val cx = px.coerceIn(0.0, size - 1.0); val cy = py.coerceIn(0.0, size - 1.0)
         val x0 = floor(cx).toInt().coerceAtMost(size - 2); val y0 = floor(cy).toInt().coerceAtMost(size - 2)
         val tx = cx - x0; val ty = cy - y0
-        val a = heights[y0 * size + x0]; val b = heights[y0 * size + x0 + 1]
-        val c = heights[(y0 + 1) * size + x0]; val d = heights[(y0 + 1) * size + x0 + 1]
-        if (a.isNaN() || b.isNaN() || c.isNaN() || d.isNaN()) return null
-        val top = a + (b - a) * tx; val bottom = c + (d - c) * tx
-        return top + (bottom - top) * ty
+        return bilinear(heights[y0 * size + x0], heights[y0 * size + x0 + 1], heights[(y0 + 1) * size + x0], heights[(y0 + 1) * size + x0 + 1], tx, ty)
     }
 }
 

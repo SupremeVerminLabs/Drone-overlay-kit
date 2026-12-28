@@ -35,10 +35,7 @@ class TerrainGrid(val origin: LatLon, val stepM: Double, val half: Int, val heig
         if (gx < 0 || gy < 0 || gx > n - 1 || gy > n - 1) return null
         val i0 = floor(gx).toInt().coerceAtMost(n - 2); val j0 = floor(gy).toInt().coerceAtMost(n - 2)
         val tx = gx - i0; val ty = gy - j0
-        val a = at(i0, j0); val b = at(i0 + 1, j0); val c = at(i0, j0 + 1); val d = at(i0 + 1, j0 + 1)
-        if (a.isNaN() || b.isNaN() || c.isNaN() || d.isNaN()) return null
-        val s = a + (b - a) * tx; val t = c + (d - c) * tx
-        return s + (t - s) * ty
+        return bilinear(at(i0, j0), at(i0 + 1, j0), at(i0, j0 + 1), at(i0 + 1, j0 + 1), tx, ty)
     }
 
     /** Share of grid points with a height, 0..1. */
@@ -57,6 +54,21 @@ class TerrainGrid(val origin: LatLon, val stepM: Double, val half: Int, val heig
             return TerrainGrid(origin, stepM, half, out)
         }
     }
+}
+
+/**
+ * Bilinear blend of four corners (a top left, b top right, c bottom left, d bottom right). A missing corner (NaN) that counts
+ * toward the point makes the answer null; one with no weight (the point sits on the far edge) doesn't.
+ */
+internal fun bilinear(a: Float, b: Float, c: Float, d: Float, tx: Double, ty: Double): Double? {
+    val wa = (1 - tx) * (1 - ty); val wb = tx * (1 - ty); val wc = (1 - tx) * ty; val wd = tx * ty
+    var sum = 0.0
+    for ((v, w) in arrayOf(a to wa, b to wb, c to wc, d to wd)) {
+        if (w <= 1e-9) continue
+        if (v.isNaN()) return null
+        sum += v * w
+    }
+    return sum
 }
 
 /** The near (fine) and far (coarse) grids, sampled round the same point. */
