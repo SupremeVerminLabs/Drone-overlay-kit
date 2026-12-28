@@ -145,6 +145,8 @@ class AutoSticksController(
     // ---------------- what the drone told us, per link ----------------
     /** True from the moment virtual sticks were asked on until a readback shows them off. */
     private var vsMaybeOn = false
+    /** Set at start when the app stopped during an automated run; used once, by the first link. */
+    private var restoredOpen = false
     /** True once a readback showed virtual sticks on for the current run. */
     private var vsOn = false
     /** Operation ids: an answer to an older request is ignored. */
@@ -186,7 +188,7 @@ class AutoSticksController(
         }
         // an automated run was open when the app stopped: virtual sticks may still be on, so keep releasing them and keep
         // STOP on screen until a readback shows them off
-        if (guards.keys.any { prefs?.getBoolean("${key(it)}.open", false) == true }) vsMaybeOn = true
+        restoredOpen = guards.keys.any { prefs?.getBoolean("${key(it)}.open", false) == true }
         scope.launch {
             while (isActive) {
                 runCatching { step() }.onFailure { Log.e(TAG, "step", it); guard.fault("App error: ${it.message}", now()) }
@@ -258,7 +260,9 @@ class AutoSticksController(
     }
 
     private fun resetLink() {
-        vsMaybeOn = guard.auth.motionCapable
+        // the first link after a restart that left a run open: the sticks may still be on, so release and read back first
+        vsMaybeOn = guard.auth.motionCapable || restoredOpen
+        restoredOpen = false
         vsOn = false
         modeOp = 0; sendOp = 0; readOp = 0
         offVerifiedAt = null
