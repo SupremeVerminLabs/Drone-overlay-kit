@@ -418,8 +418,10 @@ class AutoSticksController(
         val g = guard
         val t = inp.t
         // off and nothing latched: a view that doesn't change every tick, so the flying screen isn't redrawn 10 times a second
-        // STOP stays up while the guard says so and while virtual sticks may still be on (no readback has shown them off yet)
-        val stopUp = g.stopShown || vsMaybeOn
+        // STOP stays up while the guard says so, and while a lockout (Land first, or one restored after a restart) holds and
+        // virtual sticks may still be on (no readback has shown them off yet). With the feature off and nothing latched, the
+        // release keeps being retried in the background without taking over the screen.
+        val stopUp = g.stopShown || (vsMaybeOn && (g.enabled || g.auth.latched))
         if (!g.enabled && !g.auth.latched && !stopUp) {
             _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
                 real = real, trace = trace.toList())
