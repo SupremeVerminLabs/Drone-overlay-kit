@@ -821,7 +821,7 @@ private fun FlyScreenBody(app: AppState) {
                         }
                     })
             }
-            val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view.survey || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
+            val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
             if (stripShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
@@ -1342,7 +1342,7 @@ private fun VideoArea(
                     view = if (!clean && !arOn && !view.survey) com.dronesurvey.core.VideoView.CLEAN else view,
                     hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
                 if (!small && !clean) GridOverlay(grid, Modifier.fillMaxSize())
-                if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
+                if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -1367,7 +1367,7 @@ private fun VideoArea(
                     onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
                     view = view, hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM)
                 if (!small && videoSeen && !clean) GridOverlay(grid, Modifier.fillMaxSize())
-                if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
+                if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
