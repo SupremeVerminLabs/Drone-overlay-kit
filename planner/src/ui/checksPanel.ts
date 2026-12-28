@@ -64,7 +64,9 @@ export class ChecksPanel {
         : c.heights.state === "loading" ? "Ground heights are loading."
           : c.heights.state === "unavailable" || c.takeoffGroundM == null ? "Ground heights aren't loaded, so clearance can't be checked yet."
             : "No gaps in the ground data, and every leg clears the sampled ground by at least 33 ft (10 m). Trees, wires and buildings aren't in the data.";
-      this.list.append(h("div", { class: "check-ok" }, icon("check", 18), why));
+      // a pass only once there is a route and its heights were checked; otherwise a neutral line with no tick
+      const passed = c.route.length > 0 && c.heights.state !== "loading" && c.heights.state !== "unavailable" && c.takeoffGroundM != null;
+      this.list.append(passed ? h("div", { class: "check-ok" }, icon("check", 18), why) : h("div", { class: "check-empty" }, why));
       this.intro.hidden = true;
       return;
     }

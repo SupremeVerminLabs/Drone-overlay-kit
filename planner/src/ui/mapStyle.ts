@@ -160,12 +160,17 @@ export function style(): StyleSpecification {
       },
     },
     {
+      // Zoomed out, a scan's hundreds of photo spots would merge into a white block over the flight lines: they shrink and
+      // fade there (the selected shape's spots less so), and grow to full size from zoom 17.
       id: "spots", type: "circle", source: "spots",
       paint: {
-        "circle-radius": ["case", ["get", "photo"], ["case", ["get", "sel"], 3.5, 2.5], 1.8],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"],
+          14, ["case", ["get", "sel"], 1.6, 0.9],
+          17, ["case", ["get", "photo"], ["case", ["get", "sel"], 3.5, 2.5], 1.8]],
         "circle-color": ["case", ["get", "photo"], "#ffffff", "#9e9e9e"],
+        "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, ["case", ["get", "sel"], 0.8, 0.35], 17, 1],
         "circle-stroke-color": "#212121",
-        "circle-stroke-width": 0.8,
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 14, 0, 17, 0.8],
       },
     },
     {

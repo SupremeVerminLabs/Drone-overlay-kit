@@ -738,7 +738,7 @@ async function importFile(): Promise<void> {
 /** Save (and, with purpose "send", File › Send to phone): the same checks and review either way. */
 async function save(kind: "mission" | "kml" | "kmz", purpose: "save" | "send" = "save"): Promise<void> {
   runCompute(); // make sure the route matches the plan right now
-  if (computed.route.length === 0) { window.alert("There's nothing to save yet: the route is empty. Add a shape first."); return; }
+  if (computed.route.length === 0) { toast("There's nothing to save yet: the route is empty. Add a shape first.", 6000); return; }
   try {
     if (kind === "mission") {
       if (!store.plan.takeoff) { window.alert("Set a takeoff point before saving: every height in the file is measured from it.\n\nUse Set takeoff in the toolbar, then click where you'll launch."); return; }
@@ -987,7 +987,7 @@ scheduleCompute(0, true);
   flightButton.id="btn-flight3d";
   flightButton.type="button";
   flightButton.className="big";
-  flightButton.textContent="3D";
+  flightButton.textContent="3D view";
   flightButton.title="Open Flight studio";
   $("btn-save").before(flightButton);
   flightButton.onclick=async()=>{

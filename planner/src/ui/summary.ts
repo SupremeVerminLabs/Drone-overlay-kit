@@ -82,6 +82,10 @@ export class Summary {
     s.dist.title = fmtDistance(c.est.distanceM);
     const high = c.route.reduce((m, w) => Math.max(m, w.altM), -Infinity);
     s.high.textContent = n ? fmtEntry("len", high) : "–";
+    // the same spot height read the other way, above the ground under each spot, so it isn't mistaken for the shape height
+    const tg = c.takeoffGroundM;
+    const aboveGround = tg == null ? null : c.route.reduce<number | null>((m, w) => (w.groundM == null ? m : Math.max(m ?? -Infinity, tg + w.altM - w.groundM)), null);
+    s.high.title = n ? `Highest spot: ${fmtEntry("len", high)} above the takeoff point` + (aboveGround != null ? `; highest above the ground under a spot: ${fmtEntry("len", aboveGround)}.` : ".") : "";
     s.app.textContent = n ? fmtClockShort(c.est.appTimeS) : "–";
     s.app.title = n ? `Drone app pace ${fmtDuration(c.est.appTimeS)} · smooth preview ${fmtDuration(c.est.continuousTimeS)}` : "";
     const frac = n ? c.est.batteryFraction : 0;
@@ -100,7 +104,8 @@ export class Summary {
     const counts = countIssues([...c.heightChecks, ...c.otherChecks]);
     this.flagBadge.replaceChildren(
       icon(counts.total ? "triangle" : "check", 18),
-      counts.total ? `${counts.total} check${counts.total === 1 ? "" : "s"}` : "No flags",
+      (counts.total ? `${counts.total} check${counts.total === 1 ? "" : "s"}` : "No problems found") +
+        (n && c.est.batteries > 1 ? ` · ${c.est.batteries} batteries` : ""),
     );
     this.flagBadge.className = `flag-badge ${counts.danger ? "danger" : counts.caution ? "caution" : "ok"}`;
     this.flagBadge.title = counts.total ? `${counts.danger} problem${counts.danger === 1 ? "" : "s"} and ${counts.caution} to check. Click to see them.` : "No problems or cautions found. This is a planning check, not a guarantee.";

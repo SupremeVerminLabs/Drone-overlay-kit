@@ -51,6 +51,8 @@ export interface ReviewModel {
   crumbs: string[];
   /** Above-obstacles mode: the blocked message and button speak of obstacle heights, and the way on is ground mode. */
   aboveObstacles?: boolean;
+  /** Batteries the mission needs (estimate), so a long mission never reads as a plain pass. */
+  batteries?: number;
 }
 
 const DRONE_NAME: Record<Plan["drone"], string> = { MAVIC_AIR_2: "DJI Mavic Air 2", MINI_2: "DJI Mini 2" };
@@ -140,7 +142,7 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   const defaultName = originalName ? (saveAsNew ? `${originalName} (edited)` : originalName) : baseName;
   const checks = [...c.heightChecks, ...c.otherChecks].filter((x) => x.level !== "info");
   const crumbs = [`${defaultName}.dsmission`, DRONE_NAME[plan.drone].replace(/^DJI /, ""), above ? "Heights above obstacles" : plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
-  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs, aboveObstacles: above };
+  return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs, aboveObstacles: above, batteries: c.est?.batteries };
 }
 
 export interface ReviewHandlers {
@@ -225,7 +227,8 @@ export class SaveReview {
     // Every check, each with its place; clicking one goes back to the map there.
     const n = m.checks.length;
     const heightN = m.checks.filter((c) => !c.warning).length;
-    const label = n === 0 ? "No checks to review" : heightN === n ? `${n} height check${n === 1 ? "" : "s"}` : `${n} check${n === 1 ? "" : "s"}`;
+    const many = (m.batteries ?? 0) > 1 ? ` · needs about ${m.batteries} batteries` : "";
+    const label = n === 0 ? `No problems found${many}` : heightN === n ? `${n} height check${n === 1 ? "" : "s"}` : `${n} check${n === 1 ? "" : "s"}`;
     b.append(h("div", { class: "review-section-head" },
       h("h3", { class: n ? "warn" : "ok" }, label),
       n && handlers.onLocate ? h("span", { class: "note" }, "Select a check to return to the map") : null,
