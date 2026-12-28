@@ -22,7 +22,7 @@ import com.dronesurvey.app.AppState
 import com.dronesurvey.app.MainActivity
 import com.dronesurvey.app.data.FlightTracks
 import com.dronesurvey.app.data.WeatherCheck
-import com.dronesurvey.core.FlightSafety
+import com.dronesurvey.core.Units
 import com.dronesurvey.core.Flyability
 import com.dronesurvey.core.Flyable
 import com.dronesurvey.core.LatLon
@@ -55,7 +55,7 @@ fun FlightTracksPanel(modifier: Modifier, app: AppState, toast: (String?) -> Uni
             val s = f.summary
             val title = (s?.let { when_.format(Instant.ofEpochMilli(it.startEpochMs)) + " · " + minutes(it.durationMs) } ?: f.id) +
                 (if (f.recording) " · recording" else "") + (if (f.demo) " · demo" else "")
-            val sub = s?.let { listOfNotNull(it.maxHeightM?.let { h -> "up to " + FlightSafety.ft(h) }, it.maxDistanceM?.let { d -> FlightSafety.ft(d) + " out" },
+            val sub = s?.let { listOfNotNull(it.maxHeightM?.let { h -> "up to " + Units.ft(h) }, it.maxDistanceM?.let { d -> Units.ft(d) + " out" },
                 String.format(Locale.US, "%.2f mi flown", it.travelledM / 1609.344)).joinToString(" · ") } ?: "No points yet"
             PanelRow(DsIcons.Route, title, sub, Modifier.testTag("track-${f.id}")) { picked = if (picked == f.id) null else f.id; confirmDelete = false }
             if (picked == f.id) {
