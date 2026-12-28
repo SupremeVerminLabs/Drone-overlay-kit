@@ -198,6 +198,9 @@ internal fun WoodlandDash(app: AppState, t: Telemetry, demo: Boolean, modifier: 
     val detail=frozen!=null
     val tile=if (!valid) null else frozen ?: frame?.takeIf { it.current(air) && (!wide || it.step >= 5) }
     val g=tile?.takeIf { it.coverage>0 }
+    // Inspect freezes the newest sample even when the aircraft has just moved past it: in demo (1 m grid) the live
+    // sample goes stale between resamples, and a tap in that gap used to do nothing
+    val newest=if (!valid || detail) null else frame?.takeIf { it.coverage>0 && (!wide || it.step >= 5) }
     val picked=pin
     val relief=if(detail && picked!=null) g?.reliefM(picked.first,picked.second) else null
     val title = when {
@@ -242,7 +245,7 @@ internal fun WoodlandDash(app: AppState, t: Telemetry, demo: Boolean, modifier: 
                 FitText("Track "+bearing(air?.track),p.text,12f)
                 FitText("Home "+(arrow?.let { if(abs(it)<2) "ahead" else "%.0f° ".format(abs(it))+if(it<0)"L" else "R" } ?: "—"),p.secondary,12f)
             }
-            ScopeKey(if(detail)"Resume" else "Inspect",Modifier.weight(1f),detail||g!=null) { frozen=if(detail)null else g }
+            ScopeKey(if(detail)"Resume" else "Inspect",Modifier.weight(1f),detail||g!=null||newest!=null) { frozen=if(detail)null else g ?: newest }
             if(detail) {
                 ScopeKey(if(demo)"Demo" else "Save pin",Modifier.weight(1f), !demo && relief!=null) {
                     if(g!=null && picked!=null && relief!=null) {
