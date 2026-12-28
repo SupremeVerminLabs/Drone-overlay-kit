@@ -69,7 +69,7 @@ svg.ic { flex: none; display: block; }
 
 button {
   display: inline-flex; align-items: center; gap: 7px; background: var(--raised); border: var(--bw) solid var(--border);
-  border-radius: var(--ctrl-radius); padding: 5px 11px; cursor: pointer; white-space: nowrap; font-weight: 600;
+  border-radius: var(--ctrl-radius); padding: 6px 12px; min-height: 32px; cursor: pointer; white-space: nowrap; font-weight: 600;
 }
 button:hover { border-color: var(--primary); }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -162,7 +162,7 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 .sum-grid > div { display: flex; flex-direction: column; min-width: 0; }
 .sum-grid dt { color: var(--secondary); font-size: 14px; font-weight: 500; }
 .sum-grid dd { margin: 2px 0 0; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sum-note { color: var(--secondary); font-size: 12.5px; margin: 10px 0 0; }
+.sum-note { color: var(--secondary); font-size: 13.5px; margin: 10px 0 0; }
 
 /* ---------- tabs ---------- */
 .tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--soft); border-bottom: var(--bw) solid var(--divider); padding: 0 14px; }

@@ -272,9 +272,14 @@ private fun SticksPanelOn(
         when {
             v.stopShown -> {
                 BigStop(onStop, Modifier.fillMaxWidth())
-                if (v.auth == Authority.UNKNOWN || v.auth == Authority.CANCELING) {
+                if (v.auth == Authority.UNKNOWN || v.auth == Authority.CANCELING || v.auth == Authority.LAND_FIRST) {
                     Gap(6.dp)
                     Text(ESCAPE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                if (v.auth == Authority.LAND_FIRST) {
+                    Gap(6.dp)
+                    Text("Virtual sticks aren't confirmed off yet. Automation stays off until the drone has landed: fly it back by hand, land, and keep the motors off.",
+                        color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("motion-inhibit"))
                 }
             }
             v.auth == Authority.LAND_FIRST -> {
@@ -404,8 +409,10 @@ private fun FailSafeBlock(v: AutoSticksView, chosen: FailSafe?, onChoose: (FailS
     Gap(4.dp)
     v.failSafeAsked?.let { Text("Asked for ${it.label}; the drone still reads back ${v.failSafe.label}.", color = Pending, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
     Text(if (v.failSafe == FailSafe.UNKNOWN && chosen == null) FailSafe.UNKNOWN.explain else pick.explain, color = p.secondary, fontSize = 12.sp)
-    if (pick == FailSafe.RETURN_HOME) v.returnHeightM?.let { h ->
-        Text("Return height: ${Units.ft(h.toDouble())} above takeoff. Trees upslope of takeoff can be taller than that.",
+    if (pick == FailSafe.RETURN_HOME) {
+        val h = v.returnHeightM
+        Text(if (h != null) "Return height: ${Units.ft(h.toDouble())} above takeoff. Trees upslope of takeoff can be taller than that."
+            else "Return height not read from the drone yet, so how high it climbs before coming home isn't known. Check it in DJI Fly.",
             color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     if (chosen != null && chosen != v.failSafe) {
@@ -444,7 +451,7 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 modifier = Modifier.testTag("sticks-countdown"))
             Text(title, color = if (v.auth == Authority.UNKNOWN) p.danger else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
-            if (v.auth == Authority.UNKNOWN) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Gap(6.dp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)

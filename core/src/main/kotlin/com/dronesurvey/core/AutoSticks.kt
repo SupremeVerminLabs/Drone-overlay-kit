@@ -315,6 +315,8 @@ class AutoStickGuard(
     /** A readback says virtual sticks are on when nothing asked for them: block, reconcile. */
     fun unexpectedOn(nowMs: Long) {
         if (auth == Authority.ENABLING || auth == Authority.NEUTRAL || auth == Authority.TRACK || auth == Authority.BRAKE) return
+        // Land first keeps its latch (pack 05), but the pilot is told; the app keeps releasing and keeps STOP up until a readback says off
+        if (auth == Authority.LAND_FIRST) { note = "Virtual sticks read back on. Releasing them. If the sticks don't respond, press the remote's pause button."; return }
         val was = auth
         event(AuthEvent.unexpectedOn, nowMs)
         if (auth != was) reason = "Virtual sticks reported on when nothing asked for them."

@@ -541,6 +541,7 @@ object PathCheck {
     fun worst(lines: List<CheckLine>): CheckStatus = when {
         lines.any { it.status == CheckStatus.PROBLEM } -> CheckStatus.PROBLEM
         lines.any { it.status == CheckStatus.CAUTION } -> CheckStatus.CAUTION
+        lines.any { it.status == CheckStatus.UNKNOWN } -> CheckStatus.UNKNOWN
         else -> CheckStatus.OK
     }
 }

@@ -1386,7 +1386,8 @@ const val REMOTE_BUSY = "remotebusy"
 const val REMOTE_ALLOW = "remoteallow"
 
 /**
- * The top warning (pack 01 frame 11, pack 06 frames 15 and 25): icon, level and the text on one 36 dp line, a summary only.
+ * The top warning (pack 01 frame 11, pack 06 frames 15 and 25): icon, level and the text on a 44 dp band (two lines at most),
+ * a summary only; a tap always opens the full list, even for one warning.
  * The right end says what a tap shows: "+N more" (or "+N DJI notices"), or the name of the top warning's action. The
  * actions themselves are 48 dp buttons in the expanded list, never squeezed into this line.
  */
@@ -1395,19 +1396,20 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
     val p = LocalPalette.current
     val bg = severityColor(p, w.severity)
     val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
-    val canExpand = rest.isNotEmpty() || actionName != null
+    // always opens: a single long warning cut short on the band can be read in full in the list
+    val canExpand = true
     Row(Modifier.fillMaxWidth().height(Pack07.WARNING_H).background(bg).clickable(enabled = canExpand, onClick = onToggle)
         .semantics { if (canExpand) contentDescription = if (expanded) "Hide the warning list" else "Show every warning and its action" }
         .padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
         Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 64.dp))
-        Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(w.text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         val more = when {
             expanded -> "Less"
             rest.isNotEmpty() && rest.all { it.key.startsWith("zone:") } -> "+${rest.size} DJI notice" + if (rest.size == 1) "" else "s"
             rest.isNotEmpty() -> "+${rest.size} more"
             actionName != null -> "$actionName ›"
-            else -> null
+            else -> "›"
         }
         if (more != null) Text(more, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }

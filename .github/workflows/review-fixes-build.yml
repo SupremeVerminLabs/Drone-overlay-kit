@@ -1,0 +1,82 @@
+name: Build review fixes test APK
+
+# Builds the experimental/grok-fixes branch (fixes from the Dec 28 code review) and puts the APK on its own pre-release,
+# "review-fixes-test", as DroneSurvey-review-fixes-test.apk. It never touches the main "latest" release or the public releases repo.
+# Same package name and cached signing key as main, so it installs over the main build; its build number is taken from
+# the main workflow's count, so the next main build (a higher number) installs back over it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/grok-fixes]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-review-fixes-test
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Core unit tests (pure Kotlin)
+        run: ./gradlew :core:test --no-daemon --stacktrace
+
+      # the same signing key as main's builds (read only: this workflow never saves a new key to the cache)
+      - name: Restore cached debug signing key
+        id: kscache
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-keystore/debug.keystore
+          key: dronesurvey-debug-keystore-v1
+      - name: Restore signing key
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored from the secret"
+          elif [ -f ci-keystore/debug.keystore ]; then cp ci-keystore/debug.keystore app/debug.keystore; echo "Using main's cached debug signing key"
+          else echo "::warning::No cached signing key: this APK won't install over the main build (uninstall first)."; fi
+
+      - name: Build number next to main's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number' 2>/dev/null || echo "")
+          [ -n "$N" ] || N=1000
+          echo "DS_RUN_NUMBER=$N" >> "$GITHUB_ENV"; echo "Build number $((N + 1))"
+
+      - name: Build debug APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
+          DS_VERSION_SUFFIX: "-reviewfixes"
+        run: |
+          if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: demo mode only."; fi
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Publish the review-fixes-test pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CODE=$((DS_RUN_NUMBER + 1))
+          APK=$(ls dist/*-debug.apk | head -1)
+          cp "$APK" dist/DroneSurvey-review-fixes-test.apk
+          gh release view review-fixes-test >/dev/null 2>&1 || gh release create review-fixes-test --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "DroneSurvey review fixes (test build)" --notes "Test builds from the experimental/grok-fixes branch"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/review-fixes-test" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload review-fixes-test dist/DroneSurvey-review-fixes-test.apk --clobber
+          gh release edit review-fixes-test --prerelease --latest=false --title "DroneSurvey review fixes, build $CODE (test build)" \
+            --notes "Test build $CODE ($GITHUB_SHA) with the fixes from the Dec 28 code review: fog view holes and bare-ground wording, No GPS warnings, STOP kept up until virtual sticks read back off, power line review wording, a two-line warning band. Nothing here has flown. Install DroneSurvey-review-fixes-test.apk under Assets; it installs over the main build, and the next main build installs back over it."
+
