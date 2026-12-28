@@ -11,6 +11,8 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
 - **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON. Never uploaded.
+- **Flight tracks:** every flight is recorded from motors on to motors off, five points a second (position, heights, speed, attitude, battery, signal). Menu › Flight tracks shares one as CSV in Litchi's log layout (for Airdata's upload page or Open DroneLog), GPX or KML. On the phone only.
+- **Weather check:** Menu › Weather check shows the next eight hours of wind at 10, 80 and 120 m, gusts, rain, temperature, visibility and daylight at the drone or the phone, judged against the drone's own limits. Advice only; it never stops a flight. Data from [Open-Meteo](https://open-meteo.com/) (free for non-commercial use, CC BY 4.0); only a position rounded to about 1 km is sent.
 - **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
   at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
   is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).

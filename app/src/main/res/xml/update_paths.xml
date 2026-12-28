@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the downloaded update APKs (to Android's installer), survey log exports and a mission file copy (to the share sheet the
+<!-- Only the downloaded update APKs (to Android's installer), survey log and flight track exports and a mission file copy (to the share sheet the
      pilot picks from) are shared. -->
 <paths>
     <files-path name="updates" path="updates/" />
     <cache-path name="survey_export" path="survey-export/" />
     <cache-path name="mission_share" path="mission-share/" />
+    <cache-path name="track_export" path="track-export/" />
 </paths>

@@ -44,6 +44,10 @@ class AppState(private val context: Context) {
     val updater = com.dronesurvey.app.update.Updater(context)
     /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
     val survey = com.dronesurvey.app.data.SurveyLog(context)
+    /** The whole flight, five points a second, one file per flight, for Airdata (CSV), GPX or KML. On the phone only. */
+    val tracks = com.dronesurvey.app.data.FlightTracks(context)
+    /** The preflight wind, gust and rain check (Open-Meteo). Advice only. */
+    val weather = com.dronesurvey.app.data.WeatherCheck()
     private var demo: DemoDrone? = null
 
     private val _source = MutableStateFlow<DroneSource>(DjiDrone)
@@ -115,6 +119,10 @@ class AppState(private val context: Context) {
                 delay(250)
             }
         }
+        // flight track: watches the telemetry five times a second (never commands the drone)
+        scope.launch {
+            while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
+        }
         scope.launch { flyZones.collect { v -> val now = v.notices.map { it.key }.toSet(); if (!now.containsAll(_acked.value)) _acked.value = _acked.value.intersect(now) } }
         // read the fly zones round the drone, or round the phone before a drone is linked; again when it moves far or the list is old
         scope.launch {
@@ -129,6 +137,7 @@ class AppState(private val context: Context) {
     fun setDemo(on: Boolean) {
         // a clip being logged belongs to the drone shown until now
         survey.clips.sourceChanged()
+        tracks.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
         if (on) {

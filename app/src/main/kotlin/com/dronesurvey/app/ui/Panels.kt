@@ -138,6 +138,8 @@ fun MenuPanel(
     /** Demo only: the demo drone's low battery, to try the return home countdown. */
     onDemoLowBattery: (() -> Unit)? = null,
     onCompanion: () -> Unit = {}, companionNote: String? = null,
+    /** Flight tracks (whole flights, for Airdata, GPX or KML) and the preflight weather check (advice only). */
+    onTracks: () -> Unit = {}, onWeather: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -154,6 +156,7 @@ fun MenuPanel(
         MenuCategory.TOOLS -> listOf(
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
             MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
+            MenuItem(DsIcons.Route, "Flight tracks", "Whole flights · Airdata, GPX, KML", tag = "menu-tracks", onClick = onTracks),
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
@@ -161,6 +164,7 @@ fun MenuPanel(
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Sun, "Weather check", "Wind, gusts, rain before flying", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(

@@ -396,3 +396,20 @@ M6. **Ground only (demo drone, then real drone on the bench, props off):** with 
     ground", back to the flight screen, nothing moves. A file picked after take-off is refused the same way.
 M7. **Never covers the flight controls:** while Models is open on the ground, Return home, Stop, Land, the warnings and the
     battery stay where they always are and work as usual.
+
+## Flight tracks and the weather check (feature/flight-track-and-weather; demo first, then one short flight)
+
+T1. **Demo track:** turn on demo mode, take off, circle for a minute, land. Menu › Tools › Flight tracks lists one flight
+    marked "demo" with its length, top height and distance. Share it as CSV for Airdata, GPX and KML; each opens the share sheet.
+T2. **Real flight:** fly a short hover and a short leg. The list shows "recording" while the motors are on, and the flight
+    closes about 10 s after the motors stop. A signal drop in the middle stays one flight with a gap.
+T3. **Battery data check (this answers whether the drone reports it):** open the CSV from T2 in a spreadsheet. Note which of
+    currentVoltage, currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and
+    for the Air 2. Empty cell columns mean the drone refused DJI's cell voltage request.
+T4. **Airdata:** upload the CSV (file name ends in _v2.csv) on Airdata's manual upload page. Note whether it is accepted and
+    whether the map, height, speed and battery charts look right. Also try it in Open DroneLog if you use it.
+T5. **GPX and KML:** open both in Google Earth. With a lidar or terrain height at home the line flies at its real height;
+    without one it is drawn on the ground.
+W1. **Weather check:** Menu › Tools › Weather check, on the ground with the phone's location, then with the drone linked
+    ("AT THE DRONE"). Eight hours show Good, Caution or Not advised with reasons. Check again refreshes. With no internet it
+    says it couldn't get the forecast and nothing else changes. Taking off works the same whatever the check says.

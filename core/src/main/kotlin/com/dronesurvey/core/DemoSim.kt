@@ -197,7 +197,9 @@ class DemoSim(
     fun telemetry(): Telemetry = Telemetry(
         connected = true, stateFresh = !linkLost, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
         aircraftYawDeg = yaw, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
-        gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,
+        gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(),
+        // a pretend two-cell pack (7.0 V empty to 8.4 V full), so the flight track's battery columns can be tried
+        batteryVoltageMv = (7000 + battery * 14).toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,
         uplinkPct = linkPct.coerceIn(0, 100), downlinkPct = (linkPct - 5).coerceIn(0, 100), flightMode = "Demo: ${phase.label}",
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,

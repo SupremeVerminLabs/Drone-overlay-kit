@@ -33,6 +33,12 @@ data class Telemetry(
     val batteryPct: Int? = null,
     val batteryLow: Boolean = false,
     val batteryCritical: Boolean = false,
+    /** Battery pack voltage (mV), current (mA, negative while discharging) and temperature (°C), when the battery reports them. */
+    val batteryVoltageMv: Int? = null,
+    val batteryCurrentMa: Int? = null,
+    val batteryTempC: Double? = null,
+    /** Each cell's voltage (mV), only if the drone answers DJI's cell voltage request (unconfirmed on the Mini 2 and Air 2). */
+    val batteryCellsMv: List<Int>? = null,
     /** DJI's smart return-home (low battery) state, read only: see [LowBattery]. */
     val smartRth: SmartRth = SmartRth.UNKNOWN,
     /** Seconds left before the drone starts its low-battery return home; only while [smartRth] is counting down. */
