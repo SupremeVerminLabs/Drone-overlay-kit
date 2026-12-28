@@ -1243,7 +1243,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
-                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH },
+                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {

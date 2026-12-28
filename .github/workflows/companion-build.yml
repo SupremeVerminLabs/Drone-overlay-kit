@@ -7,7 +7,7 @@ name: Build second phone (companion) test APK
 on:
   workflow_dispatch:
   push:
-    branches: [experimental/companion]
+    branches: [experimental/companion, experimental/companion-live]
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
 jobs:
@@ -78,5 +78,5 @@ jobs:
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/companion-test" -f sha="$GITHUB_SHA" -F force=true >/dev/null
           gh release upload companion-test dist/DroneSurvey-companion-test.apk --clobber
           gh release edit companion-test --prerelease --latest=false --title "DroneSurvey second phone, build $CODE (test build)" \
-            --notes "Test build $CODE of the second phone companion mode ($GITHUB_SHA). Pre-alpha, not the main app, never flown. Install DroneSurvey-companion-test.apk under Assets on both phones; it installs over the main build, and the next main build installs back over it. How it works: docs/COMPANION.md on the experimental/companion branch."
+            --notes "Test build $CODE of the second phone companion mode ($GITHUB_SHA). Pre-alpha, not the main app, never flown. Install DroneSurvey-companion-test.apk under Assets on both phones; it installs over the main build, and the next main build installs back over it. How it works: docs/COMPANION.md on the $GITHUB_REF_NAME branch."
 

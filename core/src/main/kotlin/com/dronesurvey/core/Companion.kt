@@ -34,9 +34,15 @@ enum class CompanionMode(val wire: String, val label: String, val camera: Boolea
 sealed class CompanionFrame {
     data class Json(val msg: Map<String, Any?>) : CompanionFrame() { val type: String? get() = msg["t"] as? String }
     class Video(val jpeg: ByteArray) : CompanionFrame()
+    /** Live stream: raw video bytes as DJI's feed delivered them, and when the main phone got them (its wall clock, ms). */
+    class Live(val atMs: Long, val data: ByteArray) : CompanionFrame()
 }
 
-/** The frame format: 1 byte type ('J' or 'V'), 4 bytes big-endian length, then the payload. */
+/**
+ * The frame format: 1 byte type ('J', 'V' or 'H'), 4 bytes big-endian length, then the payload. 'H' (live stream) is
+ * 8 bytes of time then the video bytes; the main phone only sends it to a second phone whose hello says "live": 1, so an
+ * older second phone never sees a type it doesn't know.
+ */
 object CompanionWire {
     const val PROTOCOL = 1
     const val DEFAULT_PORT = 47470
@@ -44,11 +50,13 @@ object CompanionWire {
     const val MAX_PAYLOAD = 512 * 1024
     private const val J = 'J'.code
     private const val V = 'V'.code
+    private const val H = 'H'.code
 
     fun write(out: DataOutputStream, f: CompanionFrame) {
         val (type, bytes) = when (f) {
             is CompanionFrame.Json -> J to CompanionJson.write(f.msg).toByteArray(Charsets.UTF_8)
             is CompanionFrame.Video -> V to f.jpeg
+            is CompanionFrame.Live -> H to java.nio.ByteBuffer.allocate(8 + f.data.size).putLong(f.atMs).put(f.data).array()
         }
         require(bytes.size <= MAX_PAYLOAD) { "frame too big" }
         synchronized(out) {
@@ -70,6 +78,10 @@ object CompanionWire {
                 CompanionFrame.Json((v as? Map<String, Any?>) ?: throw IOException("message isn't an object"))
             }
             V -> CompanionFrame.Video(b)
+            H -> {
+                if (n < 8) throw IOException("short live frame")
+                CompanionFrame.Live(java.nio.ByteBuffer.wrap(b, 0, 8).long, b.copyOfRange(8, n))
+            }
             else -> throw IOException("unknown frame type $type")
         }
     }
@@ -544,4 +556,146 @@ object PathCheck {
         lines.any { it.status == CheckStatus.UNKNOWN } -> CheckStatus.UNKNOWN
         else -> CheckStatus.OK
     }
+}
+
+
+/** Which picture the second phone gets (docs/COMPANION.md, "Picture options"). The pilot picks it on the main phone. */
+enum class PictureMode(val wire: String, val label: String) {
+    /** The drone's own video stream, passed through and decoded on the second phone. */
+    LIVE("live", "Live stream"),
+    /** A 640 px JPEG copy of the main phone's screen, about 4 a second. */
+    LIGHT("light", "Light picture");
+    companion object { fun of(s: String?) = entries.firstOrNull { it.wire == s } }
+}
+
+/**
+ * Cuts an H.264 Annex-B byte stream into NAL units (each with its start code), however the bytes were chunked. The
+ * last unit is held back until the next start code shows it is complete.
+ */
+class AnnexBSplitter(private val maxHeld: Int = CompanionWire.MAX_PAYLOAD) {
+    private var buf = ByteArray(0)
+
+    /** Adds bytes and returns the units that are now complete. Drops what it holds if it grows past [maxHeld]. */
+    fun push(b: ByteArray): List<ByteArray> {
+        buf = if (buf.isEmpty()) b.copyOf() else buf + b
+        val starts = H264.startCodes(buf)
+        if (starts.isEmpty()) { if (buf.size > maxHeld) buf = ByteArray(0); return emptyList() }
+        val out = ArrayList<ByteArray>()
+        for (i in 0 until starts.size - 1) out += buf.copyOfRange(starts[i], starts[i + 1])
+        buf = buf.copyOfRange(starts.last(), buf.size)
+        if (buf.size > maxHeld) buf = ByteArray(0)
+        return out
+    }
+
+    fun reset() { buf = ByteArray(0) }
+}
+
+/** Small H.264 helpers that need no decoder. */
+object H264 {
+    const val IDR = 5
+    const val SPS = 7
+    const val PPS = 8
+
+    /** Offsets of each start code (00 00 01, or 00 00 00 01 counted from its first zero). */
+    fun startCodes(b: ByteArray): List<Int> {
+        val out = ArrayList<Int>()
+        var i = 0
+        while (i + 2 < b.size) {
+            if (b[i].toInt() == 0 && b[i + 1].toInt() == 0 && b[i + 2].toInt() == 1) {
+                out += if (i > 0 && b[i - 1].toInt() == 0 && (out.isEmpty() || out.last() != i - 1)) i - 1 else i
+                i += 3
+            } else i++
+        }
+        return out
+    }
+
+    /** The NAL unit types in [b], in order. */
+    fun nalTypes(b: ByteArray): List<Int> = startCodes(b).mapNotNull { s ->
+        var h = s
+        while (h < b.size && b[h].toInt() == 0) h++
+        h++ // the 01
+        if (h < b.size) b[h].toInt() and 0x1f else null
+    }
+
+    /** A slice NAL whose first_mb_in_slice is 0 (its exp-Golomb code starts with a 1 bit): a new picture starts. */
+    fun firstSliceOfPicture(nal: ByteArray): Boolean {
+        var h = 0
+        while (h < nal.size && nal[h].toInt() == 0) h++
+        h += 2 // the 01 and the NAL header
+        return h < nal.size && (nal[h].toInt() and 0x80) != 0
+    }
+
+    /** The NAL unit (start code included) of the given type, the first one found, or null. */
+    fun unit(b: ByteArray, type: Int): ByteArray? {
+        val st = startCodes(b)
+        for ((k, s) in st.withIndex()) {
+            val end = if (k + 1 < st.size) st[k + 1] else b.size
+            if (H264.nalTypes(b.copyOfRange(s, end)).firstOrNull() == type) return b.copyOfRange(s, end)
+        }
+        return null
+    }
+
+    /** True when a decoder could start from these bytes: parameter sets and a keyframe. */
+    fun startable(types: Collection<Int>) = SPS in types && PPS in types && IDR in types
+}
+
+/**
+ * Groups NAL units into access units (one picture each), which is what Android's decoder wants per input buffer. A
+ * picture is complete when the next one starts: an access unit delimiter, SEI or parameter set after a slice, or a
+ * slice whose first_mb_in_slice is 0.
+ */
+class AccessUnits {
+    private val parts = ArrayList<ByteArray>()
+    private var hasSlice = false
+
+    /** Adds one NAL unit; returns the access unit it completed, if any. */
+    fun push(nal: ByteArray): ByteArray? {
+        val type = H264.nalTypes(nal).firstOrNull() ?: return null
+        val slice = type == 1 || type == H264.IDR
+        val starts = hasSlice && (type == 9 || type == 6 || type == H264.SPS || type == H264.PPS || (slice && H264.firstSliceOfPicture(nal)))
+        val done = if (starts) flush() else null
+        parts += nal
+        if (slice) hasSlice = true
+        return done
+    }
+
+    private fun flush(): ByteArray {
+        val out = ByteArray(parts.sumOf { it.size })
+        var at = 0
+        for (p in parts) { p.copyInto(out, at); at += p.size }
+        parts.clear(); hasSlice = false
+        return out
+    }
+
+    fun reset() { parts.clear(); hasSlice = false }
+}
+
+/**
+ * Lets video bytes through only from a point a decoder can start at. It opens once it has seen SPS, PPS and a keyframe
+ * (in one chunk or across a few), and closes again on [skip], when bytes had to be dropped: the next keyframe reopens it.
+ * Nothing waits in a queue, so a busy link costs a few frames rather than adding delay.
+ */
+class KeyframeGate {
+    var open = false; private set
+    private var sps = false
+    private var pps = false
+    private val held = ArrayList<ByteArray>()
+
+    /** Feeds one chunk; returns the chunks to pass on now (none while closed). */
+    fun feed(chunk: ByteArray): List<ByteArray> {
+        if (open) return listOf(chunk)
+        val types = H264.nalTypes(chunk)
+        if (H264.SPS in types) { sps = true; held.clear() }
+        if (H264.PPS in types) pps = true
+        if (sps) held += chunk
+        if (sps && pps && H264.IDR in types) {
+            open = true
+            return held.toList().also { held.clear() }
+        }
+        if (held.size > 8) { held.clear(); sps = false; pps = false }
+        return emptyList()
+    }
+
+    /** Bytes were dropped: wait for the next keyframe. */
+    fun skip() { open = false; sps = false; pps = false; held.clear() }
 }
