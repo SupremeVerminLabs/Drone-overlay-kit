@@ -619,7 +619,11 @@ private fun FlyScreenBody(app: AppState) {
                     onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
                     viewCrop = cam.zoom.crop,
                     synth = synthFrame, synthOn = synthOn, synthOpacity = settings.syntheticOpacity, tiltKnown = t.gimbalPitchDeg != null,
-                    onSynthOpacity = cycleSynthOpacity)
+                    onSynthOpacity = cycleSynthOpacity,
+                    onHoldAt = { x, y ->
+                        if (confirm == null) locateAndPin(app, scope, t, groundPose, shown.stateFresh, fov, zoomNow != null, x, y, homeGround,
+                            settings.map.takeoffAboveGroundM, settings.demo, toast)
+                    })
                 if (mapMain && !clean) PreviewTap("pip-video", "Show the video full screen", "Video") { mapMain = false }
             }
         }
@@ -1322,14 +1326,17 @@ private fun VideoArea(
     /** Synthetic view: the frame to draw (null while it can't be placed), whether the view is on, its strength and the tap to change it. */
     synth: com.dronesurvey.core.SyntheticFrame? = null, synthOn: Boolean = false, synthOpacity: Int = 70, tiltKnown: Boolean = true,
     onSynthOpacity: () -> Unit = {},
+    /** Tap to locate: press and hold the picture; x and y are 0..1 of the picture from its top-left. */
+    onHoldAt: ((Double, Double) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val clean = view == com.dronesurvey.core.VideoView.CLEAN
+    val hold = Modifier.holdToLocate(onHoldAt != null && !small) { x, y -> onHoldAt?.invoke(x, y) }
     // the survey viewport doesn't depend on the AR pins switch; a clean view draws nothing over the picture
     val overlayOn = !clean && (arOn || view.survey)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
-            demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
+            demo -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true).then(hold)) {
                 // the synthetic view sits between the demo's pretend picture and the AR drawing
                 val synthHere = synthOn && !small
                 if (synthHere) {
@@ -1348,7 +1355,7 @@ private fun VideoArea(
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text("Waiting for video", color = p.text, fontSize = if (small) 13.sp else 16.sp, fontWeight = FontWeight.Bold)
             }
-            live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true).clipToBounds()) {
+            live && DjiSupport.available -> Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = true).clipToBounds().then(if (videoSeen) hold else Modifier)) {
                 // a new video view for each link: after a switch back from DJI Fly (or a dropped link) DJI's video feed is
                 // new, so the old view would stay on "Waiting for video" until the app was restarted.
                 // A view crop enlarges the picture about its centre; the AR drawing over it uses the cropped field of view, so it isn't scaled
