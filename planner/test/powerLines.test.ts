@@ -259,3 +259,47 @@ describe("readouts, checks and the file", () => {
     expect(parsePowerLinePlans(null)).toBeUndefined();
   });
 });
+
+import { computeMission } from "../src/ui/compute";
+import { defaultPlan, newItem } from "../src/core/missionFile";
+import type { WaypointsItem } from "../src/core/types";
+
+describe("computeMission with power line plans", () => {
+  function plan(mode?: PowerLinePlan) {
+    const p = defaultPlan();
+    p.settings.safeStartM = null;
+    p.takeoff = { ...T };
+    const it = newItem("waypoints", T, p.drone) as WaypointsItem;
+    it.aglM = 20;
+    it.points = [at(300, 10)];
+    p.items.push(it);
+    if (mode) p.settings.powerLinePlans = { "osm:way/1": mode };
+    return p;
+  }
+  it("no plan: the crossing is a danger warning and shows on the readout as not ok", () => {
+    const c = computeMission(plan(), flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(1);
+    expect(c.powerLines).toHaveLength(1);
+    expect(c.powerLines![0].ok).toBe(false);
+    expect(c.powerLineFile).toHaveLength(1);
+  });
+  it("over: no conflict, the plain spots are added and an info line gives the clearance", () => {
+    const c = computeMission(plan({ mode: "over" }), flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(0);
+    expect(c.powerLineSpots).toBe(2);
+    expect(c.warnings.some((w) => w.level === "info" && /Crosses over the power line 49 ft/.test(w.text))).toBe(true);
+  });
+  it("under with a measured lowest wire: no conflict; without one: a danger saying why", () => {
+    const ok = computeMission(plan({ mode: "under", bottomAglM: 14 }), flat, [], [], [line()]);
+    expect(ok.conflicts).toHaveLength(0);
+    expect(ok.warnings.some((w) => /Crosses under the power line/.test(w.text))).toBe(true);
+    const bad = computeMission(plan({ mode: "under" }), flat, [], [], [line()]);
+    expect(bad.warnings.some((w) => w.level === "danger" && /lowest wire/.test(w.text))).toBe(true);
+    expect(bad.conflicts).toHaveLength(1);
+  });
+  it("a measured top lower than the data gets a caution", () => {
+    const c = computeMission(plan({ mode: "over", topAglM: 10 }), flat, [], [], [line()]);
+    expect(c.warnings.some((w) => w.level === "caution" && /lower than the 82 ft/.test(w.text))).toBe(true);
+    expect(c.conflicts).toHaveLength(0);
+  });
+});

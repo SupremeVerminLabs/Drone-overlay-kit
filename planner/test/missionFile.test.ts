@@ -128,3 +128,26 @@ describe("parseMissionFile", () => {
     expect(r.route[0].actions).toEqual([{ type: "photo" }, { type: "hover", seconds: 4 }]);
   });
 });
+
+describe("power line crossings in the file", () => {
+  it("keeps the pilot's plans and margins, and writes powerLines only when there are any", () => {
+    const p = fullPlan();
+    p.settings.powerLinePlans = { "osm:way/1": { mode: "under", bottomAglM: 12.345 }, "osm:way/2": { mode: "warn", topAglM: 20 } };
+    p.settings.powerLineUnderMarginM = 6;
+    const { route, est } = build(p);
+    const entry = {
+      id: "osm:way/1", name: "Power line", pts: [T, destination(T, 90, 100)], topAglM: 25, topSource: "osm-default" as const,
+      bottomAglM: 12.35, bottomSource: "manual" as const, crossings: [],
+    };
+    const file = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, [entry]) as unknown as Record<string, unknown>;
+    expect((file.settings as Record<string, unknown>).powerLinePlans).toEqual(p.settings.powerLinePlans);
+    expect((file.powerLines as unknown[]).length).toBe(1);
+    const back = parseMissionFile(serializeMission(file));
+    expect(back.plan.settings.powerLinePlans).toEqual(p.settings.powerLinePlans);
+    expect(back.plan.settings.powerLineUnderMarginM).toBe(6);
+    // The written list is made again on every save, so it isn't kept as an unknown field.
+    expect(back.plan.extras?.top?.powerLines).toBeUndefined();
+    const none = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, []) as unknown as Record<string, unknown>;
+    expect(none.powerLines).toBeUndefined();
+  });
+});

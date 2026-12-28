@@ -1,0 +1,17 @@
+/* Power lines card (pack 07 tokens). An unknown lowest wire uses the danger colour, an assumed top the warning colour;
+   nothing unknown is drawn in the OK colour. */
+#powerlines-card[hidden] { display: none !important; }
+.pl-line { margin: 10px 0 8px; padding-top: 8px; border-top: 1px solid var(--divider); }
+.pl-line h4, .pl-margins h4 { margin: 4px 0; font-size: 14px; }
+.pl-facts { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.pl-facts li { margin: 2px 0; }
+.pl-facts li.unknown { color: var(--danger); }
+.pl-facts li.assumed { color: var(--warning); }
+.pl-rows { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.pl-row { text-align: left; font-size: 13px; padding: 6px 8px; border-radius: var(--ctrl-radius); border: 1px solid var(--border); background: var(--soft); color: var(--text); white-space: normal; }
+.pl-row.ok { border-left: 4px solid var(--ok); }
+.pl-row.caution { border-left: 4px solid var(--warning); }
+.pl-row.danger { border-left: 4px solid var(--danger); }
+.pl-choices { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; font-size: 13px; }
+.pl-choice.disabled { opacity: 0.55; }
+.pl-margins { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }

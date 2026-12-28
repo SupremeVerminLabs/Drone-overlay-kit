@@ -19,12 +19,13 @@ import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
 import { computeMission, type Computed } from "./ui/compute";
-import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveKml, saveKmz, writeMission } from "./ui/files";
+import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
 import { HeightsCard } from "./ui/heightsCard";
+import { PowerLinesCard } from "./ui/powerLinesCard";
 import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
 import { overrideNote } from "./ui/compute";
 import { pickTestPattern } from "./ui/testPatternPick";
@@ -77,6 +78,7 @@ const profileStrip = new ProfileStrip(profileEl);
 const chooser = new ModeChooser($("map-wrap"));
 const playback = new Playback($("playback"), view, $("playback-controls"), $("pb-readout"));
 const heightsCard = new HeightsCard($("heights-host"), store, view, $("boundary-host"));
+const powerLinesCard = new PowerLinesCard($("powerlines-host"), store);
 const saveReview = new SaveReview($("app"));
 const sendDialog = new SendDialog();
 const extras = new MissionExtras($("extras-host"), store);
@@ -182,6 +184,7 @@ function runCompute(): void {
   profileStrip.setStart(extras.startAt(computed));
   summary.update(computed);
   checksPanel.update(computed);
+  powerLinesCard.update(computed);
   const issues = countIssues([...computed.heightChecks, ...computed.otherChecks]);
   $("checks-count").textContent = issues.total ? String(issues.total) : "";
   profileStrip.update(computed.route, store.plan.takeoff, elevFn(), computed.heightChecks);
@@ -349,6 +352,7 @@ function locate(c: Check): void {
   updateChip();
 }
 checksPanel.onLocate = locate;
+powerLinesCard.onLocate = (p) => { view.fitPoints([p]); view.renderFocus([p]); };
 checksPanel.onReview = () => void save("mission");
 
 /** The dashed proposal on the profile while a batch edit is previewed (nothing is applied). */
@@ -806,6 +810,16 @@ const exportDeps = {
   toast,
 };
 $("exp-all").addEventListener("click", () => openExportDialog(exportDeps));
+$("exp-aicheck").addEventListener("click", () => void (async () => {
+  runCompute();
+  if (computed.route.length === 0) { window.alert("There's nothing to check yet: the route is empty. Add a shape first."); return; }
+  try {
+    const name = await saveAiCheckPack(store.plan, computed);
+    if (name) toast(`Saved ${name}. Give the whole zip to an AI assistant that can browse the web, with PROMPT.md as the message. Its answer is advice: check the site yourself.`, 9000);
+  } catch (e) {
+    window.alert((e as Error).message);
+  }
+})());
 $("exp-litchi").addEventListener("click", () => openExportDialog(exportDeps, "litchi"));
 $("exp-wpml").addEventListener("click", () => openExportDialog(exportDeps, "wpml"));
 

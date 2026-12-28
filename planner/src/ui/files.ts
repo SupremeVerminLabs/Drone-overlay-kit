@@ -5,6 +5,8 @@ import type { Plan, RouteWaypoint } from "../core/types";
 import { buildMissionFile, parseMissionFile, serializeMission, type MissionFileJson, type SurfaceSaveInfo } from "../core/missionFile";
 import { exportKml, exportKmz, importKml, importKmz, type ImportResult } from "../core/kml";
 import type { Computed } from "./compute";
+import JSZip from "jszip";
+import { aiCheckPackFiles } from "../core/aiCheckPack";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -110,4 +112,33 @@ export async function saveKml(plan: Plan, c: Computed): Promise<string | null> {
 
 export async function saveKmz(plan: Plan, c: Computed): Promise<string | null> {
   return writeFile(baseName(plan), "kmz", await exportKmz(plan, c.route));
+}
+
+/**
+ * File › Export AI check pack (docs/POWER_LINES.md): the mission, its route and power line crossings, and a ready-made
+ * prompt, zipped, for an AI assistant with web access to check against the real terrain and obstacles. Throws the save's
+ * own reason when the mission can't be written yet (heights incomplete). Returns the saved name, or null when cancelled.
+ */
+export async function saveAiCheckPack(plan: Plan, c: Computed): Promise<string | null> {
+  const file = missionJson(plan, c);
+  const lines = (c.powerLineFile ?? []).map((l) => ({ id: l.id, name: l.name, pts: l.pts }));
+  const files = aiCheckPackFiles({
+    plan, route: c.route, takeoffGroundM: c.takeoffGroundM, readouts: c.powerLines ?? [], lines,
+    missionText: serializeMission(file), kmlText: exportKml(plan, c.route), nowIso: new Date().toISOString(), appVersion: appVersion(),
+  });
+  const zip = new JSZip();
+  for (const [name, text] of Object.entries(files)) zip.file(name, text);
+  const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  const name = `${baseName(plan)} AI check pack`;
+  if (window.planner) return window.planner.saveFile(name, "zip", data);
+  const blob = new Blob([data as BlobPart], { type: "application/zip" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}.zip`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return `${name}.zip`;
 }
