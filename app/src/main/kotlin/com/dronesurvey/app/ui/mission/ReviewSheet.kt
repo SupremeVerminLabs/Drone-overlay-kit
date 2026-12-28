@@ -163,12 +163,12 @@ private fun Summary(modifier: Modifier, open: ReviewCopies.State.Open, onOpen: (
                 Chip("Preview", Modifier.align(Alignment.TopStart).padding(6.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(info.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                com.dronesurvey.app.ui.CutText(info.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("review-name"))
-                Text(listOfNotNull(info.createdBy.takeIf { it.isNotBlank() }, info.createdAt.take(10).takeIf { it.isNotBlank() }, "Read-only").joinToString(" / "),
+                com.dronesurvey.app.ui.CutText(listOfNotNull(info.createdBy.takeIf { it.isNotBlank() }, info.createdAt.take(10).takeIf { it.isNotBlank() }, "Read-only").joinToString(" / "),
                     color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Gap(4.dp)
-                Text(copy.layers.joinToString(", ") { ReviewChoices.label(it) }, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                com.dronesurvey.app.ui.CutText(copy.layers.joinToString(", ") { ReviewChoices.label(it) }, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("review-layers"))
                 Text("No mission or flight controls", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(ReviewWords.scaleLine(info.scale), color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("review-scale"))
@@ -324,7 +324,7 @@ private fun Chip(text: String, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Box(modifier.clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)).border(1.dp, p.accent, RoundedCornerShape(6.dp))
         .padding(horizontal = 8.dp, vertical = 3.dp)) {
-        Text(text, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText(text, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

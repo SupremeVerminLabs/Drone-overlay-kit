@@ -239,4 +239,83 @@ class CompanionTest {
         val keys = l.map { PathCheck.cellKey(it) }.toSet()
         assertTrue(r.points.all { PathCheck.cellKey(it) in keys })
     }
+
+    // ---------------- live stream ----------------
+
+    private fun nal(type: Int, len: Int = 6, four: Boolean = true) =
+        (if (four) byteArrayOf(0, 0, 0, 1) else byteArrayOf(0, 0, 1)) + byteArrayOf((0x60 or type).toByte()) + ByteArray(len) { 0x11 }
+
+    @Test fun liveFrameRoundTrips() {
+        val data = nal(H264.SPS) + nal(H264.PPS) + nal(H264.IDR, 300)
+        val o = ByteArrayOutputStream()
+        CompanionWire.write(DataOutputStream(o), CompanionFrame.Live(1_234_567L, data))
+        CompanionWire.write(DataOutputStream(o), CompanionWire.msg("picture", "mode" to "live"))
+        val i = DataInputStream(ByteArrayInputStream(o.toByteArray()))
+        val f = CompanionWire.read(i) as CompanionFrame.Live
+        assertEquals(1_234_567L, f.atMs)
+        assertTrue(f.data.contentEquals(data))
+        assertEquals("picture", (CompanionWire.read(i) as CompanionFrame.Json).type)
+        assertEquals(PictureMode.LIVE, PictureMode.of("live"))
+        assertNull(PictureMode.of("4k"))
+    }
+
+    @Test fun shortLiveFrameIsRefused() {
+        val o = ByteArrayOutputStream()
+        DataOutputStream(o).apply { writeByte('H'.code); writeInt(3); write(byteArrayOf(1, 2, 3)) }
+        try { CompanionWire.read(DataInputStream(ByteArrayInputStream(o.toByteArray()))); throw AssertionError("read a short live frame") } catch (_: IOException) {}
+    }
+
+    @Test fun nalTypesFindThreeAndFourByteStartCodes() {
+        val b = nal(H264.SPS) + nal(H264.PPS, four = false) + nal(H264.IDR, 40) + nal(1, 20, four = false)
+        assertEquals(listOf(7, 8, 5, 1), H264.nalTypes(b))
+        assertEquals(0, H264.startCodes(b).first())
+        assertTrue(H264.startable(H264.nalTypes(b)))
+        assertFalse(H264.startable(listOf(1, 1, 5)))
+    }
+
+    @Test fun splitterRebuildsUnitsAcrossChunks() {
+        val units = listOf(nal(H264.SPS), nal(H264.PPS), nal(H264.IDR, 500), nal(1, 200))
+        val all = units.reduce { a, b -> a + b }
+        val sp = AnnexBSplitter()
+        val got = ArrayList<ByteArray>()
+        // awkward chunks, splitting start codes and headers
+        var at = 0
+        for (n in listOf(3, 5, 1, 97, 250, 2, 400)) { val end = minOf(all.size, at + n); got += sp.push(all.copyOfRange(at, end)); at = end; if (at >= all.size) break }
+        if (at < all.size) got += sp.push(all.copyOfRange(at, all.size))
+        got += sp.push(nal(1, 1)) // the next start code completes the last one
+        assertEquals(4, got.size)
+        for (k in units.indices) assertTrue("unit $k", got[k].contentEquals(units[k]))
+    }
+
+    @Test fun gateOpensOnlyAtAKeyframeAndAgainAfterASkip() {
+        val g = KeyframeGate()
+        assertTrue(g.feed(nal(1)).isEmpty())          // a P frame before any keyframe
+        assertTrue(g.feed(nal(H264.SPS) + nal(H264.PPS)).isEmpty())
+        val start = g.feed(nal(H264.IDR, 50))
+        assertTrue(g.open)
+        assertEquals(2, start.size)                   // the parameter sets come out with the keyframe
+        assertEquals(1, g.feed(nal(1)).size)
+        g.skip()
+        assertFalse(g.open)
+        assertTrue(g.feed(nal(1)).isEmpty())
+        assertTrue(g.feed(nal(H264.IDR)).isEmpty())   // a keyframe without parameter sets can't start a decoder
+        assertEquals(1, g.feed(nal(H264.SPS) + nal(H264.PPS) + nal(H264.IDR)).size)
+    }
+
+    private fun slice(type: Int, first: Boolean, len: Int = 30) =
+        byteArrayOf(0, 0, 0, 1, (0x60 or type).toByte(), if (first) 0x88.toByte() else 0x44) + ByteArray(len) { 0x11 }
+
+    @Test fun accessUnitsGroupSlicesOfOnePicture() {
+        val au = AccessUnits()
+        val sps = nal(H264.SPS); val pps = nal(H264.PPS)
+        val idrA = slice(H264.IDR, true); val idrB = slice(H264.IDR, false)
+        val p1 = slice(1, true); val p2 = slice(1, true)
+        assertNull(au.push(sps)); assertNull(au.push(pps)); assertNull(au.push(idrA)); assertNull(au.push(idrB))
+        val first = au.push(p1)!!                     // a new picture closes the keyframe picture
+        assertTrue(first.contentEquals(sps + pps + idrA + idrB))
+        assertTrue(H264.startable(H264.nalTypes(first)))
+        assertTrue(au.push(p2)!!.contentEquals(p1))
+        assertTrue(H264.unit(first, H264.PPS)!!.contentEquals(pps))
+        assertNull(H264.unit(p1, H264.SPS))
+    }
 }

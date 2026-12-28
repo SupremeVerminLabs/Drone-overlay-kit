@@ -120,11 +120,11 @@ fun RouteBar(modifier: Modifier, session: ScanSession, mission: Mission?, onPrev
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Spot ${spot.index + 1} of ${session.total}", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Spacer(Modifier.width(14.dp))
-                    Text("Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}" + (mission?.spotExtras(spot.index)?.let { " · $it" } ?: ""),
+                    com.dronesurvey.app.ui.CutText("Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}" + (mission?.spotExtras(spot.index)?.let { " · $it" } ?: ""),
                         color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 // battery part first, then how the leg goes (a turn-and-shoot spot only turns)
-                Text(listOfNotNull(mission?.partLabel(spot.index), mission?.turnWords(spot.index) ?: plannedLeg(session, spot.index, mission)?.words() ?: "Unknown")
+                com.dronesurvey.app.ui.CutText(listOfNotNull(mission?.partLabel(spot.index), mission?.turnWords(spot.index) ?: plannedLeg(session, spot.index, mission)?.words() ?: "Unknown")
                     .joinToString(" · "), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("route-leg"))
             }
@@ -300,7 +300,7 @@ private fun LegFooter(v: AutoSticksView, manual: Boolean, onTurnOn: () -> Unit, 
             else -> null to statusLine(v).first
         }
         if (block != null) Text(block, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.testTag("leg-block"))
-        else if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else if (note != null) com.dronesurvey.app.ui.CutText(note, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Gap(4.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MButton(if (v.auth == Authority.ARMED) "Cancel" else "Checks", Modifier.weight(0.7f).testTag("leg-cancel")) {
@@ -342,7 +342,7 @@ fun LegRunningBar(modifier: Modifier, v: AutoSticksView, session: ScanSession?, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Spot ${spec?.spotLabel ?: "?"} of ${session?.total ?: "?"}", color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(12.dp))
-                Text((step?.phase?.ifBlank { null } ?: statusLine(v).first) + (step?.remainingM?.takeIf { it.isFinite() }?.let { " · ${Units.ft(it)} left" } ?: ""),
+                com.dronesurvey.app.ui.CutText((step?.phase?.ifBlank { null } ?: statusLine(v).first) + (step?.remainingM?.takeIf { it.isFinite() }?.let { " · ${Units.ft(it)} left" } ?: ""),
                     color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leg-phase"))
             }
             Gap(5.dp)
@@ -350,7 +350,7 @@ fun LegRunningBar(modifier: Modifier, v: AutoSticksView, session: ScanSession?, 
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(p.accent))
             }
             Gap(5.dp)
-            if (spec != null) Text("Then · ${arrivalWords(mission, spec.spotIndex)} at ${Units.ft(spec.targetHeightM)}, tilt ${session?.plan?.spots?.getOrNull(spec.spotIndex)?.pitchDeg?.roundToInt() ?: 0}°",
+            if (spec != null) com.dronesurvey.app.ui.CutText("Then · ${arrivalWords(mission, spec.spotIndex)} at ${Units.ft(spec.targetHeightM)}, tilt ${session?.plan?.spots?.getOrNull(spec.spotIndex)?.pitchDeg?.roundToInt() ?: 0}°",
                 color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(10.dp))

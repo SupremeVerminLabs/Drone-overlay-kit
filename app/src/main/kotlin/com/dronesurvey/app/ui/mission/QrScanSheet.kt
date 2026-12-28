@@ -162,7 +162,7 @@ fun QrScanSheet(modifier: Modifier, view: QrScanFeatures.View, onCode: (String) 
                                     modifier = Modifier.testTag("qr-progress"))
                                 if (view.missing.isNotEmpty()) {
                                     Text("${view.missing.size} still missing", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(Pack08.missingPreview(view.missing), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                    com.dronesurvey.app.ui.CutText(Pack08.missingPreview(view.missing), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("qr-missing"))
                                 }
                             }

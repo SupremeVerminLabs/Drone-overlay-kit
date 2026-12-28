@@ -80,7 +80,7 @@ fun DsButton(
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = fg)
         // two short lines fit in 48 dp, so a long label like "Stop return home" wraps instead of being cut off
-        Text(text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -352,7 +352,7 @@ fun PagedSheet(
             Column {
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(22.dp), tint = p.accent)
-                    Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
                     if (pages > 1 && !scroll) Row(Modifier.heightIn(min = 46.dp).clickable { page = (shownPage + 1) % pages }.testTag("sheet-page")
                         .semantics(mergeDescendants = true) { contentDescription = "Page ${shownPage + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),

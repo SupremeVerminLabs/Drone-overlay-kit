@@ -72,13 +72,17 @@ camera in a camera mode until the pilot taps anything. Use your own hotspot in t
 One TCP connection. Each message is a frame: 1 byte type, 4 bytes big-endian length, then the payload (max 512 KB).
 
 - Type `J` (JSON, UTF-8): control messages, below.
-- Type `V` (video): one JPEG.
+- Type `V` (video): one JPEG (Light picture).
+- Type `H` (live stream): 8 bytes of the main phone's clock (ms), then DJI's video bytes. Sent only to a second phone
+  whose hello has `"live": 1`.
 
 Messages (JSON, `t` is the type):
 
 | Direction | `t` | Fields |
 |---|---|---|
-| 2nd → main | `hello` | `code`, `name`, `version` |
+| 2nd → main | `hello` | `code`, `name`, `version`, `live` (1: can decode the live stream) |
+| main → 2nd | `picture` | `mode`: `live`, `light` or `none`, `why`, `w`, `h` (the stream's size) |
+| 2nd → main | `live_fail` | `why`: the live stream couldn't be shown; the main phone switches to the light picture |
 | main → 2nd | `welcome` / `refused` | `mode`, `main` (name) / `why` |
 | main → 2nd | `tel` | 5 times a second: position, height, home, yaw, gimbal tilt, speed, battery, GPS, link, flying, recording, camera mode, zoom, drone model |
 | main → 2nd | `mode` | `mode`: `view`, `shared`, `full` |
@@ -96,18 +100,47 @@ Messages (JSON, `t` is the type):
 
 Unknown messages are ignored. A command that the current mode doesn't allow is answered with a `toast` and dropped.
 
-## Video relay
+## Picture options
 
-The main phone's DJI decoder draws on a TextureView. While a second phone is connected, the main phone copies that view
-4 times a second at 640 px wide, compresses it to JPEG (quality 60, about 25-50 KB a frame), and sends the newest frame
-only: if the socket is still busy with the last one, frames are skipped rather than queued, so delay doesn't build up.
-Typical result on a phone hotspot: 3-4 frames a second, a quarter to half a second behind. The second phone shows the
-frame age. This adds no load to the drone link and doesn't touch the drone's own recording.
+The pilot picks what the second phone gets in Menu › Tools › Second phone (before sharing, or with **Picture** while a
+second phone is connected). The second phone follows that choice and shows which one it has next to the frame age.
+Neither option adds load to the drone link or changes what the pilot sees.
 
-In demo mode (no camera) the main phone sends a drawn picture (horizon and the demo drone's numbers) so the link can be
-tried with no drone.
+| Option | What it sends | Good for |
+|---|---|---|
+| **Live stream** (default) | The bytes DJI's video feed already delivers to the main phone, passed through unchanged and decoded on the second phone with Android's H.264 decoder | A smooth picture close to the pilot's, on a strong Wi-Fi or hotspot link |
+| **Light picture** | A 640 px JPEG copy of the main phone's video view, about 4 a second | A weak link, or when the live stream can't be shown |
 
-Later (not in this build): pass DJI's H.264 stream itself through to a MediaCodec on the second phone for full frame rate.
+Live stream, how it works:
+- DjiVideoView's VideoDataListener gives each chunk to the pilot's own decoder first, then offers it to `LiveTap`, which
+  copies it only while a second phone is taking the live stream.
+- The main phone sends chunks as `H` frames (8 bytes of its clock, then the bytes). It starts at a keyframe with its
+  parameter sets (SPS, PPS, IDR). If more than 384 KB is waiting for the socket, it drops what waits and starts again at
+  the next keyframe: the picture skips rather than falls behind. A chunk bigger than the 512 KB frame cap is dropped the
+  same way; no real chunk is expected near that size, so the cap stays.
+- The second phone cuts the bytes into NAL units and pictures (`AnnexBSplitter`, `AccessUnits`), waits for a keyframe
+  (`KeyframeGate`), and feeds one picture per buffer to MediaCodec onto a TextureView behind the controls. When the
+  decoder has no free buffer it skips to the next keyframe instead of waiting. The same crop as the light picture is
+  applied from telemetry.
+- Only a second phone whose hello says `"live": 1` gets `H` frames, so an older app never sees a frame type it doesn't
+  know. The main phone tells it which picture it gets with a `picture` message (`mode` live, light or none, `why`, and
+  the stream's width and height).
+
+Falls back to Light picture, and says why on both phones, when: the drone sends no video yet, the second phone's app is
+too old, or the second phone can't decode it (no decoder, a decoder error, or no picture within 8 s of the first bytes;
+it then sends `live_fail`). Picking Live stream again gives it another try. Demo mode has no DJI feed, so it always sends
+the drawn picture. While the main phone's video view is off screen (for example switched to DJI Fly) nothing is sent and
+the second phone says the picture is unavailable.
+
+Not checked yet: this assumes DJI's VideoDataListener hands over a plain H.264 Annex-B stream, as DJI's own decoder
+takes it. That has not been tried on a real drone (Mavic Air 2 or Mini 2) or with two real phones. If the assumption is
+wrong, the second phone fails to decode and drops to the light picture, so it is never left with no picture.
+
+### Light picture details
+
+The main phone copies DJI's TextureView 4 times a second at 640 px wide, compresses it to JPEG (quality 60, about
+25-50 KB a frame), and sends the newest frame only. Typical result on a phone hotspot: 3-4 frames a second, a quarter to
+half a second behind. In demo mode (no camera) it sends a drawn picture (horizon and the demo drone's numbers).
 
 ## Pins
 
