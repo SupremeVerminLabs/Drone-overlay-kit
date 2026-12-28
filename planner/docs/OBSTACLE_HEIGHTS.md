@@ -123,6 +123,13 @@ choose **Add camera check photos** (Mission settings, above-obstacles mode) and 
   cell's 80th-percentile height. Raises only ever lift a height; they never lower one and never turn unknown into known.
 - The raises last while the planner is open; a saved mission lists the camera check as a source.
 
+## Power line crossings
+
+Where the route crosses a power line, the highest lidar return within 4 m of the wire, 20 m either side of the crossing,
+can raise the line's top used for flying over it (`src/core/powerLines.ts`, docs/POWER_LINES.md). It never gives the
+lowest wire: going under a line needs the pilot's own measurement, and under a line the lidar stretch is held only to
+the ground floor, with a caution to look at trees there by eye (the lidar sees the wires themselves).
+
 ## What it can't see
 
 Lidar was flown years ago and is sampled every 2 m. **Thin wires, bare dead snags, and anything built or grown since

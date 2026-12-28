@@ -77,12 +77,23 @@ Written by the planner when the route crosses a line. Readers must ignore it whe
 | `crossings[]` | One per leg that crosses the line. `fromIndex`/`toIndex` are route indexes (−1 = takeoff); `groundM`, `topMslM`, `bottomMslM` (or `null`) and `droneMslM` are metres above sea level; `plan` is `over`, `under` or `warn`; `clearanceM` is how far the drone is above the top (over, warn) or below the bottom (under) as planned; `ok` is true when that clearance meets the pilot's margin. |
 
 Settings (planner only; the drone app reads them only to show them): `settings.powerLinePlans` =
-`{ "<obstacle id>": { "mode": "over" | "under", "topAglM"?: number, "bottomAglM"?: number } }`,
+`{ "<obstacle id>": { "mode": "over" | "under" | "warn", "topAglM"?: number, "bottomAglM"?: number } }` (`warn` keeps
+measurements without a plan),
 `settings.powerLineUnderMarginM` (default 5), `settings.powerLineUnderFloorM` (default 5).
 
 ## AI check pack
 
-Planner: File > Export AI check pack. A zip with the mission file, the route and lines as GeoJSON and KML, a CSV of
+Planner: Export > AI check pack. A zip with the mission file, the route and lines as GeoJSON and KML, a CSV of
 every crossing, and `PROMPT.md`: a ready-made prompt to give an AI assistant (with web access) along with the files, so
 it checks the plan against the local terrain, satellite imagery and real obstacles and reports what doesn't match. Its
-answer is advice: the pilot still checks the site.
+answer is advice: the pilot still checks the site. The prompt's fixed part is in `planner/docs/AI_CHECK_PROMPT.md`.
+
+## The Power lines card (planner, Checks tab)
+
+Each crossed line with its top and lowest wire (and where each came from), one clearance line per crossing (click it
+to see the crossing on the map), the choice Warn only / Fly over / Fly under, and boxes for your measured top and
+lowest wire. Fly under stays off until a lowest wire is entered. With any line planned under, two more boxes set how far
+below the lowest wire and how high above the ground the drone flies. Every change can be undone like any other.
+
+In above-obstacles mode the lidar sees the wires themselves, so under a line the stretch is held only to the ground
+floor and a caution asks you to look at trees and brush under the line yourself.

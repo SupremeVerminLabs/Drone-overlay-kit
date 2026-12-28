@@ -20,6 +20,10 @@ import { surfaceOptions, surfaceReport, surfaceWarnings, type SurfaceLoaderInfo,
 import { checkZones, zoneWarnings, ZONE_DISCLAIMER, type ZoneConflict } from "../core/zones";
 import { defaultPartTimeS, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
 import { APP_MAX_LEG_M } from "../core/warnings";
+import {
+  applyPowerLinePlans, crossingReadouts, effectiveObstacles, powerLinesForFile, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M,
+  TOP_SOURCE_TEXT, type CrossingReadout, type PowerLineFileEntry, type PowerLineOptions,
+} from "../core/powerLines";
 
 /** What the ground-height loader is doing (ui/terrain.ts). */
 export type TerrainLoaderStatus = "idle" | "loading" | "ready" | "partial" | "offline" | "tooBig";
@@ -83,6 +87,12 @@ export interface Computed {
   surface?: SurfaceHeightsResult | null;
   /** Above-obstacles mode: the state of the obstacle heights and whether saving is blocked (null in ground mode). */
   surfaceReport?: SurfaceReport | null;
+  /** Every power line crossing on the final route, with its heights, plan and clearance (core/powerLines.ts). */
+  powerLines?: CrossingReadout[];
+  /** The same, as the file's top-level powerLines. */
+  powerLineFile?: PowerLineFileEntry[];
+  /** Plain spots the power line plans added. */
+  powerLineSpots?: number;
 }
 
 /**
@@ -205,7 +215,19 @@ export function computeMission(
   const surfaceRes = obstaclesMode
     ? applySurfaceHeights(beforeSurface, plan.takeoff, elev, surface?.model ?? new SurfaceModel(), surfaceOptions(plan.settings, nowYear))
     : null;
-  const route = surfaceRes ? retargetOrbitGimbals(surfaceRes.route, plan, elev) : beforeSurface;
+  const afterSurface = surfaceRes ? retargetOrbitGimbals(surfaceRes.route, plan, elev) : beforeSurface;
+  // Power line crossings planned over or under (core/powerLines.ts): after every other height step, before every check.
+  const lidarModel = surface?.model;
+  const plOpts: PowerLineOptions = {
+    bufferM: s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
+    clearanceM: s.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
+    underMarginM: s.powerLineUnderMarginM ?? DEFAULT_UNDER_MARGIN_M,
+    underFloorM: s.powerLineUnderFloorM ?? DEFAULT_UNDER_FLOOR_M,
+    lidarHag: obstaclesMode && lidarModel ? (p: LatLon) => lidarModel.hagAt(p, 0, nowYear)?.hagM ?? null : null,
+  };
+  const plRes = obstacles.length ? applyPowerLinePlans(afterSurface, plan.takeoff, elev, takeoffGroundM, obstacles, s.powerLinePlans, plOpts) : null;
+  const route = plRes ? plRes.route : afterSurface;
+  const powerLines = obstacles.length && route.length ? crossingReadouts(route, plan.takeoff, elev, takeoffGroundM, obstacles, s.powerLinePlans, plOpts, plRes?.failures) : [];
   const clearances = legClearances(route, plan.takeoff, elev);
   const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
   const elevKnown = takeoffGroundM != null && (route.length === 0 || route.every((w) => w.groundM != null));
@@ -246,11 +268,19 @@ export function computeMission(
   let conflicts: ObstacleConflict[] = [];
   const overridesToReview: string[] = [];
   if (obstacles.length && route.length) {
-    conflicts = checkObstacles(route, plan.takeoff, elev, takeoffGroundM, obstacles, {
+    // A line with a plan or a measured top is checked against the top the crossing card shows; one planned under is
+    // clear only far enough below the pilot's measured lowest wire.
+    const plans = s.powerLinePlans ?? {};
+    const checked = effectiveObstacles(obstacles, powerLines.filter((r) => Object.hasOwn(plans, r.obstacleId)));
+    const underLines: Record<string, { bottomAglM: number; marginM: number }> = {};
+    for (const [id, p] of Object.entries(plans)) if (p.mode === "under" && p.bottomAglM != null && p.bottomAglM > 0) underLines[id] = { bottomAglM: p.bottomAglM, marginM: plOpts.underMarginM };
+    conflicts = checkObstacles(route, plan.takeoff, elev, takeoffGroundM, checked, {
       horizontalBufferM: s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
       verticalClearanceM: s.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
       overrides: s.ignoredObstacles ?? [],
+      underLines,
     });
+    warnings.push(...powerLineWarnings(powerLines, plRes?.added ?? 0, obstaclesMode, plOpts));
     warnings.push(...obstacleWarnings(conflicts, obstacles, route, takeoffGroundM != null));
     // An override still applies, but if the conflict it was set for has changed, ask the pilot to look again.
     const names = new Map(obstacles.map((o) => [o.id, o.name]));
@@ -341,7 +371,36 @@ export function computeMission(
   warnings.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
   const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
   const otherChecks = warningChecks(warnings, route, plan.takeoff);
-  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel, surface: surfaceRes, surfaceReport: sReport };
+  return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel, surface: surfaceRes, surfaceReport: sReport, powerLines, powerLineFile: powerLinesForFile(powerLines, obstacles), powerLineSpots: plRes?.added ?? 0 };
+}
+
+const ftOf = (m: number) => `${Math.round(m * 3.28084)} ft (${Math.round(m)} m)`;
+
+/** Warnings about power line crossings: plans that couldn't be made, measured tops under the data, and planned clearances. */
+export function powerLineWarnings(rs: CrossingReadout[], added: number, obstaclesMode: boolean, o: PowerLineOptions): Warning[] {
+  const out: Warning[] = [];
+  const at = (r: CrossingReadout) => (r.toIndex >= 0 ? r.toIndex : undefined);
+  const name = (r: CrossingReadout) => r.name.charAt(0).toLowerCase() + r.name.slice(1);
+  const seenTop = new Set<string>();
+  for (const r of rs) {
+    if (r.reason) { out.push({ level: "danger", waypoint: at(r), text: `The plan to fly ${r.plan} the ${name(r)} couldn't be made, so that crossing is only checked as it is: ${r.reason}` }); continue; }
+    const h = r.heights;
+    if (h.topSource === "manual" && h.topAglM < h.dataTopAglM - 0.5 && !seenTop.has(r.obstacleId)) {
+      seenTop.add(r.obstacleId);
+      out.push({ level: "caution", waypoint: at(r), text: `You entered a top of ${ftOf(h.topAglM)} for the ${name(r)}, lower than the ${ftOf(h.dataTopAglM)} from ${TOP_SOURCE_TEXT[h.dataTopSource]}. Your measurement is used; make sure it's the highest wire or tower at the crossing.` });
+    }
+    if (r.plan === "over" && r.ok && r.clearanceM != null) {
+      out.push({ level: "info", waypoint: at(r), text: `Crosses over the ${name(r)} ${ftOf(r.clearanceM)} above its top (${TOP_SOURCE_TEXT[h.topSource]}).` });
+    } else if (r.plan === "under" && r.ok && r.clearanceM != null) {
+      const agl = r.droneAglM != null ? `, ${ftOf(r.droneAglM)} above the ground` : "";
+      out.push({ level: "info", waypoint: at(r), text: `Crosses under the ${name(r)} ${ftOf(r.clearanceM)} below your measured lowest wire${agl}.` });
+      if (obstaclesMode) out.push({ level: "caution", waypoint: at(r), text: `Under the ${name(r)}, the lidar sees the wires themselves, so trees and brush there aren't checked against the lidar. Look at the stretch under the line yourself before flying.` });
+    } else if (r.plan !== "warn" && !r.ok) {
+      out.push({ level: "danger", waypoint: at(r), text: `The crossing ${r.plan} the ${name(r)} doesn't keep your margin as planned (${r.clearanceM == null ? "a height there isn't known" : `${ftOf(r.clearanceM)} ${r.plan === "over" ? "above the top" : "below the lowest wire"}, ${r.plan === "over" ? `wanted ${ftOf(o.clearanceM)}` : `wanted ${ftOf(o.underMarginM)} and ${ftOf(o.underFloorM)} above the ground`}`}).` });
+    }
+  }
+  if (added > 0) out.push({ level: "info", text: `Added ${added} plain spot${added === 1 ? "" : "s"} either side of power lines you chose to fly over or under.` });
+  return out;
 }
 
 export interface GridStats {
