@@ -501,9 +501,8 @@ private fun ExportView(app: AppState, v: SurveyView.Export, busy: Boolean, onCan
         }
     }) {
         PanelTag(v.label)
-        // photogrammetry formats get their own row so six labels never squeeze
-        for (row in SurveyLog.Format.entries.partition { !it.photogrammetry }.toList()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-            for (f in row) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (f in SurveyLog.Format.entries) {
                 val off = app.survey.unavailable(v.scope, f, includeLocation) != null
                 val on = f == format
                 Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(8.dp))
