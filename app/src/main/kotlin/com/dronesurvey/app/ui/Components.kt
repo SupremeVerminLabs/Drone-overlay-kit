@@ -334,7 +334,7 @@ fun PagedColumn(
 @Composable
 fun PagedSheet(
     title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, icon: ImageVector? = null,
-    tag: String? = null, tagColor: Color? = null, pageKey: Any? = null, gap: Dp = 6.dp,
+    tag: String? = null, tagColor: Color? = null, pageKey: Any? = null, gap: Dp = 6.dp, alwaysScroll: Boolean = false,
     top: (@Composable () -> Unit)? = null, side: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -342,7 +342,7 @@ fun PagedSheet(
     var page by remember(pageKey) { mutableStateOf(0) }
     var pages by remember(pageKey) { mutableStateOf(1) }
     // a single child taller than a whole page (very large text) can't page: then the body scrolls instead of cutting it off
-    var scroll by remember(pageKey) { mutableStateOf(false) }
+    var scroll by remember(pageKey) { mutableStateOf(alwaysScroll) }
     val shownPage = if (page >= pages) 0 else page
     val shape = RoundedCornerShape(10.dp)
     androidx.compose.ui.layout.Layout(

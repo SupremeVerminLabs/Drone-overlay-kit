@@ -143,9 +143,9 @@ fun MenuPanel(
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
     val items = when (cat) {
         MenuCategory.MAP -> listOf(
-            MenuItem(DsIcons.Layers, "Map layers", onClick = onLayers),
-            MenuItem(DsIcons.File, "KML / KMZ files", onClick = onKml),
-            MenuItem(DsIcons.Pin, "AR pins", checked = arOn, onClick = onToggleAr),
+            MenuItem(DsIcons.Layers, "Map layers", "Choose the background map", onClick = onLayers),
+            MenuItem(DsIcons.File, "KML / KMZ files", "Show your own map files", onClick = onKml),
+            MenuItem(DsIcons.Pin, "AR pins", "Pins over the camera view", checked = arOn, onClick = onToggleAr),
             // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
             MenuItem(DsIcons.Survey, "Camera overlays", "Airports, zones", tag = "menu-ar-layers", onClick = onArLayers),
             MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
@@ -177,7 +177,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
         )
     }
-    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat,
+    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,
         side = {
             Row(Modifier.padding(end = 10.dp)) {
                 Column(Modifier.width(112.dp)) {
@@ -195,10 +195,8 @@ fun MenuPanel(
                 Box(Modifier.padding(start = 8.dp).width(1.dp).height(186.dp).background(p.divider))
             }
         }) {
-        for (row in items.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in row) MenuTile(m, Modifier.weight(1f))
-            if (row.size == 1) Box(Modifier.weight(1f))
-        }
+        // one full-width row each, so names and descriptions stay on one line; the list scrolls
+        for (m in items) MenuTile(m, Modifier.fillMaxWidth())
     }
 }
 
@@ -210,7 +208,7 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Icon(m.icon, null, Modifier.size(20.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            Text(m.label, color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(m.label, color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (m.sub != null) Text(m.sub, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
