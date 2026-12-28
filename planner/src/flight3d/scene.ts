@@ -58,6 +58,7 @@ export class World {
   canopy = new T.Group();
   dots: T.Mesh[] = [];
   terrain?: T.Mesh;
+  private picture: T.Texture | null = null;
   origin = new T.Vector3();
   size = 360;
   dirty = true;
@@ -108,6 +109,25 @@ export class World {
     this.orbit.update();
     this.dirty = true;
   }
+  /** The box the terrain covers, in local metres (x east, y north). */
+  extent() {
+    const half = this.size * 0.8;
+    return { x0: this.origin.x - half, y0: -this.origin.z - half, x1: this.origin.x + half, y1: -this.origin.z + half };
+  }
+  /** Lays a picture of extent() over the terrain; null goes back to plain height colours. */
+  drape(picture: T.Texture | null) {
+    if (this.picture !== picture) this.picture?.dispose();
+    this.picture = picture;
+    this.paint();
+  }
+  private paint() {
+    if (!this.terrain) return;
+    (this.terrain.material as T.Material).dispose();
+    this.terrain.material = this.picture
+      ? new T.MeshBasicMaterial({ map: this.picture, side: T.DoubleSide })
+      : new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true });
+    this.dirty = true;
+  }
   build(sample: Sample) {
     clear(this.land);
     clear(this.grid);
@@ -148,12 +168,13 @@ export class World {
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
     geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    const uv: number[] = [];
+    for (let row = 0; row <= n; row++) for (let col = 0; col <= n; col++) uv.push(col / n, 1 - row / n); // row 0 is north
+    geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     geo.setIndex(faces);
     geo.computeVertexNormals();
-    this.terrain = new T.Mesh(
-      geo,
-      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true }),
-    );
+    this.terrain = new T.Mesh(geo, new T.MeshStandardMaterial());
+    this.paint();
     this.land.add(this.terrain);
     // Break contour lines at every missing cell.
     const contours: T.Vector3[] = [];
@@ -284,6 +305,7 @@ export class World {
     this.dirty = false;
   }
   dispose() {
+    this.picture?.dispose();
     this.orbit.dispose();
     [this.land, this.grid, this.canopy, this.routes, this.marker, this.aim].forEach(clear);
     this.renderer.dispose();

@@ -160,7 +160,14 @@ export class Draw {
   cancel(): void {
     this.preset = null;
     this.pending = null;
+    this.selectWholePath();
     this.store.setTool({ kind: "none" });
+  }
+
+  /** Drawing leaves the last new spot selected; once it ends, select the whole path so Aim and batch edits cover it. */
+  private selectWholePath(): void {
+    const t = this.store.tool;
+    if (t.kind === "waypoints" && t.itemId) this.store.select(t.itemId);
   }
 
   /** Finish: closes an area or a patrol loop being drawn, or stops adding path points. */
@@ -182,6 +189,7 @@ export class Draw {
       if (t.corners.length < 3) { this.flashHint("A zone outline needs at least 3 corners."); return; }
       this.addZone(t.zoneKind, (name) => polygonZone(name, t.zoneKind, t.corners));
     }
+    this.selectWholePath();
     this.store.setTool({ kind: "none" });
   }
 

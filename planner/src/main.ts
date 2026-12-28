@@ -999,6 +999,7 @@ scheduleCompute(0, true);
           return ring.length?[...ring,ring[0]].map(q=>poseAt(home,q,(elev(q)??elev(home)??0)-(elev(home)??0)+1,0,0)):[];
         }),
         sample:pSample,
+        at:(x,y)=>fromLocal(home,{x,y}),
         refresh:path=>{
           const pts=[home,...path.map(p=>fromLocal(home,p))];
           terrain.request(pts);

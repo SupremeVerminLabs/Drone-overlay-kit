@@ -757,7 +757,10 @@ export class Panel {
 
   /** Aim (drawing bar): pick a camera target for the selected path. False when no path is selected. */
   startAim(): boolean {
-    if (!this.store.selectedPath) return false;
+    const path = this.store.selectedPath;
+    if (!path) return false;
+    // Still drawing: the last spot is selected only because it was just placed.
+    if (this.store.tool.kind === "waypoints") this.store.select(path.id);
     this.active = "aim";
     this.store.setTool({ kind: "target" });
     return true;

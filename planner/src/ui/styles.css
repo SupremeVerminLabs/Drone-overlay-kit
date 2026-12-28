@@ -574,6 +574,12 @@ details.subcard > summary { font-size: 13px; color: var(--secondary); text-trans
   .layerpick .menu-btn { min-width: 0; }
   .layerpick .layer-label { max-width: 120px; }
 }
+/* The layer button's name would cover the end of the drawing bar (Aim) on laptop screens: show its icon only. */
+@media (max-width: 1700px) {
+  .layerpick .menu-btn { min-width: 0; }
+  .layerpick .layer-label { display: none; }
+}
+.drawbar { flex-wrap: wrap; max-width: calc(100% - 180px); }
 @media (max-width: 1250px) {
   .drawbar > button { font-size: 0; gap: 0; padding: 9px; }
   .drawbar > button svg.ic { width: 20px; height: 20px; }

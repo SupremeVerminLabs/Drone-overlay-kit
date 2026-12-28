@@ -1,3 +1,6 @@
+import { SRGBColorSpace, TextureLoader } from "three";
+import { LAYERS, layerUrl, type LayerKey } from "./layers";
+import type { LatLon } from "../core/types";
 import "./studio.css";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
@@ -8,6 +11,8 @@ interface Options {
   base: Pose[];
   seed?: Pose[];
   sample: Sample;
+  /** Latitude and longitude of a local point; without it (demo terrain) there are no ground pictures. */
+  at?: (x: number, y: number) => LatLon;
   zones?: Pose[][];
   refresh?: (path: Pose[]) => void;
   apply: (path: Pose[], pins: Pose[], speed: number, gain: number) => void;
@@ -36,6 +41,7 @@ export function openStudio(o: Options) {
   <div id="list3"></div>
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
   <hr><div id="path3"></div>
+  <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Surface</label></div>
   <div id="message3" role="status"></div>
   </aside></section>
@@ -140,6 +146,34 @@ export function openStudio(o: Options) {
     speed = n;
     rebuild();
   });
+  let shown = "";
+  /** Loads the chosen ground picture for the terrain's current box, once per box and choice. */
+  function picture() {
+    const key = field("layer").value as LayerKey | "";
+    const b = world.extent();
+    const url = key && o.at ? layerUrl(key, o.at(b.x0, b.y0), o.at(b.x1, b.y1)) : "";
+    if (url === shown) return;
+    shown = url;
+    world.drape(null);
+    if (!url) return;
+    note("Loading ground picture…");
+    new TextureLoader().load(
+      url,
+      (tex) => {
+        if (url !== shown || !d.isConnected) return tex.dispose();
+        tex.colorSpace = SRGBColorSpace;
+        tex.anisotropy = 8;
+        world.drape(tex);
+        note(key.startsWith("lidar") ? "USGS 3DEP bare-earth shading: trees and roofs removed. US only." : "");
+      },
+      undefined,
+      () => {
+        if (url !== shown) return;
+        shown = "";
+        note("That ground picture didn't load (no internet, or no cover here). Pick it again to retry.");
+      },
+    );
+  }
   function ground() {
     const info = world.build(o.sample);
     hud();
@@ -147,6 +181,7 @@ export function openStudio(o: Options) {
       "land",
       `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID · ${info.trees ? info.trees + " SURFACE SAMPLES" : "NO SURFACE DATA"}`,
     );
+    picture();
   }
   function fit() {
     world.fit([...o.base, ...pins, pose]);
@@ -367,6 +402,21 @@ export function openStudio(o: Options) {
       stage.focus();
       fn();
     };
+  if (o.at) {
+    for (const [key, l] of Object.entries(LAYERS)) field("layer").append(new Option(l.label, key));
+    let saved = "aerial";
+    try {
+      saved = localStorage.getItem("flight3d.layer") ?? saved;
+    } catch {}
+    field("layer").value = saved in LAYERS || saved === "" ? saved : "aerial";
+    field("layer").onchange = () => {
+      try {
+        localStorage.setItem("flight3d.layer", field("layer").value);
+      } catch {}
+      picture();
+      stage.focus();
+    };
+  } else el("layerrow").hidden = true;
   field("trees").onchange = () => {
     world.canopy.visible = field("trees").checked;
     world.dirty = true;
