@@ -43,7 +43,7 @@ export class PowerLinesCard {
   private setPlan(id: string, mutate: (p: PowerLinePlan) => void, coalesce?: string): void {
     this.store.change((plan) => {
       const plans = (plan.settings.powerLinePlans ??= {});
-      const cur: PowerLinePlan = { mode: "warn", ...(plans[id] ?? {}) };
+      const cur: PowerLinePlan = plans[id] ? { ...plans[id] } : { mode: "warn" };
       mutate(cur);
       if (cur.mode === "warn" && cur.topAglM == null && cur.bottomAglM == null) delete plans[id];
       else plans[id] = cur;
