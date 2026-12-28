@@ -1,0 +1,242 @@
+package com.dronesurvey.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+
+/** Second phone (docs/COMPANION.md): wire format, pairing, camera hand-off and path checks. */
+class CompanionTest {
+    private val home = LatLon(38.9071, -120.8388)
+
+    // ---------------- wire ----------------
+
+    @Test fun framesRoundTrip() {
+        val buf = ByteArrayOutputStream()
+        val out = DataOutputStream(buf)
+        CompanionWire.write(out, CompanionWire.msg("hello", "code" to "012345", "name" to "Sam \"S\" phone", "n" to 3, "x" to 1.25, "l" to listOf(1, 2)))
+        CompanionWire.write(out, CompanionFrame.Video(byteArrayOf(1, 2, 3)))
+        val input = DataInputStream(ByteArrayInputStream(buf.toByteArray()))
+        val a = CompanionWire.read(input) as CompanionFrame.Json
+        assertEquals("hello", a.type)
+        assertEquals("012345", a.msg["code"])
+        assertEquals("Sam \"S\" phone", a.msg["name"])
+        assertEquals(1.25, (a.msg["x"] as Number).toDouble(), 1e-9)
+        val v = CompanionWire.read(input) as CompanionFrame.Video
+        assertEquals(3, v.jpeg.size)
+        assertNull(CompanionWire.read(input))
+    }
+
+    @Test(expected = IOException::class)
+    fun hugeFrameIsRefused() {
+        val buf = ByteArrayOutputStream()
+        DataOutputStream(buf).apply { writeByte('V'.code); writeInt(CompanionWire.MAX_PAYLOAD + 1) }
+        CompanionWire.read(DataInputStream(ByteArrayInputStream(buf.toByteArray())))
+    }
+
+    @Test(expected = IOException::class)
+    fun unknownFrameTypeIsRefused() {
+        val buf = ByteArrayOutputStream()
+        DataOutputStream(buf).apply { writeByte('X'.code); writeInt(0) }
+        CompanionWire.read(DataInputStream(ByteArrayInputStream(buf.toByteArray())))
+    }
+
+    @Test fun telemetryRoundTrip() {
+        val t = DemoFlight(home).at(20.0)
+        val m = TelemetryWire.encode(t, "2", listOf("1", "2", "4"), 1234L).msg
+        val back = TelemetryWire.decode(m)
+        assertEquals(t.position!!.lat, back.position!!.lat, 1e-6)
+        assertEquals(t.heightM!!, back.heightM!!, 0.06)
+        assertEquals(t.batteryPct, back.batteryPct)
+        assertEquals(t.flying, back.flying)
+        assertEquals(t.windWarning, back.windWarning)
+        assertEquals("2", TelemetryWire.zoom(m))
+        assertEquals(listOf("1", "2", "4"), TelemetryWire.zoomSteps(m))
+    }
+
+    // ---------------- pairing ----------------
+
+    @Test fun qrRoundTrip() {
+        val p = PairInfo(listOf("192.168.43.1", "10.0.0.5"), 47471, "004213", "Pilot & co")
+        val back = PairInfo.fromQr(p.toQr())!!
+        assertEquals(p, back)
+    }
+
+    @Test fun qrRefusesPublicAddressesAndBadCodes() {
+        assertNull(PairInfo.fromQr("dscompanion:1?a=8.8.8.8&p=47470&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:1?a=192.168.1.4&p=47470&c=12345&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:1?a=192.168.1.4&p=80&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:2?a=192.168.1.4&p=47470&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("http://192.168.1.4:47470/"))
+        // public addresses are dropped, private ones kept
+        assertEquals(listOf("172.20.1.2"), PairInfo.fromQr("dscompanion:1?a=1.2.3.4,172.20.1.2&p=47470&c=123456&n=")!!.addresses)
+    }
+
+    @Test fun typedAddress() {
+        assertEquals(PairInfo(listOf("192.168.43.1"), 47470, "123456", ""), PairInfo.typed(" 192.168.43.1 ", "123 456"))
+        assertEquals(47472, PairInfo.typed("192.168.43.1:47472", "123456")!!.port)
+        assertNull(PairInfo.typed("192.168.43.1:9999", "123456"))
+        assertNull(PairInfo.typed("example.com", "123456"))
+    }
+
+    @Test fun privateAddresses() {
+        assertTrue(Pairing.isPrivateIpv4("10.1.2.3"))
+        assertTrue(Pairing.isPrivateIpv4("172.31.0.1"))
+        assertFalse(Pairing.isPrivateIpv4("172.32.0.1"))
+        assertTrue(Pairing.isPrivateIpv4("192.168.0.1"))
+        assertFalse(Pairing.isPrivateIpv4("192.169.0.1"))
+        assertFalse(Pairing.isPrivateIpv4("192.168.01.1"))
+        assertFalse(Pairing.isPrivateIpv4("192.168.0"))
+        repeat(50) { assertTrue(Pairing.isCode(Pairing.newCode())) }
+    }
+
+    // ---------------- camera hand-off ----------------
+
+    @Test fun viewOnlyNeverGivesTheCamera() {
+        val h = CameraHandoff()
+        assertNotNull(h.take(100_000))
+        assertNotNull(h.allow(CameraAsk.TILT, 100_000, 10, -30.0))
+        assertEquals(CameraHolder.MAIN, h.holder)
+    }
+
+    @Test fun sharedTakeTiltAndAutoRevoke() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED)
+        assertNull(h.take(100_000))
+        assertEquals(CameraHolder.SECOND, h.holder)
+        assertNull(h.allow(CameraAsk.TILT, 100_100, 20, -30.0))
+        // shutter needs Full remote camera
+        assertNotNull(h.allow(CameraAsk.PHOTO, 100_200, 20))
+        // the main phone acts: camera back at once
+        assertTrue(h.mainActed(100_300))
+        assertEquals(CameraHolder.MAIN, h.holder)
+        assertNotNull(h.allow(CameraAsk.TILT, 100_400, 20, -20.0))
+        // can't take it back until the main phone has been quiet for 5 s
+        assertNotNull(h.take(103_000))
+        assertNull(h.take(105_400))
+    }
+
+    @Test fun staleAndTooFastCommandsAreDropped() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.FULL); h.take(100_000)
+        assertNotNull(h.allow(CameraAsk.TILT, 100_000, CameraHandoff.STALE_MS + 1, -10.0))
+        assertNull(h.allow(CameraAsk.TILT, 100_000, 0, -10.0))
+        assertNotNull(h.allow(CameraAsk.TILT, 100_050, 0, -11.0))
+        assertNull(h.allow(CameraAsk.TILT, 100_150, 0, -12.0))
+        assertNull(h.allow(CameraAsk.PHOTO, 100_200, 0))
+        assertNotNull(h.allow(CameraAsk.PHOTO, 100_700, 0))
+        assertNull(h.allow(CameraAsk.PHOTO, 101_300, 0))
+    }
+
+    @Test fun droppingToViewOnlyOrLosingTheLinkTakesTheCameraBack() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+        assertTrue(h.setMode(CompanionMode.VIEW))
+        assertEquals(CameraHolder.MAIN, h.holder)
+        h.setMode(CompanionMode.SHARED); h.take(200_000)
+        h.linkLost()
+        assertEquals(CameraHolder.MAIN, h.holder)
+    }
+
+    @Test fun remoteGimbalWheelCountsAsThePilot() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+        h.allow(CameraAsk.TILT, 100_000, 0, -30.0)
+        // the gimbal on its way there: not the wheel
+        assertFalse(h.gimbalReport(-12.0, true, 100_500))
+        // settled where asked
+        assertFalse(h.gimbalReport(-29.0, true, 102_000))
+        // later it moves on its own: the pilot rolled the wheel
+        assertTrue(h.gimbalReport(-50.0, true, 103_000))
+        assertEquals(CameraHolder.MAIN, h.holder)
+    }
+
+    @Test fun unreportedGimbalNeverRevokes() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+        h.allow(CameraAsk.TILT, 100_000, 0, -30.0)
+        assertFalse(h.gimbalReport(-80.0, false, 110_000))
+        assertEquals(CameraHolder.SECOND, h.holder)
+    }
+
+    // ---------------- requested paths ----------------
+
+    private fun path(vararg en: Pair<Double, Double>, agl: Double = 40.0) =
+        PathRequest("p1", en.map { (e, n) -> Geo.fromEastNorth(home, e, n) }, agl, "Sam")
+
+    @Test fun pathMessageRoundTrip() {
+        val r = path(0.0 to 50.0, 100.0 to 50.0, 100.0 to 150.0)
+        val back = PathRequest.fromMsg(r.toMsg().msg, "Sam")!!
+        assertEquals(r.points.size, back.points.size)
+        assertEquals(r.points[1].lat, back.points[1].lat, 1e-6)
+        assertEquals(40.0, back.aglM, 1e-9)
+        assertNull(PathRequest.problem(back, home))
+    }
+
+    @Test fun pathProblems() {
+        assertNotNull(PathRequest.problem(path(0.0 to 50.0), home))
+        assertNotNull(PathRequest.problem(path(0.0 to 50.0, 10.0 to 50.0, agl = 10.0), home))
+        assertNotNull(PathRequest.problem(path(0.0 to 50.0, 2500.0 to 50.0), home))
+        assertNotNull(PathRequest.problem(path(0.0 to 50.0, 10.0 to 50.0), null))
+    }
+
+    private fun input(r: PathRequest, left: Int? = 900, wind: Int? = 0, pilot: LatLon? = home) =
+        PathCheck.Input(r, home, home, pilot, left, 80, wind)
+
+    @Test fun flatGroundAllGood() {
+        val r = path(0.0 to 50.0, 100.0 to 50.0, 100.0 to 150.0)
+        val lines = PathCheck.run(input(r)) { 500.0 }
+        fun line(t: String) = lines.first { it.title == t }
+        assertEquals(CheckStatus.OK, line("Ground clearance").status)
+        assertTrue(line("Ground clearance").text.contains("131 ft"))
+        assertEquals(CheckStatus.OK, line("Height above takeoff").status)
+        assertEquals(CheckStatus.UNKNOWN, line("Trees and buildings").status)
+        assertEquals(CheckStatus.UNKNOWN, line("Obstacles on the path").status)
+        assertEquals(CheckStatus.OK, line("Wind").status)
+        assertEquals(CheckStatus.OK, line("Battery").status)
+        assertEquals(CheckStatus.OK, line("Line of sight").status)
+        // never a made-up percentage
+        assertTrue(lines.none { it.text.contains('%') && it.title != "Battery" })
+    }
+
+    @Test fun noGroundHeightsSayUnknown() {
+        val r = path(0.0 to 50.0, 100.0 to 50.0)
+        val lines = PathCheck.run(input(r, left = null, wind = null, pilot = null)) { null }
+        for (t in listOf("Ground clearance", "Wind", "Battery", "Line of sight")) assertEquals(t, CheckStatus.UNKNOWN, lines.first { it.title == t }.status)
+    }
+
+    @Test fun ridgeBetweenPointsIsAProblem() {
+        val r = path(0.0 to 0.0, 200.0 to 0.0)
+        // a 50 m ridge halfway along, flat elsewhere: the straight line at 40 m over the ends hits it
+        val ridge = Geo.fromEastNorth(home, 100.0, 0.0)
+        val lines = PathCheck.run(input(r)) { p -> if (Geo.distanceM(p, ridge) < 15.0) 550.0 else 500.0 }
+        assertEquals(CheckStatus.PROBLEM, lines.first { it.title == "Ground clearance" }.status)
+    }
+
+    @Test fun hillBlocksLineOfSight() {
+        val r = path(300.0 to 0.0, 300.0 to 100.0, agl = 20.0)
+        // a 60 m hill between the pilot and the path
+        val lines = PathCheck.run(input(r)) { p -> val (e, _) = Geo.toEastNorth(home, p); if (e in 120.0..180.0) 560.0 else 500.0 }
+        val los = lines.first { it.title == "Line of sight" }
+        assertEquals(CheckStatus.CAUTION, los.status)
+        assertTrue(los.text.contains("hills block"))
+    }
+
+    @Test fun batteryShortIsAProblemAndWindWarns() {
+        val r = path(0.0 to 50.0, 800.0 to 50.0, 800.0 to 900.0)
+        val lines = PathCheck.run(input(r, left = 120, wind = 1)) { 500.0 }
+        assertEquals(CheckStatus.PROBLEM, lines.first { it.title == "Battery" }.status)
+        assertEquals(CheckStatus.CAUTION, lines.first { it.title == "Wind" }.status)
+        assertEquals(CheckStatus.PROBLEM, PathCheck.worst(lines))
+    }
+
+    @Test fun lookupsAreFewAndCoverThePath() {
+        val r = path(0.0 to 50.0, 400.0 to 50.0, 400.0 to 450.0, 0.0 to 450.0)
+        val l = PathCheck.lookups(input(r))
+        assertTrue("${l.size} lookups", l.size in 10..250)
+        val keys = l.map { PathCheck.cellKey(it) }.toSet()
+        assertTrue(r.points.all { PathCheck.cellKey(it) in keys })
+    }
+}

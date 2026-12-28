@@ -68,6 +68,10 @@ data class Telemetry(
     val shootingTimed: Boolean = false,
     val simulatorActive: Boolean = false,
     val flightTimeSec: Int = 0,
+    /** DJI's wind warning at the drone: 0 none, 1 strong, 2 very strong; null when not reported. */
+    val windWarning: Int? = null,
+    /** DJI's own estimate of flight time left on this battery, seconds; null when not reported. */
+    val flightTimeLeftSec: Int? = null,
     val timestampMs: Long = 0,
     /** Controller estimate only, never an input to automated flight. */
     val estimatedHomeSec: Int? = null,
@@ -98,7 +102,8 @@ class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0
             aircraftYawDeg = heading, velN = speed * cos(Geo.rad(heading)), velE = speed * sin(Geo.rad(heading)), flying = true, motorsOn = true,
             gpsLevel = 5, satellites = 18, batteryPct = (95 - (tSec / 30).toInt()).coerceAtLeast(35), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true,
             gimbalYawDeg = heading, uplinkPct = 90, downlinkPct = 85, flightMode = "Demo", cameraMode = mode,
-            flightTimeSec = tSec.toInt(), timestampMs = (tSec * 1000).toLong(),
+            flightTimeSec = tSec.toInt(), windWarning = 0, flightTimeLeftSec = ((95 - (tSec / 30).toInt()).coerceAtLeast(35) * 16),
+            timestampMs = (tSec * 1000).toLong(),
         )
     }
 }

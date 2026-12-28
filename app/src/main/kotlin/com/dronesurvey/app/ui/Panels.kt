@@ -137,6 +137,7 @@ fun MenuPanel(
     onModels: () -> Unit = {},
     /** Demo only: the demo drone's low battery, to try the return home countdown. */
     onDemoLowBattery: (() -> Unit)? = null,
+    onCompanion: () -> Unit = {}, companionNote: String? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -158,6 +159,8 @@ fun MenuPanel(
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
             // Woodlands phase 1: a model review copy (.dsreview) from the planner's Models; on the ground only, flies nothing
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
+            // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
+            MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(

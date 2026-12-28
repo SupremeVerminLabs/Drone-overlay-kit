@@ -508,12 +508,24 @@ object DjiDrone : DroneSource {
                 landingConfirmationNeeded = s.isLandingConfirmationNeeded,
                 simulatorActive = runCatching { fc?.simulator?.isSimulatorActive == true }.getOrDefault(false),
                 flightTimeSec = if (takeoffAtMs > 0) ((now - takeoffAtMs) / 1000).toInt() else 0,
+                windWarning = windLevel(s),
+                flightTimeLeftSec = runCatching { s.goHomeAssessment?.remainingFlightTime?.takeIf { v -> v > 0 } }.getOrNull(),
                 timestampMs = now,
                 estimatedHomeSec = runCatching { s.goHomeAssessment?.timeNeededToGoHome }.getOrNull()
                     ?.takeIf { s.isFlying && s.isHomeLocationSet && it in 1..3600 },
             )
         }
     }
+
+    /** DJI's wind warning as 0 (none), 1 (strong), 2 (very strong), or null when the drone doesn't say. */
+    private fun windLevel(s: FlightControllerState): Int? = runCatching {
+        when (s.flightWindWarning) {
+            dji.common.flightcontroller.FlightWindWarning.LEVEL_0 -> 0
+            dji.common.flightcontroller.FlightWindWarning.LEVEL_1 -> 1
+            dji.common.flightcontroller.FlightWindWarning.LEVEL_2 -> 2
+            else -> null
+        }
+    }.getOrNull()
 
     /** Command result on the main thread. A result from an older link is reported as such, never as a fresh success. */
     private fun cb(done: Done): CommonCallbacks.CompletionCallback<DJIError> {

@@ -20,9 +20,11 @@ import dji.sdk.codec.DJICodecManager
 fun DjiVideoView(modifier: Modifier, onSize: (Int, Int) -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { VideoHolder(onSize) }
-    DisposableEffect(Unit) { onDispose { holder.release() } }
+    // the second phone's video copy (companion mode) reads this view; it only reads the picture
+    val tv = remember { arrayOfNulls<TextureView>(1) }
+    DisposableEffect(Unit) { onDispose { holder.release(); tv[0]?.let { com.dronesurvey.app.companion.VideoTap.detach(it) } } }
     AndroidView(modifier = modifier, factory = {
-        TextureView(ctx).apply { surfaceTextureListener = holder.listener(ctx) }
+        TextureView(ctx).apply { surfaceTextureListener = holder.listener(ctx); tv[0] = this; com.dronesurvey.app.companion.VideoTap.attach(this) }
     })
 }
 

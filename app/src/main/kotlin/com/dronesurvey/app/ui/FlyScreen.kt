@@ -99,7 +99,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -142,6 +142,14 @@ fun FlyScreen(app: AppState) {
     // which cut letters off in fixed-height bars at large phone font sizes; U03). Sizes still follow the phone's font scale.
     CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day,
         LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { FlyScreenBody(app) }
+}
+
+/** The app's palette and text style for a screen other than the flying screen (the second phone's screen). */
+@Composable
+fun WithPalette(app: AppState, content: @Composable () -> Unit) {
+    val settings by app.settings.settings.collectAsState()
+    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day,
+        LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { content() }
 }
 
 @Composable
@@ -191,6 +199,8 @@ private fun FlyScreenBody(app: AppState) {
     /** A leg may move: Stop leg joins the flight column (pack 07 frame 41). */
     val legStopShown = sticksView.stopShown && sticksView.motion is com.dronesurvey.core.Motion.Leg
     val kmlMessage by app.kml.message.collectAsState()
+    // second phone (docs/COMPANION.md): who is watching, who has the camera, a suggested path waiting
+    val companionView by app.companion.view.collectAsState()
     val handoff by source.handoff.collectAsState()
     val remoteBusy by source.remoteBusy.collectAsState()
     val remoteNeedsPermission by source.remoteNeedsPermission.collectAsState()
@@ -249,6 +259,8 @@ private fun FlyScreenBody(app: AppState) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) post() else mainHandler.post(post)
         }
     }
+    // second phone: a pin, a path request, a join or a lost link shows as a notice
+    LaunchedEffect(companionView.noteSeq) { companionView.note?.let { toast(it); app.companion.clearNote() } }
     // a capture that went through is logged (survey log), with a short line of where the camera pointed
     val logCapture: (com.dronesurvey.core.CaptureKind) -> Unit = { kind ->
         // null when survey saving is off
@@ -394,6 +406,8 @@ private fun FlyScreenBody(app: AppState) {
     LaunchedEffect(t.connected, handoff != null) { if (!t.connected || handoff != null) videoSeen = false }
 
     val warnings = listOfNotNull(
+        // the second phone dropped off: everything is back on this phone (Astra pack 08, M7)
+        companionView.lostBanner?.let { Warning("companion-lost", Severity.CAUTION, it) },
         // the remote is plugged in but DJI Fly still has it: one warning with a Close DJI Fly button replaces the slow-switch one
         // Android gave the remote to DJI Fly at plug-in: one Allow tap lets this app use it, no replugging
         if (remoteNeedsPermission && !t.connected) Warning(REMOTE_ALLOW, Severity.CAUTION, "The remote is plugged in but Android gave it to another app. Tap Use remote here, then Allow.")
@@ -433,7 +447,7 @@ private fun FlyScreenBody(app: AppState) {
             toast(if (up <= 0.0) "This gimbal can't tilt above level." else "The gimbal tilts up to +${up.toInt()}° at most.")
             return
         }
-        val d = com.dronesurvey.core.GimbalLimits.clamp(deg, up); lastPitch = d; app.scan.assumedPitchDeg = d; source.setGimbalPitch(d, toast)
+        val d = com.dronesurvey.core.GimbalLimits.clamp(deg, up); lastPitch = d; app.scan.assumedPitchDeg = d; app.companion.mainActed(); source.setGimbalPitch(d, toast)
     }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
     // the tilt scale keeps the last connected aircraft's range while there is no live data (frame 10)
@@ -497,6 +511,7 @@ private fun FlyScreenBody(app: AppState) {
         if (!c.allowed) { toast(c.reason); return }
         if (stopSending) return
         stopSending = true
+        app.companion.mainActed()
         source.perform(action) { e ->
             scope.launch {
                 stopSending = false
@@ -690,10 +705,11 @@ private fun FlyScreenBody(app: AppState) {
                         val photo = t.cameraMode == CameraMode.PHOTO
                         RailCell(if (photo) DsIcons.Camera else DsIcons.Video, if (!on) "—" else if (photo) "Photo" else "Video",
                             if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Pack07.CAMERA_KEYS_W, enabled = on && !t.recording && !t.shootingTimed) {
-                            source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
+                            app.companion.mainActed(); source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                         }
                         RailDivider()
                         RailShutter(photo, t.recording || (photo && t.shootingTimed), on) {
+                            app.companion.mainActed()
                             when {
                                 // a Timed shot series runs until the shutter is pressed again
                                 photo && t.shootingTimed -> source.stopShootPhoto(toast)
@@ -738,7 +754,7 @@ private fun FlyScreenBody(app: AppState) {
                     Spacer(Modifier.width(Pack07.ROW_GAP))
                     TelemetryRow(shown, Modifier.weight(1f))
                     Spacer(Modifier.width(Pack07.EDGE))
-                    ZoomStrip(cam, t.connected && cam.linked) { z -> source.setCameraSetting(CamKey.ZOOM, z, toast) }
+                    ZoomStrip(cam, t.connected && cam.linked) { z -> app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) }
                 }
             }
 
@@ -958,6 +974,7 @@ private fun FlyScreenBody(app: AppState) {
                         confirmClearOfLane = with(density) { lc.positionInParent().y.toDp() } >= Pack07.TOAST_H + 6.dp
                     }, onFire = {
                         cmd = CommandState.Sending
+                        app.companion.mainActed()
                         source.perform(c.action) { e ->
                             scope.launch {
                                 gate.result(e)
@@ -1024,7 +1041,8 @@ private fun FlyScreenBody(app: AppState) {
                         surveyLoggingNote = (if (settings.surveySave) "Saving on" else "Saving off") + " · strip " + if (settings.surveyStrip) "on" else "off",
                         offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS },
                         onModels = openReview,
-                        onDemoLowBattery = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d -> { toast(d.demoLowBattery()); sheet = Sheet.NONE } })
+                        onDemoLowBattery = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d -> { toast(d.demoLowBattery()); sheet = Sheet.NONE } },
+                        onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null)
                     Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
@@ -1102,7 +1120,7 @@ private fun FlyScreenBody(app: AppState) {
                         }
                     })
                     Sheet.CAMERA -> CameraPanel(panel, cam, t.recording, settings.demo, settings.cameraGrid,
-                        onSet = { k, v -> source.setCameraSetting(k, v) { e -> if (e != null) toast("${k.label}: $e") } },
+                        onSet = { k, v -> app.companion.mainActed(); source.setCameraSetting(k, v) { e -> if (e != null) toast("${k.label}: $e") } },
                         onGrid = { g -> app.settings.update { it.copy(cameraGrid = g) } },
                         onPreview = { m -> (source as? com.dronesurvey.app.drone.DemoDrone)?.previewModel(m) },
                         onRefresh = { source.refreshCamera() }, onInfo = { toast(it) }, onClose = { sheet = Sheet.NONE }, initialTab = cameraTab)
@@ -1115,7 +1133,7 @@ private fun FlyScreenBody(app: AppState) {
                         com.dronesurvey.app.fork.SticksPanel(panel, sticksView, settings.demo, demoControls,
                             onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
                             onTurnOff = { app.sticks.turnOff() }, onArm = { app.sticks.arm() }, onDisarm = { app.sticks.disarm() },
-                            onStartAxis = { m -> app.sticks.startAxis(m) }, onStartLeg = { app.sticks.startLeg() },
+                            onStartAxis = { m -> app.companion.mainActed(); app.sticks.startAxis(m) }, onStartLeg = { app.companion.mainActed(); app.sticks.startLeg() },
                             onStop = { app.sticks.stop() }, onClearLock = { app.sticks.clearLock() },
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
                             onClose = { sheet = Sheet.NONE })
@@ -1192,9 +1210,21 @@ private fun FlyScreenBody(app: AppState) {
                             onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
                             onArm = { app.sticks.arm() }, onDisarm = { app.sticks.disarm() },
                             // a started leg closes the sheet: its bar with Stop takes the route slot, the left column gets Stop leg
-                            onStartLeg = { app.sticks.startLeg().also { e -> if (e == null) sheet = Sheet.NONE } },
+                            onStartLeg = { app.companion.mainActed(); app.sticks.startLeg().also { e -> if (e == null) sheet = Sheet.NONE } },
                             onClearLock = { app.sticks.clearLock() },
                             onOpenSticks = { app.sticks.refreshFailSafe(); sheet = Sheet.STICKS },
+                            onClose = { sheet = Sheet.NONE })
+                    }
+                    Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
+                        onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
+                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH },
+                        onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
+                        onClose = { sheet = Sheet.NONE })
+                    Sheet.COMPANION_PATH -> {
+                        val pr = companionView.path
+                        if (pr == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
+                        else com.dronesurvey.app.companion.PathReviewPanel(panel, pr, onDecline = { app.companion.declinePath(); sheet = Sheet.NONE },
+                            onReview = { val e = app.companion.reviewPath(); if (e != null) toast(e) else { app.missions.clearMessage(); sheet = Sheet.MISSION } },
                             onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.NONE, Sheet.OFFLINE -> {}
@@ -1208,6 +1238,13 @@ private fun FlyScreenBody(app: AppState) {
         // and an unconfirmed release keep this overlay)
         if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
+
+        // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
+        if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
+            Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
+                .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
+            onTakeBack = { app.companion.takeBack() },
+            onOpen = { sheet = if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
         if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {

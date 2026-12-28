@@ -1,0 +1,404 @@
+package com.dronesurvey.app.companion
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.AppState
+import com.dronesurvey.app.MainActivity
+import com.dronesurvey.app.fork.ScanMapData
+import com.dronesurvey.app.ui.DsIcons
+import com.dronesurvey.app.ui.LocalPalette
+import com.dronesurvey.app.ui.MapPanel
+import com.dronesurvey.app.ui.Pack07
+import com.dronesurvey.app.ui.RailCell
+import com.dronesurvey.app.ui.RailColumn
+import com.dronesurvey.app.ui.RailDivider
+import com.dronesurvey.app.ui.TiltScale
+import com.dronesurvey.core.CameraHolder
+import com.dronesurvey.core.CameraMode
+import com.dronesurvey.core.GimbalLimits
+import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.PairInfo
+import com.dronesurvey.core.PathRequest
+import com.dronesurvey.core.Units
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/*
+ * The second phone's screen (docs/COMPANION.md), after Astra's pack 08 companion frames S1-S8: join a main phone, then
+ * watch, use the camera while the main pilot lets it, drop pins and suggest a path. There are no flight controls on this
+ * screen in any mode, and nothing here sends anything until its button is tapped. Pieces are in SecondPhoneParts.kt.
+ */
+
+private enum class Page { WATCH, PIN, PATH }
+
+@Composable
+fun CompanionScreen(app: AppState) {
+    val client = app.companionClient
+    val v by client.view.collectAsState()
+    val p = LocalPalette.current
+    var everConnected by remember { mutableStateOf(false) }
+    if (v.connected && !everConnected) everConnected = true
+    BackHandler { client.leave() }
+    Box(Modifier.fillMaxSize().background(p.base)) {
+        when {
+            v.connected -> WatchView(app, v)
+            everConnected && !v.connecting && v.error != null -> LostView(app, v)
+            else -> JoinView(app, v)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------- join (S1)
+
+@Composable
+private fun JoinView(app: AppState, v: ClientView) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    var address by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var local by remember { mutableStateOf<String?>(null) }
+    val problem = local ?: v.error
+    val kind = if (local != null) JoinProblem.OTHER else joinProblem(v.error)
+    Column(Modifier.fillMaxSize()) {
+        // header: < Tools | Join a main phone | SECOND PHONE
+        Row(Modifier.fillMaxWidth().height(56.dp).windowInsetsPadding(WindowInsets.displayCutout).padding(end = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxHeight().clickable { client.leave() }.padding(start = 22.dp, end = 18.dp).testTag("companion-join-back"), verticalAlignment = Alignment.CenterVertically) {
+                Icon(SpIcons.Back, null, Modifier.size(20.dp), tint = p.text)
+                Text("Tools", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            }
+            Box(Modifier.width(1.dp).height(32.dp).background(p.divider))
+            Text("Join a main phone", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 18.dp), maxLines = 1)
+            Text("SECOND PHONE", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 22.dp, vertical = 14.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1.45f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SpLabel("Address and port")
+                    SpField(address, { address = it.filter { c -> c.isDigit() || c == '.' || c == ':' }.take(21) }, Modifier.fillMaxWidth().testTag("companion-address"),
+                        placeholder = "192.168.43.1:47470", keyboard = KeyboardType.Uri, big = true,
+                        highlight = if (kind == JoinProblem.UNREACHABLE) p.caution else null)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SpLabel("Six-digit code")
+                    SpField(code, { code = it.filter { c -> c.isDigit() }.take(6) }, Modifier.fillMaxWidth().testTag("companion-code-input"),
+                        placeholder = "000 000", keyboard = KeyboardType.NumberPassword, big = true,
+                        highlight = if (kind == JoinProblem.WRONG_CODE) p.caution else null)
+                }
+            }
+            when {
+                v.connecting -> SpCard("Connecting…", "Trying ${address.ifBlank { "the main phone" }}.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
+                problem != null -> SpCard(when (kind) {
+                    JoinProblem.WRONG_CODE -> "Wrong code"
+                    JoinProblem.UNREACHABLE -> "Can't reach the main phone"
+                    JoinProblem.BUSY -> "Another phone is connected"
+                    JoinProblem.STOPPED -> "The main phone stopped sharing"
+                    JoinProblem.LOST -> "Lost the main phone"
+                    else -> "Can't join"
+                }, problem + if (kind == JoinProblem.STOPPED) " Ask the pilot to start sharing again for a new code." else "",
+                    DsIcons.Warn, p.caution, Modifier.fillMaxWidth().testTag("companion-error"))
+                else -> SpCard("Use a trusted network", "Video is unencrypted. Only one second phone can connect.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SpButton("Scan QR", SpIcons.Qr, Modifier.weight(0.8f).testTag("companion-scan")) {
+                    MainActivity.ownScreenOpen = true
+                    QrScan.scan(ctx, onCode = { text ->
+                        val pair = PairInfo.fromQr(text)
+                        if (pair == null) local = "That QR code isn't a DroneSurvey main phone's code."
+                        else { local = null; address = "${pair.addresses.first()}:${pair.port}"; code = pair.code; client.connect(pair) }
+                    }, onError = { local = it })
+                }
+                SpButton(if (v.error != null && local == null) "Try again" else "Join", SpIcons.Phone, Modifier.weight(1.2f).testTag("companion-connect"),
+                    kind = SpKind.PRIMARY, enabled = !v.connecting) {
+                    val pair = PairInfo.typed(address, code)
+                    if (pair == null) local = "Type the address (like 192.168.43.1:47470) and the 6-digit code from the main phone." else { local = null; client.connect(pair) }
+                }
+            }
+            Text("On the main phone: Menu › Tools › Second phone › Start sharing. Same Wi-Fi on both phones, or join its hotspot. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone.",
+                color = p.secondary, fontSize = 12.sp)
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------------------------- lost (S8)
+
+@Composable
+private fun LostView(app: AppState, v: ClientView) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(456.dp).clip(RoundedCornerShape(10.dp)).background(p.surface).border(1.5.dp, p.caution, RoundedCornerShape(10.dp)).padding(16.dp)
+            .testTag("companion-lost"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(DsIcons.Warn, null, Modifier.size(24.dp), tint = p.caution)
+                Text("Lost the main phone", color = p.caution, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+            }
+            Text(v.error ?: "The link dropped.", color = p.text, fontSize = 14.sp)
+            Text("All control is back on the main phone. Reconnect uses the same address and code; the camera stays with the pilot until you ask again.",
+                color = p.secondary, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SpButton("Leave", DsIcons.Close, Modifier.weight(1f)) { client.leave() }
+                SpButton("Reconnect", SpIcons.Wifi, Modifier.weight(1f).testTag("companion-reconnect"), kind = SpKind.PRIMARY) { client.reconnect() }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------------- watch (S2-S5, S7b)
+
+@Composable
+private fun WatchView(app: AppState, v: ClientView) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    val t = v.telemetry
+    val settings by app.settings.settings.collectAsState()
+    var page by remember { mutableStateOf(Page.WATCH) }
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(v.noteSeq) { if (v.note != null) { note = v.note; delay(4_000); if (note == v.note) note = null } }
+    var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { delay(500); now = android.os.SystemClock.elapsedRealtime() } }
+    // the wait before the camera can be asked for again, counted from when the pilot took it (the main phone has the last word)
+    var revokedAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(v.holder) { revokedAt = if (v.holder == CameraHolder.MAIN && v.why != null) android.os.SystemClock.elapsedRealtime() else null }
+
+    when (page) {
+        Page.PIN -> { PinPage(app, v) { sent -> page = Page.WATCH; if (sent) note = "Pin sent to the pilot. It stays on your map." }; return }
+        Page.PATH -> { PathPage(app, v) { page = Page.WATCH }; return }
+        Page.WATCH -> {}
+    }
+
+    val hasCam = v.mode.camera && v.holder == CameraHolder.SECOND
+    Box(Modifier.fillMaxSize()) {
+        // ---- the video, behind everything ----
+        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+            val frame = v.frame
+            if (frame != null) Image(frame.asImageBitmap(), "Live video from the main phone",
+                Modifier.fillMaxSize().graphicsLayer { scaleX = v.crop.toFloat(); scaleY = v.crop.toFloat() }, contentScale = ContentScale.Fit)
+            else Text("Waiting for video…", color = p.secondary, fontSize = 14.sp)
+        }
+
+        Column(Modifier.fillMaxSize()) {
+            FlightStrip(t, v.delayMs, v.fps) { client.leave() }
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+                // ---- second row: mode, camera state, frame age ----
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpChip("${v.mode.label} · Pilot set", SpIcons.Phone, Modifier.testTag("companion-mode"))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        when {
+                            hasCam -> SpChip("You have the camera", DsIcons.Video, Modifier.width(248.dp).testTag("companion-has-camera"), tint = p.onLight, border = p.accent, fill = p.accent)
+                            !v.mode.camera -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
+                            else -> {}
+                        }
+                    }
+                    val age = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
+                    val (ageText, stale) = frameAgeText(age)
+                    SpChip(ageText, DsIcons.Video, Modifier.testTag("companion-frame-age"), tint = if (stale) p.caution else p.text, border = if (stale) p.caution else null)
+                }
+                if (hasCam) SpChip(if (v.mode.shutter) "Tilt, zoom, photo and video" else "Tilt and zoom only", DsIcons.Info,
+                    Modifier.align(Alignment.TopCenter).padding(top = 58.dp).offset(x = 60.dp))
+
+                // ---- left: mini map, Drop pin, Suggest path ----
+                val scan = ScanMapData(area = emptyList(), closed = false, drone = t.position, route = v.path?.request?.points.orEmpty(),
+                    labels = v.pins.map { it.first to "P" } + (v.path?.request?.points?.mapIndexed { i, ll -> ll to "${i + 1}" } ?: emptyList()))
+                Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + Pack07.BOTTOM_H + 6.dp).size(179.dp, 122.dp)
+                    .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))) {
+                    MapPanel(Modifier.fillMaxSize(), settings.map, t, null, emptyList(), emptyList(), onUserMovedMap = {}, interactive = false, scan = scan)
+                    Box(Modifier.fillMaxSize().clickable { page = Page.PIN }.testTag("companion-map-small"))
+                }
+                Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpButton("Drop pin", DsIcons.Pin, Modifier.width(136.dp).testTag("companion-pin")) { page = Page.PIN }
+                    SpButton("Suggest path", DsIcons.Route, Modifier.width(172.dp).testTag("companion-suggest")) { page = Page.PATH }
+                    val sp = v.path
+                    if (sp != null) {
+                        val (text, c) = when (sp.state) {
+                            "sending", "received" -> "Path sent · waiting for the pilot" to SuggestPurple
+                            "approved" -> "The pilot opened your path in mission review" to p.accent
+                            else -> ("The pilot declined your path" + (sp.why?.let { ": $it" } ?: "")) to p.caution
+                        }
+                        SpChip(text, DsIcons.Route, Modifier.width(260.dp).testTag("companion-path-state"), tint = c, border = c, height = 44.dp, fontSp = 12f)
+                    } else if (!v.mode.camera) SpChip("Main pilot has the camera", DsIcons.Lock, height = 44.dp)
+                }
+
+                // ---- right: tilt, (camera), zoom, give back ----
+                if (v.mode.camera) {
+                    Row(Modifier.align(Alignment.TopEnd).padding(top = 50.dp, end = 8.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP), modifier = Modifier.graphicsLayer { alpha = if (hasCam) 1f else 0.45f }) {
+                                TiltScale(t.gimbalPitchDeg, t.gimbalPitchReported, t.gimbalUpLimitDeg)
+                                val pitch = t.gimbalPitchDeg ?: 0.0
+                                RailColumn(Pack07.TILT_KEYS_W) {
+                                    RailCell(DsIcons.Up, null, "Tilt up", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(GimbalLimits.clamp(pitch + 10, t.gimbalUpLimitDeg), force = true) }
+                                    RailDivider()
+                                    RailCell(DsIcons.Level, null, "Level", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(0.0, force = true) }
+                                    RailDivider()
+                                    RailCell(DsIcons.Down, null, "Tilt down", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(GimbalLimits.clamp(pitch - 10, t.gimbalUpLimitDeg), force = true) }
+                                    RailDivider()
+                                    RailCell(DsIcons.Nadir, null, "Point straight down", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(-90.0, force = true) }
+                                }
+                                if (v.mode.shutter) {
+                                    val photo = t.cameraMode == CameraMode.PHOTO
+                                    CameraColumn(photo, t.recording, hasCam, onShutter = { if (photo) client.shoot() else client.record(!t.recording) }, onSwitch = { client.cameraMode(!photo) })
+                                }
+                            }
+                            if (!hasCam) LockBadge()
+                        }
+                    }
+                    ZoomSteps(v.zoomSteps, v.zoom, hasCam, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
+                    if (hasCam) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
+                        .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
+                }
+
+                // ---- the pilot has the camera (S4, S4b) ----
+                if (v.mode.camera && !hasCam) {
+                    val wait = revokedAt?.let { (5 - (now - it) / 1000.0).coerceAtLeast(0.0) }
+                    val took = v.why != null
+                    Column(Modifier.align(Alignment.Center).width(390.dp).clip(RoundedCornerShape(10.dp)).background(p.base.copy(alpha = 0.94f))
+                        .border(1.5.dp, if (took) p.caution else p.border, RoundedCornerShape(10.dp)).padding(14.dp).testTag("companion-camera-card"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(DsIcons.Hand, null, Modifier.size(22.dp), tint = if (took) p.caution else p.text)
+                            Text(if (took) "Main pilot took the camera" else "The pilot's phone has the camera", color = if (took) p.caution else p.text,
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                        }
+                        val line = listOfNotNull(v.why, wait?.takeIf { it > 0.2 }?.let { "Try again in ${it.roundToInt().coerceAtLeast(1)} s." }).joinToString(" ")
+                        if (line.isNotEmpty()) Text(line, color = p.text, fontSize = 13.sp)
+                        SpButton("Take camera", DsIcons.Camera, Modifier.fillMaxWidth().testTag("companion-take"),
+                            kind = if ((wait ?: 0.0) > 0.2) SpKind.NORMAL else SpKind.PRIMARY) { client.takeCamera() }
+                    }
+                }
+
+                note?.let {
+                    Text(it, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 104.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.92f)).border(1.5.dp, p.caution, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp).testTag("companion-note"))
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------------------------- pin (S6)
+
+@Composable
+private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    val settings by app.settings.settings.collectAsState()
+    var at by remember { mutableStateOf<LatLon?>(null) }
+    var label by remember { mutableStateOf("") }
+    BackHandler { done(false) }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Drop a pin", v.delayMs, v.fps) { done(false) }
+        Box(Modifier.fillMaxSize()) {
+            val pinned = v.pins.map { it.first to "P" } + listOfNotNull(at?.let { it to "New" })
+            MapPanel(Modifier.fillMaxSize(), settings.map, v.telemetry, null, emptyList(), emptyList(), onUserMovedMap = {}, interactive = true,
+                scan = ScanMapData(area = emptyList(), closed = false, drone = v.telemetry.position, route = v.path?.request?.points.orEmpty(), labels = pinned),
+                onMapTap = { ll: LatLon -> at = ll; Unit })
+            Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout).padding(10.dp).width(291.dp).clip(RoundedCornerShape(10.dp))
+                .background(p.surface.copy(alpha = 0.96f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (at == null) "Tap the map where the pin goes" else "Pin placed · tap again to move it", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                SpLabel("Label / optional")
+                SpField(label, { label = it.take(40) }, Modifier.fillMaxWidth().testTag("companion-pin-label"), placeholder = "Mine portal")
+                Text("The pilot sees it on their map and over the video, with your phone's name, and can remove it from My spots.", color = p.secondary, fontSize = 11.sp)
+                SpButton("Send pin", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-pin"), kind = SpKind.PRIMARY, enabled = at != null) {
+                    at?.let { client.pin(it, label.trim()) }; done(true)
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- suggest a path (S7)
+
+@Composable
+private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    val settings by app.settings.settings.collectAsState()
+    val draft = remember { mutableStateListOf<LatLon>() }
+    // stored in metres (default 40 m, shown as 131 ft); the steps move it in whole feet only when tapped
+    var aglM by remember { mutableStateOf(PathRequest.DEFAULT_AGL_M) }
+    var note by remember { mutableStateOf("") }
+    val minFt = kotlin.math.ceil(PathRequest.MIN_AGL_M * FT_PER_M).toInt()
+    val maxFt = kotlin.math.floor(PathRequest.MAX_AGL_M * FT_PER_M).toInt()
+    BackHandler { done() }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Suggest a path", v.delayMs, v.fps, done)
+        Box(Modifier.fillMaxSize()) {
+            MapPanel(Modifier.fillMaxSize(), settings.map, v.telemetry, null, emptyList(), emptyList(), onUserMovedMap = {}, interactive = true,
+                scan = ScanMapData(area = emptyList(), closed = false, drone = v.telemetry.position, route = draft.toList(),
+                    labels = draft.mapIndexed { i, ll -> ll to "${i + 1}" } + v.pins.map { it.first to "P" }),
+                onMapTap = { ll: LatLon -> if (draft.size < PathRequest.MAX_POINTS) draft.add(ll); Unit })
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+                SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,
+                    Modifier.align(Alignment.TopStart).padding(12.dp).testTag("companion-path-count"), tint = SuggestPurple, border = SuggestPurple)
+                Row(Modifier.align(Alignment.BottomStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpButton("Undo", SpIcons.Undo, Modifier.width(118.dp), enabled = draft.isNotEmpty()) { if (draft.isNotEmpty()) draft.removeAt(draft.size - 1) }
+                    SpButton("Clear", SpIcons.Trash, Modifier.width(112.dp), enabled = draft.isNotEmpty()) { draft.clear() }
+                    SpChip("Tap ${PathRequest.MIN_POINTS} to ${PathRequest.MAX_POINTS} points", DsIcons.Pin, height = 44.dp)
+                }
+                Column(Modifier.align(Alignment.TopEnd).padding(10.dp).width(291.dp).clip(RoundedCornerShape(10.dp)).background(p.surface.copy(alpha = 0.96f))
+                    .border(1.5.dp, p.border, RoundedCornerShape(10.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpLabel("Height above ground")
+                    val ft = wholeFeet(aglM)
+                    HeightStepper(ft, minFt, maxFt,
+                        onMinus = { aglM = ((ft - AGL_STEP_FT).coerceAtLeast(minFt) / FT_PER_M).coerceIn(PathRequest.MIN_AGL_M, PathRequest.MAX_AGL_M) },
+                        onPlus = { aglM = ((ft + AGL_STEP_FT).coerceAtMost(maxFt) / FT_PER_M).coerceIn(PathRequest.MIN_AGL_M, PathRequest.MAX_AGL_M) })
+                    Text("$minFt–$maxFt ft · Whole feet", color = p.secondary, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    SpLabel("Note / optional")
+                    SpField(note, { note = it.take(120) }, Modifier.fillMaxWidth().testTag("companion-path-note"), placeholder = "Follow the ridge")
+                    SpButton("Send suggestion", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-path"), kind = SpKind.PRIMARY, enabled = draft.size >= PathRequest.MIN_POINTS) {
+                        client.sendPath(draft.toList(), aglM, note.trim()); done()
+                    }
+                    Text("Only a suggestion: it moves nothing until the pilot reviews it on the main phone.", color = p.secondary, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}

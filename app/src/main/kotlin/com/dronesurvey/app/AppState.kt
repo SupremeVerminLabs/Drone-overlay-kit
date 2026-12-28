@@ -83,6 +83,11 @@ class AppState(private val context: Context) {
     /** The drone's own low-battery return home countdown, shown and spoken (read only; core/LowBattery.kt). */
     val lowBatteryWatch = com.dronesurvey.app.fork.LowBatteryWatch(context, scope, telemetry)
     val lowBattery: StateFlow<com.dronesurvey.core.LowBatteryAlert?> get() = lowBatteryWatch.alert
+    // ---- second phone (docs/COMPANION.md): sharing this phone's flight, or watching another phone's ----
+    /** This phone as the main phone: shares video and telemetry, lends the camera, takes pins and suggested paths. Never flies. */
+    val companion = com.dronesurvey.app.companion.CompanionHost(this)
+    /** This phone as the second phone: watches another phone's flight. */
+    val companionClient = com.dronesurvey.app.companion.CompanionClient()
 
     init {
         missions.log = { line -> sticks.record(line) }
