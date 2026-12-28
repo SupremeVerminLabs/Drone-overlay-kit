@@ -51,6 +51,11 @@ export interface ObstacleConflict {
   plannedUnder?: boolean;
   /** With plannedUnder: the most the drone may be above the ground under the line (lowest wire − margin), metres. */
   underCeilingAglM?: number;
+  /**
+   * The ground under the obstacle wasn't known, so its top was placed at the takeoff's ground level: on higher ground it is
+   * really higher. Reported whatever the margin, because the clearance can't be shown.
+   */
+  groundUnknown?: boolean;
 }
 
 export interface ObstacleCheckOptions {

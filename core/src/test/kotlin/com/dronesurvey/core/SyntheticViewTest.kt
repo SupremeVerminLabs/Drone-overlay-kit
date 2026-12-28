@@ -91,4 +91,33 @@ class SyntheticViewTest {
         assertNull(g.heightAt(5.0, 5.0))
         assertNull(g.heightAt(50.0, 0.0))
     }
+
+    @Test fun aHoleInTheFineGridIsNeverFilledFromTheCoarseGrid() {
+        // no data in a 40 m square 100 m north of the drone; the coarse grid's points around it all have heights
+        val holey: (LatLon) -> Double? = { p -> val (e, n) = Geo.toEastNorth(here, p); if (kotlin.math.abs(e) < 20.0 && n > 80.0 && n < 120.0) null else 100.0 }
+        val t = SyntheticTerrain.sample(here, holey)
+        assertNull(t.heightAt(0.0, 100.0))
+        val f = SyntheticView.frame(input(holey, velN = 5.0))
+        assertTrue(f.notes.toString(), f.notes.any { it.text.startsWith("No terrain data for part of the way") })
+        assertTrue(f.groundUnknown[f.groundUnknown.size / 2])
+    }
+
+    @Test fun clearancesSayTheGroundIsBare() {
+        val ridge: (LatLon) -> Double? = { p -> if (Geo.toEastNorth(here, p).second > 100.0) 140.0 else 100.0 }
+        val f = SyntheticView.frame(input(ridge, velN = 5.0))
+        assertTrue(f.notes.filter { it.text.startsWith("Ground") }.all { it.text.endsWith(SyntheticView.BARE) })
+    }
+
+    @Test fun aLineWithNoTopGetsACautionAndACornerWithNoGroundIsNotDrawnFromAFarCrossing() {
+        val a = Geo.fromEastNorth(here, -300.0, 200.0); val b = Geo.fromEastNorth(here, 300.0, 200.0)
+        val cross = Geo.fromEastNorth(here, 0.0, 200.0)
+        val line = MissionPowerLine("osm:way/2", "Line", listOf(a, b), null, "osm-default", null, null,
+            listOf(PowerLineCrossing(cross, 0, 1, 100.0, null, null, PowerLinePlan.WARN, 150.0, null, false)))
+        // no terrain at the east corner, 300 m from the crossing
+        val east: (LatLon) -> Double? = { p -> if (Geo.toEastNorth(here, p).first > 250.0) null else 100.0 }
+        val f = SyntheticView.frame(input(east, lines = listOf(line)))
+        assertTrue(f.notes.toString(), f.notes.any { it.text.startsWith("Line: height unknown") })
+        assertTrue(f.notes.any { it.text.startsWith("Line: no ground height under part of it") })
+        assertTrue(f.paths.none { it.kind == SynthKind.WIRE_TOP })
+    }
 }

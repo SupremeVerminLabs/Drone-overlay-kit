@@ -59,7 +59,8 @@ import java.util.concurrent.atomic.AtomicReference
  * The real drone, through DJI Mobile SDK v4. This file and [DjiCamera] (camera settings) are the only ones that talk to DJI.
  *
  * Safety: it sends a flight command only when [perform] is called, which the screen does only after an on-screen confirm.
- * It never turns off DJI's fly-zone limits, never uses virtual sticks and never flies the drone by itself. Fly zones (DJI's
+ * It never turns off DJI's fly-zone limits, never sends virtual-stick commands itself (DjiSticks, through [sticks], is the only
+ * path that does, and only for automated sticks after the pilot arms and starts a move) and never flies the drone by itself. Fly zones (DJI's
  * GEO map, warnings and pilot-asked unlocks) are in DjiFlyZones, which only this object uses.
  */
 object DjiDrone : DroneSource {
@@ -454,7 +455,9 @@ object DjiDrone : DroneSource {
     }.getOrDefault(com.dronesurvey.core.SmartRth.UNKNOWN)
 
     private fun gpsLevel(l: GPSSignalLevel?): Int? = when (l) {
-        null, GPSSignalLevel.NONE -> null
+        null -> null
+        // NONE is DJI's "no GPS signal": level 0, so it warns like (and louder than) a weak signal, never as "not read"
+        GPSSignalLevel.NONE -> 0
         else -> l.name.removePrefix("LEVEL_").toIntOrNull()?.coerceAtMost(5)
     }
 
