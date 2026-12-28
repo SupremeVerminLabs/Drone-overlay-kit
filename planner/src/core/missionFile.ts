@@ -16,6 +16,7 @@ import {
 } from "./shapeFile";
 import { parseZones, writeZones } from "./zones";
 import { MAX_PART_S, MIN_PART_S, partsOfRoute } from "./split";
+import { parsePowerLinePlans, type PowerLineFileEntry } from "./powerLines";
 
 export const DEFAULT_ELEVATION_SOURCE = "AWS Terrain Tiles (USGS 3DEP in the US)";
 
@@ -180,6 +181,8 @@ export function buildMissionFile(
   plan: Plan, route: RouteWaypoint[], est: Estimate, appVersion: string, nowIso: string, takeoffGroundM: number | null,
   poiGround?: (p: LatLon) => number | null,
   surface?: SurfaceSaveInfo | null,
+  /** Power line crossings for the file's top-level powerLines (core/powerLines.ts powerLinesForFile). */
+  powerLines?: PowerLineFileEntry[],
 ): MissionFileJson {
   if (!plan.takeoff) throw new Error("Set a takeoff point before saving: every height in the file is measured from it.");
   if (route.length > APP_MAX_WAYPOINTS) throw new Error(tooManySpotsText(route.length));
@@ -204,6 +207,9 @@ export function buildMissionFile(
   if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
   if (s.safeStartM !== undefined) settings.safeStartM = s.safeStartM === null ? null : r2(s.safeStartM);
   Object.assign(settings, surfaceFileSettings(s, surface));
+  if (s.powerLinePlans && Object.keys(s.powerLinePlans).length) settings.powerLinePlans = JSON.parse(JSON.stringify(s.powerLinePlans));
+  if (s.powerLineUnderMarginM !== undefined) settings.powerLineUnderMarginM = r2(s.powerLineUnderMarginM);
+  if (s.powerLineUnderFloorM !== undefined) settings.powerLineUnderFloorM = r2(s.powerLineUnderFloorM);
   if (s.batterySplit) settings.batterySplit = { flightTimeS: s.batterySplit.flightTimeS == null ? null : Math.round(s.batterySplit.flightTimeS), climbEachPart: s.batterySplit.climbEachPart };
   const known = {
     format: MISSION_FORMAT,
@@ -242,8 +248,9 @@ export function buildMissionFile(
   // Split by battery and the pilot's zones (docs/MISSION_FORMAT.md additions): written only when there are any.
   const parts = partsOfRoute(route, plan.takeoff, plan.drone, s.speedMps);
   if (!parts) for (const w of known.route) delete (w as { part?: number }).part;
-  const additions: { parts?: object[]; zones?: object[] } = {};
+  const additions: { parts?: object[]; zones?: object[]; powerLines?: object[] } = {};
   if (parts) additions.parts = parts;
+  if (powerLines?.length) additions.powerLines = powerLines;
   if (plan.zones?.length) additions.zones = writeZones(plan.zones);
   // Unknown top-level fields first, so a known field always wins.
   return { ...((plan.extras?.top ?? {}) as object), ...known, ...additions } as MissionFileJson;
@@ -422,8 +429,19 @@ function parseSettings(v: unknown): MissionSettings {
     // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
     safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
     ...parseSurfaceSettings(s),
+    ...parsePowerLineSettings(s),
     ...(() => { const b = parseBatterySplit(s.batterySplit); return b !== undefined ? { batterySplit: b } : {}; })(),
   };
+}
+
+/** Power line plans and margins from saved JSON (docs/POWER_LINES.md); missing or unusable = not set. */
+function parsePowerLineSettings(s: Obj): Partial<MissionSettings> {
+  const out: Partial<MissionSettings> = {};
+  const plans = parsePowerLinePlans(s.powerLinePlans);
+  if (plans) out.powerLinePlans = plans;
+  if (typeof s.powerLineUnderMarginM === "number" && Number.isFinite(s.powerLineUnderMarginM)) out.powerLineUnderMarginM = Math.min(30, Math.max(2, s.powerLineUnderMarginM));
+  if (typeof s.powerLineUnderFloorM === "number" && Number.isFinite(s.powerLineUnderFloorM)) out.powerLineUnderFloorM = Math.min(30, Math.max(2, s.powerLineUnderFloorM));
+  return out;
 }
 
 /** Split by battery settings from saved JSON; anything unusable = off. */
@@ -442,10 +460,11 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 }
 
 /** Top-level, settings and plan fields this planner reads or writes. Anything else in an opened file is kept as is. */
-export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts"];
+export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts", "powerLines"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
   "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM", "batterySplit",
+  "powerLinePlans", "powerLineUnderMarginM", "powerLineUnderFloorM",
 ];
 export const KNOWN_PLAN_FIELDS = ["items"];
 

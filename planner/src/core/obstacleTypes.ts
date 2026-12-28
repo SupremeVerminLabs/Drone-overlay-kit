@@ -47,6 +47,10 @@ export interface ObstacleConflict {
   neededAboveTakeoffM: number;
   /** True when the user chose to override this obstacle. */
   overridden: boolean;
+  /** Power line planned under (core/powerLines.ts): the route isn't low enough under it here. */
+  plannedUnder?: boolean;
+  /** With plannedUnder: the most the drone may be above the ground under the line (lowest wire − margin), metres. */
+  underCeilingAglM?: number;
 }
 
 export interface ObstacleCheckOptions {
@@ -56,4 +60,9 @@ export interface ObstacleCheckOptions {
   verticalClearanceM: number;
   /** Ids the user chose to fly near anyway. */
   overrides: string[];
+  /**
+   * Lines planned under (core/powerLines.ts), by id: inside the buffer the drone is clear when it is at least marginM
+   * below the lowest wire (bottomAglM above the ground under the wire). Where that ground isn't known, it isn't clear.
+   */
+  underLines?: Record<string, { bottomAglM: number; marginM: number }>;
 }

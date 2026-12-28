@@ -214,6 +214,16 @@ export interface MissionSettings {
    * taller). See core/surface.ts and docs/OBSTACLE_HEIGHTS.md.
    */
   heightMode?: "ground" | "obstacles";
+  /**
+   * Power line crossings (core/powerLines.ts, docs/POWER_LINES.md): the pilot's choice for each crossed line, by obstacle
+   * id: fly "over" or "under" it, or "warn" (only the warning, as without a plan). topAglM / bottomAglM are the pilot's
+   * own measurements above the ground at the crossing, metres; flying under needs bottomAglM.
+   */
+  powerLinePlans?: Record<string, { mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number }>;
+  /** Flying under a line: how far below its lowest wire, metres. Missing = 5. */
+  powerLineUnderMarginM?: number;
+  /** Flying under a line: the least height above the ground along the stretch, metres. Missing = 5. */
+  powerLineUnderFloorM?: number;
   /** Above-obstacles mode: clearance over the highest surface, metres. Missing = 10. */
   surfaceClearanceM?: number;
   /** Above-obstacles mode: how far either side of the flight line (and around each spot) surfaces count, metres. Missing = 10. */
@@ -308,9 +318,10 @@ export interface RawWaypoint extends LatLon {
   item: number;
   /**
    * Planner only (not saved): why a plain spot was added. "terrain": inside a leg to follow the ground. "split": to keep
-   * legs under the drone app's limit. "climb": the safe start, straight above the takeoff.
+   * legs under the drone app's limit. "climb": the safe start, straight above the takeoff. "obstacle": above-obstacles
+   * heights over a mid-leg treetop. "powerline": either side of a power line crossing planned over or under it.
    */
-  added?: "terrain" | "split" | "climb" | "obstacle";
+  added?: "terrain" | "split" | "climb" | "obstacle" | "powerline";
   /** The spot's heading and tilt were worked out to face this POI (saved). */
   poiId?: string;
   /** One photo of a panorama (saved). */

@@ -1,0 +1,261 @@
+import { describe, it, expect } from "vitest";
+import {
+  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, parsePowerLinePlans, powerLinesForFile,
+  type PowerLineOptions, type PowerLinePlan,
+} from "../src/core/powerLines";
+import { checkObstacles, DEFAULT_OBSTACLE_OPTIONS } from "../src/core/obstacles";
+import { destination, distanceM, toLocal } from "../src/core/geo";
+import type { ElevationFn, LatLon, RouteWaypoint } from "../src/core/types";
+import type { Obstacle } from "../src/core/obstacleTypes";
+
+const T: LatLon = { lat: 38.9, lon: -120.84 };
+const flat: ElevationFn = () => 800;
+// Ground rises 1 m for every 10 m east of the takeoff.
+const eastSlope: ElevationFn = (p) => 800 + toLocal(T, p).x / 10;
+const at = (north: number, east = 0) => destination(destination(T, 0, north), 90, east);
+const opts: PowerLineOptions = { bufferM: 30, clearanceM: 15, underMarginM: 5, underFloorM: 5 };
+
+function route(spots: Array<{ p: LatLon; alt: number; actions?: RouteWaypoint["actions"] }>): RouteWaypoint[] {
+  return spots.map((s, index) => ({
+    ...s.p, aglM: s.alt, speedMps: 3, headingDeg: null, gimbalPitchDeg: -90, actions: s.actions ?? [], item: 0, index, altM: s.alt, groundM: 800,
+  }));
+}
+
+/** An east-west power line 150 m north of the takeoff (corners every 300 m). */
+const line = (id = "osm:way/1", north = 150, heightM = 25, heightKnown = false): Obstacle => ({
+  id, source: "osm", kind: "powerline", name: "Power line", heightM, heightKnown,
+  geometry: { type: "line", pts: [at(north, -300), at(north, 0), at(north, 300)] },
+});
+const tower = (p: LatLon, heightM: number): Obstacle => ({ id: "osm:node/9", source: "osm", kind: "tower", name: "Power line tower", heightM, heightKnown: true, geometry: { type: "point", p } });
+
+const straightNorth = () => route([{ p: at(300, 10), alt: 20, actions: [{ type: "photo" }] }]);
+
+describe("findCrossings", () => {
+  it("finds the takeoff leg crossing a line square on", () => {
+    const cs = findCrossings(straightNorth(), T, [line()]);
+    expect(cs).toHaveLength(1);
+    expect(cs[0].fromIndex).toBe(-1);
+    expect(cs[0].toIndex).toBe(0);
+    expect(cs[0].t).toBeCloseTo(0.5, 2);
+    expect(cs[0].angleDeg).toBeGreaterThan(85);
+  });
+  it("ignores towers and buildings, and legs that don't reach the line", () => {
+    const r = route([{ p: at(100), alt: 20 }]);
+    expect(findCrossings(r, T, [line(), tower(at(150), 30)])).toHaveLength(0);
+  });
+  it("counts a path through a shared corner point once", () => {
+    const r = route([{ p: at(300, 0), alt: 20 }]);
+    expect(findCrossings(r, T, [line()])).toHaveLength(1);
+  });
+});
+
+describe("crossingHeights", () => {
+  const c0 = () => findCrossings(straightNorth(), T, [line()])[0];
+  it("uses the line's default when untagged, and never knows the lowest wire without a measurement", () => {
+    const h = crossingHeights(line(), c0(), [line()], flat);
+    expect(h.topAglM).toBe(25);
+    expect(h.topSource).toBe("osm-default");
+    expect(h.topKnown).toBe(false);
+    expect(h.bottomAglM).toBeNull();
+    expect(h.bottomMslM).toBeNull();
+    expect(h.topMslM).toBe(825);
+  });
+  it("a taller tower at a corner next to the crossing raises the top", () => {
+    const obs = [line(), tower(at(150, 2), 32)];
+    const h = crossingHeights(obs[0], c0(), obs, flat);
+    expect(h.topAglM).toBe(32);
+    expect(h.topSource).toBe("tower");
+    expect(h.topKnown).toBe(true);
+  });
+  it("lidar near the crossing raises the top", () => {
+    const h = crossingHeights(line(), c0(), [line()], flat, undefined, () => 28);
+    expect(h.topAglM).toBe(28);
+    expect(h.topSource).toBe("lidar");
+  });
+  it("the pilot's measurements replace the data and give the lowest wire", () => {
+    const h = crossingHeights(line(), c0(), [line()], flat, { mode: "under", topAglM: 18, bottomAglM: 11 });
+    expect(h.topAglM).toBe(18);
+    expect(h.topSource).toBe("manual");
+    expect(h.dataTopAglM).toBe(25);
+    expect(h.bottomMslM).toBe(811);
+  });
+  it("the top above sea level uses the highest ground at the crossing and its corners", () => {
+    const h = crossingHeights(line(), c0(), [line()], eastSlope);
+    // Corners at 0 m and 300 m east: the higher one is 830 m.
+    expect(h.topMslM!).toBeCloseTo(855, 0);
+  });
+  it("unknown ground leaves the heights above sea level unknown", () => {
+    const h = crossingHeights(line(), c0(), [line()], () => null, { mode: "under", bottomAglM: 10 });
+    expect(h.topMslM).toBeNull();
+    expect(h.bottomMslM).toBeNull();
+  });
+});
+
+const plans = (p: Record<string, PowerLinePlan>) => p;
+
+describe("applyPowerLinePlans", () => {
+  it("over: two plain spots either side at the top + clearance, the photo spot unchanged", () => {
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.failures).toHaveLength(0);
+    expect(r.added).toBe(2);
+    expect(r.route).toHaveLength(3);
+    expect(r.route[0].added).toBe("powerline");
+    expect(r.route[0].altM).toBeCloseTo(40, 5);
+    expect(r.route[1].altM).toBeCloseTo(40, 5);
+    expect(r.route[0].actions).toHaveLength(0);
+    expect(r.route[2].altM).toBe(20);
+    expect(r.route[2].actions).toHaveLength(1);
+    expect(r.route.map((w) => w.index)).toEqual([0, 1, 2]);
+    // The ends are the buffer + 2 m from the line.
+    expect(distanceM(r.route[0], at(150, 5))).toBeGreaterThan(31);
+    const ro = crossingReadouts(r.route, T, flat, 800, [line()], { "osm:way/1": { mode: "over" } }, opts);
+    expect(ro).toHaveLength(1);
+    expect(ro[0].clearanceM!).toBeCloseTo(15, 5);
+    expect(ro[0].ok).toBe(true);
+    expect(checkObstacles(r.route, T, flat, 800, [line()], DEFAULT_OBSTACLE_OPTIONS)).toHaveLength(0);
+  });
+
+  it("over: a route already high enough gets its ends but no lower height", () => {
+    const high = route([{ p: at(300, 10), alt: 60 }]);
+    const r = applyPowerLinePlans(high, T, flat, 800, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.route.every((w) => w.altM >= 60 - 1e-9)).toBe(true);
+  });
+
+  it("under: needs the measured lowest wire", () => {
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { mode: "under" } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures[0].reason).toMatch(/lowest wire/);
+  });
+
+  it("under: flies at the lowest wire less the margin, and the route check agrees", () => {
+    const p = plans({ "osm:way/1": { mode: "under", bottomAglM: 14 } });
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], p, opts);
+    expect(r.failures).toHaveLength(0);
+    expect(r.route[0].altM).toBeCloseTo(9, 5);
+    expect(r.route[1].altM).toBeCloseTo(9, 5);
+    const ro = crossingReadouts(r.route, T, flat, 800, [line()], p, opts);
+    expect(ro[0].clearanceM!).toBeCloseTo(5, 5);
+    expect(ro[0].droneAglM!).toBeCloseTo(9, 5);
+    expect(ro[0].ok).toBe(true);
+    const underLines = { "osm:way/1": { bottomAglM: 14, marginM: 5 } };
+    expect(checkObstacles(r.route, T, flat, 800, [line()], { ...DEFAULT_OBSTACLE_OPTIONS, underLines })).toHaveLength(0);
+    // Without the plan the same route is a conflict (under the line's top).
+    expect(checkObstacles(r.route, T, flat, 800, [line()], DEFAULT_OBSTACLE_OPTIONS)).toHaveLength(1);
+  });
+
+  it("under: no room between the floor and the ceiling is refused with the numbers", () => {
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { mode: "under", bottomAglM: 8 } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures[0].reason).toMatch(/isn't room/);
+  });
+
+  it("under: unknown ground anywhere along the stretch blocks the plan", () => {
+    const holey: ElevationFn = (p) => (toLocal(T, p).y > 170 && toLocal(T, p).y < 175 ? null : 800);
+    const r = applyPowerLinePlans(straightNorth(), T, holey, 800, [line()], plans({ "osm:way/1": { mode: "under", bottomAglM: 14 } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures[0].reason).toMatch(/isn't known/);
+  });
+
+  it("refuses a crossing at a shallow angle", () => {
+    // A leg nearly along the line: from 140 m north, 200 m west to 160 m north, 200 m east (about 6°).
+    const r0 = route([{ p: at(140, -200), alt: 20 }, { p: at(160, 200), alt: 20 }]);
+    const r = applyPowerLinePlans(r0, null, flat, 800, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures[0].reason).toMatch(/almost along it/);
+  });
+
+  it("refuses when the takeoff is too close to the line", () => {
+    const r0 = route([{ p: at(200, 10), alt: 20 }]);
+    const near = line("osm:way/1", 20);
+    const r = applyPowerLinePlans(r0, T, flat, 800, [near], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.failures[0].reason).toMatch(/too close/);
+  });
+
+  it("merges two lines close together into one stretch", () => {
+    const a = line("osm:way/1", 150), b = line("osm:way/2", 170, 30);
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [a, b], plans({ "osm:way/1": { mode: "over" }, "osm:way/2": { mode: "over" } }), opts);
+    expect(r.failures).toHaveLength(0);
+    expect(r.added).toBe(2);
+    expect(r.route[0].altM).toBeCloseTo(45, 5);
+    expect(r.route[1].altM).toBeCloseTo(45, 5);
+  });
+
+  it("refuses over one and under the other on the same stretch", () => {
+    const a = line("osm:way/1", 150), b = line("osm:way/2", 170);
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [a, b], plans({ "osm:way/1": { mode: "over" }, "osm:way/2": { mode: "under", bottomAglM: 14 } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures).toHaveLength(2);
+  });
+
+  it("over a line taller than the drone app allows is refused", () => {
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line("osm:way/1", 150, 110)], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.failures[0].reason).toMatch(/400 ft/);
+  });
+
+  it("does nothing without plans or without ground at the takeoff", () => {
+    expect(applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], undefined, opts).added).toBe(0);
+    const r = applyPowerLinePlans(straightNorth(), T, flat, null, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures).toHaveLength(1);
+  });
+
+  it("a spot inside the stretch gets the stretch's height", () => {
+    const r0 = route([{ p: at(140, 5), alt: 20 }, { p: at(300, 10), alt: 20 }]);
+    const r = applyPowerLinePlans(r0, T, flat, 800, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.failures).toHaveLength(0);
+    const inside = r.route.find((w) => distanceM(w, at(140, 5)) < 1)!;
+    expect(inside.altM).toBeCloseTo(40, 5);
+    expect(inside.aglM).toBeCloseTo(40, 5);
+  });
+});
+
+describe("readouts, checks and the file", () => {
+  it("warn: shows the clearance as it is and is not ok when too low", () => {
+    const ro = crossingReadouts(straightNorth(), T, flat, 800, [line()], undefined, opts);
+    expect(ro[0].plan).toBe("warn");
+    expect(ro[0].clearanceM!).toBeCloseTo(-5, 5);
+    expect(ro[0].ok).toBe(false);
+  });
+
+  it("unknown takeoff ground is never ok", () => {
+    const ro = crossingReadouts(straightNorth(), T, flat, null, [line()], { "osm:way/1": { mode: "over" } }, opts);
+    expect(ro[0].ok).toBe(false);
+    expect(ro[0].clearanceM).toBeNull();
+  });
+
+  it("a planned-under line with unknown ground under it stays a conflict", () => {
+    const r0 = route([{ p: at(300, 10), alt: 9 }]);
+    const noGround: ElevationFn = (p) => (Math.abs(toLocal(T, p).y - 150) < 3 ? null : 800);
+    const cs = checkObstacles(r0, T, noGround, 800, [line()], { ...DEFAULT_OBSTACLE_OPTIONS, underLines: { "osm:way/1": { bottomAglM: 14, marginM: 5 } } });
+    expect(cs).toHaveLength(1);
+    expect(cs[0].plannedUnder).toBe(true);
+  });
+
+  it("a measured top is what the route check uses for that line", () => {
+    const p = { "osm:way/1": { mode: "warn" as const, topAglM: 10 } };
+    const ro = crossingReadouts(straightNorth(), T, flat, 800, [line()], p, opts);
+    const eff = effectiveObstacles([line()], ro);
+    expect(eff[0].heightM).toBe(10);
+    expect(eff[0].heightKnown).toBe(true);
+  });
+
+  it("writes one file entry per line with its crossings", () => {
+    const p = { "osm:way/1": { mode: "under" as const, bottomAglM: 14 } };
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], p, opts);
+    const ro = crossingReadouts(r.route, T, flat, 800, [line()], p, opts);
+    const f = powerLinesForFile(ro, [line()]);
+    expect(f).toHaveLength(1);
+    expect(f[0].id).toBe("osm:way/1");
+    expect(f[0].bottomAglM).toBe(14);
+    expect(f[0].bottomSource).toBe("manual");
+    expect(f[0].topSource).toBe("osm-default");
+    expect(f[0].pts.length).toBeGreaterThanOrEqual(2);
+    expect(f[0].crossings[0]).toMatchObject({ plan: "under", ok: true, bottomMslM: 814 });
+  });
+
+  it("reads plans from a file, dropping damaged entries", () => {
+    const p = parsePowerLinePlans({ a: { mode: "over" }, b: { mode: "sideways" }, c: { mode: "under", bottomAglM: -3, topAglM: 20 }, d: 5 });
+    expect(p).toEqual({ a: { mode: "over" }, c: { mode: "under", topAglM: 20 } });
+    expect(parsePowerLinePlans(null)).toBeUndefined();
+  });
+});

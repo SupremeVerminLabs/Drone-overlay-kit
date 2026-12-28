@@ -81,7 +81,7 @@ export function baseName(plan: Plan): string {
 
 /** The mission file a save would write right now. Throws HeightsIncompleteError when terrain follow can't be applied. */
 export function missionJson(plan: Plan, c: Computed): MissionFileJson {
-  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM, undefined, surfaceSaveInfo(c));
+  return buildMissionFile(plan, c.route, c.est, appVersion(), new Date().toISOString(), c.takeoffGroundM, undefined, surfaceSaveInfo(c), c.powerLineFile);
 }
 
 /** What the save needs to know about the obstacle heights (above-obstacles mode), or null in ground mode. */

@@ -161,6 +161,7 @@ export function checkObstacles(
   const buffer = Math.max(0, opts.horizontalBufferM);
   const clearance = opts.verticalClearanceM;
   const overrides = new Set(opts.overrides ?? []);
+  const underLines = opts.underLines ?? {};
   const tg = okNum(takeoffGroundM) ? takeoffGroundM : null;
   const ground = (p: LatLon): number | null => {
     if (!elev) return null;
@@ -284,6 +285,12 @@ export function checkObstacles(
         const top = topOf(sh.p, nearPt);
         const margin = drone - top;
         if (margin >= clearance) continue;
+        const under = Object.hasOwn(underLines, sh.p.ob.id) ? underLines[sh.p.ob.id] : undefined;
+        if (under && tg != null) {
+          // Planned under: clear when far enough below the lowest wire. Unknown ground under the wire is never clear.
+          const gn = ground(nearPt);
+          if (gn != null && drone <= gn + under.bottomAglM - under.marginM + 0.05) continue;
+        }
         if (!sample) sample = { lat: a.p.lat + sy / ky, lon: a.p.lon + sx / kx };
         let gs: number | null;
         if (tg == null) gs = 0; // flat ground at the takeoff's level
@@ -296,6 +303,7 @@ export function checkObstacles(
           droneAglM: gs != null ? drone - gs : null,
           neededAglM: gs != null ? top + clearance - gs : null,
           neededAboveTakeoffM: top + clearance - (tg ?? 0),
+          ...(under ? { plannedUnder: true, underCeilingAglM: under.bottomAglM - under.marginM } : {}),
         }, leg);
       }
     }
@@ -435,6 +443,14 @@ export function obstacleWarnings(conflicts: ObstacleConflict[], obstacles: Obsta
       continue;
     }
     const desc = describeObstacle(ob);
+    if (c.plannedUnder && !(c.fromIndex < 0 && c.toIndex < 0)) {
+      const ceil = c.underCeilingAglM;
+      const at = c.droneAglM != null ? ` at ${fmtHeight(c.droneAglM)} above the ground` : "";
+      const need = ceil != null ? ` It needs to stay at most ${fmtHeight(Math.max(0, ceil))} above the ground under the line (your lowest wire height less your margin), or fly over it.` : " Fly over it instead.";
+      const unknown = c.droneAglM == null ? " The ground height there isn't known, so it can't be shown to be clear." : "";
+      out.push({ ...base, level: "danger", text: `${legLabel(c.fromIndex, c.toIndex)} is planned under ${desc} but passes too high${at}.${need}${unknown}` });
+      continue;
+    }
     if (c.fromIndex < 0 && c.toIndex < 0) {
       out.push({ ...base, level: "caution", text: `There's ${desc} within ${fmtHeight(c.distanceM)} of the takeoff point: climb straight up clear of it before the first leg.` });
       continue;
