@@ -496,6 +496,28 @@ class AutoSticksController(
     }
     /** STOP: always allowed, never needs a hold. Release starts now, not on the next tick. */
     fun stop() { guard.stop(now()); link?.armed(false); releaseNow(); step0() }
+
+    /**
+     * A second phone's short move (core/CoPilot.kt), on the pilot's hold: arms first if needed, then starts the usual warning.
+     * Same checks, warning, stops and lockouts as any leg. If it can't start, an arm made here is undone.
+     */
+    fun startNudge(spec: LegSpec, from: String): String? {
+        val armedHere = guard.auth == Authority.DISARMED || guard.auth == Authority.CAPTURED
+        if (armedHere) arm()?.let { return it }
+        val e = guard.start(Motion.Nudge(spec, from), now(), input(now()))
+        if (e != null && armedHere) disarm()
+        message = e; step0()
+        return e
+    }
+
+    /** The second phone's Stop: ends an automated move (or its warning) and nothing else. False when nothing was running. */
+    fun stopAutomated(): Boolean { if (!guard.active) return false; stop(); return true }
+
+    /** The automated move running now (its name), for the second phone's Stop, or null. */
+    fun runningLabel(): String? = guard.motion?.label?.takeIf { guard.active }
+
+    /** True while a second phone's move is running or in its warning. */
+    val nudgeRunning: Boolean get() = guard.active && guard.motion is Motion.Nudge
     fun clearLock(): String? = guard.clearLock(now(), input(now())).also { message = it; step0() }
     fun refreshFailSafe() = link?.refreshFailSafe()
 
