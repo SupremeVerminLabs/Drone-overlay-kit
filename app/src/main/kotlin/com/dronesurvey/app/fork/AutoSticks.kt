@@ -184,6 +184,9 @@ class AutoSticksController(
             g.restore(latch, prefs?.getBoolean("$k.open", false) == true, prefs?.getString("$k.why", null))
             savedLatch[r] = name
         }
+        // an automated run was open when the app stopped: virtual sticks may still be on, so keep releasing them and keep
+        // STOP on screen until a readback shows them off
+        if (guards.keys.any { prefs?.getBoolean("${key(it)}.open", false) == true }) vsMaybeOn = true
         scope.launch {
             while (isActive) {
                 runCatching { step() }.onFailure { Log.e(TAG, "step", it); guard.fault("App error: ${it.message}", now()) }
@@ -359,7 +362,7 @@ class AutoSticksController(
                         offVerifiedAt = null
                         if (!vsMaybeOn) { vsMaybeOn = true; persistOpen(true); guard.unexpectedOn(n) }
                     }
-                    null -> {}
+                    null -> if (vsMaybeOn || guard.auth.latched) message = "Couldn't read virtual sticks back from the drone. Still trying; treat them as maybe on."
                 }
                 traceChanges(); persist(); publish()
             }
@@ -415,7 +418,11 @@ class AutoSticksController(
         val g = guard
         val t = inp.t
         // off and nothing latched: a view that doesn't change every tick, so the flying screen isn't redrawn 10 times a second
-        if (!g.enabled && !g.auth.latched && !g.stopShown) {
+        // STOP stays up while the guard says so, and while a lockout (Land first, or one restored after a restart) holds and
+        // virtual sticks may still be on (no readback has shown them off yet). With the feature off and nothing latched, the
+        // release keeps being retried in the background without taking over the screen.
+        val stopUp = g.stopShown || (vsMaybeOn && (g.enabled || g.auth.latched))
+        if (!g.enabled && !g.auth.latched && !stopUp) {
             _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
                 real = real, trace = trace.toList())
             return
@@ -433,7 +440,7 @@ class AutoSticksController(
             armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),
             leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
-            returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = g.stopShown,
+            returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
             locksSinceLanding = g.locksSinceLanding,
         )
     }

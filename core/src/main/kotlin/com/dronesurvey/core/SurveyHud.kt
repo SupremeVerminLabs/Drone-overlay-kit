@@ -6,7 +6,7 @@ import kotlin.math.tan
 /** How much is drawn over the video. */
 enum class VideoView(val label: String) {
     /** AR pins, airports, zone lines, the centre cross and the grid, as before. */
-    STANDARD("Standard"),
+    STANDARD("Fly"),
     /** Standard plus a survey viewport like the Field Survey Camera app: compass tape, horizon with a pitch ladder, readout. */
     SURVEY("Survey"),
     /** Nothing over the picture: no AR, no cross, no grid. The flight buttons and warnings stay. */
@@ -15,7 +15,7 @@ enum class VideoView(val label: String) {
      * Survey plus the synthetic view (SyntheticView.kt): the ground, the mission's power lines, the route and home drawn from
      * map data over the picture, for when the video shows nothing (fog). Drawing only; nothing is sent to the drone.
      */
-    SYNTHETIC("Synthetic");
+    SYNTHETIC("Fog");
 
     /** True for the views that draw the survey viewport (compass tape, horizon, pitch ladder). */
     val survey: Boolean get() = this == SURVEY || this == SYNTHETIC

@@ -76,9 +76,12 @@ class SyntheticTerrain(val fine: TerrainGrid, val coarse: TerrainGrid) {
     init { require(fine.origin == coarse.origin) }
     val origin: LatLon get() = fine.origin
 
-    /** Height at an east/north offset from [origin]: the fine grid where it reaches, the coarse one beyond. */
+    /**
+     * Height at an east/north offset from [origin]: the fine grid where it reaches, the coarse one beyond. A hole in the fine
+     * grid stays a hole (null), never filled from the coarse grid, so missing data is never drawn or checked as known ground.
+     */
     fun heightAt(e: Double, n: Double): Double? =
-        if (abs(e) < fine.extentM && abs(n) < fine.extentM) fine.heightAt(e, n) ?: coarse.heightAt(e, n) else coarse.heightAt(e, n)
+        if (abs(e) < fine.extentM && abs(n) < fine.extentM) fine.heightAt(e, n) else coarse.heightAt(e, n)
 
     fun heightAt(p: LatLon): Double? { val (e, n) = Geo.toEastNorth(origin, p); return heightAt(e, n) }
 
@@ -155,8 +158,12 @@ object SyntheticView {
     /** A power line top within this height of the drone and this distance away gets a warning label. */
     const val WIRE_WARN_HEIGHT_M = 15.0
     const val WIRE_WARN_DIST_M = 250.0
-    /** A power line whose top isn't in the file is drawn this high (labelled as assumed). */
+    /** A power line whose top isn't in the file is drawn this high (labelled as assumed, with a caution that it may be higher). */
     const val ASSUMED_LINE_TOP_M = 30.0
+    /** The terrain is bare ground (no trees, roofs or wires): every clearance from it says so. */
+    const val BARE = "Bare ground; trees not included."
+    /** A corner with no terrain takes a crossing's ground from the file only when the crossing is this close to it. */
+    const val CROSS_GROUND_NEAR_M = 50.0
 
     private class Cam(input: SyntheticInput) {
         val a = CameraAxes.of(input.pose)
@@ -304,13 +311,13 @@ object SyntheticView {
         }
         val ahead = if (speed >= 1.0) "ahead" else "in front"
         when {
-            worst < 0 -> notes += SynthNote(SynthLevel.DANGER, "Ground rises above the drone ${Units.distance(worstAt)} $ahead: climb or turn.")
-            worst < DANGER_M -> notes += SynthNote(SynthLevel.DANGER, "Ground only ${Units.ft(worst)} below the drone ${Units.distance(worstAt)} $ahead.")
-            worst < CAUTION_M -> notes += SynthNote(SynthLevel.CAUTION, "Ground ${Units.ft(worst)} below the drone ${Units.distance(worstAt)} $ahead.")
+            worst < 0 -> notes += SynthNote(SynthLevel.DANGER, "Ground rises above the drone ${Units.distance(worstAt)} $ahead: climb or turn. $BARE")
+            worst < DANGER_M -> notes += SynthNote(SynthLevel.DANGER, "Ground only ${Units.ft(worst)} below the drone ${Units.distance(worstAt)} $ahead. $BARE")
+            worst < CAUTION_M -> notes += SynthNote(SynthLevel.CAUTION, "Ground ${Units.ft(worst)} below the drone ${Units.distance(worstAt)} $ahead. $BARE")
         }
         if (missing > 0) notes += SynthNote(SynthLevel.CAUTION, "No terrain data for part of the way $ahead: the ground there isn't drawn.")
         if (agl == null) notes += SynthNote(SynthLevel.CAUTION, "No terrain data under the drone.")
-        else if (agl < LOW_AGL_M && input.pose.heightM > 2.0) notes += SynthNote(SynthLevel.CAUTION, "Low: ${Units.ft(agl)} above the ground.")
+        else if (agl < LOW_AGL_M && input.pose.heightM > 2.0) notes += SynthNote(SynthLevel.CAUTION, "Low: ${Units.ft(agl)} above the ground. $BARE")
     }
 
     /** A straight 3D segment cut into 10 m pieces; pieces behind the camera break the line. */
@@ -336,15 +343,20 @@ object SyntheticView {
         if (!pos.valid || tk == null || droneMsl == null) return
         val rel = line.points.map { Geo.toEastNorth(pos, it) }
         if (rel.all { hypot(it.first, it.second) > input.rangeM * 1.5 }) return
-        // ground under each corner: the terrain, else the nearest crossing's ground from the file
+        // ground under each corner: the terrain, else a crossing's ground from the file when that crossing is right beside it;
+        // otherwise unknown, and the spans touching that corner aren't drawn (never at a guessed height)
         val crossGround = line.crossings.mapNotNull { c -> c.groundM?.let { Geo.toEastNorth(pos, c.position) to it } }
         val grounds = rel.map { (e, n) ->
-            ground(e, n) ?: crossGround.minByOrNull { (p, _) -> hypot(p.first - e, p.second - n) }?.second
+            ground(e, n) ?: crossGround.map { (p, g) -> hypot(p.first - e, p.second - n) to g }
+                .filter { it.first <= CROSS_GROUND_NEAR_M }.minByOrNull { it.first }?.second
         }
         if (grounds.any { it == null }) {
             notes += SynthNote(SynthLevel.CAUTION, "${line.name}: no ground height under part of it, so it isn't drawn there. Watch for it.")
         }
         val topAgl = line.topAglM ?: ASSUMED_LINE_TOP_M
+        if (line.topAglM == null && rel.any { hypot(it.first, it.second) <= input.rangeM }) {
+            notes += SynthNote(SynthLevel.CAUTION, "${line.name.take(32)}: height unknown, drawn at ${Units.ft(ASSUMED_LINE_TOP_M)}. It may be higher.")
+        }
         // wires: straight between corners at each corner's top
         for (k in 1 until rel.size) {
             val ga = grounds[k - 1] ?: continue; val gb = grounds[k] ?: continue

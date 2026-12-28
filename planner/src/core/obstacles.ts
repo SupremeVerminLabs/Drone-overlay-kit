@@ -184,7 +184,11 @@ export function checkObstacles(
   const tmp = new Float64Array(2);
 
   /** Obstacle top relative to the same zero as the drone's height (sea level, or the takeoff point when tg is null). */
+  // Set by topOf: the ground under the obstacle wasn't known, so its top was placed at the takeoff's ground level and
+  // could really be higher. Such an obstacle within the buffer is always reported (it can't be shown to be clear).
+  let topGroundUnknown = false;
   const topOf = (p: Prepared, nearPt: LatLon): number => {
+    topGroundUnknown = false;
     if (tg == null) return p.ob.heightM;
     if (okNum(p.ob.topMslM)) return p.ob.topMslM;
     let g: number | null;
@@ -192,7 +196,8 @@ export function checkObstacles(
       if (p.ground === undefined) p.ground = ground(p.pts[0]);
       g = p.ground;
     } else g = ground(nearPt);
-    return (g ?? tg) + p.ob.heightM;
+    if (g == null) { topGroundUnknown = true; return tg + p.ob.heightM; }
+    return g + p.ob.heightM;
   };
 
   const record = (p: Prepared, c: Omit<ObstacleConflict, "obstacleId" | "legs" | "overridden">, leg: [number, number]) => {
@@ -205,6 +210,7 @@ export function checkObstacles(
     }
     if (!cur.legKeys.has(key)) { cur.legKeys.add(key); cur.conflict.legs.push(leg); }
     const b = cur.conflict;
+    if (c.groundUnknown) b.groundUnknown = true;
     if (c.marginM < b.marginM - 1e-9 || (Math.abs(c.marginM - b.marginM) <= 1e-9 && c.distanceM < b.distanceM)) {
       Object.assign(b, c);
     }
@@ -283,8 +289,9 @@ export function checkObstacles(
         if (d > buffer) continue;
         const nearPt = { lat: a.p.lat + near[1] / ky, lon: a.p.lon + near[0] / kx };
         const top = topOf(sh.p, nearPt);
+        const unknownGround = topGroundUnknown;
         const margin = drone - top;
-        if (margin >= clearance) continue;
+        if (margin >= clearance && !unknownGround) continue;
         const under = Object.hasOwn(underLines, sh.p.ob.id) ? underLines[sh.p.ob.id] : undefined;
         if (under && tg != null) {
           // Planned under: clear when far enough below the lowest wire. Unknown ground under the wire is never clear.
@@ -304,6 +311,7 @@ export function checkObstacles(
           neededAglM: gs != null ? top + clearance - gs : null,
           neededAboveTakeoffM: top + clearance - (tg ?? 0),
           ...(under ? { plannedUnder: true, underCeilingAglM: under.bottomAglM - under.marginM } : {}),
+          ...(unknownGround ? { groundUnknown: true } : {}),
         }, leg);
       }
     }
@@ -478,7 +486,8 @@ export function obstacleWarnings(conflicts: ObstacleConflict[], obstacles: Obsta
     }
     const others = c.legs.length - 1;
     const also = others > 0 ? ` It's also close on ${others} other leg${others === 1 ? "" : "s"}.` : "";
-    const flat = groundKnown ? "" : " Ground heights aren't loaded, so this assumes flat ground at the takeoff's level.";
+    const flat = groundKnown ? (c.groundUnknown ? " The ground height under it isn't known, so its top could be higher than this: it can't be shown to be clear." : "")
+      : " Ground heights aren't loaded, so this assumes flat ground at the takeoff's level.";
     out.push({ ...base, level: "danger", text: `${legLabel(c.fromIndex, c.toIndex)} ${pass} ${desc}${where}. ${fix}${also}${flat}` });
   }
   return [...out, ...overridden];

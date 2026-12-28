@@ -67,6 +67,13 @@ describe("crossingHeights", () => {
     expect(h.topSource).toBe("tower");
     expect(h.topKnown).toBe(true);
   });
+  it("lidar with gaps near the crossing can raise the top but never makes it known", () => {
+    const holes = (p: LatLon) => (toLocal(T, p).x > 0 ? null : 28);
+    const h = crossingHeights(line(), c0(), [line()], flat, undefined, holes);
+    expect(h.topAglM).toBe(28);
+    expect(h.topKnown).toBe(false);
+    expect(crossingHeights(line(), c0(), [line()], flat, undefined, () => 28).topKnown).toBe(true);
+  });
   it("lidar near the crossing raises the top", () => {
     const h = crossingHeights(line(), c0(), [line()], flat, undefined, () => 28);
     expect(h.topAglM).toBe(28);
@@ -154,6 +161,13 @@ describe("applyPowerLinePlans", () => {
     const r = applyPowerLinePlans(straightNorth(), T, holey, 800, [line()], plans({ "osm:way/1": { mode: "under", bottomAglM: 14 } }), opts);
     expect(r.added).toBe(0);
     expect(r.failures[0].reason).toMatch(/isn't known/);
+  });
+
+  it("over: unknown ground anywhere along the stretch blocks the plan (the 400 ft check can't be made)", () => {
+    const holey: ElevationFn = (p) => (toLocal(T, p).y > 170 && toLocal(T, p).y < 175 ? null : 800);
+    const r = applyPowerLinePlans(straightNorth(), T, holey, 800, [line()], plans({ "osm:way/1": { mode: "over" } }), opts);
+    expect(r.added).toBe(0);
+    expect(r.failures[0].reason).toMatch(/400 ft legal limit can't be checked/);
   });
 
   it("refuses a crossing at a shallow angle", () => {

@@ -6,7 +6,7 @@ checks below. Do them in order, in an open field, with the DJI Fly app installed
 
 ## Install
 
-1. On the phone, sign in to GitHub in the browser (the repo is private).
+1. On the phone, open the repo in the browser. It is public, so no GitHub sign-in is needed.
 2. Open the repo, tap **Releases** (on a phone it's below the file list), open the newest **DroneSurvey build N**, open
    **Assets** and tap **DroneSurvey-latest.apk**.
 3. Uninstall any older DroneSurvey first (each build has its own signing key until the optional signing secret is set),

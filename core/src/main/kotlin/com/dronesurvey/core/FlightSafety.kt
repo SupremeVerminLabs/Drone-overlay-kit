@@ -46,7 +46,11 @@ object FlightSafety {
         }
         if (t.flying && !t.homeSet) w += Warning("home", Severity.DANGER, "No home point recorded, so Return home can't find its way back.")
         else if (!t.flying && !t.homeSet) w += Warning("home", Severity.CAUTION, "Home point not recorded yet. Wait for GPS before taking off so Return home works.")
-        t.gpsLevel?.let { g -> if (g < 3) w += Warning("gps", if (t.flying) Severity.DANGER else Severity.CAUTION, "Weak GPS (level $g of 5). The drone may drift and can't hold position well.") }
+        t.gpsLevel?.let { g ->
+            if (g <= 0) w += Warning("gps", if (t.flying) Severity.DANGER else Severity.CAUTION,
+                "No GPS. The drone can't hold position by itself and Return home won't work. " + if (t.flying) "Fly it back by hand, carefully." else "Wait for GPS before taking off.")
+            else if (g < 3) w += Warning("gps", if (t.flying) Severity.DANGER else Severity.CAUTION, "Weak GPS (level $g of 5). The drone may drift and can't hold position well.")
+        }
         val link = listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull()
         if (link != null && t.flying && link < WEAK_LINK_PCT) w += Warning("link", Severity.CAUTION, "Weak radio link ($link%). Turn back toward home.")
         t.heightM?.let { h -> if (h > LEGAL_HEIGHT_M) w += Warning("height", Severity.CAUTION, String.format(Locale.US, "%.0f ft above takeoff: above the usual 400 ft limit.", h * 3.28084)) }
@@ -66,6 +70,8 @@ object FlightSafety {
                 else -> ActionCheck(action, true, null, buildString {
                     append("The motors will start and the drone will climb to about 1.2 m and hover.\n\n")
                     append("Check that the area is clear of people, branches and wires, and keep your thumbs on the sticks.")
+                    if (t.gpsLevel != null && t.gpsLevel <= 0) append("\n\nNO GPS: the drone will drift with the wind and can't hold position by itself. Only take off if you can fly it fully by hand.")
+                    else if (t.gpsLevel != null && t.gpsLevel < 3) append("\n\nGPS is weak (level ${t.gpsLevel} of 5): the drone may drift.")
                     if (!t.homeSet) append("\n\nNo home point is recorded yet, so Return home won't work until GPS locks.")
                     if (t.simulatorActive) append("\n\nThe DJI simulator is on, so this takeoff is simulated.")
                 })

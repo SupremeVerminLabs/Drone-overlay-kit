@@ -7,7 +7,7 @@ name: Windows planner
 on:
   workflow_dispatch:
   push:
-    branches: [main, planner/pack07, experimental/dronelink, experimental/above-obstacles, experimental/flight-studio, experimental/woodlands, experimental/powerlines]
+    branches: [main, planner/pack07, experimental/dronelink, experimental/above-obstacles, experimental/flight-studio, experimental/woodlands, experimental/powerlines, experimental/grok-fixes]
     paths: ["lab/**", "planner/**", ".github/workflows/planner.yml"]
   pull_request:
     paths: ["lab/**", "planner/**", ".github/workflows/planner.yml"]
@@ -236,7 +236,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DroneSurvey Planner $VERSION (Windows, test build)" \
             --notes-file notes.md --prerelease --latest=false release/DroneSurvey-Planner-Setup-$VERSION.exe release/SHA256SUMS.txt
       - name: Publish a test pre-release for a new version (experimental/powerlines branch only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/experimental/powerlines'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/experimental/powerlines' || github.ref == 'refs/heads/experimental/grok-fixes')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -252,7 +252,7 @@ jobs:
             { tail -n +2 "docs/RELEASE-$VERSION.md" | sed '/./,$!d'; echo; echo "---"; echo; } >> notes.md
           fi
           cat >> notes.md <<EOF
-          **Test build** of DroneSurvey Planner $VERSION for Windows (64-bit): power line crossings planned over or under. It is not merged
+          **Test build** of DroneSurvey Planner $VERSION for Windows (64-bit), from a test branch. It is not merged
           into main and is marked as a pre-release; the last regular release stays as it was.
 
           Download **DroneSurvey-Planner-Setup-$VERSION.exe** and run it. Windows may say it protected your PC because the

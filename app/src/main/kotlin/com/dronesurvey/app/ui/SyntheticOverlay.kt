@@ -171,7 +171,9 @@ fun SyntheticBadge(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int, 
                     .clickable(onClick = onOpacity).padding(horizontal = 10.dp, vertical = 5.dp).testTag("synthetic-label")
                     .semantics { contentDescription = "Synthetic view, drawn from map data, $strength. Tap to change how much it covers the video." })
             val notes = buildList {
-                if (frame != null) addAll(frame.notes.filter { it.level != SynthLevel.INFO }.sortedBy { if (it.level == SynthLevel.DANGER) 0 else 1 }.take(2))
+                // dangers first, then "no terrain data" cautions (never pushed off by a clearance note), then the rest; three at most
+                if (frame != null) addAll(frame.notes.filter { it.level != SynthLevel.INFO }
+                    .sortedBy { if (it.level == SynthLevel.DANGER) 0 else if (it.text.startsWith("No terrain data") || it.text.contains("height unknown")) 1 else 2 }.take(3))
                 if (!tiltKnown) add(com.dronesurvey.core.SynthNote(SynthLevel.CAUTION, "The camera tilt isn't reported, so the drawing may sit too high or low."))
             }
             for (n in notes) {
@@ -180,7 +182,7 @@ fun SyntheticBadge(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int, 
                         .background(if (n.level == SynthLevel.DANGER) Color(0xE6B71C1C) else Color(0xD9081522)).padding(horizontal = 10.dp, vertical = 4.dp)
                         .testTag("synthetic-note"))
             }
-            frame?.aglM?.let { a -> if (frame.terrainPlaced) Text("${Units.ft(a)} above the ground (terrain data)", color = Color.White, fontSize = 11.sp,
+            frame?.aglM?.let { a -> if (frame.terrainPlaced) Text("${Units.ft(a)} above bare ground (terrain data; trees not included)", color = Color.White, fontSize = 12.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3081522))
                     .padding(horizontal = 8.dp, vertical = 3.dp).testTag("synthetic-agl")) }
         }

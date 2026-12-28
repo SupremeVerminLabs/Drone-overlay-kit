@@ -442,7 +442,8 @@ fun StatusBar07(
             val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
             StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
             val gps = if (on && t.stateFresh) t.gpsLevel else null
-            StatusPill(DsIcons.Gps, if (gps == null) "GPS —" else "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}", when { gps == null -> p.secondary; gps < 3 -> p.caution; else -> p.accent })
+            StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
+                when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
             if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
             if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
         }

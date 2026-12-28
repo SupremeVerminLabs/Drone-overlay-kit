@@ -53,6 +53,20 @@ object MissionPowerLines {
         return list.take(MAX_LINES).mapNotNull { line(it) }
     }
 
+    /**
+     * Like [read], and also a note for the review when the file has a `powerLines` section that couldn't be read in full,
+     * so the pilot never takes a damaged section for "no power lines".
+     */
+    fun readChecked(v: Any?): Pair<List<MissionPowerLine>, String?> {
+        if (v == null) return emptyList<MissionPowerLine>() to null
+        val list = v as? List<*> ?: return emptyList<MissionPowerLine>() to DAMAGED
+        val lines = runCatching { read(list) }.getOrNull() ?: return emptyList<MissionPowerLine>() to DAMAGED
+        val expected = minOf(list.size, MAX_LINES)
+        return lines to if (lines.size < expected || list.size > MAX_LINES) DAMAGED else null
+    }
+
+    const val DAMAGED = "Power lines: part of the file's power line data couldn't be read, so crossings may be missing from this review and the fog view. Check the route against the planner."
+
     /** One line back as JSON values, in the contract's layout (so a mission written back keeps it). */
     fun write(l: MissionPowerLine): Map<String, Any?> {
         fun ll(p: LatLon) = linkedMapOf<String, Any?>("lat" to p.lat, "lon" to p.lon)
@@ -153,7 +167,7 @@ object PowerLineReview {
             }
             PowerLinePlan.WARN -> when {
                 clear == null -> SurfaceLine("${l.name}$leg: crossing not planned; height unknown", SurfaceTone.UNKNOWN)
-                c.ok -> SurfaceLine("${l.name}$leg: ${Units.ft(clear)} above the top" + topWords(l), SurfaceTone.INFO)
+                c.ok -> SurfaceLine("${l.name}$leg: crossing not planned, ${Units.ft(clear)} above the top" + topWords(l), SurfaceTone.CAUTION)
                 clear >= 0 -> SurfaceLine("${l.name}$leg: crossing not planned, only ${Units.ft(clear)} above the top" + topWords(l), SurfaceTone.CAUTION)
                 else -> SurfaceLine("${l.name}$leg: crossing not planned, ${Units.ft(-clear)} below the top" + topWords(l), SurfaceTone.CAUTION)
             }

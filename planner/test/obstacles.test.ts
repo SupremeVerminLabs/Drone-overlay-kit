@@ -258,3 +258,22 @@ describe("helpers", () => {
     expect(summarizeObstacles([]).text).toBe("No known obstacles in this area.");
   });
 });
+
+describe("unknown ground under an obstacle", () => {
+  it("is reported even when the leg would clear it on the takeoff's ground", () => {
+    // ground known everywhere except right under the line
+    const holey: ElevationFn = (p) => (Math.abs(toLocal(T, p).y - 150) < 40 ? null : 800);
+    const r = route([{ p: north(100), alt: 60 }, { p: north(200), alt: 60 }]);
+    const c = checkObstacles(r, T, holey, 800, [line()], opts());
+    expect(c).toHaveLength(1);
+    expect(c[0].groundUnknown).toBe(true);
+    const w = obstacleWarnings(c, [line()], r);
+    expect(w[0].level).toBe("danger");
+    expect(w[0].text).toContain("can't be shown to be clear");
+  });
+
+  it("known ground still clears as before", () => {
+    const r = route([{ p: north(100), alt: 60 }, { p: north(200), alt: 60 }]);
+    expect(checkObstacles(r, T, flat, 800, [line()], opts())).toEqual([]);
+  });
+});

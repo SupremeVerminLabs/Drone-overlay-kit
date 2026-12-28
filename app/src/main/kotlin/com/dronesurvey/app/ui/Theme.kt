@@ -67,7 +67,7 @@ val LocalPalette = staticCompositionLocalOf { Palette.Day }
  */
 object Pack07 {
     val STATUS_H = 48.dp
-    val WARNING_H = 36.dp
+    val WARNING_H = 44.dp
     val EDGE = 8.dp
     /** Flight column: 136 wide, buttons 50 tall every 56 dp from y 54; with a warning 48 tall every 52 dp from y 90. */
     val COLUMN_W = 136.dp

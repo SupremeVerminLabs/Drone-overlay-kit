@@ -48,6 +48,7 @@ export class Draw {
 
   constructor(private readonly view: MapView, private readonly store: Store, hintEl: HTMLElement) {
     this.hintEl = hintEl;
+    window.addEventListener("resize", () => this.placeHint());
     const map = view.map;
     map.on("click", (e) => this.onMapClick(e));
     map.on("dblclick", (e) => this.onDoubleClick(e));
@@ -312,6 +313,14 @@ export class Draw {
     }
     if (t.kind !== "none") h.append(button("Cancel (Esc)", () => this.cancel()));
     h.classList.toggle("active", t.kind !== "none");
+    this.placeHint();
+  }
+
+  /** Keeps the hint (and its Finish and Cancel buttons) below the drawing bar, also when the bar wraps on a laptop screen. */
+  private placeHint(): void {
+    const bar = document.getElementById("drawbar");
+    if (!bar || bar.offsetParent == null || bar.offsetParent !== this.hintEl.offsetParent) { this.hintEl.style.top = ""; return; }
+    this.hintEl.style.top = `${Math.max(88, bar.offsetTop + bar.offsetHeight + 10)}px`;
   }
 
   private isMarkerEvent(e: MapMouseEvent): boolean {

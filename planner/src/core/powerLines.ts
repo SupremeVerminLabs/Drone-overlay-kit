@@ -152,22 +152,26 @@ export interface CrossingHeights {
 
 const okNum = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
-/** Highest height above ground the lidar saw within 4 m of the wire, 20 m either side of the crossing; null when none. */
-function lidarNear(ob: Obstacle, c: LineCrossing, hag: (p: LatLon) => number | null): number | null {
+/**
+ * Highest height above ground the lidar saw within 4 m of the wire, 20 m either side of the crossing (null when none), and
+ * whether any spot in that window had no lidar (a gap can hide a taller wire or tower).
+ */
+function lidarNear(ob: Obstacle, c: LineCrossing, hag: (p: LatLon) => number | null): { top: number | null; gaps: boolean } {
   const pts = (ob.geometry as { pts: LatLon[] }).pts;
   const f = new Frame(c.at);
   const a = f.xy(pts[c.segIndex]), b = f.xy(pts[c.segIndex + 1]);
   const len = Math.hypot(b.x - a.x, b.y - a.y);
-  if (len < 0.01) return null;
+  if (len < 0.01) return { top: null, gaps: true };
   const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
   let best: number | null = null;
+  let gaps = false;
   for (let s = -LIDAR_ALONG_M; s <= LIDAR_ALONG_M; s += 2) {
     for (let o = -LIDAR_SIDE_M; o <= LIDAR_SIDE_M; o += 2) {
       const v = hag(f.ll({ x: ux * s - uy * o, y: uy * s + ux * o }));
-      if (okNum(v) && (best == null || v > best)) best = v;
+      if (okNum(v)) { if (best == null || v > best) best = v; } else gaps = true;
     }
   }
-  return best;
+  return { top: best, gaps };
 }
 
 /**
@@ -195,8 +199,10 @@ export function crossingHeights(
     if (h > top) { top = h; src = o.source === "faa" ? "faa" : "tower"; }
     if (o.heightKnown) known = true;
   }
-  const lidar = lidarHag ? lidarNear(ob, c, lidarHag) : null;
-  if (lidar != null) { known = true; if (lidar > top) { top = lidar; src = "lidar"; } }
+  const near = lidarHag ? lidarNear(ob, c, lidarHag) : null;
+  const lidar = near?.top ?? null;
+  // Lidar only makes the top "known" when it covered the whole window: with gaps it can still raise the top, never vouch for it.
+  if (lidar != null) { if (!near?.gaps) known = true; if (lidar > top) { top = lidar; src = "lidar"; } }
   const dataTop = top, dataSrc = src;
   const manualTop = plan && okNum(plan.topAglM) && plan.topAglM > 0 ? plan.topAglM : null;
   const manualBottom = plan && okNum(plan.bottomAglM) && plan.bottomAglM > 0 ? plan.bottomAglM : null;
@@ -376,7 +382,9 @@ export function applyPowerLinePlans(
       if (need > APP_MAX_ALT_M) { failAll(`Flying over ${label} would take ${ft(need)} above the takeoff, over the drone app's 400 ft limit. Move the path or fly under it.`); continue; }
       // The legal 400 ft above the ground, anywhere along the span.
       let worstAgl = 0;
-      for (let x = sp.s0; x <= sp.s1 + 1e-6; x += 5) { const g = ground(posAt(Math.min(x, sp.s1))); if (g != null) worstAgl = Math.max(worstAgl, need + tg - g); }
+      let groundGap = false;
+      for (let x = sp.s0; x <= sp.s1 + 1e-6; x += 5) { const g = ground(posAt(Math.min(x, sp.s1))); if (g == null) groundGap = true; else worstAgl = Math.max(worstAgl, need + tg - g); }
+      if (groundGap) { failAll(`The ground height isn't known all along the crossing of ${label}, so the 400 ft legal limit can't be checked there. Load ground heights for it, or move the path.`); continue; }
       if (worstAgl > LEGAL_MAX_AGL_M) { failAll(`Flying over ${label} would take ${ft(worstAgl)} above the ground, over the 400 ft legal limit. Move the path or fly under it.`); continue; }
       ready.push({ s0: sp.s0, s1: sp.s1, under: false, alt: (x) => Math.max(need, altAt(x)) });
     } else if (sp.ceiling != null && sp.floor != null) {

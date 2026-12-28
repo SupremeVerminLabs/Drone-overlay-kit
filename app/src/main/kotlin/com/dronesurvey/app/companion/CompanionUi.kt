@@ -194,7 +194,9 @@ fun PathReviewPanel(modifier: Modifier, r: PathReview, onDecline: () -> Unit, on
         footer = {
             if (page < 0 || pages.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SpButton("Decline", null, Modifier.weight(1f).testTag("companion-path-decline"), onClick = onDecline)
-                SpButton("Review as mission", DsIcons.Route, Modifier.weight(1.8f).testTag("companion-path-review"), kind = SpKind.PRIMARY, onClick = onReview)
+                // only once every check has finished, so the pilot sees the ground and clearance results (unknowns included) first
+                SpButton(if (lines == null || r.progress != null) "Checking…" else "Review as mission", DsIcons.Route,
+                    Modifier.weight(1.8f).testTag("companion-path-review"), kind = SpKind.PRIMARY, enabled = lines != null && r.progress == null, onClick = onReview)
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SpButton("Request", SpIcons.Back, Modifier.weight(1.2f).testTag("companion-checks-back")) { page = -1 }
                 SpButton("", SpIcons.Back, Modifier.weight(0.5f), enabled = page > 0) { page-- }

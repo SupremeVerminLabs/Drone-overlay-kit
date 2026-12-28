@@ -201,11 +201,13 @@ object MissionFormat {
         val pois = MissionExtras.pois(o["pois"], skipped)
         val zones = MissionExtras.zones(o["zones"], skipped)
         val parts = MissionExtras.parts(o["parts"], route.size, skipped)
+        val (powerLines, linesNote) = MissionPowerLines.readChecked(o["powerLines"])
+        if (linesNote != null) skipped += linesNote
         return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
             pois, zones, parts, (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
                 val note = (st["obstacleOverrideNotes"] as? Map<*, *>)?.get(id) as? String
                 listOfNotNull(id.take(100), note?.take(200)).joinToString(" · ")
-            }.orEmpty(), powerLines = runCatching { MissionPowerLines.read(o["powerLines"]) }.getOrDefault(emptyList()))
+            }.orEmpty(), powerLines = powerLines)
     }
 
     private fun waypoint(i: Int, w: Any?, defSpeed: Double, skipped: MutableList<String>): MissionWaypoint {
