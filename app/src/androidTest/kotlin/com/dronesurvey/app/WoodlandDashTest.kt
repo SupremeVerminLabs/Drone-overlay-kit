@@ -13,7 +13,14 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         compose.waitUntil(30_000) { has("SIM ", true) }
         compose.onNodeWithText("Inspect").performClick()
-        compose.onNodeWithText("Resume", useUnmergedTree = true).assertIsDisplayed()
+        // the frozen view is laid out a moment after the tap on a slow emulator: wait for it, and say where things were if it never is
+        runCatching {
+            compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Resume", useUnmergedTree = true).assertIsDisplayed() }.isSuccess }
+        }.onFailure {
+            val where = compose.onAllNodesWithText("Resume", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+            val box = compose.onNodeWithTag("woodland-scope").fetchSemanticsNode().boundsInRoot
+            throw AssertionError("Resume never showed: keys=$where, scope=$box", it)
+        }
         compose.onNodeWithText("Save pin", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("telemetry-strip").assertIsDisplayed()
         compose.onNodeWithText("Resume", useUnmergedTree = true).performClick()
