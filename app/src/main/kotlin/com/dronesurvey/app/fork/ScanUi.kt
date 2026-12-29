@@ -525,12 +525,12 @@ private fun Square(icon: ImageVector, description: String, iconModifier: Modifie
 /**
  * Photos by distance (core/HandMapping.kt): the line being flown, how far off it the drone is and which way to steer, the
  * speed that keeps a photo every few feet, and the switch for the app's photos. The pilot flies; [onAuto] only lets the app
- * ask the camera for single photos while the drone is on the line. Previous and next line move the guide only.
+ * ask the camera for single photos while the drone is on the line. Next line moves the guide only.
  */
 @Composable
 fun HandMapCard(
     modifier: Modifier, session: ScanSession, guide: com.dronesurvey.core.LineGuide?, auto: Boolean,
-    onAuto: (Boolean) -> Unit, onPrevLine: () -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
+    onAuto: (Boolean) -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
 ) {
     val p = LocalPalette.current
     val done = session.targetSpot == null
@@ -560,12 +560,12 @@ fun HandMapCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-hint"))
         }
         val bg = if (auto) p.accent else p.raised
-        Box(Modifier.size(width = 76.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).clickable(enabled = !done) { onAuto(!auto) }
+        Box(Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).clickable(enabled = !done) { onAuto(!auto) }
             .semantics { contentDescription = if (auto) "Stop the app's photos" else "Let the app take the photos" }.testTag("handmap-auto"),
             contentAlignment = Alignment.Center) {
             Text(if (auto) "Photos on" else "Photos off", color = if (auto) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Square(DsIcons.Right, "Previous line", Modifier.rotate(180f), onPrevLine)
+        // Next line wraps round to the first line not done, so one button is enough on a phone
         Square(DsIcons.Right, "Next line", Modifier, onNextLine)
         Square(DsIcons.Close, "Back to spot by spot", Modifier, onSpots)
     }

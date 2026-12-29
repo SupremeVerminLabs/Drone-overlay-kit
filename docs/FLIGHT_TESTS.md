@@ -424,7 +424,7 @@ app never moves the drone. Photo gap: DJI lists 2 s as the shortest Timed shot f
 
 H1. **Demo:** Missions › New field mission › Scan an area, review, use as a guided route. The route bar has a camera button;
     it switches to the hand-mapping card: "Line 1/N · … left", which way to steer, the speed. Nothing is shot until
-    Photos on. Next / Previous line move the guide only; the X goes back to spot by spot.
+    Photos on. Next line moves the guide only (it wraps round to the first line not done); the X goes back to spot by spot.
 H2. **Camera mode:** set Timed shot in Camera settings and press Photos off › on: a message asks for Single photo, and photos
     stay off. Back to Single (or 48 MP on the Air 2), and Photos on works.
 H3. **Real drone, JPEG:** fly line 1 at the speed shown. Count the photos on the SD card: about one per spacing, never two
