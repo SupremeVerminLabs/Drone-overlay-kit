@@ -53,6 +53,8 @@ data class AppSettings(
     val flyThroughLines: Boolean = false,
     /** Two on-screen sticks that fly through automated sticks (demo drone and DJI's simulator only). Off until tried in the simulator. */
     val screenSticks: Boolean = false,
+    /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
+    val hudOff: Set<String> = emptySet(),
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -90,6 +92,7 @@ class SettingsStore(context: Context) {
             crashReports = o.optBoolean("crashReports", false),
             flyThroughLines = o.optBoolean("lines", false),
             screenSticks = o.optBoolean("screenSticks", false),
+            hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
         )
     }.getOrDefault(AppSettings())
 
@@ -100,6 +103,7 @@ class SettingsStore(context: Context) {
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks)
+        .put("hudOff", org.json.JSONArray(s.hudOff.sorted()))
 }
 
 /** The synthetic view's three strengths over the video, percent. */

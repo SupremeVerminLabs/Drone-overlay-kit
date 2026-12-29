@@ -432,6 +432,19 @@ private fun FlyScreenBody(app: AppState) {
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
     val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
+    // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
+    // fresh drone state; drawing only, nothing here is sent to the drone
+    val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
+        val agl = com.dronesurvey.core.AboveGroundGauge.of(t, settings.map.takeoffAboveGroundM, homeGround, groundBelow)
+        GaugeValues(
+            home = com.dronesurvey.core.HomeBatteryGauge.of(t, windAloft, airNow),
+            ground = agl,
+            footprint = com.dronesurvey.core.FootprintGauge.of(footprint, groundPose),
+            wind = com.dronesurvey.core.WindGauge.of(windAloft, t, airNow),
+            overlap = if (zoomNow == null) null else com.dronesurvey.core.OverlapGauge.of(t, agl?.meters, fov, surveyRecords,
+                cam.values[CamKey.INTERVAL_SEC]?.toDoubleOrNull(), airNow),
+        )
+    }
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
         if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
@@ -1004,6 +1017,24 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
+            // ---- flight gauges (Menu > Map & AR > Camera overlays): two small columns at the sides of the centre, under the
+            // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
+            if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
+                val lowerBusy = stripShown || routeSlotBusy || t.goingHome || t.landing
+                // the on-screen sticks (bottom corners of the centre, about 150 dp tall) keep their room too
+                val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
+                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE - 152.dp else maxHeight)
+                val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
+                val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
+                    (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
+                // the voice note button sits at the middle of the centre's right edge: the right column stops above it
+                val noteShown = (t.connected && !sticksUp) || voiceRec.recording
+                val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - leftTop, rightBottom - rightTop)
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).testTag("hud-left"))
+                GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).testTag("hud-right"))
+            }
+
             // ---- the toast lane (frame 07): routine messages, no button, above the reticle; never over a panel, warning list or hold ----
             val laneFree = !clean && unlockZone == null && !showAllWarnings && !storagePanel && zoneNotice == null && !handoffShown && !cleanExplainOpen &&
                 sheet == Sheet.NONE && (confirm == null || (confirm?.action != FlightAction.CONFIRM_LANDING && confirmClearOfLane))
@@ -1187,6 +1218,7 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
                         onToggleAirports = { app.settings.update { it.copy(arAirports = !it.arAirports) } },
                         onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
+                        hudOff = settings.hudOff, onToggleHud = { g -> app.settings.update { it.copy(hudOff = if (g.name in it.hudOff) it.hudOff - g.name else it.hudOff + g.name) } },
                         onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
