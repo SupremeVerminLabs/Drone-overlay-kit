@@ -399,10 +399,24 @@ M7. **Never covers the flight controls:** while Models is open on the ground, Re
 
 ## Airdata track (demo first, then one short flight)
 
-A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save track saves a file ending _v2.csv.
 A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
 A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
+## Link signal in the track (one short flight out to 300 m and back, Mavic Air 2 first, then Mini 2)
+
+The track now carries the radio link's own figures for the PC planner's flight import (docs/FLIGHT_IMPORT.md). Which of them
+these drones send through DJI's SDK is unknown until this flight.
+
+S1. **Pilot position:** phone location on. After landing, Save track and open the CSV: pilot_latitude / pilot_longitude are
+    filled and sit where you stood.
+S2. **Video bitrate:** videoBitrate(Mbps) has numbers and falls as the drone gets farther away.
+S3. **Band and channel:** linkBand and linkChannel are filled. They are read once when the drone connects, so a channel change
+    in the air is not seen; note whether DJI Fly showed a change.
+S4. **Interference and warnings:** interference(dBm), interferenceFreq(MHz) and noiseFloor(dBm) have numbers (note whether the
+    dBm figures look like real dBm, roughly -110 to -60); fly once near a busy Wi-Fi spot and note whether linkWarnings shows
+    STRONG_..._INTERFERENCE.
 
 ## Tap to locate (demo first, then one hover over ground you can walk to)
 
@@ -544,6 +558,17 @@ D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn'
 D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Past flights on the PC (after the link signal flight, S1-S4)
+
+P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
+    dot where you stood. Opening the same file with File › Open goes to Past flights, not into the mission.
+P2. **Against the estimate:** Compare in 3D view, Signal range › Compare past flights. Note the "typically within" figure,
+    and whether the coloured track looks like what DJI Fly showed (bars dropping where you expected).
+P3. **Tune:** Tune to them, then fly the same place again another day and compare that flight with the tuned model: the
+    typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
+P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
+    and whether DJI's own warning shows in "What DJI reported".
 
 ## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
 

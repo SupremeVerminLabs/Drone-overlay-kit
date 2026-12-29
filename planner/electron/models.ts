@@ -29,6 +29,7 @@ const OPEN_KINDS = {
   cloud: { name: "Point clouds", extensions: ["las", "laz", "ply"], max: MAX_CLOUD_BYTES },
   ground: { name: "Ground (terrain GeoTIFF or lidar)", extensions: ["tif", "tiff", "las", "laz"], max: MAX_CLOUD_BYTES },
   control: { name: "Ground control (gcp_list.txt)", extensions: ["txt"], max: 5 * 1024 * 1024 },
+  points: { name: "Surveyed points (points.txt or CSV)", extensions: ["txt", "csv"], max: 5 * 1024 * 1024 },
   pano: { name: "360 pictures (JPEG)", extensions: ["jpg", "jpeg"], max: 100 * 1024 * 1024 },
 } as const;
 const SAVE_KINDS = {
@@ -37,6 +38,8 @@ const SAVE_KINDS = {
   glb: { name: "3D model (glTF binary)", ext: "glb" },
   dsreview: { name: "DroneSurvey review copy", ext: "dsreview" },
   dsmap: { name: "DroneSurvey phone map", ext: "dsmap" },
+  kml: { name: "Marker spots (KML)", ext: "kml" },
+  txt: { name: "Points for the marker finder", ext: "txt" },
 } as const;
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

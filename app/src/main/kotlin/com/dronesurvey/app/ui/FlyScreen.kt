@@ -441,7 +441,9 @@ private fun FlyScreenBody(app: AppState) {
     // temporary restrictions and planes go in the banner too: warnings only, they never touch the controls
     val airWarnings = listOfNotNull(
         TfrCheck.warning(tfrSaved, t.position, airNow),
-        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow) else null,
+        // the feed is asked while a real drone flies (AppState), so only then is a missing answer "unknown" rather than "not asked";
+        // the first answer can take 15 s after take-off, so not in the first 30 s (it would flash on every take-off)
+        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow, checking = t.flying && !settings.demo && t.flightTimeSec >= 30) else null,
         Traffic.airSenseWarning(t.airSense, airNow),
         if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
     val windAloft by app.windAloft.collectAsState()
@@ -1316,6 +1318,7 @@ private fun FlyScreenBody(app: AppState) {
                             onFlyZones = { sheet = Sheet.ZONES }, onClose = { zoneSel = null; sheet = Sheet.NONE })
                     }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
+                        onOffline = { sheet = Sheet.OFFLINE },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); closeHubTool() },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
                         canMarkDrone = shown.stateFresh && t.connected && t.position?.valid == true, canMarkCentre = t.connected && footprint?.center != null,

@@ -2,7 +2,7 @@ package com.dronesurvey.core
 
 import java.util.Locale
 
-/** One manned aircraft from an online ADS-B feed. [altFt]: pressure height above sea level; [ageSec]: how old its position is. */
+/** One manned aircraft from an online ADS-B feed. [altFt]: GPS height when sent (within ~100 ft of sea level height), else pressure height; [ageSec]: how old its position is. */
 data class Plane(
     val hex: String, val callsign: String?, val pos: LatLon, val altFt: Int?, val onGround: Boolean,
     val speedKt: Double?, val trackDeg: Double?, val ageSec: Double,
@@ -49,7 +49,8 @@ object Traffic {
                 hex = (m["hex"] as? String) ?: "?",
                 callsign = (m["flight"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: (m["r"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
                 pos = LatLon(lat, lon),
-                altFt = (baro as? Number)?.toInt() ?: (m["alt_geom"] as? Number)?.toInt(),
+                // GPS height first: pressure height is set to 29.92 inHg and reads ~1,000 ft off per inch of weather, which can hide a low plane
+                altFt = (m["alt_geom"] as? Number)?.toInt() ?: (baro as? Number)?.toInt(),
                 onGround = baro == "ground",
                 speedKt = (m["gs"] as? Number)?.toDouble(),
                 trackDeg = (m["track"] as? Number)?.toDouble(),
@@ -87,10 +88,17 @@ object Traffic {
 
     fun compass(deg: Double): String = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[((Geo.norm360(deg) + 22.5) / 45).toInt() % 8]
 
-    /** From a current answer only: a low plane within 2 km is danger, within 5 NM caution. */
-    fun warning(saved: Saved<List<Plane>>?, drone: LatLon?, droneAltFt: Double?, nowMs: Long): Warning? {
+    /**
+     * From a current answer only: a low plane within 2 km is danger, within 5 NM caution. While [checking] (a real drone flying,
+     * when the app asks the feed), a missing or old answer is a caution too, so a refused or lost feed never looks like "no planes".
+     */
+    fun warning(saved: Saved<List<Plane>>?, drone: LatLon?, droneAltFt: Double?, nowMs: Long, checking: Boolean = false): Warning? {
         val p = drone?.takeIf { it.valid } ?: return null
-        if (saved == null || !saved.current(p, nowMs, MAX_AGE_MS, MAX_MOVE_M)) return null
+        if (saved == null || !saved.current(p, nowMs, MAX_AGE_MS, MAX_MOVE_M)) {
+            if (!checking) return null
+            val last = saved?.let { " (last answer ${it.ageText(p, nowMs, MAX_MOVE_M)})" } ?: ""
+            return Warning("traffic", Severity.CAUTION, "Plane check unknown$last. Keep looking and listening.", setOf("plane:unknown"))
+        }
         val n = near(saved.value, p, droneAltFt).firstOrNull { low(it) && it.distanceM <= CAUTION_M } ?: return null
         val marks = setOf("plane:" + n.plane.hex)
         return if (n.distanceM <= DANGER_M) Warning("traffic", Severity.DANGER, "${describe(n)}. Give way: go lower and keep clear.", marks)
