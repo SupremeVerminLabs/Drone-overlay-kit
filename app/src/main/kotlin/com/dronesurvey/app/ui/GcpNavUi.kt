@@ -73,13 +73,13 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
             onDispose { view.keepScreenOn = false; app.phoneGps.everyFix(false) }
         }
         LaunchedEffect(Unit) {
-            averager.clear(); now = null
+            averager.clear(sinceMs = System.currentTimeMillis() - 2_000); now = null
             app.phoneGps.fix.collect { f -> if (f != null && averager.add(f.position, f.accuracyM?.toDouble(), f.timeMs)) now = averager.result() }
         }
     }
     val idNum = id.toIntOrNull()?.takeIf { it in 0..999 }
     Text(if (averaging) now?.let {
-        String.format(Locale.US, "Averaging: %d fixes over %.0f s, spread %.1f m, ±%.1f m so far. Stand still on the marker's centre.", it.used, it.durationS, it.spreadM, it.estimateM)
+        String.format(Locale.US, "Averaging: %d fixes over %.0f s, spread %s, ±%s so far. Stand still on the marker's centre.", it.used, it.durationS, Units.ft(it.spreadM), Units.ft(it.estimateM))
     } ?: "Waiting for the phone's GPS. Stand on the marker's centre."
     else "Stand on a marker's centre, hold the phone level and start. A minute or two gives a better figure; walking away spoils it.",
         color = if (averaging) p.accent else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("gcp-status"))
@@ -102,10 +102,11 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
                 scope.launch {
                     val ground = app.elevation.height(r.position)
                     val cp = ControlPoint(n, GroundControl.cleanName(name, n), r.position, r.estimateM, r.used, r.durationS, ground, System.currentTimeMillis())
-                    app.controlPoints.put(cp)
+                    // a full phone mustn't crash the app: say so and keep the screen
+                    if (runCatching { app.controlPoints.put(cp) }.isFailure) { toast("Couldn't save marker $n: the phone's storage may be full."); return@launch }
                     app.kml.addSpot(r.position, String.format(Locale.US, "GCP %d %s, phone GPS averaged %d fixes, likely within %s", n, cp.name, r.used, Units.distance(2 * r.estimateM)))
                     name = ""
-                    toast(String.format(Locale.US, "Marker %d saved, ±%.1f m", n, r.estimateM) + if (ground == null) ". No ground height was found for it." else ".")
+                    toast("Marker $n saved, ±${Units.ft(r.estimateM)}" + if (ground == null) ". No ground height was found, so it stays out of points.txt until you save it again with a signal." else ".")
                 }
             }
         }
@@ -117,28 +118,30 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
             .testTag("gcp-row-${cp.id}"), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${cp.id} · ${cp.name}", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(app.surveyMode.coords(cp.position) + String.format(Locale.US, " · ±%.1f m", cp.estimateM) +
+                Text(app.surveyMode.coords(cp.position) + " · ±" + Units.ft(cp.estimateM) +
                     (cp.groundMslM?.let { " · ground " + Units.ft(it) } ?: " · no ground height"), color = p.secondary, fontSize = 11.sp)
             }
-            Box(Modifier.size(44.dp).clickable { scope.launch { app.controlPoints.remove(cp.id) } }.semantics { contentDescription = "Remove marker ${cp.id}" },
+            Box(Modifier.size(44.dp).clickable { scope.launch { if (runCatching { app.controlPoints.remove(cp.id) }.isFailure) toast("Couldn't remove marker ${cp.id}: the phone's storage may be full.") } }.semantics { contentDescription = "Remove marker ${cp.id}" },
                 contentAlignment = Alignment.Center) { Icon(DsIcons.Close, null, Modifier.size(18.dp), tint = p.secondary) }
         }
         Gap(6.dp)
     }
     if (points.isNotEmpty()) DsButton("Share points.txt", DsIcons.File, Modifier.fillMaxWidth().testTag("gcp-share"), style = BtnStyle.QUIET, width = null) {
         scope.launch {
+            val out = GroundControl.leftOut(points)
+            if (out > 0) toast("$out marker${if (out == 1) "" else "s"} with no ground height left out of points.txt.")
             runCatching { app.controlPoints.shareIntent() }
                 .onSuccess { MainActivity.ownScreenOpen = true; runCatching { ctx.startActivity(it) }.onFailure { e -> MainActivity.ownScreenOpen = false; toast("Couldn't open sharing: ${e.message}") } }
                 .onFailure { toast("Couldn't write points.txt: ${it.message}") }
         }
     }
     Gap(4.dp)
-    Text("Phone GPS is good to a metre or two at best; a survey-grade receiver is better for accurate maps. The file works with tools/gcp's find_markers.py.",
+    Text("Phone GPS is good to a few feet at best; a survey-grade receiver is better for accurate maps. Open points.txt in the planner: Models › Scale › Surveyed control.",
         color = p.secondary, fontSize = 11.sp)
 }
 
 /** One end of a nav calculation: the drone, the phone, or a spot in My spots. */
-private data class NavEnd(val label: String, val position: LatLon, val heightMslM: Double?)
+private data class NavEnd(val key: String, val label: String, val position: LatLon, val heightMslM: Double?)
 
 /**
  * Nav calculator (Full survey mode › Tools, from FieldSurveyCamera): distance, bearing, back bearing and slope between two
@@ -154,22 +157,29 @@ fun NavPage(app: AppState, toast: (String) -> Unit) {
     val files by app.kml.files.collectAsState()
     val ends = remember(t.position, phone, files) {
         buildList {
-            t.position?.takeIf { it.valid }?.let { add(NavEnd("Drone", it, null)) }
-            phone?.let { add(NavEnd("Phone", it.position, app.elevation.cached(it.position))) }
-            for (s in app.kml.spots().asReversed()) add(NavEnd(s.name.ifBlank { "Spot" }, s.position, app.elevation.cached(s.position)))
+            t.position?.takeIf { it.valid }?.let { add(NavEnd("drone", "Drone", it, null)) }
+            phone?.let { add(NavEnd("phone", "Phone", it.position, app.elevation.cached(it.position))) }
+            for (s in app.kml.spots().asReversed()) add(NavEnd("spot:${s.position.lat},${s.position.lon}", s.name.ifBlank { "Spot" }, s.position, app.elevation.cached(s.position)))
         }
     }
-    var from by remember { mutableStateOf(0) }
-    var to by remember { mutableStateOf(1) }
+    // kept by what they are, not their place in the list, so the drone linking or a new spot doesn't swap them
+    var fromKey by remember { mutableStateOf<String?>(null) }
+    var toKey by remember { mutableStateOf<String?>(null) }
     var bearing by remember { mutableStateOf("") }
     var feet by remember { mutableStateOf("") }
     if (ends.size < 2) {
         Text("Needs two places: the drone, the phone or spots in My spots.", color = p.secondary, fontSize = 12.sp)
     } else {
-        val a = ends[from.coerceIn(ends.indices)]; val b = ends[to.coerceIn(ends.indices)]
-        Stepper("From", a.label, "nav-from") { from = (from + 1) % ends.size }
+        val a = ends.firstOrNull { it.key == fromKey } ?: ends[0]
+        val b = ends.firstOrNull { it.key == toKey && it.key != a.key } ?: ends.first { it.key != a.key }
+        // the next place that isn't the other end
+        fun next(cur: NavEnd, other: NavEnd): String {
+            val i = ends.indexOf(cur)
+            return (1..ends.size).map { ends[(i + it) % ends.size] }.first { it.key != other.key || ends.size < 2 }.key
+        }
+        Stepper("From", a.label, "nav-from") { fromKey = next(a, b); toKey = b.key }
         Gap(4.dp)
-        Stepper("To", b.label, "nav-to") { to = (to + 1) % ends.size }
+        Stepper("To", b.label, "nav-to") { toKey = next(b, a); fromKey = a.key }
         Gap(6.dp)
         val n = NavCalc.between(a.position, a.heightMslM, b.position, b.heightMslM)
         Text(Units.distance(n.distanceM) + String.format(Locale.US, " at %05.1f°, back %05.1f°", n.bearingDeg, n.backBearingDeg) +

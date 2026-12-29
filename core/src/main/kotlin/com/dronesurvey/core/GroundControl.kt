@@ -19,18 +19,20 @@ class PointAverager(private val maxAccuracyM: Double = 30.0) {
     private data class Fix(val lat: Double, val lon: Double, val accuracyM: Double, val timeMs: Long)
     private val fixes = ArrayList<Fix>()
     private var skipped = 0
+    private var sinceMs = Long.MIN_VALUE
 
     val count: Int get() = fixes.size
 
     /** Adds a fix; false when it repeats the last one or is too poor ([maxAccuracyM]) to use. */
     fun add(p: LatLon, accuracyM: Double?, timeMs: Long): Boolean {
-        if (fixes.lastOrNull()?.timeMs == timeMs) return false
+        if (fixes.lastOrNull()?.timeMs == timeMs || timeMs < sinceMs) return false
         if (accuracyM == null || !accuracyM.isFinite() || accuracyM <= 0 || accuracyM > maxAccuracyM || !p.valid) { skipped++; return false }
         fixes += Fix(p.lat, p.lon, accuracyM, timeMs)
         return true
     }
 
-    fun clear() { fixes.clear(); skipped = 0 }
+    /** Starts over; fixes older than [sinceMs] (the last one from before Start, which may be minutes old) are not used. */
+    fun clear(sinceMs: Long = Long.MIN_VALUE) { fixes.clear(); skipped = 0; this.sinceMs = sinceMs }
 
     fun result(): AveragedPoint? {
         if (fixes.size < 2) return null
@@ -95,15 +97,23 @@ object GroundControl {
      * planner's control file. A point with no ground height gets z 0 and a comment that says so; a mapping program must be
      * told those heights are missing.
      */
+    /**
+     * points.txt for tools/gcp and the planner. A marker with no known ground height is left out (with a comment line): a
+     * made-up z of 0 would be read as a real height and pull the model's heights down.
+     */
     fun pointsTxt(points: List<ControlPoint>): String = buildString {
         append("EPSG:4326\n")
         append("# from DroneSurvey Full survey mode: phone GPS averaged on each marker; heights are USGS ground heights (m above sea level)\n")
         for (p in points.sortedBy { it.id }) {
-            if (p.groundMslM == null) append("# ${p.name}: no ground height was known, z is 0\n")
+            val z = p.groundMslM
+            if (z == null) { append("# ${cleanName(p.name, p.id)} (${p.id}) left out: no ground height was known for it\n"); continue }
             append(String.format(Locale.US, "%d %.8f %.8f %.3f %s  # within %.1f m (1 sigma), %d fixes over %.0f s\n",
-                p.id, p.position.lon, p.position.lat, p.groundMslM ?: 0.0, cleanName(p.name, p.id), p.estimateM, p.used, p.durationS))
+                p.id, p.position.lon, p.position.lat, z, cleanName(p.name, p.id), p.estimateM, p.used, p.durationS))
         }
     }
+
+    /** How many markers [pointsTxt] leaves out for want of a ground height. */
+    fun leftOut(points: List<ControlPoint>): Int = points.count { it.groundMslM == null }
 
     fun toJson(p: ControlPoint): String = "{" + listOf(
         "\"id\":${p.id}", "\"name\":" + SurveyRecords.jsonString(p.name), "\"lat\":" + SurveyRecords.fmt(p.position.lat, 8),

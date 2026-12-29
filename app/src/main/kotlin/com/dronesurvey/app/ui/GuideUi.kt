@@ -19,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +73,7 @@ fun GuideTab(app: AppState) {
     if (target0 != null) {
         // the drone's live reading; without one, distance from the phone only (never "in place": the phone isn't the camera)
         val now = when {
-            Guide.live(target0, t) != null || t.connected -> Guide.cardLine(target0, t)
+            Guide.live(target0, t) != null || t.connected -> Guide.cardLine(target0, t, takeoffSeaLevel(app, t))
             phone != null -> target0.copy(recordId = null).let { flat -> Guide.read(flat, phone!!.position, null, null, null)?.let { "From the phone: " + Guide.line(flat, it) } }
             else -> null
         }
@@ -87,7 +89,9 @@ fun GuideTab(app: AppState) {
     }
     Caption("Repeat a photo")
     Gap(4.dp)
-    val photos = records.filter { it.kind == CaptureKind.PHOTO && it.position != null }.take(6)
+    var showAll by remember { mutableStateOf(false) }
+    val placed = records.filter { it.kind == CaptureKind.PHOTO && it.position != null }
+    val photos = if (showAll) placed else placed.take(6)
     if (photos.isEmpty()) Text("No logged photos with a position yet.", color = p.secondary, fontSize = 12.sp)
     for (rec in photos) {
         val g = Guide.forRecord(rec) ?: continue
@@ -96,6 +100,11 @@ fun GuideTab(app: AppState) {
             rec.cameraHeadingDeg?.let { String.format(java.util.Locale.US, "heading %03.0f°", it) },
             rec.gimbalPitchDeg?.let { String.format(java.util.Locale.US, "tilt %.0f°", it) }).joinToString(" · "),
             Modifier.testTag("fs-repeat-${rec.id}"), checked = target?.recordId == rec.id) { app.surveyMode.guide.value = if (target?.recordId == rec.id) null else g }
+        Gap(6.dp)
+    }
+    if (!showAll && placed.size > photos.size) {
+        Text("Show all ${placed.size} photos", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { showAll = true }.padding(vertical = 10.dp).testTag("fs-repeat-more"))
         Gap(6.dp)
     }
     Gap(4.dp)
@@ -119,12 +128,12 @@ fun GuideTab(app: AppState) {
  * a repeat when the field check kept one, and an X to stop. Turns accent when a repeat is in place.
  */
 @Composable
-fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier) {
+fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier, takeoffSeaLevelM: Double? = takeoffSeaLevel(app, t)) {
     val p = LocalPalette.current
     val target by app.surveyMode.guide.collectAsState()
     val g = target ?: return
     // only a live reading counts: after a lost link the last position stays in telemetry and must not read as in place
-    val r = Guide.live(g, t)
+    val r = Guide.live(g, t, takeoffSeaLevelM)
     val img = rememberPreview(g.takeIf { it.repeat })
     val inPlace = r?.inPlace == true
     Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f))
@@ -133,7 +142,7 @@ fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier) {
         if (img != null) Image(img, "The old photo", Modifier.width(72.dp).heightIn(max = 40.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Fit)
         else Icon(if (g.repeat) DsIcons.Camera else DsIcons.Pin, null, Modifier.size(18.dp), tint = if (inPlace) p.accent else p.text)
         Column(Modifier.weight(1f, fill = false)) {
-            CutText(Guide.cardLine(g, t), color = if (inPlace) p.accent else if (r == null) p.secondary else p.text, fontSize = 13.sp,
+            CutText(Guide.cardLine(g, t, takeoffSeaLevelM), color = if (inPlace) p.accent else if (r == null) p.secondary else p.text, fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("guide-line"))
         }
         Box(Modifier.size(44.dp).clickable { app.surveyMode.guide.value = null }.semantics { contentDescription = "Stop guiding" }, contentAlignment = Alignment.Center) {
@@ -141,3 +150,7 @@ fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** This flight's take-off height above sea level (lidar ground at home + the pilot's deck setting), when the ground is known. */
+private fun takeoffSeaLevel(app: AppState, t: Telemetry): Double? =
+    t.home?.takeIf { t.homeSet && it.valid }?.let { app.elevation.cached(it) }?.plus(app.settings.settings.value.map.takeoffAboveGroundM)
