@@ -30,6 +30,7 @@ import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
 import { PanoramaPane } from "./panorama";
 import { ChangePane } from "./change";
+import { contourCard } from "./contours";
 import { coveredText, RedactPane, REDACT_LIMITS, Redactor } from "./redact";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
@@ -1055,7 +1056,13 @@ export class ModelsWorkspace {
           return h("div", {}, h("label", { class: "models-check" }, cb, " Blur faces and number plates first"),
             h("p", { class: "models-small", id: "models-map-blur-note" }, "Off unless ticked. It can miss some, and from straight above it finds few: look over the map before you share it."));
         })() : null,
-        this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, ""))));
+        this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, "")),
+      contourCard({
+        cloud: c, frame: this.frame!, name: this.project?.name ?? "site",
+        ground: this.align?.swipe && this.groundGridOk() ? { grid: this.groundGridOk()!, vertical: this.ground!.source.vertical, name: this.ground!.source.name } : null,
+        busy: (text, f) => this.withBusy(text, f),
+        save: (name, kind, data) => this.saveChecked(name, kind, data),
+      })));
   }
 
   private groundGridOk(): GroundGrid | null {
@@ -1085,7 +1092,7 @@ export class ModelsWorkspace {
     });
   }
 
-  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<void> {
+  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap" | "kml" | "txt" | "dxf", data: Uint8Array): Promise<void> {
     const r = await this.api!.saveFile(name, kind, data);
     if (!r) return;
     const want = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))].map((x) => x.toString(16).padStart(2, "0")).join("");

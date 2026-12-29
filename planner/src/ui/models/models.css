@@ -96,3 +96,8 @@ button.danger { color: var(--danger); }
 .models-checkpoints h4 { margin: 0 0 4px; }
 .models-accuracy-table td, .models-accuracy-table th { padding-right: 10px; }
 .redact-thumb { display: block; max-width: 100%; max-height: 60vh; margin: 4px 0; border-radius: 6px; }
+
+/* 7 Export › Contour lines */
+.contour-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin: 8px 0; }
+.contour-preview { display: block; max-width: 100%; margin: 10px 0 6px; border: 1px solid var(--border, #ccd); background: #1d2621; }
+.contour-grid select { width: 100%; min-width: 0; }
