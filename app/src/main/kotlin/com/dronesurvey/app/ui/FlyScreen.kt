@@ -1248,7 +1248,10 @@ private fun FlyScreenBody(app: AppState) {
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
                             onClose = { sheet = Sheet.NONE },
                             linesOn = settings.flyThroughLines, onLinesOn = { on -> app.settings.update { it.copy(flyThroughLines = on) } },
-                            onStartLine = { app.companion.mainActed(); app.sticks.startLine() })
+                            onStartLine = { app.companion.mainActed(); app.sticks.startLine() },
+                            handOn = settings.screenSticks, onHandOn = { on -> app.settings.update { it.copy(screenSticks = on) } },
+                            // the panel closes so the sticks and the overlay's STOP have the screen
+                            onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }
                     // pack 07 frames 17-20, 32-33: the Missions sheet (import first) and the plan review
                     Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,
@@ -1359,6 +1362,12 @@ private fun FlyScreenBody(app: AppState) {
         // and an unconfirmed release keep this overlay)
         if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
+
+        // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, greyed until the guard tracks
+        if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
+            Modifier.align(Alignment.BottomStart).zIndex(7f).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE),
+            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE),
+        ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
         if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,

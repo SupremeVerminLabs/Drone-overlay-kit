@@ -198,6 +198,8 @@ fun SticksPanel(
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit, onClose: () -> Unit,
     /** Fly-through lines (default off): the switch, and starting the reviewed line. */
     linesOn: Boolean = false, onLinesOn: (Boolean) -> Unit = {}, onStartLine: () -> String? = { null },
+    /** On-screen sticks (default off): the switch, and starting a session. */
+    handOn: Boolean = false, onHandOn: (Boolean) -> Unit = {}, onStartHand: () -> String? = { null },
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -216,7 +218,7 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand)
     }
 }
 
@@ -259,10 +261,11 @@ private fun SticksPanelOn(
     onTurnOff: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartAxis: (StickMove) -> String?,
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
     linesOn: Boolean, onLinesOn: (Boolean) -> Unit, onStartLine: () -> String?,
+    handOn: Boolean, onHandOn: (Boolean) -> Unit, onStartHand: () -> String?,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
-    // 0 axis check, 1 one leg, 2 fly-through line
+    // 0 axis check, 1 one leg, 2 fly-through line, 3 on-screen sticks
     var mode by remember { mutableStateOf(0) }
     var chosenFs by remember { mutableStateOf<FailSafe?>(null) }
     var showTrace by remember { mutableStateOf(false) }
@@ -313,9 +316,18 @@ private fun SticksPanelOn(
                     Chip("Axis check", mode == 0, false, Modifier.weight(1f)) { mode = 0 }
                     Chip("One leg", mode == 1, false, Modifier.weight(1f), enabled = v.leg != null) { mode = 1 }
                     if (linesOn) Chip("Line", mode == 2, false, Modifier.weight(1f).testTag("mode-line"), enabled = v.line != null) { mode = 2 }
+                    if (handOn) Chip("Screen sticks", mode == 3, false, Modifier.weight(1f).testTag("mode-hand")) { mode = 3 }
                 }
                 Gap(6.dp)
-                if (mode == 2 && v.line != null) {
+                if (mode == 3 && handOn) {
+                    Text("Fly with two sticks on the screen: left turns and climbs, right flies. Grab each stick at its centre. " +
+                        "Speeds stay at the app's slow limits, softer near the centre. Your remote's sticks, pause button and STOP always win. " +
+                        "It ends by itself after ${com.dronesurvey.core.ScreenSticks.IDLE_MS / 1000} s with both sticks centred. TEST: demo drone and DJI's simulator only.",
+                        color = p.secondary, fontSize = 12.sp, modifier = Modifier.testTag("hand-about"))
+                    Gap(6.dp)
+                    if (v.handBlock != null) Text(v.handBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    LocalHold("Hold to start on-screen sticks · 1 s", listOf("hand", v.handBlock == null), enabled = v.handBlock == null) { onStartHand() }
+                } else if (mode == 2 && v.line != null) {
                     LineReviewCard(v)
                     Gap(6.dp)
                     if (v.lineBlock != null) Text(v.lineBlock, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -380,6 +392,9 @@ private fun SticksPanelOn(
             Gap(10.dp)
             // default off: nothing here has run in DJI's simulator (docs/AUTO_STICKS.md, "Fly-through lines")
             SmallButton(if (linesOn) "Fly-through lines: on (test) · tap for off" else "Fly-through lines: off · tap to try in demo", Modifier.fillMaxWidth().testTag("lines-switch")) { onLinesOn(!linesOn) }
+            Gap(6.dp)
+            // default off: not run in DJI's simulator yet (docs/AUTO_STICKS.md, "On-screen sticks")
+            SmallButton(if (handOn) "On-screen sticks: on (test) · tap for off" else "On-screen sticks: off · tap to try in demo", Modifier.fillMaxWidth().testTag("hand-switch")) { onHandOn(!handOn) }
             Gap(6.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }
@@ -490,8 +505,11 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
             if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Gap(6.dp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
-                StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
+                // on-screen sticks have nothing to preview, and the sticks themselves sit below: keep the overlay short
+                if (v.motion != Motion.Hand) {
+                    StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
+                    StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
+                }
                 BigStop(onStop, Modifier.widthIn(min = 122.dp))
             }
             LastSent(v)
