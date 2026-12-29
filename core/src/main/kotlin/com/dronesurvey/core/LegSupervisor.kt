@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * before it, settle. Pure maths; it only proposes a command for the current tick, and [AutoStickGuard] decides whether
  * anything may be sent. Never a queue of timed pulses, never more than one spot per authorisation.
  *
- * In this build a leg only ever drives the demo drone. On a real drone it runs in shadow: the command is worked out and
+ * In this build a leg only ever drives the demo drone, or DJI's simulator when the pilot switches that on. On a real drone it runs in shadow: the command is worked out and
  * shown, never sent.
  */
 data class LegSpec(

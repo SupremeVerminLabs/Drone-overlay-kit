@@ -141,7 +141,7 @@ data class PilotEdges(
 }
 
 /**
- * What an automated run is for: a timed axis check (demo and DJI simulator only), one leg to a scan spot (demo only), or one
+ * What an automated run is for: a timed axis check (demo and DJI simulator only), one leg to a scan spot (demo, and DJI's simulator once switched on), or one
  * short move a second phone asked for (demo and DJI simulator only, core/CoPilot.kt).
  */
 sealed class Motion(val label: String) {
@@ -174,8 +174,10 @@ data class StickInput(
     val flyZoneNotice: String? = null,
     /** How long since the signal-loss setting was last read back from the drone; null if never. */
     val failSafeAgeMs: Long? = 0,
-    /** A real aircraft (not the demo drone). Real flight stays shadow-only in this build; DJI's simulator allows axis checks. */
+    /** A real aircraft (not the demo drone). Real flight stays shadow-only in this build; DJI's simulator allows axis checks, and legs with [simLegs]. */
     val real: Boolean = false,
+    /** The pilot switched on legs in DJI's simulator (off by default). It never allows a leg on a real drone in the air. */
+    val simLegs: Boolean = false,
     /** How long since virtual sticks were last read back as off on this link; null if never. */
     val offVerifiedAgeMs: Long? = 0,
     /** The current scan plan's fingerprint, the leg's spot as planned now, and the spots done (for the photo check). */
@@ -562,8 +564,9 @@ class AutoStickGuard(
     }
 
     private fun planProblem(i: StickInput): String? {
-        val rev = when (val m = motion) { is Motion.Leg -> m.spec.planRevision; is Motion.Line -> m.spec.planRevision; else -> return null }
         if (auth != Authority.WARN && !auth.motionCapable) return null
+        if (i.real && !i.t.simulatorActive) return "DJI's simulator stopped."
+        val rev = when (val m = motion) { is Motion.Leg -> m.spec.planRevision; is Motion.Line -> m.spec.planRevision; else -> return null }
         return if (i.planRevision != rev) "The scan plan changed (for example the heights were re-measured)." else null
     }
 
@@ -574,7 +577,7 @@ class AutoStickGuard(
     private fun readiness(i: StickInput, forStart: Boolean): String? {
         lastT = i.t
         val t = i.t
-        if (i.real && !t.simulatorActive) return "Real-flight automation is off in this build. It works in demo mode, and axis checks in DJI's simulator."
+        if (i.real && !t.simulatorActive) return "Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator."
         lostReason(i)?.let { return it }
         hardStop(i)?.let { return it }
         linkProblem(t)?.let { return it }
@@ -600,10 +603,11 @@ class AutoStickGuard(
     private fun motionBlock(m: Motion, i: StickInput): String? = when (m) {
         is Motion.AxisCheck -> if (i.real && !i.t.simulatorActive) "Axis checks only run in demo mode or DJI's simulator." else null
         is Motion.Leg -> when {
-            i.real -> "Legs only fly the demo drone in this build. On a real drone the leg runs in shadow: worked out and shown, never sent."
+            i.real && !i.t.simulatorActive -> "Legs only fly the demo drone or DJI's simulator in this build. On a real drone the leg runs in shadow: worked out and shown, never sent."
+            i.real && !i.simLegs -> "Legs in DJI's simulator are off. Turn them on at the bottom of this panel."
             i.routeBlock != null -> i.routeBlock
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
-            else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
+            else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real && !i.t.simulatorActive).firstOrNull()
         }
         is Motion.Line -> when {
             i.real -> "Fly-through lines only fly the demo drone in this build."
