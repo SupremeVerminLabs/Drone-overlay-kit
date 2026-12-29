@@ -105,6 +105,40 @@ class AcceptanceUiTest : DemoAppTestBase() {
         assertNoProblems("U03")
     }
 
+    // ---------------------------------------------------------------- U03b
+
+    // Android's largest font (200%): the flight screen's fixed-size controls stop growing at 1.3x (ChromeFont), so the top
+    // bar's buttons, Land, Return home, the landing action, the banner and the numbers along the bottom still show in full.
+    @Test fun u03b_largestFont() {
+        Ds.shell("settings put system font_scale 2.0")
+        try {
+            Thread.sleep(1500)
+            val s = launch()
+            var scale = 0f
+            s.onActivity { scale = it.resources.configuration.fontScale }
+            Ds.log("U03b font scale in the activity: $scale")
+            check(abs(scale - 2.0f) < 0.01f) { "U03b: the activity runs at font scale $scale, not 2.0, so this test didn't test the largest font" }
+            Ds.shot("u03b_0_largest_font")
+            for (l in listOf("DJI Fly", "Missions", "Menu", "Land", "Return home")) checkReadable(l, text(l), "U03b")
+            for (l in listOf("Height", "To home", "Speed", "Climb", "Heading")) checkReadable("$l value", compose.onNodeWithTag("tele-$l", useUnmergedTree = true), "U03b")
+            landingRequestWithTwoWarnings()
+            Ds.shot("u03b_1_largest_font_landing")
+            val win = window(s)
+            val rail = railTargets()
+            checkInsideAndUnclipped(rail, win, "U03b")
+            checkNoOverlap(rail, "U03b")
+            checkReadable("battery", battery(), "U03b")
+            for (l in listOf("Confirm landing", "Land", "Return home", "DANGER")) checkReadable(l, text(l), "U03b")
+            checkNoTextCutVertically("U03b")
+            if (problems.isNotEmpty()) dumpTree()
+        } finally {
+            runCatching { scenario?.close() }; scenario = null
+            Ds.shell("settings put system font_scale 1.0")
+            Thread.sleep(1000)
+        }
+        assertNoProblems("U03b")
+    }
+
     // ---------------------------------------------------------------- U04
 
     @Test fun u04_insetWithMapVideoSwapAndWarningBanner() {
