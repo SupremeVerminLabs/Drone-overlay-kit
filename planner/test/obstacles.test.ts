@@ -252,7 +252,7 @@ describe("helpers", () => {
     expect(s.total).toBe(3);
     expect(s.byKind.tower).toBe(2);
     expect(s.byKind.powerline).toBe(1);
-    expect(s.bySource).toEqual({ osm: 2, faa: 1 });
+    expect(s.bySource).toEqual({ osm: 2, faa: 1, you: 0 });
     expect(s.assumedHeights).toBe(1);
     expect(s.text).toBe("3 known obstacles: 1 power line, 2 towers (OSM 2, FAA 1)");
     expect(summarizeObstacles([]).text).toBe("No known obstacles in this area.");

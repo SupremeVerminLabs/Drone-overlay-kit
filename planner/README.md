@@ -19,6 +19,15 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
 - **Above obstacles (test builds):** Mission settings > Height measured from > Above obstacles (lidar) flies each spot a
   clearance above the highest treetop, roof or tower near the flight line, from USGS 3DEP lidar, and won't save while
   any part of the route has no lidar. Thin wires and dead snags can be missed. See [docs/OBSTACLE_HEIGHTS.md](docs/OBSTACLE_HEIGHTS.md).
+- **3D view with trees:** the 3D view (Flight studio) draws each tree as a trunk and crown at its height from USGS 3DEP
+  lidar, in either height mode, and colours each crown by how far the flight line passes above it (green clear, amber
+  close, red line below the top). Click a tree to read its height, its top above home and the gap to the line, with the
+  lidar's year and how far to trust it (usually within 1 to 2 m, often a little low). Click a tree or open ground to set
+  a height by hand: those trees are saved in the plan and checked like known obstacles. US only; elsewhere, or where
+  lidar is missing, only trees you add are drawn. Buildings (every OpenStreetMap outline, with its roof height from the
+  lidar, else the map's height tag or floor count), power lines and towers (the known obstacles) are drawn the same way,
+  coloured and clickable, with their height's source; a height set by hand on any of them is saved in the plan and
+  used by the route check.
 - **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
   drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
   overridden; overrides are saved in the mission file.

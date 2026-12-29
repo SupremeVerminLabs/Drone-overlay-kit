@@ -1,5 +1,7 @@
 // Shared types for the planner. Pure data: no DOM, no Electron, so every core module can be unit tested in Node.
 // The saved file format these map onto is docs/MISSION_FORMAT.md.
+import type { ManualTree } from "./trees";
+import type { Measured } from "./measured";
 
 export interface LatLon { lat: number; lon: number }
 
@@ -294,6 +296,10 @@ export interface Plan {
   pois?: Poi[];
   /** The pilot's own no-fly and keep-in zones (planning checks only). Missing = none. */
   zones?: PlanZone[];
+  /** Trees the pilot measured or set by hand in the 3D view (top-level `trees` in the file). Missing = none. */
+  trees?: ManualTree[];
+  /** Buildings, power lines and towers whose height the pilot set in the 3D view (top-level `measured`). Missing = none. */
+  measured?: Measured[];
   /**
    * Fields an opened file had that this planner doesn't use (top level, settings, plan), kept so saving the file again
    * doesn't drop them. Never shown or edited.
