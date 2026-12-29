@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import android.Manifest
@@ -37,7 +39,7 @@ import org.maplibre.android.maps.MapView
  */
 @RunWith(AndroidJUnit4::class)
 class MapLayersAppTest {
-    private val compose = createEmptyComposeRule()
+    private val compose = createEmptyComposeRule(MainEffects.context())
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(compose)
 
