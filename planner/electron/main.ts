@@ -11,6 +11,7 @@ import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 import { startSend, stopSend } from "./transfer";
 import { registerModels } from "./models";
 import { registerAreaDownloads } from "./areaDownloads";
+import { registerPhotoHints } from "./photoHints";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
@@ -83,6 +84,7 @@ const MAX_PHOTOS = 400;
 const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
 let pickedPhotos: string[] = [];
 ipcMain.handle("planner:open-photos", async (_e, title: unknown) => {
+  if (process.env.PLANNER_SMOKE) { const d = path.join(process.env.PLANNER_SMOKE, "models-photos"); pickedPhotos = (await fs.readdir(d)).sort().map((n) => path.join(d, n)); return { names: pickedPhotos.map((f) => path.basename(f)), dropped: 0 }; }
   const r = await dialog.showOpenDialog(win!, { title: typeof title === "string" && title ? title.slice(0, 60) : "Camera check photos", properties: ["openFile", "multiSelections"], filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "JPG", "JPEG"] }] });
   if (r.canceled || r.filePaths.length === 0) return null;
   pickedPhotos = r.filePaths.slice(0, MAX_PHOTOS);
@@ -90,9 +92,10 @@ ipcMain.handle("planner:open-photos", async (_e, title: unknown) => {
 });
 ipcMain.handle("planner:read-photo", async (_e, n: unknown) => {
   if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= pickedPhotos.length) return null;
-  const st = await fs.stat(pickedPhotos[n]);
-  if (st.size > MAX_PHOTO_BYTES) return null;
-  return new Uint8Array(await fs.readFile(pickedPhotos[n]));
+  // a card pulled out or a file gone counts as a skipped photo, not a stuck pane
+  const st = await fs.stat(pickedPhotos[n]).catch(() => null);
+  if (!st || st.size > MAX_PHOTO_BYTES) return null;
+  return fs.readFile(pickedPhotos[n]).then((b) => new Uint8Array(b), () => null);
 });
 
 // Blur faces and number plates: the detectors ship in dist/redact, the runtime in dist/assets; blurred copies go into a folder the pilot picks,
@@ -176,6 +179,8 @@ ipcMain.handle("planner:send-stop", () => { stopSend(); });
 registerModels(ipcMain, () => win);
 // Area downloads: terrain and lidar files for an area, saved under userData (areaDownloads.ts, docs/AREA_DOWNLOADS.md).
 registerAreaDownloads(ipcMain);
+// Photo hints: the model file and its process (photoHints.ts, docs/PHOTO_HINTS.md).
+registerPhotoHints(ipcMain);
 
 ipcMain.on("planner:ready", () => {
   rendererReady = true;

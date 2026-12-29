@@ -199,8 +199,11 @@ def main(argv=None):
     rows = []
     for i, t in enumerate(times, 1):
         name = f"{stem}_f{i:04d}.jpg"
-        extract(a.video, t, os.path.join(a.out, name))
-        if not os.path.exists(os.path.join(a.out, name)):
+        target = os.path.join(a.out, name)
+        if os.path.exists(target):
+            os.remove(target)  # a frame left from an earlier run must not get this run's position
+        extract(a.video, t, target)
+        if not os.path.exists(target):
             print(f"No frame at {t:.2f} s; left out.", file=sys.stderr)
             continue
         _, lat, lon, h, head, pitch = interp(track, t)

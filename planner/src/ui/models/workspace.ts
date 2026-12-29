@@ -29,11 +29,13 @@ import { loadCloud } from "./loadCloud";
 import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
 import { PanoramaPane } from "./panorama";
+import { PhotoHintsPane, type HintTag } from "./photoHintsPane";
 import { ChangePane } from "./change";
+import { contourCard } from "./contours";
 import { coveredText, RedactPane, REDACT_LIMITS, Redactor } from "./redact";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
-type Step = "start" | "pano" | "redact" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
+type Step = "start" | "pano" | "redact" | "hints" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
 const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["change", "6 Change"], ["export", "7 Export"]];
 const ACTIVE_STATES = ["uploading", "queued", "running", "downloading", "installing"];
 
@@ -43,6 +45,8 @@ const mb = (b: number) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${
 export interface ModelsHost {
   /** The open mission's name (for linking a project to it), or "". */
   missionName(): string;
+  /** Marks photos with hints on the planner's map (none clears them). */
+  showHints(tags: HintTag[]): void;
   version: string;
   /** The main window's mission area or map view, for downloads when no model is open. */
   downloadArea?(): { area: BBox | null; label: string };
@@ -88,6 +92,7 @@ export class ModelsWorkspace {
   /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
   private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
   private pano = new PanoramaPane(() => this.render(), () => this.go("start"));
+  private hints = new PhotoHintsPane(() => this.render(), () => this.go("start"), (tags) => { if (tags.length) this.close(); this.host.showHints(tags); });
   private redact = new RedactPane(() => this.render(), () => this.go("start"));
   /** Blur faces and plates in the phone map's overhead picture (off unless ticked, for each save). */
   private blurMap = false;
@@ -142,7 +147,7 @@ export class ModelsWorkspace {
   private render(): void {
     if (!this.dlg) return;
     document.getElementById("models-project")!.textContent = this.project ? `${this.project.name}${this.folder ? ` · folder ${this.folder}` : ""}` : this.cloud ? this.cloudLabel : "";
-    this.nav.replaceChildren(...(this.step === "start" || this.step === "pano" || this.step === "redact" ? [] : STEPS.map(([s, label]) => {
+    this.nav.replaceChildren(...(["start", "pano", "redact", "hints"].includes(this.step) ? [] : STEPS.map(([s, label]) => {
       const b = btn(label, () => this.go(s), s === this.step ? "models-step on" : "models-step");
       b.dataset.step = s;
       if (!this.project && ["photos", "scale", "build"].includes(s)) b.disabled = true;
@@ -152,7 +157,7 @@ export class ModelsWorkspace {
     if (this.busy) pane.append(h("p", { class: "models-busy", id: "models-busy", role: "status" }, this.busy));
     // Measuring belongs to the View step; other steps' views don't take or show measuring clicks.
     if (this.viewer && this.step !== "view") { this.viewer.onPick = undefined; this.viewer.marks = null; }
-    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), redact: () => this.redact.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), change: () => this.change.render(pane), export: () => this.renderExport(pane) })[this.step]();
+    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), redact: () => this.redact.render(pane), hints: () => this.hints.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), change: () => this.change.render(pane), export: () => this.renderExport(pane) })[this.step]();
     this.body.replaceChildren(pane);
   }
 
@@ -188,6 +193,8 @@ export class ModelsWorkspace {
           this.cmd("Open project…", "models-open", () => void this.openProject(), !this.api)),
         h("div", { class: "models-card" }, h("h4", {}, "Stitch a 360 panorama"), h("p", {}, "Join the photos of a panorama spot into one 360 picture you can look around in and save. Runs on this PC; no processor needed."),
           this.cmd("Stitch a 360 panorama…", "models-pano", () => this.go("pano"))),
+        h("div", { class: "models-card" }, h("h4", {}, "Look for likely problems in photos"), h("p", {}, "Get hints of cracks, rust, missing or loose parts, plants on lines and standing water in your photos, to check yourself. Runs on this PC."),
+          this.cmd("Look over photos…", "models-hints", () => this.go("hints"))),
         h("div", { class: "models-card" }, h("h4", {}, "Blur faces and number plates"), h("p", {}, "Make blurred copies of drone photos before you share them. Runs on this PC; the originals stay as they are."),
           this.cmd("Blur faces and number plates…", "models-redact", () => this.go("redact"))),
         h("div", { class: "models-card" }, h("h4", {}, "Look at a point cloud"), h("p", {}, "Open a LAS, LAZ or PLY file to turn it around and compare it with ground data. Nothing is built."),
@@ -585,13 +592,13 @@ export class ModelsWorkspace {
     const b = this.project!.build, plan = shutterPlan(b, this.cameras());
     const on = h("input", { type: "checkbox", id: "models-rolling-shutter", checked: b.rollingShutter });
     on.addEventListener("change", () => { b.rollingShutter = on.checked; void this.save(); this.render(); });
-    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "from list" });
+    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "OpenDroneMap's list" });
     ms.addEventListener("change", () => { const v = Number(ms.value); b.readoutMs = ms.value && v > 0 ? v : null; void this.save(); this.render(); });
     return h("div", { class: "models-shutter", id: "models-shutter" },
-      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
+      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, b.rollingShutter && !plan.on ? " (on, but off for this build until a measured readout is entered)" : " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
       b.rollingShutter ? h("label", { class: "models-field" }, "Measured readout (ms), optional", ms) : null,
       ...plan.lines.map((t) => h("p", { class: plan.needsValue ? "models-note-line" : "models-small", id: plan.needsValue ? "models-shutter-unmeasured" : undefined }, t)),
-      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's RSCalibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
+      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's rolling shutter calibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
   }
 
   private async startBuild(): Promise<void> {
@@ -1055,7 +1062,13 @@ export class ModelsWorkspace {
           return h("div", {}, h("label", { class: "models-check" }, cb, " Blur faces and number plates first"),
             h("p", { class: "models-small", id: "models-map-blur-note" }, "Off unless ticked. It can miss some, and from straight above it finds few: look over the map before you share it."));
         })() : null,
-        this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, ""))));
+        this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, "")),
+      contourCard({
+        cloud: c, frame: this.frame!, name: this.project?.name ?? "site",
+        ground: this.align?.swipe && this.groundGridOk() ? { grid: this.groundGridOk()!, vertical: this.ground!.source.vertical, name: this.ground!.source.name } : null,
+        busy: (text, f) => this.withBusy(text, f),
+        save: (name, kind, data) => this.saveChecked(name, kind, data),
+      })));
   }
 
   private groundGridOk(): GroundGrid | null {
@@ -1085,7 +1098,7 @@ export class ModelsWorkspace {
     });
   }
 
-  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<void> {
+  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap" | "kml" | "txt" | "dxf", data: Uint8Array): Promise<void> {
     const r = await this.api!.saveFile(name, kind, data);
     if (!r) return;
     const want = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))].map((x) => x.toString(16).padStart(2, "0")).join("");

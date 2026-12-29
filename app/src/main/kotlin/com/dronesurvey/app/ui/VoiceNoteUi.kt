@@ -51,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,7 +75,8 @@ class VoiceNoteRecorder(private val app: AppState, private val scope: CoroutineS
         val now = System.currentTimeMillis()
         val f = File(app.voiceNotes.dir, VoiceNotes.fileName(now))
         val c = app.voiceNotes.capture()
-        if (!c.start(f)) { toast("The microphone couldn't be opened, so no note was recorded."); return false }
+        // a failed write ends the note at once, so the button stops showing it as recording
+        if (!c.start(f) { scope.launch { finish(keep = true) } }) { toast("The microphone couldn't be opened, so no note was recorded."); return false }
         cap = c; file = f; recording = true
         where = scope.async { locate() }
         autoStop = scope.launch { delay(VoiceNotes.MAX_RECORD_MS); finish(keep = true) }
@@ -88,10 +90,15 @@ class VoiceNoteRecorder(private val app: AppState, private val scope: CoroutineS
         autoStop?.cancel()
         val c = cap ?: return; val f = file ?: return; val at = where
         cap = null; file = null; where = null
-        scope.launch {
+        // NonCancellable: the microphone must be stopped even when the flight screen (and its scope) has just gone
+        scope.launch(NonCancellable) {
             val ms = withContext(Dispatchers.IO) { c.stop() }
             when {
                 !keep -> { withContext(Dispatchers.IO) { f.delete() }; at?.cancel(); toast("Voice note thrown away.") }
+                ms < 0 -> {
+                    withContext(Dispatchers.IO) { f.delete() }; at?.cancel()
+                    toast("The voice note couldn't be saved: the phone's storage is full or can't be written. Nothing was pinned.")
+                }
                 ms < VoiceNotes.MIN_RECORD_MS -> {
                     withContext(Dispatchers.IO) { f.delete() }; at?.cancel()
                     toast("Too short to keep. Hold Note, speak, then let go.")

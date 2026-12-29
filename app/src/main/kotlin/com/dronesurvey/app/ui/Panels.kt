@@ -164,10 +164,14 @@ fun MenuPanel(
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
+    /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
+    onLiveStream: () -> Unit = {}, liveOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
+    /** Battery power (opt-in): live watts and a graph of the flight. */
+    powerOn: Boolean = false, onPower: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -192,6 +196,7 @@ fun MenuPanel(
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(
@@ -207,6 +212,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
         MenuCategory.APP -> listOf(

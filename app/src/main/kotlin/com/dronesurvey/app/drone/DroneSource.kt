@@ -93,6 +93,11 @@ interface DroneSource {
      */
     fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) =
         done("This drone can't show its photos to the app.")
+    /** The drone's video going out live to an RTMP server ([com.dronesurvey.core.LiveStream]). Nothing is sent to the drone. */
+    val liveStream: StateFlow<com.dronesurvey.core.LiveStreamState> get() = NO_STREAM
+    /** Starts sending the live video to [url] (already checked). Callbacks on the main thread. */
+    fun startLiveStream(url: String, done: Done) = done("Live streaming needs a DJI drone connected.")
+    fun stopLiveStream() {}
 }
 
 /** The blur score ([Sharpness.score]) of a photo preview, scaled to DJI's 960 px preview width so scores compare. */
@@ -114,3 +119,4 @@ private val NO_CAMERA: StateFlow<CameraState> = MutableStateFlow(CameraState())
 private val NO_HISTOGRAM: StateFlow<IntArray?> = MutableStateFlow(null)
 private val NOT_BUSY: StateFlow<Boolean> = MutableStateFlow(false)
 private val NO_FILES: SharedFlow<DroneMediaFile> = MutableSharedFlow()
+private val NO_STREAM: StateFlow<com.dronesurvey.core.LiveStreamState> = MutableStateFlow(com.dronesurvey.core.LiveStreamState())

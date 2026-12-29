@@ -106,6 +106,7 @@ private fun FlightFacts(f: Flight) {
         "Take-off place: ${f.takeoff?.let { "%.5f, %.5f".format(Locale.US, it.lat, it.lon) } ?: "not seen"}",
         "Battery: ${f.startBatteryPct?.let { "$it%" } ?: NONE} to ${f.endBatteryPct?.let { "$it%" } ?: NONE}",
         "Battery number: ${f.batterySerial ?: NONE}",
+        "Battery power: " + (com.dronesurvey.core.PowerSummary.of(f)?.let { "%.2f Wh used, %d W average, %d W peak".format(Locale.US, it.energyWh, it.avgW.toInt(), it.peakW.toInt()) } ?: NONE),
     )
     for (l in lines) Text(l, color = p.text, fontSize = 13.sp)
     if (f.notes.isNotEmpty()) {

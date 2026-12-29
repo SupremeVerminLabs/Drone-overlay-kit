@@ -81,6 +81,38 @@ Settings (planner only; the drone app reads them only to show them): `settings.p
 measurements without a plan),
 `settings.powerLineUnderMarginM` (default 5), `settings.powerLineUnderFloorM` (default 5).
 
+## Keep-out bubble (added Dec 29)
+
+Public data can't give a wire's true height: code minimums say how low a line may sag at its worst, sag changes with
+heat, load and ice, wind swings the wires sideways, and maps miss towers and newer lines. So every power line and
+aerial cable gets a **keep-out bubble** the app can stand behind, shown in the planner (Power lines card, 3D view) and
+the drone app (fog view, mission review):
+
+- **Sideways:** half-width either side of the mapped line = wire spread + wind swing + GPS error (5 m) + compass
+  margin near high voltage. By voltage (core `powerLineBubble.ts`): under 35 kV 1.5 + 3 + 5 + 3 = 12.5 m; 35 to 99 kV
+  3 + 3 + 5 + 10 = 21 m; 100 to 199 kV 5 + 5 + 5 + 10 = 25 m; 200 to 299 kV 7 + 5 + 5 + 15 = 32 m; 300 to 449 kV
+  10 + 8 + 5 + 15 = 38 m; 450 kV and up 14 + 8 + 5 + 15 = 42 m. Unknown voltage counts as 200 to 299 kV. A minor line
+  (`power=minor_line`) counts as under 35 kV; an aerial cable gets 2 + 5 + 5 = 12 m.
+- **Up:** the line's top (as above) + the obstacle clearance (default 15 m).
+- **Down:** to the ground, unless the pilot measured the lowest wire and planned under it: then to the lowest wire -
+  the under margin.
+- The route check uses the bubble's half-width for each wire when it's wider than the obstacle buffer (never narrower),
+  and Fly over / Fly under place their spots just outside it.
+
+File additions (optional; readers ignore them when missing): each `powerLines[]` entry gets `bubbleHalfWidthM`
+(metres) and `voltageKv` (number or `null`); each crossing gets `bubbleTopMslM` and `bubbleBottomMslM` (metres above
+sea level; the bottom is the ground at the crossing unless planned under a measured wire).
+
+## Lidar wire hint (added Dec 29)
+
+Some USGS 3DEP lidar surveys classify wire points (ASPRS classes 13 wire guard and 14 wire conductor). On request
+(Power lines card > Look for lidar wire points) the planner reads the point cloud around each crossing and shows the
+**lowest and highest classified wire point** within the bubble near the crossing, above the ground there, with the
+survey's name and year. It is a planning hint only: it never fills in the lowest wire, never changes the route and
+never counts as clear. No wire points, a survey that doesn't classify wires, or a failed read all say so plainly.
+Old surveys get a caution (wires sag lower in summer heat and lines get rebuilt). In the file, a crossing may carry
+`lidarWire: { "lowestAglM", "highestAglM", "points", "source", "year" }` (display only).
+
 ## AI check pack
 
 Planner: Export > AI check pack. A zip with the mission file, the route and lines as GeoJSON and KML, a CSV of

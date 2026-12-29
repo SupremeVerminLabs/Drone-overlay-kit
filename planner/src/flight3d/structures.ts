@@ -4,7 +4,8 @@
 import type { LatLon } from "../core/types";
 import type { Obstacle, ObstacleGeometry, ObstacleKind } from "../core/obstacleTypes";
 import type { Footprint } from "../core/osmObstacles";
-import { pathGap, type SurfacePoint } from "./trees";
+import { pathGap, type SurfacePoint, type Tree } from "./trees";
+import { bubbleWidth } from "../core/powerLineBubble";
 
 export type HeightSource = "you" | "lidar" | "map" | "floors" | "faa" | "assumed";
 export interface XY { x: number; y: number }
@@ -24,6 +25,11 @@ export interface Structure {
   checkedM?: number;
   /** Latitude/longitude shape, kept to save a height set by hand. */
   geometry: ObstacleGeometry;
+  /**
+   * Power lines and aerial cables: the keep-out bubble (core/powerLineBubble.ts), half-width either side, its top above
+   * the ground (line top + obstacle clearance), and the wires' own spread either side.
+   */
+  bubble?: { halfWidthM: number; topAboveGroundM: number; spreadM: number };
 }
 
 /** Inside a ring (even-odd rule). */
@@ -84,6 +90,8 @@ export function toStructures(
   footprints: Footprint[],
   toXY: (p: LatLon) => XY,
   sample: (x: number, y: number) => SurfacePoint,
+  /** The obstacle check's clearance over a top, for the power line bubbles' height (settings.obstacleClearanceM). */
+  clearanceM = 15,
 ): Structure[] {
   const out: Structure[] = [];
   const ground = (q: XY) => sample(q.x, q.y).ground ?? 0;
@@ -108,7 +116,12 @@ export function toStructures(
         src = roof.src;
       } else if (!o.heightKnown) source = "floors";
     }
-    out.push({ id: o.id, kind: o.kind, name: o.name, shape, pts, grounds: pts.map(ground), heightM, source, src, checkedM, geometry: g });
+    const wire = (o.kind === "powerline" || o.kind === "aerialway") && shape === "line";
+    const bw = wire ? bubbleWidth(o) : null;
+    out.push({
+      id: o.id, kind: o.kind, name: o.name, shape, pts, grounds: pts.map(ground), heightM, source, src, checkedM, geometry: g,
+      ...(bw ? { bubble: { halfWidthM: bw.halfWidthM, topAboveGroundM: heightM + clearanceM, spreadM: bw.spreadM } } : {}),
+    });
   }
   for (const f of footprints) {
     if (known.has(f.id)) continue;
@@ -158,4 +171,37 @@ export function structureGap(s: Structure, path: Array<{ x: number; y: number; h
     if (g != null && (gap == null || g < gap)) gap = g;
   }
   return gap;
+}
+
+/** Trees this close to a tower point are the tower itself in the lidar. */
+export const TOWER_TREE_M = 6;
+/** Least half-width of a wire corridor where lidar "trees" are dropped. */
+export const MIN_WIRE_CORRIDOR_M = 6;
+
+function segDistXY(p: XY, a: XY, b: XY): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+
+/**
+ * Drops lidar "trees" that are really power line wires or towers: lidar sees the wires and towers as tall points, so
+ * without this the 3D view grows a row of trees under every line. Inside each line's wire corridor (the wires' spread
+ * + 2 m, at least 6 m either side) and within 6 m of a tower, a found tree isn't drawn. The pilot's own trees are kept.
+ * Drawing only: the surface heights and every route check still use all of the lidar.
+ */
+export function notOnWires(trees: Tree[], structures: Structure[]): Tree[] {
+  const lines = structures.filter((s) => (s.kind === "powerline" || s.kind === "aerialway") && s.shape === "line" && s.pts.length >= 2)
+    .map((s) => ({ pts: s.pts, w: Math.max(MIN_WIRE_CORRIDOR_M, (s.bubble?.spreadM ?? 0) + 2), b: box(s.pts) }));
+  const towers = structures.filter((s) => s.shape === "point" && s.kind !== "building" && s.kind !== "tree").map((s) => s.pts[0]);
+  if (!lines.length && !towers.length) return trees;
+  return trees.filter((t) => {
+    if (t.mine) return true;
+    if (towers.some((p) => Math.hypot(p.x - t.x, p.y - t.y) <= TOWER_TREE_M)) return false;
+    for (const l of lines) {
+      if (t.x < l.b.x0 - l.w || t.x > l.b.x1 + l.w || t.y < l.b.y0 - l.w || t.y > l.b.y1 + l.w) continue;
+      for (let i = 1; i < l.pts.length; i++) if (segDistXY(t, l.pts[i - 1], l.pts[i]) <= l.w) return false;
+    }
+    return true;
+  });
 }
