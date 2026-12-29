@@ -84,6 +84,23 @@ interface DroneSource {
 
     /** Each photo or video file the drone's camera saves, as the drone reports it (for the survey log). Only read; nothing is sent. */
     val mediaFiles: SharedFlow<DroneMediaFile> get() = NO_FILES
+
+    /**
+     * After landing, for the field check: reads the drone's small preview (DJI's 960 x 540) of each photo file in [names]
+     * from its card, one at a time, and gives [onPreview] the file name and the preview's [sharpnessOf] score (null when
+     * the file wasn't found or the preview didn't come). The camera goes into playback while it reads and back to shooting
+     * afterwards. Refused while flying. Nothing else is sent; no file is copied, changed or deleted. Callbacks on the main thread.
+     */
+    fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) =
+        done("This drone can't show its photos to the app.")
+}
+
+/** The blur score ([Sharpness.score]) of a photo preview, scaled to DJI's 960 px preview width so scores compare. */
+fun sharpnessOf(bmp: android.graphics.Bitmap): Double {
+    val b = if (bmp.width > 960) android.graphics.Bitmap.createScaledBitmap(bmp, 960, (bmp.height * 960.0 / bmp.width).toInt().coerceAtLeast(1), true) else bmp
+    val px = IntArray(b.width * b.height)
+    b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+    return com.dronesurvey.core.Sharpness.score(com.dronesurvey.core.Sharpness.luminance(px), b.width, b.height)
 }
 
 /** A file the drone's camera just saved: its name on the drone's card, DJI's file index, and whether it is a photo or a video. */
