@@ -162,7 +162,7 @@ fun describe(c: StickCommand?): String {
 /** The status line for each authority state: what the app may do now, never a claim about what the drone did. */
 fun statusLine(v: AutoSticksView): Pair<String, String?> {
     val what = (v.motion as? Motion.Leg)?.let { "leg to spot ${it.spec.spotLabel}" } ?: (v.motion as? Motion.Line)?.let { "line, spots ${it.spec.label}" }
-        ?: (v.motion as? Motion.AxisCheck)?.move?.label
+        ?: (v.motion as? Motion.AxisCheck)?.move?.label ?: v.motion?.label
     return when (v.auth) {
         Authority.OFF -> "Off" to null
         Authority.DISARMED -> "On, not armed" to v.note

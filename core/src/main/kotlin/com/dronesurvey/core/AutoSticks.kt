@@ -140,10 +140,16 @@ data class PilotEdges(
     }
 }
 
-/** What an automated run is for: a timed axis check (demo and DJI simulator only) or one leg to a scan spot (demo only). */
+/**
+ * What an automated run is for: a timed axis check (demo and DJI simulator only), one leg to a scan spot (demo only), or one
+ * short move a second phone asked for (demo and DJI simulator only, core/CoPilot.kt).
+ */
 sealed class Motion(val label: String) {
+    /** The leg a leg-like run flies, or null for an axis check. */
+    open val leg: LegSpec? get() = null
     class AxisCheck(val move: StickMove) : Motion(move.label)
-    class Leg(val spec: LegSpec) : Motion("Spot ${spec.spotLabel}")
+    class Leg(val spec: LegSpec) : Motion("Spot ${spec.spotLabel}") { override val leg get() = spec }
+    class Nudge(val spec: LegSpec, val from: String) : Motion("${spec.spotLabel} (asked by $from)") { override val leg get() = spec }
     /** A fly-through photo line (default off, demo only, core/LineSupervisor.kt). */
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
 }
@@ -417,6 +423,7 @@ class AutoStickGuard(
                     note = "Line ${m.spec.label} done: ${m.spec.spots.size - missed.size} of ${m.spec.spots.size} photos saved." +
                         (if (missed.isEmpty()) "" else " Missed spots ${missed.joinToString { "${it + 1}" }} stay on the plan.")
                 }
+                is Motion.Nudge -> { event(AuthEvent.stop, nowMs); note = "${m.spec.spotLabel} done. The next move needs its own hold." }
                 null -> event(AuthEvent.stop, nowMs)
             }
             else -> {}
@@ -430,8 +437,8 @@ class AutoStickGuard(
                 requested = m.move.command
                 if (nowMs - stateSince >= m.move.durationMs) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
             }
-            is Motion.Leg -> {
-                val s = LegSupervisor.step(m.spec, i.t, nowMs, stateSince, progress)
+            is Motion.Leg, is Motion.Nudge -> {
+                val s = LegSupervisor.step(m.leg!!, i.t, nowMs, stateSince, progress)
                 legStep = s
                 requested = s.command
                 when {
@@ -592,6 +599,7 @@ class AutoStickGuard(
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
             else -> LineSupervisor.review(m.spec, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
         }
+        is Motion.Nudge -> if (i.real && !i.t.simulatorActive) "Second phone moves only fly the demo drone or DJI's simulator in this build." else CoPilot.review(m.spec, i.t).firstOrNull()
     }
 
     /** Seconds left in the warning, rounded up, or null outside it. */
@@ -614,6 +622,7 @@ class AutoStickGuard(
             if (err != null && kotlin.math.abs(err) > LegSupervisor.FACE_DEG) StickCommand(yawDegS = err.coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
             else StickCommand(forwardMs = LineSupervisor.MIN_SPEED_MS)
         } else null
+        is Motion.Nudge -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) CoPilot.firstCommand(m.spec, lastT.aircraftYawDeg) else null
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {
