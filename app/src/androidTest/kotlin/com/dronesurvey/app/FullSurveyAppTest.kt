@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dronesurvey.core.CameraMode
@@ -126,5 +129,54 @@ class FullSurveyAppTest : DemoAppTestBase() {
         Ds.shot("fs_6_record_detail")
 
         assertNoProblems("Full survey mode")
+    }
+
+    private fun tapPhoto(x: Float, y: Float) {
+        compose.onNodeWithTag("measure-photo").performTouchInput { click(Offset(width * x, height * y)) }
+        compose.waitForIdle()
+    }
+
+    @Test fun measure_height_distance_and_two_views_on_a_frozen_picture() {
+        clean()
+        val s = launch()
+        val app = Ds.app()
+        compose.runOnUiThread { Ds.demoDrone().setGimbalPitch(-35.0) {} }
+        waitFor("camera tilted down") { (app.telemetry.value.gimbalPitchDeg ?: 0.0) < -30 }
+        compose.waitForIdle()
+        button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tool-measure").performScrollTo().performClick()
+        waitFor("the picture is frozen") { tagShown("measure-view") }
+
+        // height: base low in the picture, top above it
+        tapPhoto(0.5f, 0.85f); tapPhoto(0.5f, 0.6f)
+        waitFor("a height") { textOf("measure-result").startsWith("Height ≈") }
+        checkNoTextCutVertically("measure height")
+        Ds.shot("fs_7_measure_height")
+        val spots = app.kml.spots().size
+        compose.onNodeWithTag("measure-pin").performClick()
+        waitFor("height pinned") { app.kml.spots().size == spots + 1 }
+
+        compose.onNodeWithTag("measure-mode-distance").performClick(); compose.waitForIdle()
+        tapPhoto(0.25f, 0.85f); tapPhoto(0.75f, 0.9f)
+        waitFor("a distance") { textOf("measure-result").startsWith("Distance ≈") }
+        Ds.shot("fs_8_measure_distance")
+
+        // two views: the demo drone circles, so a second picture a few seconds later is from somewhere else
+        compose.onNodeWithTag("measure-mode-two_views").performClick(); compose.waitForIdle()
+        tapPhoto(0.5f, 0.75f)
+        waitFor("first view kept") { app.surveyMode.firstView.value != null }
+        Thread.sleep(6000)
+        compose.onNodeWithTag("measure-again").performClick()
+        waitFor("a new picture") { tagShown("measure-view") && textOf("measure-result").contains("in this picture") }
+        tapPhoto(0.5f, 0.75f)
+        waitFor("the views were crossed or refused with a reason") {
+            textOf("measure-result").let { it.startsWith("Found at") || it.contains("cross at only") || it.contains("behind the drone") || it.contains("same spot") }
+        }
+        Ds.log("two views: ${textOf("measure-result")}")
+        checkNoTextCutVertically("measure two views")
+        Ds.shot("fs_9_measure_two_views")
+        assertNoProblems("Measure on picture")
     }
 }

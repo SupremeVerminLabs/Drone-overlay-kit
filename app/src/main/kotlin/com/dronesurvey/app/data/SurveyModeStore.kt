@@ -32,6 +32,9 @@ class SurveyModeStore(context: Context) {
     private val _s = MutableStateFlow(load())
     val state: StateFlow<SurveyModeState> = _s
 
+    /** Measure on picture's first line of sight, waiting for the second view (kept until used or the app closes). */
+    val firstView = MutableStateFlow<com.dronesurvey.core.ViewRay?>(null)
+
     fun update(f: (SurveyModeState) -> SurveyModeState) {
         val n = f(_s.value).let { it.copy(job = it.job.cleaned(), stickyTags = it.stickyTags.filter { t -> t in it.tags }) }
         _s.value = n

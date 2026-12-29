@@ -50,6 +50,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   photos P-001, P-002... per project; its Tags tab sticks field tags (roof, crack, your own) on the next photos and videos;
   its Places tab writes places as decimal, DMS, DDM, UTM, MGRS / USNG or Maidenhead. Survey records searches by number,
   tag or file name ("tag:roof P-012"), and the CSV, KML and GeoJSON exports carry the number, job and tags.
+  **Measure on picture** freezes the live picture and measures on it: an upright thing's height (tap its foot, then its
+  top), a ground distance (two taps), or a **two-view fix** (tap a thing, fly round it, tap it again: the two lines of
+  sight cross where it is, with a 95% circle and its height above take-off). Results can be pinned in My spots.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

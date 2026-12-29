@@ -39,7 +39,7 @@ import com.dronesurvey.core.SurveyMode
 import com.dronesurvey.core.format
 
 /** The survey tools Full survey mode's Tools tab opens; the flying screen opens each one's own panel. */
-enum class SurveyTool { RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
+enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
 
 /** The Full survey mode panel's tabs, in order. */
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places") }
@@ -51,7 +51,7 @@ enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("
  * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
  */
 @Composable
-fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
+fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val s by app.surveyMode.state.collectAsState()
     var tab by remember { mutableStateOf(start) }
@@ -68,7 +68,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         Gap(10.dp)
         when (tab) {
-            FullSurveyTab.TOOLS -> ToolsTab(app, onOpen)
+            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure, onOpen)
             FullSurveyTab.JOB -> JobTab(app)
             FullSurveyTab.TAGS -> TagsTab(app)
             FullSurveyTab.PLACES -> PlacesTab(app)
@@ -77,7 +77,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
 }
 
 @Composable
-private fun ToolsTab(app: AppState, onOpen: (SurveyTool) -> Unit) {
+private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) -> Unit) {
     val s by app.surveyMode.state.collectAsState()
     val records by app.survey.records.collectAsState()
     val inspect by app.inspections.notes.collectAsState()
@@ -86,6 +86,13 @@ private fun ToolsTab(app: AppState, onOpen: (SurveyTool) -> Unit) {
         .joinToString(" · ").ifBlank { "No job or tags set: photos are logged as usual." }
     Text(line, color = LocalPalette.current.secondary, fontSize = 12.sp, modifier = Modifier.testTag("fs-summary"))
     Gap(8.dp)
+    val first by app.surveyMode.firstView.collectAsState()
+    PanelRow(DsIcons.Camera, "Measure on picture", when {
+        !canMeasure -> "Needs the live picture"
+        first != null -> "First view saved · freeze the second"
+        else -> "Freeze the picture: height, distance, two-view fix"
+    }, Modifier.testTag("fs-tool-measure"), enabled = canMeasure) { onOpen(SurveyTool.MEASURE) }
+    Gap(6.dp)
     for ((tool, title, sub) in listOf(
         Triple(SurveyTool.RECORDS, "Survey records", if (photos == 0) "Where each photo was taken; search by number or tag" else "$photos photos · search by number or tag"),
         Triple(SurveyTool.FIELD_CHECK, "Field check", "After landing: blur and coverage gaps"),

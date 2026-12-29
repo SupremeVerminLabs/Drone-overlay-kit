@@ -544,3 +544,16 @@ S4. **Places:** Places tab › MGRS. Tap to locate a spot you can walk to; compa
     a paper map's grid. Repeat with UTM. Exports (CSV, KML, GeoJSON) still have decimal degrees.
 S5. **Exports:** CSV from Survey records has photo_number, project, job_number, surveyor, organisation and tags columns at
     the end; a spreadsheet opens it with the older columns where they were.
+
+## Measure on picture (demo first, then one hover near things you can measure with a tape)
+
+M1. **Height:** hover 30-40 m up, 40-80 m from a pole, wall or tree you know the height of. Full survey mode › Tools ›
+    Measure on picture, Height: tap its foot, then its top. Note the app's figure and "likely within" against the tape.
+    Try with and without USGS ground heights loaded (Going offline) and on a slope.
+M2. **Distance:** tap two marks on the ground a taped distance apart (say 20 m), first near the bottom of the picture, then
+    near the middle. The figure should sit within its "likely within".
+M3. **Two views:** Two views, tap a fence post, fly 30-60° round it at the same height, New picture, tap the same post.
+    Walk to the pin in My spots and note how far off it is against its 95% circle; note the height above take-off.
+M4. **Refusals:** two views from nearly the same spot, or less than 15° apart, are refused with a reason; a picture frozen
+    with no fresh position or tilt says why it can't be measured.
+M5. **Never flies:** measuring only reads the picture and the drone's state.

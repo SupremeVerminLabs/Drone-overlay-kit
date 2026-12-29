@@ -105,7 +105,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK, FULL_SURVEY }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK, FULL_SURVEY, MEASURE }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -1071,6 +1071,23 @@ private fun FlyScreenBody(app: AppState) {
             Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop, end = centreEnd, bottom = maxHeight - centreBottom).fillMaxSize()
                 .zIndex(if (confirm != null) 1f else 0f), contentAlignment = if (confirm != null) Alignment.BottomCenter else Alignment.TopCenter) {
                 val panel = Modifier.fillMaxWidth().heightIn(max = centreH)
+                // freezes the picture on screen with the drone's state at that moment (inspection notes, measuring)
+                val freezeNow: ((Freeze) -> Unit) -> Unit = { then ->
+                    // the drone's state is taken with the picture, so marks are placed from where the camera was looking then
+                    val tNow = t; val pose = groundPose; val fovNow = fov
+                    val unplaced = unplacedReason(pose, shown.stateFresh, tNow, zoomNow != null)
+                    val hg = homeGround; val tk = settings.map.takeoffAboveGroundM; val demoNow = settings.demo
+                    grabbing = true
+                    scope.launch {
+                        val atMs = System.currentTimeMillis()
+                        val jpeg = grabStill(app, cam.zoom.crop)
+                        val img = jpeg?.let { withContext(Dispatchers.Default) { stillImage(it) } }
+                        grabbing = false
+                        if (jpeg == null || img == null) toast("No picture to mark yet. Wait for the video, then try again.")
+                        else then(Freeze(jpeg, img, tNow, pose, fovNow, unplaced, hg, tk, demoNow, atMs))
+                    }
+                }
+                val canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching)
                 // a landing confirmation keeps the middle (pack 06 frame 15); a DJI message waits in the banner until it closes
                 val landingConfirmOpen = confirm?.action == FlightAction.CONFIRM_LANDING
                 // a DJI fly-zone message that needs "I understand" comes first (but never over a command waiting for its answer)
@@ -1198,22 +1215,8 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
-                    Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),
-                        onMark = {
-                            // the drone's state is taken with the picture, so the box is placed from where the camera was looking then
-                            val tNow = t; val pose = groundPose; val fovNow = fov
-                            val unplaced = unplacedReason(pose, shown.stateFresh, tNow, zoomNow != null)
-                            val hg = homeGround; val tk = settings.map.takeoffAboveGroundM; val demoNow = settings.demo
-                            grabbing = true
-                            scope.launch {
-                                val atMs = System.currentTimeMillis()
-                                val jpeg = grabStill(app, cam.zoom.crop)
-                                val img = jpeg?.let { withContext(Dispatchers.Default) { stillImage(it) } }
-                                grabbing = false
-                                if (jpeg == null || img == null) toast("No picture to mark yet. Wait for the video, then try again.")
-                                else { freeze = Freeze(jpeg, img, tNow, pose, fovNow, unplaced, hg, tk, demoNow, atMs); sheet = Sheet.INSPECT_MARK }
-                            }
-                        }, onClose = { sheet = Sheet.NONE }, toast = toast)
+                    Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
+                        onMark = { freezeNow { f -> freeze = f; sheet = Sheet.INSPECT_MARK } }, onClose = { sheet = Sheet.NONE }, toast = toast)
                     Sheet.INSPECT_MARK -> {
                         val f = freeze
                         if (f == null) LaunchedEffect(Unit) { sheet = Sheet.INSPECT }
@@ -1223,9 +1226,11 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { sheet = Sheet.NONE })
-                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, onOpen = { tool ->
+                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, onOpen = { tool ->
                         surveyCheckFirst = tool == SurveyTool.FIELD_CHECK
+                        if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
                         sheet = when (tool) {
+                            SurveyTool.MEASURE -> Sheet.MEASURE
                             SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
                             SurveyTool.INSPECT -> Sheet.INSPECT
                             SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
@@ -1233,6 +1238,12 @@ private fun FlyScreenBody(app: AppState) {
                             SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
                         }
                     }, onClose = { sheet = Sheet.NONE })
+                    Sheet.MEASURE -> {
+                        val f = freeze
+                        if (f == null) LaunchedEffect(Unit) { sheet = Sheet.FULL_SURVEY }
+                        else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze = n } }, toast = toast,
+                            onClose = { freeze = null; sheet = Sheet.FULL_SURVEY })
+                    }
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
                         onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { sheet = Sheet.NONE })
