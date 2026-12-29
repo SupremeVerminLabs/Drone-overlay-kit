@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import android.Manifest
@@ -49,7 +51,7 @@ class FieldMissionDemoTest {
         }
         override fun after() = clean()
     }
-    private val compose = createAndroidComposeRule<MainActivity>()
+    private val compose = createAndroidComposeRule<MainActivity>(MainEffects.context())
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 

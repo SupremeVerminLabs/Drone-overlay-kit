@@ -1,0 +1,106 @@
+// Keep-out bubble around a power line or aerial cable (docs/POWER_LINES.md, "Keep-out bubble").
+//
+// Public data can't give a wire's true height: code minimums say how low a line may sag at its worst, sag changes with
+// heat, load and ice, wind swings the wires sideways, and maps miss towers and newer lines. So each wire gets a box the
+// planner can stand behind: sideways the wire spread + wind swing + GPS error + a compass margin near high voltage,
+// up to the line's top + the obstacle clearance, and down to the ground (unless the pilot measured the lowest wire and
+// planned under it). Pure, so tests can run it.
+import type { Obstacle } from "./obstacleTypes";
+
+/** Sideways error of the drone's GPS position, metres. */
+export const BUBBLE_GPS_M = 5;
+/** Voltage assumed when the map gives none (the 200 to 299 kV class: wide, but not the widest). */
+export const BUBBLE_UNKNOWN_KV = 230;
+
+export interface BubbleWidth {
+  /** Half-width either side of the mapped line, metres. */
+  halfWidthM: number;
+  /** The parts that add up to it, metres. */
+  spreadM: number;
+  swingM: number;
+  gpsM: number;
+  compassM: number;
+  /** Voltage used, kV (null for an aerial cable). */
+  kv: number | null;
+  /** False when the voltage was assumed. */
+  kvKnown: boolean;
+}
+
+/** Highest voltage of a power line in kV: the map's voltage tag, else "115 kV" in its name, else null. */
+export function voltageOf(ob: Obstacle): number | null {
+  if (ob.voltageKv != null && Number.isFinite(ob.voltageKv) && ob.voltageKv > 0) return ob.voltageKv;
+  const m = /(\d+(?:\.\d+)?)\s*kV\b/i.exec(ob.name);
+  if (m) { const v = Number(m[1]); if (Number.isFinite(v) && v > 0) return v; }
+  return null;
+}
+
+const isWireKind = (ob: Obstacle) => ob.kind === "powerline" || ob.kind === "aerialway";
+
+/** The sideways part of the bubble, by voltage (table in docs/POWER_LINES.md). */
+export function bubbleWidth(ob: Obstacle): BubbleWidth {
+  const make = (spreadM: number, swingM: number, compassM: number, kv: number | null, kvKnown: boolean): BubbleWidth =>
+    ({ halfWidthM: spreadM + swingM + BUBBLE_GPS_M + compassM, spreadM, swingM, gpsM: BUBBLE_GPS_M, compassM, kv, kvKnown });
+  if (ob.kind === "aerialway") return make(2, 5, 0, null, false);
+  const known = voltageOf(ob);
+  // A minor line with no voltage is a small distribution line (under 35 kV).
+  const kv = known ?? (ob.minorLine ? 12 : BUBBLE_UNKNOWN_KV);
+  const k = known != null || !!ob.minorLine;
+  if (kv < 35) return make(1.5, 3, 3, kv, k);
+  if (kv < 100) return make(3, 3, 10, kv, k);
+  if (kv < 200) return make(5, 5, 10, kv, k);
+  if (kv < 300) return make(7, 5, 15, kv, k);
+  if (kv < 450) return make(10, 8, 15, kv, k);
+  return make(14, 8, 15, kv, k);
+}
+
+/** The obstacle check's sideways buffer for this obstacle: a wire's bubble when wider than the global buffer, never narrower. */
+export function bufferForObstacle(ob: Obstacle, globalBufferM: number): number {
+  if (!isWireKind(ob)) return globalBufferM;
+  return Math.max(globalBufferM, bubbleWidth(ob).halfWidthM);
+}
+
+export interface Bubble extends BubbleWidth {
+  /** Top of the bubble above sea level (line top + clearance), or null when the ground isn't known. */
+  topMslM: number | null;
+  /** Bottom above sea level: the ground at the crossing, or the measured lowest wire − the under margin when planned under. */
+  bottomMslM: number | null;
+  /** True when the bottom is the ground (the wire's real height isn't known). */
+  bottomIsGround: boolean;
+}
+
+/**
+ * The full bubble at a crossing. topMslM / groundM / bottomWireMslM come from crossingHeights (core/powerLines.ts);
+ * underPlanned: the pilot planned under this line with a measured lowest wire.
+ */
+export function bubbleAt(
+  ob: Obstacle, topMslM: number | null, groundM: number | null, clearanceM: number,
+  under: { bottomWireMslM: number | null; marginM: number } | null,
+): Bubble {
+  const w = bubbleWidth(ob);
+  const measuredUnder = !!under && under.bottomWireMslM != null;
+  return {
+    ...w,
+    topMslM: topMslM != null ? topMslM + clearanceM : null,
+    bottomMslM: measuredUnder ? (under!.bottomWireMslM as number) - under!.marginM : groundM,
+    bottomIsGround: !measuredUnder,
+  };
+}
+
+const ft = (m: number) => Math.round(m * 3.28084);
+
+/** "Keep out: 82 ft either side, from the ground up to 213 ft above it." (heights above the ground at the crossing). */
+export function bubbleText(b: Bubble, groundM: number | null): string {
+  const side = `${ft(b.halfWidthM)} ft either side`;
+  if (b.topMslM == null || groundM == null) return `Keep out: ${side}, from the ground up past the line's top (ground height here isn't known).`;
+  const top = ft(b.topMslM - groundM);
+  if (b.bottomIsGround || b.bottomMslM == null) return `Keep out: ${side}, from the ground up to ${top} ft above it.`;
+  return `Keep out: ${side}, from ${ft(b.bottomMslM - groundM)} ft (your measured lowest wire less your margin) up to ${top} ft above the ground.`;
+}
+
+/** Why the bubble is that big, in one plain line. */
+export function bubbleWhyText(w: BubbleWidth): string {
+  const kv = w.kv == null ? "an aerial cable" : w.kvKnown ? `${Math.round(w.kv)} kV` : "voltage not in the map data, so treated as 230 kV";
+  const parts = [`wires ${ft(w.spreadM)} ft`, `wind swing ${ft(w.swingM)} ft`, `GPS ${ft(w.gpsM)} ft`];
+  if (w.compassM > 0) parts.push(`compass trouble near high voltage ${ft(w.compassM)} ft`);
+  return `Public data can't tell how high the wires really hang, so the bubble reaches the ground. Width (${kv}): ${parts.join(" + ")}.`;
+}
