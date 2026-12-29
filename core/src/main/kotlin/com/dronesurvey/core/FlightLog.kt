@@ -16,8 +16,16 @@ data class Flight(
     val track: List<TrackPoint> = emptyList(),
     /** Warnings the pilot accepted, for this flight and just before it, each with its time ("14:02:11 Battery 18%..."). */
     val notes: List<String> = emptyList(),
+    /** Battery power every 2 s ([PowerDraw]); empty when the drone sent no current. */
+    val power: List<PowerPoint> = emptyList(),
+    /** Energy taken from the battery (Wh) over [poweredSecExact] seconds of power readings; null when the drone sent no current. */
+    val energyWh: Double? = null,
+    val poweredSecExact: Double = 0.0,
+    /** Distance flown (m), from the drone's ground speed; null before it moved. */
+    val flownM: Double? = null,
 ) {
     val durationSec: Int get() = ((endMs - startMs) / 1000).toInt()
+    val poweredSec: Int get() = poweredSecExact.toInt()
 }
 
 /** Watches telemetry and builds the flight log. It only watches; it never commands the drone. Call on one thread. */
@@ -26,6 +34,7 @@ class FlightRecorder {
     private var seenOnGround = false
     /** Notes made on the ground, waiting for the next take-off. */
     private val waiting = ArrayList<String>()
+    private val power = PowerTally()
 
     /** Notes a warning the pilot accepted: on the flight in the air, else on the next one. True when [current] changed. */
     fun note(text: String): Boolean {
@@ -52,10 +61,10 @@ class FlightRecorder {
         // after a long gap, a landing and a new take-off could both have been missed
         if (ended != null) seenOnGround = false
         val base = if (f == null || ended != null) Flight(nowMs, nowMs, demo || t.simulatorActive, t.modelName ?: t.model.label,
-            if (seenOnGround) at ?: t.home else null, startBatteryPct = t.batteryPct, notes = waiting.toList()).also { waiting.clear() } else f
+            if (seenOnGround) at ?: t.home else null, startBatteryPct = t.batteryPct, notes = waiting.toList()).also { waiting.clear(); power.reset() } else f
         seenOnGround = false
         val last = base.track.lastOrNull()
-        current = base.copy(
+        current = power.add(base, t, nowMs).copy(
             endMs = nowMs, demo = base.demo || t.simulatorActive,
             maxHeightM = listOfNotNull(base.maxHeightM, t.heightM).maxOrNull(), maxDistanceM = listOfNotNull(base.maxDistanceM, t.distanceFromHomeM).maxOrNull(),
             startBatteryPct = base.startBatteryPct ?: t.batteryPct, endBatteryPct = t.batteryPct ?: base.endBatteryPct,
@@ -67,7 +76,7 @@ class FlightRecorder {
     }
 
     /** The screen switched to another drone (demo on or off): hands back what was being recorded. */
-    fun stop(): Flight? = current.also { current = null; seenOnGround = false }
+    fun stop(): Flight? = current.also { current = null; seenOnGround = false; power.reset() }
 
     companion object {
         const val STEP_M = 5.0
@@ -90,6 +99,8 @@ object FlightLogFormat {
         str("serial", f.batterySerial); num("cycles", f.batteryCycles); num("lifePct", f.batteryLifePct); num("capacityMah", f.batteryCapacityMah)
         raw("track", f.track.joinToString(",", "[", "]") { p -> "[${p.sec},${SurveyRecords.fmt(p.at.lat, 7)},${SurveyRecords.fmt(p.at.lon, 7)},${p.heightM?.let { SurveyRecords.fmt(it, 1) }}]" })
         raw("notes", f.notes.joinToString(",", "[", "]") { SurveyRecords.jsonString(it) })
+        raw("power", f.power.joinToString(",", "[", "]") { "[${it.sec},${SurveyRecords.fmt(it.watts, 1)}]" })
+        dec("energyWh", f.energyWh, 3); dec("poweredSec", f.poweredSecExact, 1); dec("flownM", f.flownM, 1)
     }.done()
 
     /** Null when the file is damaged. */
@@ -104,7 +115,10 @@ object FlightLogFormat {
             (o["track"] as List<*>).map { p -> p as List<*>
                 TrackPoint((p[0] as Number).toInt(), LatLon((p[1] as Number).toDouble(), (p[2] as Number).toDouble()), (p[3] as? Number)?.toDouble()) },
             // older files have no notes
-            (o["notes"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList())
+            (o["notes"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            // older files have no power
+            (o["power"] as? List<*>)?.mapNotNull { p -> (p as? List<*>)?.let { PowerPoint((it[0] as Number).toInt(), (it[1] as Number).toDouble()) } } ?: emptyList(),
+            d("energyWh"), d("poweredSec") ?: 0.0, d("flownM"))
     }.getOrNull()
 
     /** Flights grouped by battery, most recently used first. Flights whose battery gave no serial number share one group. */
@@ -114,10 +128,12 @@ object FlightLogFormat {
     fun csv(flights: List<Flight>): String {
         fun n(d: Double?, dec: Int) = d?.let { SurveyRecords.fmt(it, dec) }
         val head = "start_utc,end_utc,duration_s,landing_seen,demo,drone,takeoff_lat,takeoff_lon,max_height_m,max_distance_m," +
-            "battery_start_pct,battery_end_pct,battery_serial,battery_cycles,battery_life_pct,battery_capacity_mah"
+            "battery_start_pct,battery_end_pct,battery_serial,battery_cycles,battery_life_pct,battery_capacity_mah," +
+            "energy_wh,avg_w,peak_w,wh_per_min,flown_m,wh_per_km"
         return (listOf(head) + flights.sortedBy { it.startMs }.map { f ->
-            listOf(SurveyRecords.isoUtc(f.startMs), SurveyRecords.isoUtc(f.endMs), f.durationSec, f.landed, f.demo, f.drone, n(f.takeoff?.lat, 7), n(f.takeoff?.lon, 7),
-                n(f.maxHeightM, 1), n(f.maxDistanceM, 1), f.startBatteryPct, f.endBatteryPct, f.batterySerial, f.batteryCycles, f.batteryLifePct, f.batteryCapacityMah)
+            (listOf(SurveyRecords.isoUtc(f.startMs), SurveyRecords.isoUtc(f.endMs), f.durationSec, f.landed, f.demo, f.drone, n(f.takeoff?.lat, 7), n(f.takeoff?.lon, 7),
+                n(f.maxHeightM, 1), n(f.maxDistanceM, 1), f.startBatteryPct, f.endBatteryPct, f.batterySerial, f.batteryCycles, f.batteryLifePct, f.batteryCapacityMah) +
+                PowerSummary.of(f).let { s -> listOf(n(s?.energyWh, 2), n(s?.avgW, 1), n(s?.peakW, 1), n(s?.whPerMin, 2), n(f.flownM, 1), n(s?.whPerKm, 2)) })
                 .joinToString(",") { SurveyRecords.csvCell(it?.toString() ?: "") }
         }).joinToString("") { it + "\r\n" }
     }
