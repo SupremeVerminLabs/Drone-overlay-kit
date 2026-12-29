@@ -15,3 +15,9 @@
 .pl-choices { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; font-size: 13px; }
 .pl-choice.disabled { opacity: 0.55; }
 .pl-margins { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--divider); }
+/* Keep-out bubble line, and lidar wire hints: neutral (a hint is never drawn in the OK colour). */
+.pl-facts li.pl-bubble { font-weight: 600; }
+.pl-facts li.note { list-style: none; margin-left: -18px; }
+.pl-wirehint { margin: 0 0 2px 10px; font-size: 12px; }
+.pl-wirehint.caution { color: var(--warning); }
+.pl-wires { margin-top: 10px; }

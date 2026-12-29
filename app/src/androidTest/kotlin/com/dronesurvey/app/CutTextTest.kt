@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import androidx.compose.foundation.clickable
@@ -24,7 +26,7 @@ import org.junit.runner.RunWith
 /** Cut-off text (ui/CutText.kt): holding it shows the whole text, and a short tap still reaches the row under it. */
 @RunWith(AndroidJUnit4::class)
 class CutTextTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(MainEffects.context())
 
     @Test fun holdShowsWholeTextAndTapStillReachesTheRow() {
         val taps = AtomicInteger()

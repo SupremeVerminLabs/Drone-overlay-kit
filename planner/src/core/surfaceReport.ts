@@ -2,6 +2,7 @@
 // heights (like the ground heights report), the exact lines that block saving, the one-line status, and the warnings.
 // Pure (no DOM), so it is tested in Node. The heights themselves come from core/surface.ts.
 import type { LatLon, MissionSettings, RouteWaypoint, SurfaceSourceInfo, Warning } from "./types";
+import type { LidarWireHint } from "./powerLines";
 import {
   DEFAULT_GROWTH_M_PER_YEAR, DEFAULT_SURFACE_BUFFER_M, DEFAULT_SURFACE_CLEARANCE_M, SURFACE_LIMITS_TEXT, sourceText,
   type SurfaceHeightsResult, type SurfaceModel, type SurfaceOptions,
@@ -23,6 +24,8 @@ export interface SurfaceLoaderInfo {
   fallback?: "idle" | "loading" | "ready" | "failed" | "none";
   /** One line about the fallback for the block reasons, or "". */
   fallbackText?: string;
+  /** Lidar wire points near a power line crossing (ui/wireHints.ts), when the pilot looked for them. Display only. */
+  wireHint?: (obstacleId: string, at: LatLon) => LidarWireHint | null | undefined;
 }
 
 export type SurfaceState = "none" | "loading" | "stale" | "unavailable" | "incomplete" | "ready";

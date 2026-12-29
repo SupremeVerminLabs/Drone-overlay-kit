@@ -7,7 +7,7 @@ name: Build power lines test APK
 on:
   workflow_dispatch:
   push:
-    branches: [experimental/powerlines]
+    branches: [experimental/powerlines, experimental/powerlines-2]
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
 jobs:

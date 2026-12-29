@@ -11,6 +11,7 @@ import {
 import type { LidarTileResult } from "../core/lidar";
 import { eptFromJson, type EptGridJson } from "../core/ept";
 import { surfacePadM } from "../core/surfaceLoad";
+import type { Canopy } from "../flight3d/trees";
 
 /** The point-cloud fallback (core/ept.ts): only runs when the height-above-ground tiles leave tiles uncovered or fail. */
 export type EptStatus = "idle" | "loading" | "ready" | "failed" | "none";
@@ -39,8 +40,13 @@ export class SurfaceLoader {
   eptNodes = 0;
   private eptWorker: Worker | null = null;
   private eptKey = "";
+  /** With opts.canopy: the point cloud's canopy height model and treetops for the last complete read, else null. */
+  canopy: Canopy | null = null;
+  /** The point-cloud surveys behind `canopy` (canopy.tops[].src indexes into it). */
+  canopySources: import("../core/ept").EptSource[] = [];
 
-  constructor(private readonly onChange: (loadedNew: boolean) => void) {}
+  /** opts.canopy: always read the point clouds too (not only for gaps), keeping their canopy model (3D view trees). */
+  constructor(private readonly onChange: (loadedNew: boolean) => void, private readonly opts: { canopy?: boolean } = {}) {}
 
   /** Loads lidar for these points padded by the buffer (debounced). Does nothing (status idle) when not enabled. */
   request(points: LatLon[], bufferM: number | undefined, enabled: boolean): void {
@@ -82,6 +88,7 @@ export class SurfaceLoader {
     if (!api?.lidarItems || !api.lidarTile) {
       this.message = "Lidar loads only in the Windows app.";
       this.setStatus("offline", false);
+      if (this.opts.canopy) this.startEpt(points, bufferM, gen);
       return;
     }
     this.setStatus("loading", false);
@@ -162,7 +169,7 @@ export class SurfaceLoader {
     }
     // Gaps (tiles no collection covers, failed tiles, or no collection at all): try the point clouds for the corridor.
     const uncovered = [...plan.perTile.values()].some((ids) => ids.length === 0);
-    if (failed || found.error || uncovered) this.startEpt(points, bufferM, gen);
+    if (failed || found.error || uncovered || this.opts.canopy) this.startEpt(points, bufferM, gen);
   }
 
   /** Starts the point-cloud worker for this corridor (once per corridor). Its grid joins the model when complete. */
@@ -180,7 +187,7 @@ export class SurfaceLoader {
         if (gen !== this.gen) return;
         const w: Worker = new EptWorker();
         this.eptWorker = w;
-        w.onmessage = (e: MessageEvent<{ nodes?: number; grid?: EptGridJson; failed?: string }>) => {
+        w.onmessage = (e: MessageEvent<{ nodes?: number; grid?: EptGridJson; canopy?: Canopy; failed?: string }>) => {
           if (gen !== this.gen || w !== this.eptWorker) return;
           if (e.data.nodes != null) { this.eptNodes = e.data.nodes; return; }
           w.terminate();
@@ -190,11 +197,14 @@ export class SurfaceLoader {
             if (grid.incomplete) { this.eptStatus = "failed"; this.eptMessage = grid.error; this.model.setEpt(null); }
             else if (!grid.cells.size) { this.eptStatus = "none"; this.model.setEpt(null); }
             else { this.model.setEpt(grid); this.eptStatus = "ready"; }
+            // A canopy from an incomplete read could miss a treetop, so it's only kept from a complete one.
+            this.canopy = this.eptStatus === "ready" ? e.data.canopy ?? null : null;
+            this.canopySources = this.canopy ? grid.sources : [];
           } else { this.eptStatus = "failed"; this.eptMessage = e.data.failed ?? ""; }
           this.onChange(this.eptStatus === "ready");
         };
         w.onerror = () => { if (w === this.eptWorker) { this.stopEpt(); this.eptStatus = "failed"; this.onChange(false); } };
-        w.postMessage({ route: points.map(({ lat, lon }) => ({ lat, lon })), marginM: surfacePadM(bufferM) });
+        w.postMessage({ route: points.map(({ lat, lon }) => ({ lat, lon })), marginM: surfacePadM(bufferM), canopy: !!this.opts.canopy });
       } catch (e) {
         this.eptStatus = "failed";
         this.eptMessage = String((e as Error)?.message ?? e);
