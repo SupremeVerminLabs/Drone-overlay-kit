@@ -50,6 +50,21 @@ class PhoneGps(context: Context) {
         }
     }
 
+    /** Full survey mode's GCP averaging: every GPS fix once a second, even standing still, while [on]. */
+    @SuppressLint("MissingPermission")
+    fun everyFix(on: Boolean) {
+        if (!running) return
+        runCatching {
+            lm.removeUpdates(listener)
+            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                if (lm.isProviderEnabled(p)) lm.requestLocationUpdates(p, if (on) 1000L else 2000L, if (on) 0f else 2f, listener, Looper.getMainLooper())
+            }
+        }
+    }
+
+    /** Emulator tests only: a fix as if the phone's GPS gave it. */
+    internal fun feedForTest(f: PhoneFix) { _fix.value = f }
+
     fun stop() {
         if (!running) return
         running = false

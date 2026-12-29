@@ -654,3 +654,75 @@ C7. **Hover check:** at 15 ft or higher in calm air, Start hover check, let go o
     note what changes. Compare the downward sensor height with the barometer low over flat ground.
 C8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a few times: the horizon should lean, and the trim
     should read back. Set it back to where it was.
+
+## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
+
+S1. **Ground:** Menu › Tools › Full survey mode › Job: type a project and job number. Take two photos from the app: the
+    message after each starts P-001, then P-002, and Survey records shows the numbers and the job in each photo's details.
+S2. **Tags:** Tags tab, light two tags, take a photo and a short video: both records carry the tags; turn the tags off and the
+    next photo has none. Search Survey records with "tag:" and the tag name.
+S3. **Timed shot:** with a project set, a Timed shot series in flight: every photo the drone reports gets the next number in
+    order with no repeats. Note any gap or repeat with the drone file names.
+S4. **Places:** Places tab › MGRS. Tap to locate a spot you can walk to; compare the MGRS in the message with a GPS app or
+    a paper map's grid. Repeat with UTM. Exports (CSV, KML, GeoJSON) still have decimal degrees.
+S5. **Exports:** CSV from Survey records has photo_number, project, job_number, surveyor, organisation and tags columns at
+    the end; a spreadsheet opens it with the older columns where they were.
+
+## Measure on picture (demo first, then one hover near things you can measure with a tape)
+
+M1. **Height:** hover 30-40 m up, 40-80 m from a pole, wall or tree you know the height of. Full survey mode › Tools ›
+    Measure on picture, Height: tap its foot, then its top. Note the app's figure and "likely within" against the tape.
+    Try with and without USGS ground heights loaded (Going offline) and on a slope.
+M2. **Distance:** tap two marks on the ground a taped distance apart (say 20 m), first near the bottom of the picture, then
+    near the middle. The figure should sit within its "likely within".
+M3. **Two views:** Two views, tap a fence post, fly 30-60° round it at the same height, New picture, tap the same post.
+    Walk to the pin in My spots and note how far off it is against its 95% circle; note the height above take-off.
+M4. **Refusals:** two views from nearly the same spot, or less than 15° apart, are refused with a reason; a picture frozen
+    with no fresh position or tilt says why it can't be measured.
+M5. **Never flies:** measuring only reads the picture and the drone's state.
+
+## Guide to a spot and repeat a photo (demo first, then one short flight)
+
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Find again › pick it. The card on the flying screen says
+    how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
+Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
+Q3. **Repeat:** take a photo, fly 30 m away, Find again › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+    "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
+Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
+    repeat; without one it shows a camera icon.
+Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X) hides it.
+
+Q6. **Lost link:** while guiding, switch the remote off (drone on the ground or hovering close by, its own signal-loss
+    setting in charge). Within a second or two the card turns grey and says "link lost, no fresh drone position", never
+    "in place"; it goes back to the live line when the remote is back.
+Q7. **Another take-off spot:** repeat a photo from a flight that took off somewhere else. With the ground heights downloaded for
+    both spots the card's climb should match; without them it says "height unsure" and never "in place". Note which.
+
+## Ground control points and the nav calculator (on the ground)
+
+C1. **Averaging:** lay a printed marker, Full survey mode › Tools › Ground control points, stand on its centre and Start.
+    After two minutes Save. Compare with a known point (a survey mark) or a second phone; note the ± against the real error.
+C2. **Every fix:** the fix count should climb about once a second while you stand still (the phone's GPS asks for every fix
+    while averaging); the screen stays on.
+C3. **points.txt:** Share points.txt, then run `python tools/gcp/find_markers.py find <photos> points.txt` on a flight over
+    the markers. Check that each marker is found and the heights look right (USGS ground heights; 0 with a comment where none).
+C4. **Nav calculator:** from the phone to a spot you can pace out, the distance and bearing should match a compass and your
+    paces; a projected point 500 ft at 90° should land where you'd expect on the map.
+
+## Sites and the survey PDF (on the ground after a flight)
+
+P1. **Site:** Full survey mode › Tools › Sites, make a site, fill in what it is and notes, add the day's photos of it. Fly
+    the same place another day and add those: the summary counts two visits.
+P2. **Mine form:** turn on Mine opening, pick the opening, condition, hazards, sizes (feet) and access; the lines read back
+    as you'd write them in a field book.
+P3. **PDF:** after a field check (so previews are saved), Survey PDF › Make PDF and open it on a PC. Check the cover plan
+    puts the photo spots where they were, the index rows match the drone's file names, the previews sit on the right
+    sheets, and the site page shows the mine form. Letter and A4 both print without anything cut off.
+
+## Night colours and in-app flight tests
+
+N1. **Night colours:** Full survey mode › Tools › Night colours. Every panel turns red on black; warnings stay readable. Check
+    at dusk that nothing white is left that dazzles (the video and map pictures themselves aren't tinted). Bright-sun colours
+    win when both are on.
+N2. **Flight tests in the app:** Full survey mode › Tools › Flight tests lists this file's sections. Answer a few checks with
+    a note, close the app, reopen: the answers are still there. Share results gives a Markdown file with failures first.
