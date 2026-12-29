@@ -184,6 +184,7 @@ jobs:
   # rest over the other three, so a new test class joins one of those by itself. ZzCutoutRotationTest still runs last
   # on its emulator, after the other two classes there.
   emulator-shard:
+    name: emulator-shard (${{ matrix.shard }})
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
