@@ -103,7 +103,7 @@ abstract class FlightTestsAsset : DefaultTask() {
     @get:OutputDirectory abstract val outDir: DirectoryProperty
     @TaskAction fun copy() {
         val d = outDir.get().asFile.apply { mkdirs() }
-        source.get().asFile.copyTo(java.io.File(d, "FLIGHT_TESTS.md"), overwrite = true)
+        source.get().asFile.copyTo(d.resolve("FLIGHT_TESTS.md"), overwrite = true)
     }
 }
 val flightTestsAsset = tasks.register<FlightTestsAsset>("flightTestsAsset") {
