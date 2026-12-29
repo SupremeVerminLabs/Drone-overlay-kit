@@ -4,7 +4,11 @@ import java.util.Locale
 
 enum class Severity { INFO, CAUTION, DANGER }
 
-data class Warning(val key: String, val severity: Severity, val text: String)
+/**
+ * One banner warning. [marks] say what it is about (a TFR's id, a plane, a wind step): after the pilot accepts it, it stays
+ * hidden until it turns more serious or a mark it didn't have appears ([WarningAcks]).
+ */
+data class Warning(val key: String, val severity: Severity, val text: String, val marks: Set<String> = emptySet())
 
 /** The flight actions the app can send. Each one needs an on-screen confirm before it is sent. */
 enum class FlightAction(val label: String) {
@@ -18,8 +22,11 @@ enum class FlightAction(val label: String) {
     STOP_SIMULATOR("Stop DJI simulator"),
 }
 
-/** Whether an action can be sent now, and what the confirm screen says. */
-data class ActionCheck(val action: FlightAction, val allowed: Boolean, val reason: String?, val confirmText: String)
+/**
+ * Whether an action can be sent now, and what the confirm screen says. [accepting]: warnings the pilot takes on by holding
+ * anyway (the hold then reads "anyway" and the flight log notes them).
+ */
+data class ActionCheck(val action: FlightAction, val allowed: Boolean, val reason: String?, val confirmText: String, val accepting: List<String> = emptyList())
 
 /**
  * Safety rules for the screen. These only decide what the app OFFERS and what it warns about; DJI's own firmware still
@@ -59,6 +66,13 @@ object FlightSafety {
         return w.sortedByDescending { it.severity.ordinal }
     }
 
+    /** The take-off battery warning, or null when the battery is read and at or over [MIN_TAKEOFF_BATTERY]. */
+    fun lowTakeoffBattery(t: Telemetry): String? = when (val b = t.batteryPct) {
+        null -> "Battery not read yet."
+        in 0 until MIN_TAKEOFF_BATTERY -> "Battery $b%, under $MIN_TAKEOFF_BATTERY%."
+        else -> null
+    }
+
     fun check(action: FlightAction, t: Telemetry): ActionCheck {
         fun no(r: String) = ActionCheck(action, false, r, "")
         if (!t.connected) return no("No drone connected.")
@@ -66,15 +80,16 @@ object FlightSafety {
         return when (action) {
             FlightAction.TAKEOFF -> when {
                 t.flying || t.motorsOn -> no("Already flying.")
-                (t.batteryPct ?: 0) < MIN_TAKEOFF_BATTERY -> no("Battery under $MIN_TAKEOFF_BATTERY% (or not read yet).")
+                // a low or unread battery is a warning the pilot can take on, not a refusal; DJI's own battery limits still apply
                 else -> ActionCheck(action, true, null, buildString {
+                    lowTakeoffBattery(t)?.let { append(it.uppercase(Locale.US)).append(" Only take off for a short, close flight.\n\n") }
                     append("The motors will start and the drone will climb to about 1.2 m and hover.\n\n")
                     append("Check that the area is clear of people, branches and wires, and keep your thumbs on the sticks.")
                     if (t.gpsLevel != null && t.gpsLevel <= 0) append("\n\nNO GPS: the drone will drift with the wind and can't hold position by itself. Only take off if you can fly it fully by hand.")
                     else if (t.gpsLevel != null && t.gpsLevel < 3) append("\n\nGPS is weak (level ${t.gpsLevel} of 5): the drone may drift.")
                     if (!t.homeSet) append("\n\nNo home point is recorded yet, so Return home won't work until GPS locks.")
                     if (t.simulatorActive) append("\n\nThe DJI simulator is on, so this takeoff is simulated.")
-                })
+                }, accepting = listOfNotNull(lowTakeoffBattery(t)))
             }
             FlightAction.LAND -> if (!t.flying) no("Not flying.") else ActionCheck(action, true, null,
                 "The drone will descend where it is and land. Make sure the spot below it is clear. Move the left stick up to stop the descent at any time.")

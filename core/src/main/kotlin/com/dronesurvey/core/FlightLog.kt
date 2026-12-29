@@ -14,6 +14,8 @@ data class Flight(
     val startBatteryPct: Int? = null, val endBatteryPct: Int? = null,
     val batterySerial: String? = null, val batteryCycles: Int? = null, val batteryLifePct: Int? = null, val batteryCapacityMah: Int? = null,
     val track: List<TrackPoint> = emptyList(),
+    /** Warnings the pilot accepted, for this flight and just before it, each with its time ("14:02:11 Battery 18%..."). */
+    val notes: List<String> = emptyList(),
 ) {
     val durationSec: Int get() = ((endMs - startMs) / 1000).toInt()
 }
@@ -22,6 +24,17 @@ data class Flight(
 class FlightRecorder {
     var current: Flight? = null; private set
     private var seenOnGround = false
+    /** Notes made on the ground, waiting for the next take-off. */
+    private val waiting = ArrayList<String>()
+
+    /** Notes a warning the pilot accepted: on the flight in the air, else on the next one. True when [current] changed. */
+    fun note(text: String): Boolean {
+        val f = current
+        if (f != null) { current = f.copy(notes = (f.notes + text).takeLast(MAX_NOTES)); return true }
+        waiting += text
+        while (waiting.size > MAX_NOTES) waiting.removeAt(0)
+        return false
+    }
 
     /** Returns a flight when it ends, else null. [current] is the one still in the air. */
     fun observe(t: Telemetry, nowMs: Long, demo: Boolean): Flight? {
@@ -39,7 +52,7 @@ class FlightRecorder {
         // after a long gap, a landing and a new take-off could both have been missed
         if (ended != null) seenOnGround = false
         val base = if (f == null || ended != null) Flight(nowMs, nowMs, demo || t.simulatorActive, t.modelName ?: t.model.label,
-            if (seenOnGround) at ?: t.home else null, startBatteryPct = t.batteryPct) else f
+            if (seenOnGround) at ?: t.home else null, startBatteryPct = t.batteryPct, notes = waiting.toList()).also { waiting.clear() } else f
         seenOnGround = false
         val last = base.track.lastOrNull()
         current = base.copy(
@@ -58,6 +71,7 @@ class FlightRecorder {
 
     companion object {
         const val STEP_M = 5.0
+        const val MAX_NOTES = 40
         private const val GAP_MS = 5_000L
         private const val NEW_FLIGHT_MS = 10 * 60_000L
     }
@@ -75,6 +89,7 @@ object FlightLogFormat {
         num("startBattery", f.startBatteryPct); num("endBattery", f.endBatteryPct)
         str("serial", f.batterySerial); num("cycles", f.batteryCycles); num("lifePct", f.batteryLifePct); num("capacityMah", f.batteryCapacityMah)
         raw("track", f.track.joinToString(",", "[", "]") { p -> "[${p.sec},${SurveyRecords.fmt(p.at.lat, 7)},${SurveyRecords.fmt(p.at.lon, 7)},${p.heightM?.let { SurveyRecords.fmt(it, 1) }}]" })
+        raw("notes", f.notes.joinToString(",", "[", "]") { SurveyRecords.jsonString(it) })
     }.done()
 
     /** Null when the file is damaged. */
@@ -87,7 +102,9 @@ object FlightLogFormat {
             if (lat != null && lon != null) LatLon(lat, lon) else null, o["landed"] as Boolean, d("maxHeightM"), d("maxDistanceM"), i("startBattery"), i("endBattery"),
             o["serial"] as? String, i("cycles"), i("lifePct"), i("capacityMah"),
             (o["track"] as List<*>).map { p -> p as List<*>
-                TrackPoint((p[0] as Number).toInt(), LatLon((p[1] as Number).toDouble(), (p[2] as Number).toDouble()), (p[3] as? Number)?.toDouble()) })
+                TrackPoint((p[0] as Number).toInt(), LatLon((p[1] as Number).toDouble(), (p[2] as Number).toDouble()), (p[3] as? Number)?.toDouble()) },
+            // older files have no notes
+            (o["notes"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList())
     }.getOrNull()
 
     /** Flights grouped by battery, most recently used first. Flights whose battery gave no serial number share one group. */
