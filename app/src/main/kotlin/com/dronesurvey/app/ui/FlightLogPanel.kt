@@ -109,7 +109,7 @@ private fun FlightFacts(f: Flight) {
     )
     for (l in lines) Text(l, color = p.text, fontSize = 13.sp)
     if (f.notes.isNotEmpty()) {
-        Text("Warnings accepted (${f.notes.size})", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("flight-accepted"))
+        Text("Warnings accepted and notes (${f.notes.size})", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("flight-accepted"))
         for (n in f.notes) Text(n, color = p.secondary, fontSize = 12.sp)
     }
 }

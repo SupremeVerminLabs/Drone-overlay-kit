@@ -33,6 +33,15 @@ data class PowerLineCrossing(
     val bubbleBottomMslM: Double? = null,
     /** Lowest and highest classified lidar wire points near this crossing, display only; null = none in the file. */
     val lidarWire: LidarWireHint? = null,
+    /**
+     * True when this crossing is planned under on an estimated lowest wire, which the pilot accepted with the planner's
+     * bypass (docs/POWER_LINES.md, "Flying under: measured, or a deliberate bypass"). Missing or damaged = false. A bypass
+     * is never read as clear: the review shows it in red and the flight log notes the stretch when it is flown.
+     */
+    val bypass: Boolean = false,
+    /** Route indexes of the spots either side of the line on a planned under-pass; null = not in the file or out of range. */
+    val underFromIndex: Int? = null,
+    val underToIndex: Int? = null,
 )
 
 /** Lidar wire points near a crossing (ASPRS classes 13 and 14), a planning hint only: never used as a height. */
@@ -52,6 +61,9 @@ data class MissionPowerLine(
     val voltageKv: Double? = null,
     /** The keep-out bubble's half-width as the file gives it; null = not given (older files). */
     val bubbleHalfWidthM: Double? = null,
+    /** When [bottomSource] is "lidar": the survey and its year, if the file names them. */
+    val lidarSurvey: String? = null,
+    val lidarYear: Int? = null,
 ) {
     /** Half-width of the keep-out bubble either side of the line: the file's, else worked out from the voltage. */
     val bubbleWidthM: Double get() = bubbleHalfWidthM ?: PowerLineBubble.halfWidthM(voltageKv ?: PowerLineBubble.kvFromName(name), name)
@@ -90,19 +102,19 @@ object MissionPowerLines {
     const val MAX_CROSSINGS = 50
 
     /** The file's `powerLines` value as lines; anything missing or damaged gives an empty list or is skipped. */
-    fun read(v: Any?): List<MissionPowerLine> {
+    fun read(v: Any?, routeSize: Int? = null): List<MissionPowerLine> {
         val list = v as? List<*> ?: return emptyList()
-        return list.take(MAX_LINES).mapNotNull { line(it) }
+        return list.take(MAX_LINES).mapNotNull { line(it, routeSize) }
     }
 
     /**
      * Like [read], and also a note for the review when the file has a `powerLines` section that couldn't be read in full,
      * so the pilot never takes a damaged section for "no power lines".
      */
-    fun readChecked(v: Any?): Pair<List<MissionPowerLine>, String?> {
+    fun readChecked(v: Any?, routeSize: Int? = null): Pair<List<MissionPowerLine>, String?> {
         if (v == null) return emptyList<MissionPowerLine>() to null
         val list = v as? List<*> ?: return emptyList<MissionPowerLine>() to DAMAGED
-        val lines = runCatching { read(list) }.getOrNull() ?: return emptyList<MissionPowerLine>() to DAMAGED
+        val lines = runCatching { read(list, routeSize) }.getOrNull() ?: return emptyList<MissionPowerLine>() to DAMAGED
         val expected = minOf(list.size, MAX_LINES)
         return lines to if (lines.size < expected || list.size > MAX_LINES) DAMAGED else null
     }
@@ -122,11 +134,16 @@ object MissionPowerLines {
                     c.bubbleTopMslM?.let { put("bubbleTopMslM", it) }
                     c.bubbleBottomMslM?.let { put("bubbleBottomMslM", it) }
                     c.lidarWire?.let { h -> put("lidarWire", linkedMapOf("lowestAglM" to h.lowestAglM, "highestAglM" to h.highestAglM, "points" to h.points, "source" to h.source, "year" to h.year)) }
+                    c.underFromIndex?.let { put("underFromIndex", it) }
+                    c.underToIndex?.let { put("underToIndex", it) }
+                    if (c.bypass) put("bypass", true)
                 }
             },
         ).apply {
             l.voltageKv?.let { put("voltageKv", it) }
             l.bubbleHalfWidthM?.let { put("bubbleHalfWidthM", it) }
+            l.lidarSurvey?.let { put("lidarSurvey", it) }
+            l.lidarYear?.let { put("lidarYear", it) }
         }
     }
 
@@ -136,11 +153,14 @@ object MissionPowerLines {
     private fun index(v: Any?): Int? = num(v)?.takeIf { it == Math.floor(it) && it >= -1 && it < 100_000 }?.toInt()
     private fun str(v: Any?, max: Int): String? = (v as? String)?.trim()?.take(max)?.ifEmpty { null }
 
-    private fun line(v: Any?): MissionPowerLine? {
+    /** The lowest wire's source as the contract names it; anything else reads as not given. */
+    private val BOTTOM_SOURCES = setOf("manual", "lidar", "estimate")
+
+    private fun line(v: Any?, routeSize: Int?): MissionPowerLine? {
         val m = v as? Map<*, *> ?: return null
         val pts = (m["pts"] as? List<*>).orEmpty().take(MAX_POINTS).mapNotNull { p -> (p as? Map<*, *>)?.let { MissionFormat.position(it) } }
         if (pts.size < 2) return null
-        val crossings = (m["crossings"] as? List<*>).orEmpty().take(MAX_CROSSINGS).mapNotNull { crossing(it) }
+        val crossings = (m["crossings"] as? List<*>).orEmpty().take(MAX_CROSSINGS).mapNotNull { crossing(it, routeSize) }
         return MissionPowerLine(
             id = str(m["id"], 100) ?: "line",
             name = str(m["name"], 80) ?: "Power line",
@@ -148,16 +168,22 @@ object MissionPowerLines {
             topAglM = height(m["topAglM"]),
             topSource = str(m["topSource"], 30),
             bottomAglM = height(m["bottomAglM"]),
-            bottomSource = str(m["bottomSource"], 30),
+            bottomSource = str(m["bottomSource"], 30)?.takeIf { it in BOTTOM_SOURCES },
             crossings = crossings,
             voltageKv = num(m["voltageKv"])?.takeIf { it > 0 && it < 2000 },
             bubbleHalfWidthM = num(m["bubbleHalfWidthM"])?.takeIf { it in 1.0..200.0 },
+            lidarSurvey = str(m["lidarSurvey"], 80),
+            lidarYear = num(m["lidarYear"])?.takeIf { it in 1990.0..2100.0 }?.toInt(),
         )
     }
 
-    private fun crossing(v: Any?): PowerLineCrossing? {
+    private fun crossing(v: Any?, routeSize: Int?): PowerLineCrossing? {
         val m = v as? Map<*, *> ?: return null
         val pos = MissionFormat.position(m) ?: return null
+        // the under-pass's spots: both in the route (when its size is known) and in order, else neither
+        fun inRoute(i: Int?) = i != null && (routeSize == null || i < routeSize)
+        val uf = index(m["underFromIndex"]); val ut = index(m["underToIndex"])
+        val underOk = inRoute(uf) && inRoute(ut) && uf!! <= ut!!
         return PowerLineCrossing(
             position = pos,
             fromIndex = index(m["fromIndex"]),
@@ -173,6 +199,9 @@ object MissionPowerLines {
             bubbleTopMslM = msl(m["bubbleTopMslM"]),
             bubbleBottomMslM = msl(m["bubbleBottomMslM"]),
             lidarWire = lidarWire(m["lidarWire"]),
+            bypass = m["bypass"] == true,
+            underFromIndex = if (underOk) uf else null,
+            underToIndex = if (underOk) ut else null,
         )
     }
 
@@ -194,6 +223,8 @@ object PowerLineReview {
         val crossings = m.powerLines.sumOf { it.crossings.size }
         out += SurfaceLine("Power lines: the route crosses ${m.powerLines.size} line${if (m.powerLines.size == 1) "" else "s"}" +
             (if (crossings > 0) " at $crossings place${if (crossings == 1) "" else "s"}" else ""), SurfaceTone.INFO)
+        // every bypass first, in red: these stretches stand on an estimated wire height
+        for (l in m.powerLines) for (c in l.crossings) if (c.bypass) out += bypassLine(l, c)
         for (l in m.powerLines) {
             if (l.crossings.isEmpty()) {
                 out += SurfaceLine("${l.name}: near the route, no crossing listed", SurfaceTone.CAUTION)
@@ -213,6 +244,31 @@ object PowerLineReview {
         else -> "spot ${i + 1}"
     }
 
+    /** "BYPASS: Spot 4 to 6 flies under Power line (12 kV) on an estimated wire height. ..." */
+    fun bypassLine(l: MissionPowerLine, c: PowerLineCrossing): SurfaceLine {
+        val a = c.underFromIndex ?: c.fromIndex
+        val b = c.underToIndex ?: c.toIndex
+        val leg = listOfNotNull(spot(a), spot(b)).takeIf { it.size == 2 }?.let { "${it[0].replaceFirstChar { ch -> ch.uppercase() }} to ${it[1]}" } ?: "The route"
+        return SurfaceLine("BYPASS: $leg flies under ${l.name} on an estimated wire height. Wire height isn't known: sag, wind and mapping errors.", SurfaceTone.DANGER)
+    }
+
+    /** How the lowest wire's height was found, for the under line: "measured 30 ft up", "lowest wire from lidar (CA_x, 2018), 31 ft up". */
+    fun bottomWords(l: MissionPowerLine, crossing: PowerLineCrossing? = null): String {
+        val h = l.bottomAglM?.let { Units.ft(it) } ?: return "height unknown"
+        return when (l.bottomSource) {
+            "lidar" -> {
+                val hint = crossing?.lidarWire
+                val src = listOfNotNull(
+                    (l.lidarSurvey ?: hint?.source)?.removePrefix("USGS 3DEP lidar point cloud, "),
+                    (l.lidarYear ?: hint?.year)?.toString(),
+                ).joinToString(", ").ifEmpty { "survey not named" }
+                "lowest wire from lidar ($src), $h up"
+            }
+            "estimate" -> "estimated $h up, not measured"
+            else -> "measured $h up"
+        }
+    }
+
     fun crossingLine(l: MissionPowerLine, c: PowerLineCrossing): SurfaceLine {
         val leg = listOfNotNull(spot(c.fromIndex), spot(c.toIndex)).takeIf { it.size == 2 }?.let { " (${it[0]} to ${it[1]})" } ?: ""
         val clear = c.clearanceM
@@ -225,7 +281,8 @@ object PowerLineReview {
             PowerLinePlan.UNDER -> when {
                 c.bottomMslM == null || l.bottomAglM == null -> SurfaceLine("${l.name}$leg: under, but the lowest wire's height is missing", SurfaceTone.UNKNOWN)
                 clear == null -> SurfaceLine("${l.name}$leg: under, clearance not given", SurfaceTone.UNKNOWN)
-                c.ok -> SurfaceLine("${l.name}$leg: under, ${Units.ft(clear)} below the lowest wire (measured ${Units.ft(l.bottomAglM)} up)", SurfaceTone.CAUTION)
+                c.bypass -> SurfaceLine("${l.name}$leg: under by bypass, ${Units.ft(clear)} below an estimated lowest wire (${bottomWords(l, c)})", SurfaceTone.DANGER)
+                c.ok -> SurfaceLine("${l.name}$leg: under, ${Units.ft(clear)} below the lowest wire (${bottomWords(l, c)})", SurfaceTone.CAUTION)
                 else -> SurfaceLine("${l.name}$leg: under, only ${Units.ft(clear)} below the lowest wire. The planner didn't clear it.", SurfaceTone.CAUTION)
             }
             PowerLinePlan.WARN -> when {
@@ -277,4 +334,44 @@ object PowerLineReview {
         }
         return String.format(Locale.US, " (top %s up, %s)", Units.ft(top), src)
     }
+}
+
+/**
+ * The flight log lines for planned under-passes that stand on an estimated wire height (a bypass, docs/POWER_LINES.md).
+ * Watching only: it decides when to note a stretch, it never commands the drone. A bypass stretch is due once per flight,
+ * when the drone heads for one of its spots (the leg's target index is past the spot before the line and at most the spot
+ * after it) or comes within the line's keep-out half-width + [NEAR_EXTRA_M] of the crossing, whichever happens first.
+ */
+object PowerLineBypassLog {
+    const val NEAR_EXTRA_M = 10.0
+
+    data class Due(val key: String, val text: String)
+
+    /** Stable key of one crossing of one line, for "once per flight". */
+    fun key(l: MissionPowerLine, i: Int): String = "${l.id}#$i"
+
+    /**
+     * The bypass stretches to note now that aren't in [logged]. [targetIndex]: the route index the running leg flies to,
+     * when known. [clock]: "14:02:11".
+     */
+    fun due(m: Mission?, position: LatLon?, targetIndex: Int?, logged: Set<String>, clock: String): List<Due> {
+        if (m == null) return emptyList()
+        val out = ArrayList<Due>()
+        for (l in m.powerLines) l.crossings.forEachIndexed { i, c ->
+            if (!c.bypass) return@forEachIndexed
+            val k = key(l, i)
+            if (k in logged) return@forEachIndexed
+            val from = c.underFromIndex
+            val to = c.underToIndex
+            val byLeg = targetIndex != null && from != null && to != null && targetIndex > from && targetIndex <= to
+            val byPlace = position != null && Geo.distanceM(position, c.position) <= l.bubbleWidthM + NEAR_EXTRA_M
+            if (!byLeg && !byPlace) return@forEachIndexed
+            val where = position?.let { String.format(java.util.Locale.US, " at %.6f, %.6f", it.lat, it.lon) } ?: ""
+            val stretch = if (from != null && to != null) " (spots ${spotNo(from)} to ${spotNo(to)})" else ""
+            out += Due(k, "$clock Under ${l.name.take(60)} on an estimated wire height (bypass)$stretch$where")
+        }
+        return out
+    }
+
+    private fun spotNo(i: Int) = if (i < 0) "takeoff" else "${i + 1}"
 }

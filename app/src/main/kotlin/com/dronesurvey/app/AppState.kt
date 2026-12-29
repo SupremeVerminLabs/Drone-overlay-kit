@@ -75,6 +75,8 @@ class AppState(private val context: Context) {
     /** Each flight's detailed track (five points a second), saved from the flight log as a CSV for Airdata. On the phone only. */
     val tracks = com.dronesurvey.app.data.FlightTracks(context)
     private val recorder = com.dronesurvey.core.FlightRecorder()
+    /** Power line bypass stretches already noted on this flight (core PowerLineBypassLog). */
+    private val bypassLogged = HashSet<String>()
     /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
     val ticks = MutableStateFlow<Set<String>>(emptySet())
     /** Checklist rows the pilot accepted, with what each said then ([com.dronesurvey.core.Preflight.ackMark]). Cleared at take-off. */
@@ -198,8 +200,15 @@ class AppState(private val context: Context) {
                 val now = System.currentTimeMillis()
                 val fresh = recorder.current == null
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
-                val f = recorder.current ?: return@collect
-                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap() }
+                val f0 = recorder.current ?: return@collect
+                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); bypassLogged.clear() }
+                // a planned under-pass on an estimated wire height (the planner's bypass): noted once per flight when the
+                // drone comes near it (core PowerLineBypassLog). Watching only; nothing is sent to the drone.
+                val due = com.dronesurvey.core.PowerLineBypassLog.due(missions.open.value?.mission, t.position?.takeIf { it.valid }, null, bypassLogged,
+                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(now)))
+                for (d in due) { bypassLogged += d.key; recorder.note(d.text) }
+                val f = if (due.isEmpty()) f0 else recorder.current ?: f0
+                if (due.isNotEmpty()) flightLog.save(f)
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }

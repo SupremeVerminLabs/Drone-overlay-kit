@@ -155,6 +155,8 @@ object SyntheticView {
     const val MAX_LOOK_M = 600.0
     /** Under this height above the ground (while in the air) a "low" caution shows. */
     const val LOW_AGL_M = 10.0
+    /** A bypass crossing (under on an estimated wire height) this far past the keep-out half-width gets the danger label. */
+    const val BYPASS_NEAR_M = 150.0
     /** A power line top within this height of the drone and this distance away gets a warning label. */
     const val WIRE_WARN_HEIGHT_M = 15.0
     const val WIRE_WARN_DIST_M = 250.0
@@ -409,6 +411,7 @@ object SyntheticView {
         // is the drone inside it? within the half-width and below its top (unknown ground under it counts as inside)
         var bubbleWords = ""
         var inside = false
+        var bypassNear = false
         nearestSegment(rel, 0.0, 0.0)?.let { k ->
             val (ae, an) = rel[k]; val (be, bn) = rel[k + 1]
             val dx = be - ae; val dy = bn - an; val l2 = dx * dx + dy * dy
@@ -422,8 +425,11 @@ object SyntheticView {
                     Geo.toEastNorth(pos, c.position).let { (e, n) -> hypot(e, n) <= 40.0 + half }
             }
             inside = d < half && (bubbleTop == null || droneMsl < bubbleTop) && !underPass
+            // a planned under-pass that stands on an estimated wire height (the planner's bypass) near the drone
+            bypassNear = line.crossings.any { c -> c.bypass && Geo.toEastNorth(pos, c.position).let { (e, n) -> hypot(e, n) <= BYPASS_NEAR_M + half } }
             bubbleWords = when {
                 inside -> " · INSIDE keep-out bubble"
+                bypassNear -> " · under by bypass · wire height estimated"
                 d < half && underPass -> " · under the measured wire"
                 d < half -> " · above the keep-out bubble"
                 else -> " · keep out ±${Units.ft(half)}"
@@ -446,7 +452,7 @@ object SyntheticView {
         val diff = topMsl - droneMsl
         val sub = (if (abs(diff) < 1.0) "top level with you" else if (diff > 0) "top ${Units.ft(diff)} above you" else "top ${Units.ft(-diff)} below you") +
             " · " + Units.distance(dist) + if (line.topAglM == null) " · height assumed" else ""
-        labels += SynthLabel(cam.x, cam.y, line.name.take(32), sub + bubbleWords, inside || (abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M))
+        labels += SynthLabel(cam.x, cam.y, line.name.take(32), sub + bubbleWords, inside || bypassNear || (abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M))
     }
 
     /** The polyline moved [d] metres to its left (negative: right), with mitred corners (at most twice [d] out). */
