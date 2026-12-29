@@ -416,6 +416,24 @@ T3. **No ground heights (airplane mode, no offline area):** the message ends "(l
     it assumes level ground.
 T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.
 
+## Spoken field notes (demo first, then one hover over ground you can walk to)
+
+V1. **Demo:** the Note button sits left of the zoom box. The first hold asks for the microphone. Then hold Note still: a
+    fill runs across it, the phone buzzes and "Recording 0:00" shows. Say a few words and let go. A message says "Voice note
+    pinned as Spot N" with the words (or "audio only" on a phone without on-device speech-to-text), and the pin shows where
+    the middle of the picture met the ground. A quick tap or a brush past it records nothing; sliding off before letting go
+    throws the note away.
+V2. **Speech-to-text:** on Android 13 or later with on-device speech recognition installed (Settings, Google, Speech or the
+    phone maker's own), the words show in the message and in KML / KMZ files > Voice notes. Older phones keep the audio only.
+    Nothing is sent off the phone for the text.
+V3. **Real drone, one hover at 30 to 60 m:** gimbal at about -45°, hold Note while the centre of the picture is on something
+    you can walk to. Walk there: the pin should be about as close as a tap to locate pin (T2). With the gimbal level, the note
+    is pinned at the drone instead and says so.
+V4. **Never flies:** holding Note sends nothing to the drone; the remote's sticks, Return home and Stop work as usual while it
+    records. Play a note from KML / KMZ files > Voice notes after landing.
+V5. **Wind noise:** check whether the words still come through with the remote's fan and wind on the phone; the audio is kept
+    either way.
+
 ## After-landing field check (demo first, then one short survey)
 
 F1. **Demo:** set the camera to Photo and the gimbal to Down, take eight photos, then Menu › Tools › Survey records ›

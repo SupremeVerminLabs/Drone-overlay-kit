@@ -270,6 +270,9 @@ private fun FlyScreenBody(app: AppState) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) post() else mainHandler.post(post)
         }
     }
+    // spoken field notes: one recorder for the screen, so a note keeps recording if the screen redraws under the finger
+    val voiceRec = remember { VoiceNoteRecorder(app, scope, toast) }
+    val voicePlaying by app.voiceNotes.playing.collectAsState()
     // second phone: a pin, a path request, a join or a lost link shows as a notice
     LaunchedEffect(companionView.noteSeq) { companionView.note?.let { toast(it); app.companion.clearNote() } }
     // a capture that went through is logged (survey log), with a short line of where the camera pointed
@@ -796,6 +799,17 @@ private fun FlyScreenBody(app: AppState) {
                     Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp)
                         .height(if (compactSource) Pack07.SOURCE_H_LINE else Pack07.SOURCE_H))
 
+                // ---- spoken field notes: left of the zoom source, across the screen from Land and Return home ----
+                if ((sheet == Sheet.NONE && confirm == null && t.connected) || voiceRec.recording)
+                    VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE + Pack07.RAIL_W + 8.dp, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp),
+                        toast = toast) {
+                        // where the middle of the picture meets the ground when the recording starts, else the drone itself
+                        val (fix, _) = locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM)
+                        fix?.let { it.position to it.note(settings.demo, "camera centre") }
+                            ?: t.position?.takeIf { it.valid }?.let { it to "at the drone (camera not on the ground)" + if (settings.demo) " (demo)" else "" }
+                    }
+
                 // ---- bottom row: view switch, the five readings, zoom ----
                 Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Pack07.EDGE, end = Pack07.EDGE, bottom = Pack07.EDGE),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -1183,7 +1197,9 @@ private fun FlyScreenBody(app: AppState) {
                         onMarkCentre = { footprint?.center?.let { c -> app.kml.addSpot(c, "camera centre on the ground" + if (settings.demo) " (demo)" else "") } },
                         canMarkPhone = phoneFix != null,
                         onMarkPhone = { phoneFix?.let { f -> app.kml.addSpot(f.position, "where I stood (phone GPS" + (f.accuracyM?.let { a -> ", about " + Units.ft(a.toDouble()) } ?: "") + ")") } },
-                        onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
+                        onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") },
+                        voiceNotes = remember(kmlFiles) { app.kml.spots().filter { com.dronesurvey.core.VoiceNotes.audioFile(it.note) != null }.reversed() },
+                        playing = voicePlaying, onPlay = { f -> app.voiceNotes.togglePlay(f)?.let(toast) })
                     Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) {
                         // the guide follows the safety notes the first time only, so nobody who already accepted them sees it on an update
                         val first = !settings.safetyAcknowledged
