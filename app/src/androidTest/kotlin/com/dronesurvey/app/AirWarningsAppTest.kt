@@ -39,12 +39,12 @@ class AirWarningsAppTest : DemoAppTestBase() {
     private fun samples() {
         compose.waitUntil(15_000) { Ds.app().telemetry.value.position != null }
         val c = Ds.app().checkPlace() ?: Ds.app().telemetry.value.position!!
-        // a square about 1.4 km across, 1.3 km east of the demo circle's middle: near, not inside
-        val mid = Geo.fromEastNorth(c, 2_000.0, 0.0)
-        val ring = listOf(-700.0 to -700.0, 700.0 to -700.0, 700.0 to 700.0, -700.0 to 700.0).map { (e, n) -> Geo.fromEastNorth(mid, e, n) }
+        // a square 800 m across, its near edge 500 m east of the demo circle's middle: near, not inside, and on the map
+        val mid = Geo.fromEastNorth(c, 900.0, 0.0)
+        val ring = listOf(-400.0 to -400.0, 400.0 to -400.0, 400.0 to 400.0, -400.0 to 400.0).map { (e, n) -> Geo.fromEastNorth(mid, e, n) }
         put(Ds.app().tfrs, listOf(Tfr("6/0001", "HAZARDS", "SAMPLE for screenshots, not a real TFR: brush fire, Dec 29 through Dec 31", listOf(ring))), c)
         put(Ds.app().traffic, listOf(
-            Plane("sample1", "N123AB", Geo.fromEastNorth(c, 300.0, 1_400.0), 900, false, 85.0, 190.0, 1.0),
+            Plane("sample1", "N123AB", Geo.fromEastNorth(c, -150.0, 350.0), 1_300, false, 85.0, 160.0, 1.0),
             Plane("sample2", "UAL123", Geo.fromEastNorth(c, -4_000.0, 6_000.0), 31_000, false, 440.0, 90.0, 1.0),
         ), c)
         compose.waitForIdle()

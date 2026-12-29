@@ -49,8 +49,9 @@ fun verdictColor(p: Palette, v: Verdict): Color = when (v) {
 /** The clock, so an answer turns old on screen without a tap. */
 @Composable
 private fun nowMs(): Long {
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(5_000); value = System.currentTimeMillis() } }
-    return now
+    // the tick only makes it re-read: the clock is read here, so an answer that just arrived never counts as from the future
+    val tick by produceState(0) { while (true) { delay(5_000); value++ } }
+    return tick.let { System.currentTimeMillis() }
 }
 
 @Composable

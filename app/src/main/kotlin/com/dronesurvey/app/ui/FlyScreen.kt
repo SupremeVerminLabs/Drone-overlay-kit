@@ -399,7 +399,9 @@ private fun FlyScreenBody(app: AppState) {
     // DJI's fly-zone messages go in the banner with the app's own warnings
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
-    val airNow by produceState(System.currentTimeMillis()) { while (true) { delay(5_000); value = System.currentTimeMillis() } }
+    // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
+    val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
+    val airNow = airTick.let { System.currentTimeMillis() }
     val droneAltFt = homeGround?.let { g -> (g + (t.heightM ?: 0.0)) * 3.28084 }
     // temporary restrictions and planes go in the banner too: warnings only, they never touch the controls
     val airWarnings = listOfNotNull(
