@@ -512,10 +512,11 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.3f))) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("sticks-countdown"))
-                    // the same red title and escape line as every other run: control unconfirmed is the one state that must stand out
-                    Text(title, color = if (v.auth == Authority.UNKNOWN) p.danger else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    // the same red title and escape line as every other run: control unconfirmed is the one state that must stand out.
+                    // The title already counts the warning down ("Warning: 5 s"), so it turns yellow then instead of a second line
+                    Text(title, color = when (v.auth) { Authority.UNKNOWN -> p.danger; Authority.WARN -> PreviewYellow; else -> p.text },
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = if (v.auth == Authority.WARN) Modifier.testTag("sticks-countdown") else Modifier)
                     if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
                     if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     LastSent(v, oneLine = true)

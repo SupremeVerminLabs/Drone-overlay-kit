@@ -107,7 +107,7 @@ class ScreenSticksLargeFontTest {
         waitFor("Hold to start on-screen sticks", 3_000, "jl_failed_pick")
         Thread.sleep(1500)
         hold("Hold to start on-screen sticks")
-        waitFor("Moving in", 3_000, "jl_failed_warn")
+        waitFor("Warning: ", 3_000, "jl_failed_warn")
         compose.waitForIdle()
         shot("joy_big_1_warning")
         checkUsable("warning")

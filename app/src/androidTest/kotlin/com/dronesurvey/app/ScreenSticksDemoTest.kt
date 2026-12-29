@@ -96,7 +96,7 @@ class ScreenSticksDemoTest {
 
         // STOP during the warning: nothing sent, disarmed, no lockout
         hold("Hold to start on-screen sticks")
-        waitFor("Moving in", 3_000, "j_failed_warn")
+        waitFor("Warning: ", 3_000, "j_failed_warn")
         compose.onNodeWithTag("screen-stick-right", useUnmergedTree = true).assertExists()
         shot("joy_2_warning")
         compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).performClick()
