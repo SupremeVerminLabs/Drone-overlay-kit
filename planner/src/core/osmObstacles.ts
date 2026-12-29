@@ -123,6 +123,9 @@ interface Classified {
   heightKnown: boolean;
   /** Buildings and man-made areas are read as shapes when their way is closed. */
   area: boolean;
+  /** Power lines: highest voltage in kV, and whether OSM calls it a minor line (keep-out bubble, core/powerLineBubble.ts). */
+  voltageKv?: number;
+  minorLine?: boolean;
 }
 
 function heightTag(t: Tags): number | null {
@@ -141,7 +144,7 @@ function classify(t: Tags, isNode: boolean): Classified | null {
     const minor = t["power"] === "minor_line";
     const def = minor ? D.minorLine : kv != null && kv >= 345 ? D.powerLineExtraHighVoltage : kv != null && kv >= 220 ? D.powerLineHighVoltage : D.powerLine;
     const detail = kv != null ? `${Math.round(kv * 10) / 10} kV` : undefined;
-    return withH("powerline", "Power line", def, false, detail);
+    return { ...withH("powerline", "Power line", def, false, detail), ...(kv != null ? { voltageKv: kv } : {}), ...(minor ? { minorLine: true } : {}) };
   }
   if (t["power"] === "tower") return withH("tower", "Power line tower", D.powerTower, false);
   if (t["power"] === "generator" && t["generator:source"] === "wind") {
@@ -283,7 +286,10 @@ export function parseOverpass(json: unknown): Obstacle[] {
     const details = [c.detail, tags["name"]?.trim()].filter((d): d is string => !!d);
     const name = details.length ? `${c.label} (${details.join(", ")})` : c.label;
     seen.add(id);
-    out.push({ id, source: "osm", kind: c.kind, name, heightM: c.heightM, heightKnown: c.heightKnown, geometry });
+    out.push({
+      id, source: "osm", kind: c.kind, name, heightM: c.heightM, heightKnown: c.heightKnown, geometry,
+      ...(c.voltageKv != null ? { voltageKv: c.voltageKv } : {}), ...(c.minorLine ? { minorLine: true } : {}),
+    });
   }
   return out;
 }

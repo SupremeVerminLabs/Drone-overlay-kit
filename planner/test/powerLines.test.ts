@@ -317,3 +317,38 @@ describe("computeMission with power line plans", () => {
     expect(c.conflicts).toHaveLength(0);
   });
 });
+
+describe("keep-out bubble on crossings", () => {
+  it("puts the spots just outside a wide bubble and writes the bubble to the file", () => {
+    const big: Obstacle = { ...line(), voltageKv: 500, name: "Power line (500 kV)" };
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [big], { "osm:way/1": { mode: "over" } }, opts);
+    const added = r.route.filter((w) => w.added === "powerline");
+    expect(added).toHaveLength(2);
+    // 42 m bubble + 2 m, either side of the line at 150 m north
+    for (const w of added) expect(Math.abs(toLocal(T, w).y - 150)).toBeCloseTo(44, 0);
+    const ro = crossingReadouts(r.route, T, flat, 800, [big], { "osm:way/1": { mode: "over" } }, opts);
+    expect(ro[0].bubble).toMatchObject({ halfWidthM: 42, bottomIsGround: true, topMslM: 800 + 25 + 15 });
+    const f = powerLinesForFile(ro, [big]);
+    expect(f[0]).toMatchObject({ bubbleHalfWidthM: 42, voltageKv: 500 });
+    expect(f[0].crossings[0]).toMatchObject({ bubbleTopMslM: 840, bubbleBottomMslM: 800 });
+    expect(f[0].crossings[0].lidarWire).toBeUndefined();
+  });
+  it("adds a lidar wire hint to the readout and file only when one was found", () => {
+    const hint = { lowestAglM: 11.2, highestAglM: 19.8, points: 40, source: "USGS 3DEP lidar point cloud, CA_X", year: 2018 };
+    const ro = crossingReadouts(straightNorth(), T, flat, 800, [line()], undefined, { ...opts, wireHint: () => hint });
+    expect(ro[0].lidarWire).toEqual(hint);
+    expect(powerLinesForFile(ro, [line()])[0].crossings[0].lidarWire).toMatchObject({ lowestAglM: 11.2, year: 2018 });
+    // a hint never changes the plan, the heights or what counts as ok
+    expect(ro[0].heights.bottomAglM).toBeNull();
+  });
+  it("the route check holds a 500 kV line's whole bubble, not just the buffer", () => {
+    const big: Obstacle = { ...line(), voltageKv: 500 };
+    // a leg running east-west 36 m south of the line, low
+    const r = route([{ p: at(114, -100), alt: 20 }, { p: at(114, 100), alt: 20 }]);
+    const base = { ...DEFAULT_OBSTACLE_OPTIONS, overrides: [] };
+    expect(checkObstacles(r, null, flat, 800, [big], base)).toHaveLength(0);
+    expect(checkObstacles(r, null, flat, 800, [big], { ...base, bufferFor: () => 42 })).toHaveLength(1);
+    // never narrower than the global buffer
+    expect(checkObstacles(r, null, flat, 800, [big], { ...base, horizontalBufferM: 40, bufferFor: () => 5 })).toHaveLength(1);
+  });
+});
