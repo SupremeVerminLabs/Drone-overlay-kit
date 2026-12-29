@@ -40,8 +40,9 @@ const SAVE_KINDS = {
   dsreview: { name: "DroneSurvey review copy", ext: "dsreview" },
   html: { name: "Report (HTML)", ext: "html" },
   dsmap: { name: "DroneSurvey phone map", ext: "dsmap" },
-  kml: { name: "Marker spots (KML)", ext: "kml" },
+  kml: { name: "Google Earth file (KML)", ext: "kml" },
   txt: { name: "Points for the marker finder", ext: "txt" },
+  dxf: { name: "CAD drawing (DXF)", ext: "dxf" },
 } as const;
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
