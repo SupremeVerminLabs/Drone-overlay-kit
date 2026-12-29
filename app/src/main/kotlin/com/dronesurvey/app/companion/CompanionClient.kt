@@ -15,6 +15,7 @@ import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
+import com.dronesurvey.core.PictureMode
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.TelemetryWire
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,10 @@ data class ClientView(
     val note: String? = null,
     val noteSeq: Int = 0,
     val error: String? = null,
+    /** The picture the main phone sends: Live stream or Light picture; null while it has none to send. */
+    val picture: PictureMode? = PictureMode.LIGHT,
+    /** Why it isn't the live stream, or why there is no picture. */
+    val pictureWhy: String? = null,
 )
 
 /**
@@ -78,6 +83,30 @@ class CompanionClient {
     @Volatile private var out: DataOutputStream? = null
     private var job: Job? = null
     private var lastPair: PairInfo? = null
+
+    // the live stream: decoded on this phone onto the screen's surface (LiveDecoder); a failure asks for the light picture
+    private var liveCount = 0
+    private var liveSince = 0L
+    private var liveShownAt = 0L
+    private val live = LiveDecoder(
+        onFail = { why ->
+            send(CompanionWire.msg("live_fail", "why" to why))
+            _view.update { it.copy(pictureWhy = why, note = "$why Asking for the light picture.", noteSeq = it.noteSeq + 1) }
+        },
+        onFrame = {
+            val now = SystemClock.elapsedRealtime()
+            liveCount++
+            if (liveSince == 0L) liveSince = now
+            if (now - liveShownAt >= 200) {
+                liveShownAt = now
+                val fps = if (now - liveSince >= 2_000) (liveCount * 1000.0 / (now - liveSince)).also { liveCount = 0; liveSince = now } else null
+                _view.update { it.copy(frameAtMs = now, fps = fps ?: it.fps) }
+            }
+        })
+
+    /** The screen's surface for the live stream. */
+    fun attachSurface(s: android.view.Surface) = live.attach(s)
+    fun detachSurface(s: android.view.Surface) = live.detach(s)
     @Volatile private var lastRx = 0L
     private var lastTiltSentMs = 0L
 
@@ -127,7 +156,7 @@ class CompanionClient {
             if (!ok) { runCatching { s.close() }; continue }
             val o = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 16 * 1024))
             val i = DataInputStream(BufferedInputStream(s.getInputStream(), 128 * 1024))
-            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME)) }.isFailure) {
+            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME, "live" to 1)) }.isFailure) {
                 runCatching { s.close() }; continue
             }
             return Opened(s, i, o)
@@ -149,6 +178,7 @@ class CompanionClient {
                         val fps = if (now - since >= 2_000) (count * 1000.0 / (now - since)).also { count = 0; since = now } else null
                         withContext(Dispatchers.Main) { _view.update { it.copy(frame = bmp, frameAtMs = now, fps = fps ?: it.fps) } }
                     }
+                    is CompanionFrame.Live -> live.push(f.data)
                     is CompanionFrame.Json -> withContext(Dispatchers.Main) { onMessage(f.msg) }
                 }
             }
@@ -174,6 +204,13 @@ class CompanionClient {
                 if (p == null || p.request.id != Msg.str(m, "id")) v else v.copy(path = p.copy(state = Msg.str(m, "state") ?: p.state, why = Msg.str(m, "why")))
             }
             "bye" -> lost(Msg.str(m, "why") ?: "The main phone stopped sharing.")
+            "picture" -> {
+                val mode = PictureMode.of(Msg.str(m, "mode"))
+                val was = _view.value.picture
+                live.setSize(Msg.int(m, "w") ?: 0, Msg.int(m, "h") ?: 0)
+                if (mode == PictureMode.LIVE && was != PictureMode.LIVE) { live.reset(); liveCount = 0; liveSince = 0L }
+                _view.update { it.copy(picture = mode, pictureWhy = Msg.str(m, "why"), frame = if (mode == null) null else it.frame) }
+            }
             else -> {}
         }
     }
@@ -219,7 +256,8 @@ class CompanionClient {
 
     private fun lost(why: String) {
         close()
-        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, error = why) }
+        live.reset()
+        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, error = why) }
     }
 
     private fun disconnect(why: String?) {

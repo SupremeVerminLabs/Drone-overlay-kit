@@ -192,7 +192,7 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
             Icon(MIcons.Qr, null, Modifier.size(26.dp), tint = p.caution)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Scan a planner QR on the ground", color = p.caution, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                com.dronesurvey.app.ui.CutText("Scan a planner QR on the ground", color = p.caution, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("The scanner and library stay closed during flight.", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
             }
         }
@@ -219,7 +219,7 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
                 Spacer(Modifier.width(10.dp))
                 Text("Recent", color = p.secondary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(18.dp))
-                Text(recent, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                com.dronesurvey.app.ui.CutText(recent, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Icon(MIcons.Right, null, Modifier.size(20.dp), tint = p.text)
             }
         }

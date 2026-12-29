@@ -31,6 +31,9 @@ object VideoTap {
     fun attach(v: TextureView) { view = WeakReference(v) }
     fun detach(v: TextureView) { if (view?.get() === v) view = null }
 
+    /** DJI's video view is on screen (false while the pilot is switched to DJI Fly). */
+    fun hasView(): Boolean = view?.get() != null
+
     /** One frame as JPEG, or null when there is no picture yet. The demo drone gets a drawn picture. */
     suspend fun jpegFrame(app: AppState): ByteArray? {
         val bmp: Bitmap = if (app.source.value is DemoDrone) demoFrame(app) else withContext(Dispatchers.Main) {

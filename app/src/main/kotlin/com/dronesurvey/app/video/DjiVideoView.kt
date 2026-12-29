@@ -22,7 +22,10 @@ fun DjiVideoView(modifier: Modifier, onSize: (Int, Int) -> Unit) {
     val holder = remember { VideoHolder(onSize) }
     // the second phone's video copy (companion mode) reads this view; it only reads the picture
     val tv = remember { arrayOfNulls<TextureView>(1) }
-    DisposableEffect(Unit) { onDispose { holder.release(); tv[0]?.let { com.dronesurvey.app.companion.VideoTap.detach(it) } } }
+    DisposableEffect(Unit) {
+        com.dronesurvey.app.companion.LiveTap.viewShown(true)
+        onDispose { holder.release(); tv[0]?.let { com.dronesurvey.app.companion.VideoTap.detach(it) }; com.dronesurvey.app.companion.LiveTap.viewShown(false) }
+    }
     AndroidView(modifier = modifier, factory = {
         TextureView(ctx).apply { surfaceTextureListener = holder.listener(ctx); tv[0] = this; com.dronesurvey.app.companion.VideoTap.attach(this) }
     })
@@ -33,14 +36,19 @@ private class VideoHolder(private val onSize: (Int, Int) -> Unit) {
     private val lock = Any()
     // frames arrive on DJI's thread while release() runs on the main thread: both hold the lock, so a frame never goes
     // to a decoder that is being destroyed
-    private val data = VideoFeeder.VideoDataListener { buf, size -> synchronized(lock) { codec?.sendDataToDecoder(buf, size) } }
+    // the second phone's live stream reads the same bytes after the pilot's decoder has them (LiveTap copies only while
+    // a second phone takes the live stream)
+    private val data = VideoFeeder.VideoDataListener { buf, size ->
+        synchronized(lock) { codec?.sendDataToDecoder(buf, size) }
+        com.dronesurvey.app.companion.LiveTap.offer(buf, size)
+    }
     private var attached = false
 
     fun listener(ctx: android.content.Context) = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
             try {
                 if (codec == null) codec = DJICodecManager(ctx, surface, width, height).apply {
-                    setOnVideoSizeChangedListener { w, h -> if (w > 0 && h > 0) onSize(w, h) }
+                    setOnVideoSizeChangedListener { w, h -> if (w > 0 && h > 0) { onSize(w, h); com.dronesurvey.app.companion.LiveTap.size(w, h) } }
                 }
                 if (!attached) attached = VideoFeeder.getInstance()?.primaryVideoFeed?.addVideoDataListener(data) == true
             } catch (t: Throwable) { Log.e("DroneSurvey/Video", "video start failed", t) }

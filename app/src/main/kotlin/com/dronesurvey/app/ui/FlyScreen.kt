@@ -1257,7 +1257,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
-                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH },
+                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {
@@ -1417,7 +1417,7 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
         .padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
         Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 64.dp))
-        Text(w.text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        com.dronesurvey.app.ui.CutText(w.text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         val more = when {
             expanded -> "Less"
             rest.isNotEmpty() && rest.all { it.key.startsWith("zone:") } -> "+${rest.size} DJI notice" + if (rest.size == 1) "" else "s"

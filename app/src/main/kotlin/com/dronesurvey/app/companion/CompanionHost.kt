@@ -26,6 +26,9 @@ import com.dronesurvey.core.MissionFormat
 import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.Pairing
+import com.dronesurvey.core.PictureMode
+import com.dronesurvey.core.KeyframeGate
+import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.core.PathCheck
 import com.dronesurvey.core.PathRequest
 import com.dronesurvey.core.TelemetryWire
@@ -82,6 +85,12 @@ data class HostView(
     val noteSeq: Int = 0,
     /** Shown as a caution banner on the flying screen for a few seconds after the second phone drops off (M7). */
     val lostBanner: String? = null,
+    /** The pilot's picture choice for the second phone. */
+    val picture: PictureMode = PictureMode.LIVE,
+    /** What the second phone gets right now: null while there is no picture to send. */
+    val pictureNow: PictureMode? = null,
+    /** Why it isn't the live stream when the pilot picked it. */
+    val pictureWhy: String? = null,
 )
 
 /**
@@ -106,6 +115,11 @@ class CompanionHost(private val app: AppState) {
         @Volatile var lastRx = SystemClock.elapsedRealtime()
         /** The smallest (our clock - their clock) seen: their clock offset plus the quickest delivery. */
         @Volatile var minDelta: Long? = null
+        /** The second phone's app can decode the live stream (its hello says so). */
+        var canLive = false
+        /** The second phone said it couldn't decode the live stream: Light picture until the pilot picks Live again. */
+        @Volatile var liveFailed = false
+        var sentPicture: String? = null
     }
 
     init {
@@ -197,7 +211,7 @@ class CompanionHost(private val app: AppState) {
         val name = (Msg.str(hello.msg, "name") ?: "Second phone").take(30).ifBlank { "Second phone" }
         s.soTimeout = 0
         CompanionWire.write(out, CompanionWire.msg("welcome", "mode" to handoff.mode.wire, "main" to pair.name, "version" to BuildConfig.VERSION_NAME))
-        val l = Link(s, out, name)
+        val l = Link(s, out, name).apply { canLive = Msg.int(hello.msg, "live") == 1 }
         link = l
         scope.launch {
             _view.update { it.copy(peer = name, note = "$name joined.", noteSeq = it.noteSeq + 1) }
@@ -229,20 +243,97 @@ class CompanionHost(private val app: AppState) {
                 delay(200)
             }
         }
-        // video: the newest frame only, about 4 a second; a busy link skips frames rather than queueing them
+        // video: the live stream (DJI's own bytes, passed through) or the light picture (the newest JPEG, about 4 a
+        // second); a busy link skips frames rather than queueing them
         scope.launch(Dispatchers.IO) {
             var count = 0; var since = SystemClock.elapsedRealtime()
-            while (isActive && link === l) {
-                val started = SystemClock.elapsedRealtime()
-                val jpeg = runCatching { VideoTap.jpegFrame(app) }.getOrNull()
-                if (jpeg != null && runCatching { CompanionWire.write(l.out, CompanionFrame.Video(jpeg)) }.isSuccess) count++
-                val now = SystemClock.elapsedRealtime()
-                if (now - since >= 2_000) {
-                    val fps = count * 1000.0 / (now - since); count = 0; since = now
-                    withContext(Dispatchers.Main) { _view.update { it.copy(fps = fps) } }
+            val live = LiveSender(l)
+            try {
+                while (isActive && link === l) {
+                    val started = SystemClock.elapsedRealtime()
+                    val (now, why) = pictureFor(l)
+                    announce(l, now, why)
+                    if (now == PictureMode.LIVE) live.start() else live.stop()
+                    when (now) {
+                        PictureMode.LIGHT -> {
+                            val jpeg = runCatching { VideoTap.jpegFrame(app) }.getOrNull()
+                            if (jpeg != null && runCatching { CompanionWire.write(l.out, CompanionFrame.Video(jpeg)) }.isSuccess) count++
+                        }
+                        PictureMode.LIVE -> count += live.takeSent()
+                        null -> {}
+                    }
+                    val t = SystemClock.elapsedRealtime()
+                    if (t - since >= 2_000) {
+                        val fps = count * 1000.0 / (t - since); count = 0; since = t
+                        withContext(Dispatchers.Main) { _view.update { it.copy(fps = fps) } }
+                    }
+                    delay((VideoTap.FRAME_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(10))
                 }
-                delay((VideoTap.FRAME_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(10))
+            } finally { live.stop() }
+        }
+    }
+
+    /** Which picture the second phone should get now, and why it isn't the live stream the pilot picked. */
+    private fun pictureFor(l: Link): Pair<PictureMode?, String?> {
+        if (app.source.value is DemoDrone) return PictureMode.LIGHT to (if (_view.value.picture == PictureMode.LIVE) "Demo mode has no drone video, so it sends the drawn picture." else null)
+        if (!VideoTap.hasView()) return null to "The main phone's video isn't on screen."
+        if (_view.value.picture == PictureMode.LIGHT) return PictureMode.LIGHT to null
+        return when {
+            !l.canLive -> PictureMode.LIGHT to "The second phone's app is too old for the live stream."
+            l.liveFailed -> PictureMode.LIGHT to "The second phone couldn't show the live stream."
+            !LiveTap.present() -> PictureMode.LIGHT to "No live feed from the drone yet."
+            else -> PictureMode.LIVE to null
+        }
+    }
+
+    /** Tells the second phone when its picture changes, and shows it on the panel. */
+    private suspend fun announce(l: Link, now: PictureMode?, why: String?) {
+        val key = "${now?.wire}|$why|${LiveTap.width}x${LiveTap.height}"
+        if (key == l.sentPicture) return
+        l.sentPicture = key
+        runCatching { CompanionWire.write(l.out, CompanionWire.msg("picture", "mode" to (now?.wire ?: "none"), "why" to why, "w" to LiveTap.width, "h" to LiveTap.height)) }
+        withContext(Dispatchers.Main) { _view.update { it.copy(pictureNow = now, pictureWhy = why) } }
+    }
+
+    /**
+     * Passes DJI's video bytes to the second phone as they arrive. Starts at a keyframe; when the link can't keep up the
+     * waiting bytes are dropped and it starts again at the next keyframe, so the picture skips rather than lags.
+     */
+    private inner class LiveSender(private val l: Link) {
+        private val queue = java.util.ArrayDeque<ByteArray>()
+        private var queued = 0
+        private val gate = KeyframeGate()
+        private var writer: Job? = null
+        @Volatile private var sent = 0
+
+        fun start() {
+            if (writer != null) return
+            synchronized(queue) { queue.clear(); queued = 0; gate.skip() }
+            LiveTap.sink = { chunk -> offer(chunk) }
+            writer = scope.launch(Dispatchers.IO) {
+                while (isActive && link === l) {
+                    val next = synchronized(queue) { queue.pollFirst()?.also { queued -= it.size } }
+                    if (next == null) { delay(5); continue }
+                    if (runCatching { CompanionWire.write(l.out, CompanionFrame.Live(System.currentTimeMillis(), next)) }.isFailure) break
+                    sent++
+                }
             }
+        }
+
+        private fun offer(chunk: ByteArray) {
+            synchronized(queue) {
+                if (chunk.size > CompanionWire.MAX_PAYLOAD - 8) { queue.clear(); queued = 0; gate.skip(); return }
+                for (c in gate.feed(chunk)) { queue.addLast(c); queued += c.size }
+                if (queued > MAX_QUEUED) { queue.clear(); queued = 0; gate.skip() }
+            }
+        }
+
+        fun takeSent(): Int = sent.also { sent = 0 }
+
+        fun stop() {
+            if (LiveTap.sink != null && writer != null) LiveTap.sink = null
+            writer?.cancel(); writer = null
+            synchronized(queue) { queue.clear(); queued = 0 }
         }
     }
 
@@ -263,7 +354,7 @@ class CompanionHost(private val app: AppState) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
         }
-        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
+        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
         scope.launch { delay(10_000); _view.update { v -> if (v.peer == null) v.copy(lostBanner = null) else v } }
     }
 
@@ -282,6 +373,12 @@ class CompanionHost(private val app: AppState) {
      */
     fun mainActed() {
         if (handoff.mainActed(SystemClock.elapsedRealtime())) cameraChanged()
+    }
+
+    /** The pilot's picture choice. Picking Live stream again gives a second phone that failed one more try. */
+    fun setPicture(m: PictureMode) {
+        _view.update { it.copy(picture = m) }
+        if (m == PictureMode.LIVE) link?.liveFailed = false
     }
 
     fun takeBack() { handoff.mainActed(SystemClock.elapsedRealtime(), "Main pilot took the camera."); cameraChanged() }
@@ -325,6 +422,10 @@ class CompanionHost(private val app: AppState) {
             "take" -> { val why = handoff.take(now); if (why != null) toast(l, why); cameraChanged() }
             "release" -> { handoff.release(); cameraChanged() }
             "bye" -> drop("${l.name} left. All control is back on this phone.", bye = false)
+            "live_fail" -> {
+                if (!l.liveFailed) note("${l.name} couldn't show the live stream, so it gets the light picture.")
+                l.liveFailed = true
+            }
             "tilt", "zoom", "shoot", "rec", "cammode" -> {
                 val ask = CameraAsk.of(type) ?: return
                 val deg = if (ask == CameraAsk.TILT) Msg.num(m, "deg")?.let { GimbalLimits.clamp(it, t.gimbalUpLimitDeg) } ?: return else null
@@ -448,6 +549,8 @@ class CompanionHost(private val app: AppState) {
 
     companion object {
         private const val TAG = "DroneSurvey/Companion"
+        /** Live stream bytes allowed to wait for the link before they are dropped (a few frames at most). */
+        private const val MAX_QUEUED = 384 * 1024
         /** The longest the path checks wait for ground heights. */
         const val CHECK_BUDGET_MS = 25_000L
     }

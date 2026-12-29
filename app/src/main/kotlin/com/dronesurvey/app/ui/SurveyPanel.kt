@@ -284,7 +284,7 @@ private fun ListRow(item: ListItem, onClick: () -> Unit) {
         Icon(icon, null, Modifier.size(22.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
             Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(sub, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(sub, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(badges.joinToString(" · ") { it.first }, color = badges.first().second, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
         Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)

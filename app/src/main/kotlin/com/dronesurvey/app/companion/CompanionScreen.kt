@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -218,9 +219,13 @@ private fun WatchView(app: AppState, v: ClientView) {
         // ---- the video, behind everything ----
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
             val frame = v.frame
-            if (frame != null) Image(frame.asImageBitmap(), "Live video from the main phone",
-                Modifier.fillMaxSize().graphicsLayer { scaleX = v.crop.toFloat(); scaleY = v.crop.toFloat() }, contentScale = ContentScale.Fit)
-            else Text("Waiting for video…", color = p.secondary, fontSize = 14.sp)
+            val cropped = Modifier.fillMaxSize().graphicsLayer { scaleX = v.crop.toFloat(); scaleY = v.crop.toFloat() }
+            when {
+                v.picture == com.dronesurvey.core.PictureMode.LIVE -> LiveSurface(client, cropped.testTag("companion-live-surface"))
+                v.picture == null -> Text(v.pictureWhy ?: "The main phone has no picture to send right now.", color = p.secondary, fontSize = 14.sp)
+                frame != null -> Image(frame.asImageBitmap(), "Video from the main phone", cropped, contentScale = ContentScale.Fit)
+                else -> Text("Waiting for video…", color = p.secondary, fontSize = 14.sp)
+            }
         }
 
         Column(Modifier.fillMaxSize()) {
@@ -237,7 +242,9 @@ private fun WatchView(app: AppState, v: ClientView) {
                         }
                     }
                     val age = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
-                    val (ageText, stale) = frameAgeText(age)
+                    val (ageText, stale) = frameAgeText(age).let { (text, old) ->
+                        (when (v.picture) { null -> "No picture"; else -> v.picture.label + " · " + text }) to (old || v.picture == null)
+                    }
                     SpChip(ageText, DsIcons.Video, Modifier.testTag("companion-frame-age"), tint = if (stale) p.caution else p.text, border = if (stale) p.caution else null)
                 }
                 if (hasCam) SpChip(if (v.mode.shutter) "Tilt, zoom, photo and video" else "Tilt and zoom only", DsIcons.Info,
@@ -400,5 +407,27 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The live stream's picture: Android's decoder draws on this view's surface (LiveDecoder), 16:9 like the drone's. */
+@Composable
+private fun LiveSurface(client: CompanionClient, modifier: Modifier) {
+    androidx.compose.foundation.layout.Box(modifier, contentAlignment = Alignment.Center) {
+        androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxSize().aspectRatio(16f / 9f, matchHeightConstraintsFirst = true), factory = { ctx ->
+            android.view.TextureView(ctx).apply {
+                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    private var surface: android.view.Surface? = null
+                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        surface = android.view.Surface(st).also { client.attachSurface(it) }
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                        surface?.let { client.detachSurface(it); it.release() }; surface = null; return true
+                    }
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                }
+            }
+        })
     }
 }

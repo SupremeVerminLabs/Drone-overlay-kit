@@ -68,7 +68,7 @@ fun SurveyStrip(t: Telemetry, ageMs: () -> Long?, ground: SurveyGround, live: Su
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Caption("Aircraft position")
                 val pos = v.position
-                Text(
+                com.dronesurvey.app.ui.CutText(
                     when { pos != null -> SurveyStripValues.latLon(pos); v.live -> "Position unavailable"; else -> "—" },
                     color = if (pos == null && v.live) p.caution else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("survey-strip-position"),
@@ -118,7 +118,7 @@ private fun RowScope.StripCell(label: String, value: String, warn: Boolean = fal
     val p = LocalPalette.current
     Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 4.dp)) {
         Caption(label)
-        Text(value, color = if (warn) p.caution else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        com.dronesurvey.app.ui.CutText(value, color = if (warn) p.caution else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
     }
 }
