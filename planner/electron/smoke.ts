@@ -137,6 +137,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     await wait(300);
     result.missionTab = await js<{ visible: boolean; safeStart: boolean; text: string; climbTag: string }>("(() => ({ visible: !document.getElementById('pane-mission').hidden, safeStart: !!document.getElementById('chk-safe-start')?.checked, text: (document.getElementById('mission-block')?.innerText ?? '').slice(0, 400), climbTag: document.getElementById('climb-tag')?.innerText ?? '' }))()");
     await shot("02b-mission-tab.png");
+    // Area downloads (docs/AREA_DOWNLOADS.md): the ground model block's Download button opens the list for the mission area.
+    try {
+      await js("document.getElementById('btn-download-ground')?.scrollIntoView({ block: 'center' }); document.getElementById('btn-download-ground')?.click(); true");
+      for (let t = 0; t < 40 && !(await js<boolean>("!!document.getElementById('dl-dialog')?.open && !document.getElementById('dl-busy')")); t++) await wait(250);
+      result.downloadDialog = await js<string>("(document.getElementById('dl-dialog')?.innerText ?? '').slice(0, 600)");
+      await shot("02e-download-ground.png");
+      await js("document.getElementById('dl-dialog')?.close(); true");
+    } catch (e) { result.downloadDialogError = String(e); }
     // Your zones: a no-fly circle drawn over the area is checked against the route; split by battery cuts it in parts.
     try {
       await js("[...document.querySelectorAll('#zones-block button')].find(b => b.textContent === 'No-fly circle')?.click(); true");

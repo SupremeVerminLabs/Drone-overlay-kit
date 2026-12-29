@@ -545,3 +545,16 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+
+## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
+
+D1. **Switch:** Menu › Flight › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
+    asks for Nearby devices and Location; after a no, the screen says how to allow it in Android's settings.
+D2. **Another drone:** with a friend's Remote ID drone (or a broadcast module) powered on nearby, it is listed with its ID,
+    distance and direction, Bluetooth or Wi-Fi, and its pilot's place. Pink dot on the map, dashed line to the pilot. Note which
+    of Bluetooth and Wi-Fi it was heard by, and from how far away it is still heard.
+D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn't heard or is listed as "Probably yours" and gives
+    no warning. Note which.
+D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
+    shows up. Advice only: nothing is sent to either drone.
+D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
