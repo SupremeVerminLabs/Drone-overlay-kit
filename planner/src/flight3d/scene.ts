@@ -58,6 +58,8 @@ export class World {
   orbit: OrbitControls;
   land = new T.Group();
   routes = new T.Group();
+  /** A measurement: its lines and corner dots, drawn over everything. */
+  marks = new T.Group();
   marker = new T.Group();
   grid = new T.Group();
   aim = new T.Group();
@@ -93,7 +95,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -371,6 +373,48 @@ export class World {
     if (h.object.userData.idx != null) return { built: h.object.userData.idx as number };
     return { ground: { x: h.point.x, y: -h.point.z } };
   }
+  /** The spot under the mouse on the nearest thing (ground, a tree or a building), with its height. */
+  spot(e: MouseEvent): { x: number; y: number; z: number } | null {
+    const b = this.renderer.domElement.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height), this.camera);
+    const targets: T.Object3D[] = [];
+    if (this.crowns && this.canopy.visible) targets.push(this.crowns);
+    if (this.built.visible) targets.push(...this.built.children);
+    if (this.terrain) targets.push(this.terrain);
+    const h = ray.intersectObjects(targets, false)[0];
+    return h ? { x: h.point.x, y: -h.point.z, z: h.point.y } : null;
+  }
+  /** Draws a measurement (local metres, z up): a line through the points, closed for an outline, a drop line for height. */
+  drawMarks(pts: { x: number; y: number; z: number }[], closed: boolean, vertical: boolean) {
+    clear(this.marks);
+    if (!pts.length) return (this.dirty = true);
+    const v = (p: { x: number; y: number; z: number }) => new T.Vector3(p.x, p.z, -p.y);
+    const look = (color: number) => new T.LineBasicMaterial({ color, depthTest: false, transparent: true });
+    const add = (o: T.Object3D) => {
+      o.renderOrder = 10;
+      this.marks.add(o);
+    };
+    if (pts.length > 1) add(new T.Line(new T.BufferGeometry().setFromPoints([...pts.map(v), ...(closed ? [v(pts[0])] : [])]), look(0xffd27a)));
+    if (vertical && pts.length === 2) {
+      const [a, b] = pts[0].z >= pts[1].z ? pts : [pts[1], pts[0]];
+      add(new T.Line(new T.BufferGeometry().setFromPoints([v(a), v({ x: a.x, y: a.y, z: b.z })]), look(0x65f4d5)));
+    }
+    const r = Math.max(0.4, this.size / 450);
+    for (const p of pts) {
+      const dot = new T.Mesh(new T.SphereGeometry(r, 10, 8), new T.MeshBasicMaterial({ color: 0xffd27a, depthTest: false, transparent: true }));
+      dot.position.copy(v(p));
+      add(dot);
+    }
+    this.dirty = true;
+  }
+  /** Where a local position is in the overview, in CSS pixels from the stage's corner, or null off screen. */
+  screenOf(p: { x: number; y: number; z: number }): { left: number; top: number } | null {
+    const q = new T.Vector3(p.x, p.z, -p.y).project(this.camera);
+    if (q.z > 1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1) return null;
+    const el = this.renderer.domElement;
+    return { left: ((q.x + 1) / 2) * el.clientWidth, top: ((1 - q.y) / 2) * el.clientHeight };
+  }
   render(p: Pose, fpv: boolean) {
     const w = this.root.clientWidth,
       h = this.root.clientHeight;
@@ -391,7 +435,7 @@ export class World {
     this.aim.position.copy(this.lens.position);
     this.marker.position.copy(this.lens.position);
     this.aim.quaternion.copy(this.lens.quaternion);
-    this.marker.visible = this.aim.visible = this.routes.visible = !fpv;
+    this.marker.visible = this.aim.visible = this.routes.visible = this.marks.visible = !fpv;
     r.setScissorTest(false);
     r.setViewport(0, 0, w, h);
     r.clear();
@@ -400,7 +444,7 @@ export class World {
       ih = iw / this.lens.aspect;
     const x = fpv ? (w - iw) / 2 : w - iw - 18,
       y = fpv ? (h - ih) / 2 : h - ih - 18;
-    this.marker.visible = this.aim.visible = this.routes.visible = false;
+    this.marker.visible = this.aim.visible = this.routes.visible = this.marks.visible = false;
     r.setScissorTest(true);
     r.setScissor(x, y, iw, ih);
     r.setViewport(x, y, iw, ih);
@@ -408,13 +452,13 @@ export class World {
     r.clear();
     r.render(this.scene, this.lens);
     r.setScissorTest(false);
-    this.routes.visible = true;
+    this.routes.visible = this.marks.visible = true;
     this.dirty = false;
   }
   dispose() {
     this.picture?.dispose();
     this.orbit.dispose();
-    [this.land, this.grid, this.canopy, this.routes, this.marker, this.aim].forEach(clear);
+    [this.land, this.grid, this.canopy, this.routes, this.marks, this.marker, this.aim].forEach(clear);
     this.built.traverse((o) => o instanceof T.Mesh && o.geometry.dispose());
     Object.values(this.looks).forEach((m) => m.dispose());
     this.renderer.dispose();

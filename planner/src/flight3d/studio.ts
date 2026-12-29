@@ -8,6 +8,7 @@ import type { DroneKind } from "../core/types";
 import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
 import { inside, structureGap, type Structure } from "./structures";
+import { describe as measureLines, type P3, type Tool } from "../core/measure";
 interface Options {
   label: string;
   drone: DroneKind;
@@ -54,7 +55,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <b>Flight studio</b><small id="context3"></small><i></i><span id="pad3"></span><button id="help3">Controls</button><button id="close3" aria-label="Close studio">✕</button></header>
   <section><div id="stage3">
   <div class="tools3"><button id="overview3">Overview</button><button id="camera3">Camera</button><button id="fit3">Fit route</button></div>
-  <div id="inset3">SIMULATED CAMERA</div><div id="aim3" hidden>＋</div>
+  <div id="inset3">SIMULATED CAMERA</div><div id="mlabel3" hidden></div><div id="aim3" hidden>＋</div>
   <div id="guide3" hidden><b>Fly the virtual camera</b>
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
@@ -72,6 +73,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
   <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
   <div id="tree3" hidden></div>
+  <div id="measure3"><small>MEASURE</small><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
+  <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
+  <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></div>
   <div id="message3" role="status"></div>
   </aside></section>
   <footer><button id="play3">▶ Play</button><select aria-label="Playback rate" id="rate3"><option>1×</option><option selected>4×</option><option>12×</option></select><input type="range" aria-label="Path time" id="time3" min="0" max="1000" value="0"><span id="stat3"></span><button id="export3" class="primary3">${demo ? "Export rehearsal" : "Add & review export"} ↗</button></footer>`;
@@ -647,6 +651,69 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       w = Math.min(246, box.width * 0.35);
     return e.clientX > box.right - w - 18 && e.clientY < box.top + 18 + w / world.lens.aspect;
   }
+  // Measuring: clicks on the overview add points (snapped to whatever is under the mouse) instead of picking things.
+  const MEASURE: Record<Tool, string> = {
+    distance: "Click two spots.",
+    height: "Click the top, then the bottom (or the other way round).",
+    area: "Click the corners, then press Finish.",
+    volume: "Click around the pile where it meets the ground, then press Finish.",
+  };
+  const measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
+  let markAt: P3 | null = null;
+  const mButtons = Array.from(el("measure").querySelectorAll<HTMLButtonElement>("button[data-tool]"));
+  function showMeasure() {
+    const m = measure, two = m.tool === "distance" || m.tool === "height";
+    if (two && m.pts.length >= 2) m.done = true;
+    mButtons.forEach((b) => b.classList.toggle("on3", b.dataset.tool === m.tool));
+    stage.classList.toggle("measuring3", !!m.tool);
+    el("mfinish").hidden = two || !m.tool;
+    disable("mfinish", m.done || m.pts.length < 3);
+    disable("mundo", !m.pts.length);
+    disable("mclear", !m.pts.length);
+    text("mhint", m.tool ? MEASURE[m.tool] + " Clicks land on the ground, a tree or a building, whichever is nearest." : "Pick a tool, then click in the overview.");
+    let lines: string[] = [];
+    if (m.tool && m.done) {
+      const top = (x: number, y: number) => {
+        const s = o.sample(x, y);
+        return s.top ?? s.ground;
+      };
+      lines = measureLines(m.tool, m.pts, "real", { surface: top, cellM: 1 });
+      if (lines.length)
+        lines.push(demo ? "Practice terrain: made-up heights." : "From the heights the planner loaded: lidar heights are usually within 1 to 2 m, and the ground model has about 10 m detail, so this is good for planning, not for billing. For a pile you'll sell or pay on, build a photo model under Models and measure it there.");
+    } else if (m.tool && m.pts.length) lines = [`${m.pts.length} point${m.pts.length === 1 ? "" : "s"} so far.`];
+    el("mresult").replaceChildren(...lines.map((t, i) => {
+      const p = document.createElement("p");
+      p.textContent = t;
+      if (i === lines.length - 1 && m.done) p.className = "hint3";
+      return p;
+    }));
+    world.drawMarks(m.pts, m.done && (m.tool === "area" || m.tool === "volume"), m.tool === "height");
+    const label = m.done ? lines[0]?.split(": ")[1]?.replace(/\.$/, "") : undefined;
+    text("mlabel", label ?? "");
+    markAt = label && m.pts.length ? { x: m.pts.reduce((s, p) => s + p.x, 0) / m.pts.length, y: m.pts.reduce((s, p) => s + p.y, 0) / m.pts.length, z: Math.max(...m.pts.map((p) => p.z)) } : null;
+  }
+  mButtons.forEach((b) => (b.onclick = () => {
+    const t = b.dataset.tool as Tool;
+    Object.assign(measure, { tool: measure.tool === t ? null : t, pts: [], done: false });
+    if (measure.tool) view(false);
+    showMeasure();
+    stage.focus();
+  }));
+  el("mfinish").onclick = () => {
+    measure.done = true;
+    showMeasure();
+  };
+  el("mundo").onclick = () => {
+    measure.pts.pop();
+    measure.done = false;
+    showMeasure();
+  };
+  el("mclear").onclick = () => {
+    measure.pts = [];
+    measure.done = false;
+    showMeasure();
+  };
+  showMeasure();
   // A drag (orbit or pan) also ends in a click: only a click that stayed put picks anything.
   let downAt = { x: 0, y: 0 };
   stage.addEventListener("pointerdown", (e) => (downAt = { x: e.clientX, y: e.clientY }), true);
@@ -655,7 +722,13 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     if (e.target === world.renderer.domElement) {
       if (dragged(e)) return stage.focus();
       stage.focus();
-      if (!fpv && !inInset(e)) {
+      if (!fpv && !inInset(e) && measure.tool) {
+        const p = world.spot(e);
+        if (!p) return;
+        if (measure.done) Object.assign(measure, { pts: [], done: false }); // a click after a finished measurement starts a new one
+        measure.pts.push(p);
+        showMeasure();
+      } else if (!fpv && !inInset(e)) {
         // Whatever is nearest under the mouse wins, so a tree behind a building can't be picked through it.
         const h = world.hit(e);
         if (!h) return;
@@ -667,7 +740,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     }
   };
   stage.ondblclick = (e) => {
-    if (!fpv && !inInset(e) && !dragged(e) && e.target === world.renderer.domElement && world.pick(e, false) == null) {
+    // While measuring, quick clicks are corners, not a pin.
+    if (!measure.tool && !fpv && !inInset(e) && !dragged(e) && e.target === world.renderer.domElement && world.pick(e, false) == null) {
       const p = world.pick(e, true);
       if (p && typeof p !== "number") {
         pose = { ...pose, ...p };
@@ -760,6 +834,10 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       }
     }
     if (world.dirty) world.render(pose, fpv);
+    const lab = el("mlabel"),
+      at = markAt && !fpv ? world.screenOf(markAt) : null;
+    lab.hidden = !at;
+    if (at) lab.style.transform = `translate(${Math.round(at.left + 12)}px, ${Math.round(at.top - 28)}px)`;
   }
   const observer = new ResizeObserver(() => (world.dirty = true));
   observer.observe(stage);
