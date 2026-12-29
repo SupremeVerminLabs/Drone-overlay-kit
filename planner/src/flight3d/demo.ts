@@ -1,4 +1,8 @@
 import { openStudio } from "./studio";
+import type { Tree } from "./trees";
+// Trees set by hand in the practice view live only until the page closes.
+let mine: Tree[] = [];
+let n = 0;
 const seed = [
   [-114, -60, 47, 35, -25],
   [-82, 30, 58, 70, -30],
@@ -24,6 +28,12 @@ function start() {
       const forest = Math.sin(x / 36 + y / 43) + Math.sin(y / 17) + Math.cos(x / 15);
       return { ground, top: forest > 0.45 ? ground + 11 + 6 * Math.sin(x * 71 - y * 35) : null };
     },
+    myTrees: () => mine,
+    setTree: (x, y, heightM, crownM, id) => {
+      mine = [...mine.filter((t) => t.mine !== id), { x, y, ground: 0, top: heightM, heightM, crownM, src: null, growthM: 0, mine: id ?? `demo-${++n}` }];
+    },
+    removeTree: (id) => (mine = mine.filter((t) => t.mine !== id)),
+    treeStatus: () => "Practice terrain: made-up trees.",
     apply: (path, pins, speed, gain) => {
       const data = {
         format: "DroneSurvey rehearsal 1",

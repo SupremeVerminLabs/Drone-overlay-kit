@@ -2,8 +2,9 @@
 // the route check and the UI.
 import type { LatLon } from "./types";
 
-export type ObstacleSource = "faa" | "osm";
-export type ObstacleKind = "powerline" | "tower" | "building" | "wind" | "aerialway" | "other";
+/** "you": a tree the pilot measured or set by hand (core/trees.ts). */
+export type ObstacleSource = "faa" | "osm" | "you";
+export type ObstacleKind = "powerline" | "tower" | "building" | "wind" | "aerialway" | "tree" | "other";
 
 export type ObstacleGeometry =
   | { type: "point"; p: LatLon }
