@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.drone.DroneMediaFile
 import com.dronesurvey.core.CaptureKind
+import com.dronesurvey.core.ClipSubtitles
 import com.dronesurvey.core.SurveyClip
 import com.dronesurvey.core.SurveyExport
 import com.dronesurvey.core.SurveyGround
@@ -230,7 +231,7 @@ class SurveyLog(private val context: Context) {
             Format.JSON -> SurveyExport.json(records, clipList, includeLocation, System.currentTimeMillis(), BuildConfig.VERSION_NAME)
             Format.KML -> SurveyRecords.toKml(records)
             Format.GEOJSON -> SurveyRecords.toGeoJson(records)
-            Format.SUBTITLES -> ClipSubtitles.srt(clipList.single(), includeLocation).ifEmpty { throw IllegalStateException("This clip has no flight data to show.") }
+            Format.SUBTITLES -> ClipSubtitles.srt(clipList.single(), includeLocation).also { if (it.isEmpty()) throw IllegalStateException("This clip has no flight data to show.") }
             Format.ODM_GEO, Format.METASHAPE -> {
                 if (SurveyExport.photoPoses(records).isEmpty()) throw IllegalStateException("No photos with a position and the drone's file name yet.")
                 if (format == Format.ODM_GEO) SurveyExport.odmGeo(records) else SurveyExport.metashapeCsv(records)
