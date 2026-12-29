@@ -228,7 +228,7 @@ function isClosed(pts: LatLon[]): boolean {
   return Math.abs(a.lat - b.lat) < 1e-9 && Math.abs(a.lon - b.lon) < 1e-9;
 }
 
-function geometryOf(el: Record<string, unknown>, area: boolean): ObstacleGeometry | null {
+export function geometryOf(el: Record<string, unknown>, area: boolean): ObstacleGeometry | null {
   if (el.type === "node") {
     const p = toPoint(el);
     return p ? { type: "point", p } : null;
@@ -284,6 +284,53 @@ export function parseOverpass(json: unknown): Obstacle[] {
     const name = details.length ? `${c.label} (${details.join(", ")})` : c.label;
     seen.add(id);
     out.push({ id, source: "osm", kind: c.kind, name, heightM: c.heightM, heightKnown: c.heightKnown, geometry });
+  }
+  return out;
+}
+
+// ---------- every building footprint, for the 3D view (heights come from lidar there) ----------
+
+/** The 3D view asks for building footprints over at most this much, degrees each way (about 5 km). */
+export const MAX_BUILDINGS_SPAN_DEG = 0.05;
+export const MAX_BUILDINGS = 3000;
+
+export interface Footprint {
+  id: string;
+  ring: LatLon[];
+  /** Height from the map's own tags (height, or floors), metres, or null. */
+  mapHeightM: number | null;
+  /** True when mapHeightM came from a height tag, false when counted from floors. */
+  mapHeightKnown: boolean;
+  name: string;
+}
+
+/** Every building outline in the box (no heights needed). */
+export function overpassBuildingsQuery(b: BBox): string {
+  const f = (n: number) => n.toFixed(6);
+  return [`[out:json][timeout:25][bbox:${f(b.south)},${f(b.west)},${f(b.north)},${f(b.east)}];`, '(way["building"];relation["building"];);', "out tags geom;"].join("\n");
+}
+
+/** Building outlines from an Overpass answer, at most MAX_BUILDINGS. Anything unreadable is skipped. */
+export function parseBuildings(json: unknown): Footprint[] {
+  const elements = json && typeof json === "object" ? (json as { elements?: unknown }).elements : null;
+  if (!Array.isArray(elements)) return [];
+  const out: Footprint[] = [];
+  const seen = new Set<string>();
+  for (const raw of elements) {
+    if (out.length >= MAX_BUILDINGS) break;
+    if (!raw || typeof raw !== "object") continue;
+    const el = raw as Record<string, unknown>;
+    if ((el.type !== "way" && el.type !== "relation") || el.id == null) continue;
+    const id = `osm:${el.type}/${String(el.id)}`;
+    const tags = (el.tags && typeof el.tags === "object" ? el.tags : {}) as Record<string, unknown>;
+    if (seen.has(id) || !tags.building || tags.building === "no") continue;
+    const g = geometryOf(el, true);
+    if (!g || g.type !== "polygon" || g.ring.length < 3) continue;
+    const h = parseOsmHeightM(tags.height);
+    const levels = parseOsmHeightM(tags["building:levels"]);
+    const mapHeightM = h ?? (levels != null ? levels * FLOOR_HEIGHT_M + (parseOsmHeightM(tags["roof:height"]) ?? ROOF_HEIGHT_M) : null);
+    seen.add(id);
+    out.push({ id, ring: g.ring, mapHeightM, mapHeightKnown: h != null, name: typeof tags.name === "string" && tags.name.trim() ? tags.name.trim().slice(0, 80) : "Building" });
   }
   return out;
 }

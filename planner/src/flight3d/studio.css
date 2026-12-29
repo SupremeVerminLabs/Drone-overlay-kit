@@ -279,3 +279,32 @@
     monospace;
   margin-bottom: 5px;
 }
+#flight3d #tree3,
+#flight3d #treeinfo3 {
+  margin-top: 12px;
+}
+#flight3d #tree3 {
+  background: #0a1621;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+#flight3d #tree3 p,
+#flight3d #treeinfo3 p {
+  margin: 6px 0;
+}
+#flight3d #tree3 input[type="number"] {
+  width: 64px;
+}
+#flight3d .hint3 {
+  font-size: 12px;
+  color: #8fa6b6;
+}
+#flight3d .ok3 {
+  color: #7fdc84;
+}
+#flight3d .warn3 {
+  color: #ffc04a;
+}
+#flight3d .bad3 {
+  color: #ff7a6b;
+}

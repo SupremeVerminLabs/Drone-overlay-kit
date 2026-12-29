@@ -5,6 +5,9 @@ import "./studio.css";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
+import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
+import { crownFromHeight } from "../core/trees";
+import { inside, structureGap, type Structure } from "./structures";
 interface Options {
   label: string;
   drone: DroneKind;
@@ -16,8 +19,32 @@ interface Options {
   zones?: Pose[][];
   refresh?: (path: Pose[]) => void;
   apply: (path: Pose[], pins: Pose[], speed: number, gain: number) => void;
+  /** The pilot's own trees, local metres. */
+  myTrees?: () => Tree[];
+  /** Saves a tree of the pilot's (id: replaces that one). */
+  setTree?: (x: number, y: number, heightM: number, crownM: number, id?: string) => void;
+  removeTree?: (id: string) => void;
+  /** A surface source's words and year, by id. */
+  source?: (id: string) => { label: string; year: number | null } | undefined;
+  /** One line on how the tree heights are loading (or why they aren't). */
+  treeStatus?: () => string;
+  /** Crowns turn amber when the line passes less than this above them (metres). */
+  marginM?: number;
+  /** The line counts as passing a tree within this far of its crown (metres). */
+  reachM?: number;
+  onClose?: () => void;
+  /** Buildings, power lines and towers to draw, local metres. */
+  structures?: () => Structure[];
+  /** One line on how building outlines are loading (or why they aren't). */
+  structureStatus?: () => string;
+  /** Saves the pilot's height for a structure; clearHeight goes back to the data's. */
+  setHeight?: (s: Structure, heightM: number) => void;
+  clearHeight?: (id: string) => void;
 }
-export function openStudio(o: Options) {
+const ft = (m: number) => Math.round(m * 3.28084);
+/** The app flies at most this far above home. */
+const MAX_ABOVE_HOME_M = 120;
+export function openStudio(o: Options): { reload(): void } | undefined {
   if (document.getElementById("flight3d")) return;
   const demo = !!o.seed,
     d = document.createElement("dialog");
@@ -32,7 +59,7 @@ export function openStudio(o: Options) {
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
   Drag to orbit, right-drag to pan, scroll to zoom. Double-click ground to add a pin at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
-  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span></div>
+  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲ Not near the line</span></div>
   </div>
   <aside><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
   <div id="adjust3"></div>
@@ -42,7 +69,9 @@ export function openStudio(o: Options) {
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
   <hr><div id="path3"></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
-  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Surface</label></div>
+  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
+  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
+  <div id="tree3" hidden></div>
   <div id="message3" role="status"></div>
   </aside></section>
   <footer><button id="play3">▶ Play</button><select aria-label="Playback rate" id="rate3"><option>1×</option><option selected>4×</option><option>12×</option></select><input type="range" aria-label="Path time" id="time3" min="0" max="1000" value="0"><span id="stat3"></span><button id="export3" class="primary3">${demo ? "Export rehearsal" : "Add & review export"} ↗</button></footer>`;
@@ -174,14 +203,192 @@ export function openStudio(o: Options) {
       },
     );
   }
+  let found: Tree[] = [];
   function ground() {
     const info = world.build(o.sample);
+    const b = world.extent();
+    const built = o.structures?.() ?? [];
+    const roofs = built.filter((s) => s.shape === "polygon").map((s) => s.pts);
+    // Roofs read as tall points in the lidar: a "tree" inside a building outline is the building.
+    found = findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter((t) => !roofs.some((r) => inside(t, r)));
+    world.raise(built);
+    text("builtstat", o.structureStatus?.() ?? "");
     hud();
-    text(
-      "land",
-      `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID · ${info.trees ? info.trees + " SURFACE SAMPLES" : "NO SURFACE DATA"}`,
-    );
+    text("land", `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID · ${found.length ? found.length + " TREES" : "NO TREE HEIGHTS"}`);
+    text("treestat", o.treeStatus?.() ?? (found.length ? `${found.length} trees found.` : "No tree heights here."));
+    replant();
     picture();
+  }
+  /** The found trees with the pilot's own on top, coloured against the current line. */
+  function replant() {
+    world.plant(withMine(found, o.myTrees?.() ?? []));
+    shadeTrees();
+  }
+  const gapOf = (t: Tree) => pathGap(t, pins.length ? curve : o.base, o.reachM ?? 10);
+  const line = () => (pins.length ? curve : o.base);
+  function shadeTrees() {
+    world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
+    world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
+  }
+  const SOURCE_NOTES: Record<Structure["source"], string> = {
+    you: "Height set by you. The planner checks the route against it.",
+    lidar: "Roof height measured from USGS lidar: usually within about 1 m, but a building put up or changed since the lidar was flown won't match.",
+    map: "Height from OpenStreetMap's height tag, entered by volunteers: often right, sometimes rough.",
+    floors: "Height worked out from the floor count on OpenStreetMap (3 m a floor plus the roof), so only rough.",
+    faa: "Top height from the FAA obstacle file, which is surveyed: usually within a few metres.",
+    assumed: "Height not in the map data, so the planner assumes one on the high side.",
+  };
+  /** The card for a building, power line or tower: height, where it came from, the gap to the line, and a way to set it. */
+  function showStructure(st: Structure) {
+    const box = el("tree"),
+      add = (s: string, cls = "") => {
+        const p = document.createElement("p");
+        p.textContent = s;
+        if (cls) p.className = cls;
+        box.append(p);
+      };
+    box.replaceChildren();
+    box.hidden = false;
+    const title = document.createElement("b");
+    title.textContent = st.name;
+    box.append(title);
+    const top = Math.max(...st.grounds) + st.heightM;
+    add(`About ${st.heightM.toFixed(1)} m (${ft(st.heightM)} ft) tall · top ${top.toFixed(1)} m above home`);
+    const gap = structureGap(st, line(), o.reachM ?? 10),
+      margin = o.marginM ?? 10;
+    if (gap == null) add("The flight line doesn't pass near it.");
+    else if (gap >= margin) add(`The line passes ${gap.toFixed(1)} m above its top.`, "ok3");
+    else {
+      const need = Math.ceil(top + margin);
+      add(gap >= 0 ? `The line passes only ${gap.toFixed(1)} m above its top.` : `The line is ${(-gap).toFixed(1)} m below its top.`, gap >= 0 ? "warn3" : "bad3");
+      add(need <= MAX_ABOVE_HOME_M
+        ? `To keep ${margin} m over it, fly that part at ${need} m above home or more, or move the line.`
+        : `Keeping ${margin} m over it would take ${need} m above home, over the ${MAX_ABOVE_HOME_M} m limit, so move the line away from it.`);
+    }
+    let note = SOURCE_NOTES[st.source];
+    if (st.source === "lidar" && st.src) {
+      const s = o.source?.(st.src);
+      if (s) note = `Roof height from ${s.label}${s.year != null ? ` (${s.year})` : ""}: usually within about 1 m, but a building put up or changed since then won't match.`;
+    }
+    if (st.kind === "powerline" && st.source !== "you") note += " Wires sag between poles, so the real wire is usually lower than drawn mid-span. Lidar rarely catches thin wires, so this height isn't measured.";
+    add(note, "hint3");
+    if (st.checkedM != null) add(`The route check uses ${st.checkedM.toFixed(0)} m from the map for it. Set the height below to use your own.`, "hint3");
+    if (!o.setHeight) return;
+    const row = document.createElement("div");
+    row.className = "row3";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "1";
+    input.max = "600";
+    input.step = "0.5";
+    input.value = st.heightM.toFixed(1);
+    input.setAttribute("aria-label", "Height in metres");
+    const label = document.createElement("label");
+    label.append(st.kind === "powerline" ? "Top wire height (m) " : "Height (m) ", input);
+    const set = document.createElement("button");
+    set.textContent = "Set height";
+    set.onclick = () => {
+      const h = +input.value;
+      if (!(h >= 1 && h <= 600)) return note3("Enter a height from 1 to 600 m.");
+      o.setHeight!(st, h);
+      ground();
+      const again = world.structures.find((x) => x.id === st.id);
+      if (again) showStructure(again);
+      note3("Saved with the plan. The route check uses your height for it.");
+    };
+    row.append(label, set);
+    if (st.source === "you" && o.clearHeight) {
+      const back = document.createElement("button");
+      back.textContent = "Use data height";
+      back.onclick = () => {
+        o.clearHeight!(st.id);
+        ground();
+        box.hidden = true;
+      };
+      row.append(back);
+    }
+    box.append(row);
+  }
+  const note3 = (s: string) => note(s);
+  /** What the 3D view knows about one tree (or, with no tree, one point on the ground), and a way to set its height. */
+  function showTree(t: Tree | null, at?: { x: number; y: number }) {
+    const box = el("tree"),
+      line = (s: string, cls = "") => {
+        const p = document.createElement("p");
+        p.textContent = s;
+        if (cls) p.className = cls;
+        box.append(p);
+      };
+    box.replaceChildren();
+    box.hidden = false;
+    const title = document.createElement("b");
+    title.textContent = t ? (t.mine ? "Your tree" : "Tree") : "Ground point";
+    box.append(title);
+    const s = at ? o.sample(at.x, at.y) : null;
+    if (t) {
+      line(`About ${t.heightM.toFixed(1)} m (${ft(t.heightM)} ft) tall · top ${t.top.toFixed(1)} m above home`);
+      const gap = gapOf(t),
+        margin = o.marginM ?? 10;
+      if (gap == null) line("The flight line doesn't pass near this tree.");
+      else if (gap >= margin) line(`The line passes ${gap.toFixed(1)} m above its top.`, "ok3");
+      else {
+        const need = Math.ceil(t.top + margin);
+        line(gap >= 0 ? `The line passes only ${gap.toFixed(1)} m above its top.` : `The line is ${(-gap).toFixed(1)} m below its top.`, gap >= 0 ? "warn3" : "bad3");
+        line(need <= MAX_ABOVE_HOME_M
+          ? `To keep ${margin} m over it, fly that part at ${need} m above home or more, or move the line.`
+          : `Keeping ${margin} m over it would take ${need} m above home, over the ${MAX_ABOVE_HOME_M} m limit, so move the line away from it.`);
+      }
+      line(accuracy(t), "hint3");
+    } else if (s) {
+      if (s.ground == null) line("No ground height here yet.");
+      else if (s.top != null && s.top - s.ground >= 1) line(`Something ${(s.top - s.ground).toFixed(1)} m tall here (a roof, bush or small tree).`);
+      else line(s.top == null ? "No tree heights here." : "Open ground.");
+    }
+    if (!o.setTree || (!t && s?.ground == null)) return;
+    const row = document.createElement("div");
+    row.className = "row3";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "1";
+    input.max = "130";
+    input.step = "0.5";
+    input.value = (t ? t.heightM : s?.top != null && s.ground != null && s.top - s.ground >= 3 ? s.top - s.ground : 15).toFixed(1);
+    input.setAttribute("aria-label", "Tree height in metres");
+    const label = document.createElement("label");
+    label.append("Height (m) ", input);
+    const set = document.createElement("button");
+    set.textContent = t ? "Set height" : "Add tree here";
+    set.onclick = () => {
+      const h = +input.value;
+      if (!(h >= 1 && h <= 130)) return note("Enter a height from 1 to 130 m.");
+      const x = t?.x ?? at!.x,
+        y = t?.y ?? at!.y;
+      o.setTree!(x, y, h, t?.crownM ?? crownFromHeight(h), t?.mine);
+      replant();
+      const mine = world.trees.find((m) => m.mine && Math.hypot(m.x - x, m.y - y) < 0.5);
+      showTree(mine ?? null, { x, y });
+      note("Saved with the plan. The route check warns if the line passes too close to it.");
+    };
+    row.append(label, set);
+    if (t?.mine && o.removeTree) {
+      const del = document.createElement("button");
+      del.textContent = "Remove";
+      del.onclick = () => {
+        o.removeTree!(t.mine!);
+        replant();
+        box.hidden = true;
+      };
+      row.append(del);
+    }
+    box.append(row);
+  }
+  function accuracy(t: Tree): string {
+    if (t.mine) return "Height set by you. The planner checks the route against it.";
+    const src = t.src ? o.source?.(t.src) : undefined;
+    if (!src) return demo ? "Practice terrain: made-up heights." : "Source not known. Treat this height as rough.";
+    const age = src.year != null ? new Date().getFullYear() - src.year : null;
+    const grew = t.growthM > 0 ? ` ${t.growthM.toFixed(1)} m added for growth since then.` : "";
+    return `From ${src.label}${age != null ? `, ${age} years old` : ""}.${grew} Lidar heights are usually within 1 to 2 m, but often a little low because the laser can miss the very tip. The top above home can be off by 3 m or more where the ground model (about 10 m detail) is rough.`;
   }
   function fit() {
     world.fit([...o.base, ...pins, pose]);
@@ -229,6 +436,7 @@ export function openStudio(o: Options) {
     }
     clock();
     draw();
+    shadeTrees();
     hud();
     text("count", pins.length + " pins");
     el("list").replaceChildren();
@@ -342,6 +550,7 @@ export function openStudio(o: Options) {
     world.dispose();
     d.close();
     d.remove();
+    o.onClose?.();
   }
   const actions: Record<string, () => void> = {
     pin: drop,
@@ -417,6 +626,10 @@ export function openStudio(o: Options) {
       stage.focus();
     };
   } else el("layerrow").hidden = true;
+  field("built").onchange = () => {
+    world.built.visible = field("built").checked;
+    world.dirty = true;
+  };
   field("trees").onchange = () => {
     world.canopy.visible = field("trees").checked;
     world.dirty = true;
@@ -439,7 +652,13 @@ export function openStudio(o: Options) {
       stage.focus();
       if (!fpv && !inInset(e)) {
         const i = world.pick(e, false);
-        if (typeof i === "number") select(i);
+        if (typeof i === "number") return select(i);
+        const k = world.pickTree(e);
+        if (k != null) return showTree(world.trees[k]);
+        const sIdx = world.pickBuilt(e);
+        if (sIdx != null) return showStructure(world.structures[sIdx]);
+        const p = world.pick(e, true);
+        if (p && typeof p !== "number") showTree(null, p);
       }
     }
   };
@@ -544,4 +763,17 @@ export function openStudio(o: Options) {
   }
   stage.focus();
   frame = requestAnimationFrame(tick);
+  let later = 0;
+  /** New surface data arrived: rebuild the ground and trees (at most every 1.5 s). */
+  return {
+    reload() {
+      if (later || !d.isConnected) return;
+      later = window.setTimeout(() => {
+        later = 0;
+        if (!d.isConnected) return;
+        ground();
+        draw();
+      }, 1500);
+    },
+  };
 }
