@@ -107,7 +107,9 @@ fun nextSpotTag(spot: ScanSpot, t: Telemetry): String {
  * not moved); the centre opens that spot's leg review; Close hides the guidance, the route stays. Numbers are the plan's.
  */
 @Composable
-fun RouteBar(modifier: Modifier, session: ScanSession, mission: Mission?, onPrev: () -> Unit, onNext: () -> Unit, onReview: () -> Unit, onClose: () -> Unit) {
+fun RouteBar(modifier: Modifier, session: ScanSession, mission: Mission?, onPrev: () -> Unit, onNext: () -> Unit, onReview: () -> Unit, onClose: () -> Unit,
+             /** Set for a grid of lines: switches to photos by distance (fly the lines by hand, the app shoots). */
+             onByDistance: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val spot = session.targetSpot
     Row(modifier.height(52.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.96f)).border(1.dp, p.border, RoundedCornerShape(8.dp))
@@ -131,6 +133,7 @@ fun RouteBar(modifier: Modifier, session: ScanSession, mission: Mission?, onPrev
         }
         Box(Modifier.width(1.dp).height(32.dp).background(MColors.divider))
         MIconButton(MIcons.Right, "Next spot", Modifier.testTag("route-next"), enabled = session.total > 1, onClick = onNext)
+        if (onByDistance != null) MIconButton(com.dronesurvey.app.ui.DsIcons.Camera, "Photos by distance", Modifier.testTag("route-by-distance"), onClick = onByDistance)
         MIconButton(com.dronesurvey.app.ui.DsIcons.Close, "Close guidance", Modifier.testTag("route-close"), onClick = onClose)
     }
 }
