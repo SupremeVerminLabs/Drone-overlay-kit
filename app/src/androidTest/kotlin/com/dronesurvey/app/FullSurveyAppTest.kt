@@ -240,7 +240,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("fs-tool-sites").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("site-new-name").performTextInput("Lucky Strike adit")
         hideKeyboard(s)
-        compose.onNodeWithTag("site-add").performClick()
+        compose.onNodeWithTag("site-add").performScrollTo().performClick()
         waitFor("site made and open") { app.sites.sites.value.size == 1 && tagShown("site-summary") }
         compose.onNodeWithTag("site-mine").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("mine-opening-adit").performScrollTo().performClick(); compose.waitForIdle()
