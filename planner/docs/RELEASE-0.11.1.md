@@ -1,4 +1,4 @@
-# DroneSurvey Planner 0.10.6
+# DroneSurvey Planner 0.11.1
 
 - **Close-up route from a model:** open a model in File › Models › View, draw round one structure with Measure › Area, pick a distance and press **Make the route**. It adds a route to the open mission: a ring above the structure looking down, then rings down its sides with the camera level.
 - **A generous distance:** 66 ft to start with, never under 49 ft, because the drone's GPS and the model can each be several feet off.
