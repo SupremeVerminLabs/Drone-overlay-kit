@@ -70,6 +70,8 @@ object HomeBatteryGauge {
         // DJI may climb to its return height first (not known here): the current height again is allowed for that
         val sAcross = dist / ground; val sClimb = h / CLIMB_MS; val sDown = h / DESCENT_MS
         val need = sAcross / 60 * PCT_PER_MIN_CRUISE + sClimb / 60 * PCT_PER_MIN_CLIMB + sDown / 60 * PCT_PER_MIN_DESCENT
+        // a NaN distance or height would otherwise read "needs 0%" in green
+        if (!need.isFinite()) return null
         return result(bat, kotlin.math.ceil(need).toInt(), SPARE_ESTIMATE_PCT, (sAcross + sClimb + sDown) / 60, false)
     }
 
