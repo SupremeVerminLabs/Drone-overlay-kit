@@ -576,3 +576,11 @@ K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with th
 K2. **Camera:** A takes a photo (or starts / stops video), B switches photo / video, X levels the camera, Y points it straight
     down, D-pad up / down tilts 10°, LB / RB zoom. Note any controller whose D-pad does nothing.
 K3. **Never flies:** no button moves the drone; the remote's sticks, Return home and Stop work as usual.
+
+## Clip subtitles (one short video; demo first)
+
+T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+    video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
+T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
+    between the subtitles and the picture (the clip log starts when the app sees the camera recording).
+T3. **Private:** without "Include precise location" the subtitles hold no coordinates; with it, each line has lat, lon.

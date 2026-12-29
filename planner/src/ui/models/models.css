@@ -86,8 +86,9 @@ button.danger { color: var(--danger); }
 .change-legend { display: flex; gap: 14px; align-items: center; margin: 0 0 6px; font-size: 13px; }
 .change-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .models-overhead { margin: 4px 0 10px; }
-.models-overhead-scroll { max-height: 60vh; overflow: auto; background: #4a1414; border-radius: 6px; }
-.models-overhead-scroll img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; }
+/* the dark red is on the picture itself (its no-data pixels are clear), so the margins round a fitted picture don't look unstitched */
+.models-overhead-scroll { max-height: 60vh; overflow: auto; border-radius: 6px; }
+.models-overhead-scroll img { background: #4a1414; display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; }
 .models-overhead-scroll img.models-overhead-full { max-width: none; max-height: none; }
 .models-markers { margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
 .models-markers summary { cursor: pointer; font-weight: 600; }
@@ -95,3 +96,4 @@ button.danger { color: var(--danger); }
 .models-checkpoints { margin: 6px 0; }
 .models-checkpoints h4 { margin: 0 0 4px; }
 .models-accuracy-table td, .models-accuracy-table th { padding-right: 10px; }
+.redact-thumb { display: block; max-width: 100%; max-height: 60vh; margin: 4px 0; border-radius: 6px; }
