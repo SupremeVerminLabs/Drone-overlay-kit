@@ -70,6 +70,8 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
+    val remoteId = com.dronesurvey.app.data.RemoteIdScanner(context)
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
     val trafficWanted = MutableStateFlow(0)
     val flightLog = com.dronesurvey.app.data.FlightLog(context)
@@ -232,6 +234,18 @@ class AppState(private val context: Context) {
                 val t = telemetry.value
                 if (at != null && ((t.flying && _source.value !is DemoDrone) || trafficWanted.value > 0)) traffic.refresh(at)
                 delay(if (traffic.problem.value != null) 60_000 else com.dronesurvey.core.Traffic.POLL_MS)
+            }
+        }
+        // Remote ID listening follows its switch; the demo drone has a pretend neighbour so the screens can be tried
+        scope.launch {
+            while (isActive) {
+                val on = settings.settings.value.remoteIdListen
+                if (on && !remoteId.listening.value) remoteId.start() else if (!on && remoteId.listening.value) remoteId.stop()
+                val now = System.currentTimeMillis()
+                val t = telemetry.value
+                if (on && _source.value is DemoDrone) (t.home?.takeIf { t.homeSet } ?: t.position)?.takeIf { it.valid }?.let { remoteId.feedDemo(it, now) }
+                remoteId.tick(now)
+                delay(1_000)
             }
         }
         // the Airdata track: watches the telemetry five times a second (never commands the drone)
