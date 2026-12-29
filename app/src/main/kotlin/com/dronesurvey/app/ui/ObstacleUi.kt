@@ -203,9 +203,10 @@ fun ObstacleCard(t: Telemetry, nowMs: Long, modifier: Modifier = Modifier, onOpe
 
 /** "Front 6.2 · Back 15 · Down 1.4 m" for the card. */
 fun shortLine(t: Telemetry, nowMs: Long): String {
-    val fresh = t.obstacles != null && nowMs - t.obstacles.atMs in 0..Obstacles.STALE_MS
+    val scan = t.obstacles
+    val fresh = scan != null && nowMs - scan.atMs in 0..Obstacles.STALE_MS
     return Obstacles.sensors(t.model).joinToString(" · ") { s ->
-        val m = if (s.dir == SensorDir.DOWN) t.downTofM else if (fresh) Obstacles.nearest(t.obstacles, s)?.second else null
+        val m = if (s.dir == SensorDir.DOWN) t.downTofM else if (fresh) Obstacles.nearest(scan, s)?.second else null
         "${s.label} ${m?.let { if (it < 10) "%.1f".format(it) else "${it.toInt()}" } ?: "–"}"
     } + " m"
 }
