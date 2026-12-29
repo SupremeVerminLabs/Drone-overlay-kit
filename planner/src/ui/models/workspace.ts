@@ -3,7 +3,11 @@
 // ground (W08-W11, W17), export (W15, W16, W18, W19). Post-processing only: nothing here plans or flies a route.
 // The decisions (flags, scale, alignment, thinning, file formats) live in core/models; this file draws and wires.
 import "./models.css";
-import type { ModelsBridge } from "../../../electron/bridge";
+import type { ModelsBridge, OpenedFile } from "../../../electron/bridge";
+import { bbox, type BBox } from "../../core/geo";
+import { fromUtm } from "../../core/utm";
+import { validArea, type DownloadKind } from "../../core/areaDownloads";
+import { openAreaDownloads } from "../areaDownloads";
 import { btn, h } from "../dom";
 import { mToFt } from "../units";
 import { cameraPositions, flagPhotos, intakeBlockers, intakeWarnings, isIncluded, summarize, togglePhoto } from "../../core/models/intake";
@@ -23,10 +27,11 @@ import { loadCloud } from "./loadCloud";
 import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
 import { PanoramaPane } from "./panorama";
+import { ChangePane } from "./change";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
-type Step = "start" | "pano" | "photos" | "scale" | "build" | "view" | "ground" | "export";
-const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["export", "6 Export"]];
+type Step = "start" | "pano" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
+const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["change", "6 Change"], ["export", "7 Export"]];
 const ACTIVE_STATES = ["uploading", "queued", "running", "downloading", "installing"];
 
 const fmtM = (m: number, scale: ScaleMode) => (scale === "local" ? `${m.toFixed(1)} model units` : `${Math.round(mToFt(m)).toLocaleString("en-US")} ft${scale === "approximate" ? " (approx.)" : ""}`);
@@ -36,6 +41,8 @@ export interface ModelsHost {
   /** The open mission's name (for linking a project to it), or "". */
   missionName(): string;
   version: string;
+  /** The main window's mission area or map view, for downloads when no model is open. */
+  downloadArea?(): { area: BBox | null; label: string };
 }
 
 export class ModelsWorkspace {
@@ -70,6 +77,24 @@ export class ModelsWorkspace {
   /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
   private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
   private pano = new PanoramaPane(() => this.render(), () => this.go("start"));
+  private change = new ChangePane({
+    open: () => this.cloud ? { cloud: this.cloud, label: this.cloudLabel, revision: this.cloudRevision, surveyed: this.frame?.scale === "surveyed" } : null,
+    versions: () => (this.project?.revisions ?? []).filter((r) => r.pointCloud).map((r) => ({ n: r.n, when: r.createdAt.slice(0, 10) })),
+    readVersion: async (n) => {
+      const r = this.project!.revisions.find((x) => x.n === n)!;
+      const f = await this.api!.readResult(`rev-${n}/${r.pointCloud}`);
+      if ("error" in f) throw new Error(f.error);
+      return { cloud: await loadCloud(f.name, f.data), label: `Version ${n}` };
+    },
+    readFile: async () => {
+      const f = await this.api!.openFile("cloud");
+      if (!f) return null;
+      if ("error" in f) throw new Error(f.error);
+      return { cloud: await loadCloud(f.name, f.data), label: f.name };
+    },
+    busy: (text, f) => this.withBusy(text, f),
+    savePng: (name, png) => this.saveChecked(name, "png", png),
+  });
 
   constructor(private host: ModelsHost) {
     window.planner?.models?.onJobStatus((s) => this.onStatus(s));
@@ -113,7 +138,7 @@ export class ModelsWorkspace {
     if (this.busy) pane.append(h("p", { class: "models-busy", id: "models-busy", role: "status" }, this.busy));
     // Measuring belongs to the View step; other steps' views don't take or show measuring clicks.
     if (this.viewer && this.step !== "view") { this.viewer.onPick = undefined; this.viewer.marks = null; }
-    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), export: () => this.renderExport(pane) })[this.step]();
+    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), change: () => this.change.render(pane), export: () => this.renderExport(pane) })[this.step]();
     this.body.replaceChildren(pane);
   }
 
@@ -150,7 +175,8 @@ export class ModelsWorkspace {
         h("div", { class: "models-card" }, h("h4", {}, "Stitch a 360 panorama"), h("p", {}, "Join the photos of a panorama spot into one 360 picture you can look around in and save. Runs on this PC; no processor needed."),
           this.cmd("Stitch a 360 panorama…", "models-pano", () => this.go("pano"))),
         h("div", { class: "models-card" }, h("h4", {}, "Look at a point cloud"), h("p", {}, "Open a LAS, LAZ or PLY file to turn it around and compare it with ground data. Nothing is built."),
-          this.cmd("Open point cloud…", "models-open-cloud", () => void this.openCloudFile(), !this.api))),
+          h("div", { class: "models-row" }, this.cmd("Open point cloud…", "models-open-cloud", () => void this.openCloudFile(), !this.api),
+            this.cmd("Download USGS lidar…", "models-download-cloud", () => this.downloadCloud(), !this.api, "")))),
       ...(this.api ? [] : [h("p", { class: "models-warn" }, "Models needs the Windows app (the page in a browser can't read folders or reach a processor).")]),
       h("p", { class: "models-small" }, "Ground data is optional for a model. A model shows only what the cameras saw: gaps under trees stay gaps."));
   }
@@ -493,6 +519,34 @@ export class ModelsWorkspace {
     const f = await this.api!.openFile("cloud");
     if (!f) return;
     if ("error" in f) { window.alert(f.error); return; }
+    await this.useCloudFile(f);
+  }
+
+  /** Where this model sits on the map: the open point cloud's UTM box, else the photos' GPS, else the main window's area. */
+  private downloadArea(): { area: BBox | null; label: string } {
+    const c = this.cloud;
+    if (c?.crs?.kind === "utm") {
+      const { zone, south } = c.crs, b = c.bounds;
+      const corners = [fromUtm(b.minX, b.minY, zone, south), fromUtm(b.maxX, b.maxY, zone, south), fromUtm(b.minX, b.maxY, zone, south), fromUtm(b.maxX, b.minY, zone, south)];
+      const box = bbox(corners, 50);
+      if (box) return { area: validArea(box), label: "the open model, with 50 m round it" };
+    }
+    const gps = (this.project?.photos ?? []).filter((p) => p.meta.lat != null && p.meta.lon != null).map((p) => ({ lat: p.meta.lat!, lon: p.meta.lon! }));
+    const box = bbox(gps, 100);
+    if (box) return { area: validArea(box), label: "the model's photos, with 100 m round them" };
+    return this.host.downloadArea?.() ?? { area: null, label: "" };
+  }
+
+  private downloadFor(title: string, kinds: DownloadKind[], use: (f: OpenedFile) => Promise<void>): void {
+    const { area, label } = this.downloadArea();
+    void openAreaDownloads({ title, kinds, area, areaLabel: label, use });
+  }
+
+  private downloadCloud(): void {
+    this.downloadFor("Download a USGS lidar point cloud", ["lidar"], (f) => this.useCloudFile(f));
+  }
+
+  private async useCloudFile(f: OpenedFile): Promise<void> {
     await this.withBusy("Opening the point cloud…", async () => {
       if (!this.project) this.resetModel();
       await this.setCloud(f.name, f.data, f.name);
@@ -566,7 +620,8 @@ export class ModelsWorkspace {
     const p = this.project;
     pane.append(h("div", { class: "models-row" },
       p?.active ? this.cmd(`Open version ${p.active} (in use)`, "models-open-active", () => void this.openRevision(p.active!), false, "") : null,
-      this.cmd("Open a point cloud file…", "models-open-file", () => void this.openCloudFile(), !this.api, "")));
+      this.cmd("Open a point cloud file…", "models-open-file", () => void this.openCloudFile(), !this.api, ""),
+      this.cmd("Download USGS lidar…", "models-download-file", () => this.downloadCloud(), !this.api, "")));
     if (!this.cloud) { pane.append(h("p", {}, p?.revisions.length ? "Open a version to look at it." : "Nothing open yet. Build a model, or open a LAS, LAZ or PLY file.")); return; }
     const c = this.cloud, lb = this.localBounds(), v = this.viewer, scale = this.frame!.scale;
     if (v) v.opts.mode = "model";
@@ -683,6 +738,10 @@ export class ModelsWorkspace {
     const f = await this.api!.openFile("ground");
     if (!f) return;
     if ("error" in f) { window.alert(f.error); return; }
+    await this.useGround(f);
+  }
+
+  private async useGround(f: OpenedFile): Promise<void> {
     await this.withBusy("Reading the ground source…", async () => {
       let source: GroundSource;
       if (/\.tiff?$/i.test(f.name)) source = { kind: "grid", name: f.name, model: new GroundModel(f.name, await readGeoTiff(f.data)), vertical: "unknown", date: null };
@@ -728,7 +787,8 @@ export class ModelsWorkspace {
   private renderGround(pane: HTMLElement): void {
     pane.append(h("h3", {}, "Ground under the model"),
       h("div", { class: "models-row" }, this.cmd(this.ground ? "Load another ground source…" : "Load ground (terrain GeoTIFF or lidar LAS/LAZ)…", "models-load-ground", () => void this.loadGround(), !this.cloud || !this.api, ""),
-        btn("USGS lidar and terrain downloads", () => void window.planner?.openExternal("https://apps.nationalmap.gov/downloader/"), "", "Opens the USGS download site in your browser")),
+        this.cmd("Download for this area…", "models-download-ground", () => this.downloadFor("Download ground for this model", ["terrain", "lidar"], (f) => this.useGround(f)), !this.cloud || !this.api, ""),
+        btn("USGS download site", () => void window.planner?.openExternal("https://apps.nationalmap.gov/downloader/"), "", "Opens the USGS download site in your browser")),
       h("p", { class: "models-small" }, "Use a bare-earth terrain GeoTIFF or a lidar file with ground-classified points. A shaded relief picture has no heights, and the lowest lidar returns aren't bare earth."));
     if (!this.cloud) { pane.append(h("p", {}, "Open a model first (step 4).")); return; }
     if (!this.ground) { pane.append(h("p", { id: "models-no-ground" }, "No ground source loaded. The model can still be viewed and exported without one.")); return; }

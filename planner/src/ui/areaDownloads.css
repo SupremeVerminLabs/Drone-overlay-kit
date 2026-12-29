@@ -1,0 +1,12 @@
+/* Download for this area window (docs/AREA_DOWNLOADS.md); frame and footer from .interop-dialog. */
+.dl-dialog { width: min(760px, 94vw); max-height: 90vh; }
+.dl-body h3 { margin: 14px 0 6px; font-size: 16px; }
+.dl-area, .dl-busy, .dl-credit { color: var(--muted); font-size: 13px; }
+.dl-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 6px 0; }
+.dl-row.saved { border-color: var(--primary); }
+.dl-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dl-text span { font-size: 13px; color: var(--muted); }
+.dl-status.warn { color: var(--warning); }
+.dl-bar { width: 100%; }
+.dl-bar[hidden], .dl-acts [hidden], .dl-status:empty { display: none; }
+.dl-acts { display: flex; gap: 6px; flex: none; }
