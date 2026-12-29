@@ -335,3 +335,31 @@
 #flight3d #stage3.measuring3 canvas {
   cursor: crosshair;
 }
+#flight3d .tabs3 {
+  display: flex;
+  gap: 4px;
+  margin: -4px 0 14px;
+}
+#flight3d .tabs3 button {
+  flex: 1;
+}
+#flight3d .tabs3 button[aria-selected="true"] {
+  background: #193741;
+  border-color: var(--mint);
+  color: var(--mint);
+}
+#flight3d #panesignal3 p {
+  margin: 6px 0;
+}
+#flight3d #panesignal3 .row3 {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#flight3d #sigsrc3 {
+  background: #0a1621;
+  border-radius: 8px;
+  padding: 4px 10px;
+  margin: 6px 0;
+  color: #c5d6df;
+}

@@ -78,3 +78,10 @@ button.danger { color: var(--danger); }
 .models-quality-table tr.grade-fair b { color: #ffb300; }
 .models-quality-table tr.grade-poor b { color: var(--danger); }
 .models-quality-more { margin: 2px 0 8px; }
+.change-split { display: flex; gap: 16px; align-items: flex-start; }
+.change-split > .change-map-box { flex: 1; min-width: 0; }
+.change-map { display: block; width: 100%; height: auto; max-height: 54vh; object-fit: contain; object-position: left top; image-rendering: pixelated; background: #1b2026; border-radius: 6px; }
+.change-split .models-side { width: 440px; flex: none; }
+.change-split .models-quality-table th { white-space: normal; width: 34%; }
+.change-legend { display: flex; gap: 14px; align-items: center; margin: 0 0 6px; font-size: 13px; }
+.change-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }

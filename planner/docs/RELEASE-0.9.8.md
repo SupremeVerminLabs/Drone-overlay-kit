@@ -1,9 +1,7 @@
 # DroneSurvey Planner 0.9.8
 
-Fixes only.
-
-- **Pile volume in the Flight studio was too big on older lidar.** The volume used the lidar surface with the tree growth allowance added (0.5 m a year since the lidar was flown, on anything over 2 m), so a 5 m pile on 2015 lidar was measured as if it were 10.5 m tall. It now measures the surface the lidar saw. Clearance checks still use the growth allowance.
-- **360 panorama:** a photo that can't be read (for example the card was pulled out while reading) is now skipped instead of leaving the page stuck on "Reading photos…".
-- **360 panorama:** when no photos overlap, the report says so instead of "overlaps agree to NaN°".
-- **360 viewer** frees its graphics when you leave it, so opening many panoramas can't blank the Models point viewer.
-- **Flight studio** stops its line-of-sight search when you close it.
+- **Change between two visits:** File › Models has a new step, 6 Change (Export is now 7). With a model open, pick another version of the project or open a LAS, LAZ or PLY model of the same place from another visit. The planner lays the two over each other and draws a north-up map: blue where the top surface rose (growth, new piles, fill), red where it dropped (felled trees, dug-out or hauled-away material), grey where it stayed within the limit you pick (6 in to 3.3 ft).
+- Beside the map: the area both models cover, how much rose and dropped (area, cubic yards, biggest rise and drop), and how far apart the two models were where nothing changed.
+- Models scaled from the photos' GPS are often a few feet apart sideways and many feet apart in height between visits. The planner lines them up sideways (up to 10 ft) and matches their heights on the ground that didn't change, and says how far it moved them. Both assume most of the area didn't change; with ground control on both visits you can turn them off.
+- Save picture… writes the map as a PNG with the totals under it.
+- Both models need a map reference (UTM in the same zone). Tested on made-up models only, not on two real builds of the same site.

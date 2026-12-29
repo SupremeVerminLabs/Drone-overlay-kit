@@ -10,6 +10,7 @@ import { lidarItems, lidarTile } from "./lidar";
 import { checkForUpdate, downloadUpdate, installUpdate } from "./updater";
 import { startSend, stopSend } from "./transfer";
 import { registerModels } from "./models";
+import { registerAreaDownloads } from "./areaDownloads";
 
 const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
@@ -135,6 +136,8 @@ ipcMain.handle("planner:send-stop", () => { stopSend(); });
 
 // Models (Woodlands phase 1): project folder, photos, the local processor job and exports. See models.ts.
 registerModels(ipcMain, () => win);
+// Area downloads: terrain and lidar files for an area, saved under userData (areaDownloads.ts, docs/AREA_DOWNLOADS.md).
+registerAreaDownloads(ipcMain);
 
 ipcMain.on("planner:ready", () => {
   rendererReady = true;
