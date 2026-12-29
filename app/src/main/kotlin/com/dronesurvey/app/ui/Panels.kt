@@ -316,7 +316,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Going offline", offlineStatus ?: "Save map tiles and USGS ground heights for the area the map shows, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -409,10 +409,6 @@ fun KmlPanel(
         DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
-        if (onOffline != null) {
-            PanelRow(DsIcons.Down, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
-            Gap(8.dp)
-        }
         // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
         Caption("My spots")
         Gap(4.dp)
@@ -459,6 +455,11 @@ fun KmlPanel(
                 Text("Remove", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRemove(f.id) }.padding(10.dp))
             }
             Gap(6.dp)
+        }
+        // Going offline saves the area the map shows (not only the pins), so it says so, under the files it serves
+        if (onOffline != null) {
+            Gap(4.dp)
+            PanelRow(DsIcons.Down, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
         }
     }
 }
