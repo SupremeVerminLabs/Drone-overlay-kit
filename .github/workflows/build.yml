@@ -189,6 +189,11 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # A newer push replaces this shard's run for an older one. On main, the newest commit's run replaces older ones still
+    # going: every merge was already tested on its pull request, and the newest main (which holds them all) is always tested.
+    concurrency:
+      group: ${{ format('emu-{0}-{1}-{2}', github.event_name, github.ref, matrix.shard) }}
+      cancel-in-progress: true
     strategy:
       # the other shards keep going, so one failing or flaky shard can be re-run on its own
       fail-fast: false
@@ -208,6 +213,9 @@ jobs:
       # private repos get smaller runners; the emulator needs about 7 GB free for its data partition
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true; df -h /
+      # built before the emulator starts, so the build doesn't share the CPU with it; the test run below finds it up to date
+      - name: Build the app and test APKs
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
