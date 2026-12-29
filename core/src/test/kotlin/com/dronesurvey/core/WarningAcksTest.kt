@@ -60,6 +60,21 @@ class WarningAcksTest {
         assertEquals(CheckState.LOOK, Preflight.items(t, emptySet(), worse, "In a grid", accepted = accepted).first { it.key == "weather" }.state)
     }
 
+    @Test fun acceptedOldAnswerStaysAcceptedAsItAges() {
+        val t = Telemetry(connected = true, stateFresh = true, batteryPct = 90, gpsLevel = 5, homeSet = true)
+        val at = LatLon(34.0, -118.0)
+        val old = Saved(listOf<Plane>(), at, 0L)
+        val go = WeatherCall(Verdict.GO, emptyList())
+        fun traffic(now: Long) = Preflight.items(t, emptySet(), go, "In a grid", traffic = Traffic.lines(old, at, null, now)[0]).first { it.key == "traffic" }
+        val first = traffic(2 * 60_000L)
+        assertEquals(CheckState.UNKNOWN, first.state)
+        val accepted = mapOf("traffic" to Preflight.ackMark(first))
+        // a minute later the same old answer reads "3 min ago" instead of "2 min ago": still the same answer, still accepted
+        val later = Traffic.lines(old, at, null, 3 * 60_000L)[0]
+        assertTrue(later != first.detail)
+        assertEquals(CheckState.ACCEPTED, Preflight.items(t, emptySet(), go, "In a grid", traffic = later, accepted = accepted).first { it.key == "traffic" }.state)
+    }
+
     @Test fun acceptedNotesGoOnTheNextFlight() {
         val r = FlightRecorder()
         val ground = Telemetry(connected = true, stateFresh = true, flying = false, batteryPct = 80)
