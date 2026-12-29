@@ -40,6 +40,8 @@ class AppState(private val context: Context) {
     val phoneGps = com.dronesurvey.app.data.PhoneGps(context)
     val airports = com.dronesurvey.app.data.AirportData(context)
     val kml = KmlLibrary(context, elevation)
+    /** Spoken field notes: the microphone, their audio files and playback. Never touches the drone. */
+    val voiceNotes = com.dronesurvey.app.data.VoiceNoteStore(context)
     val offline = com.dronesurvey.app.data.GoingOffline(context, run { com.dronesurvey.app.data.MapNetwork.install(context); com.dronesurvey.app.data.OfflineMaps(context) }, offlineHeights, elevation, kml)
     val updater = com.dronesurvey.app.update.Updater(context)
     /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
