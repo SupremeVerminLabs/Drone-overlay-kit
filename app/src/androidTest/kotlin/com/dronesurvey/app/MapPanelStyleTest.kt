@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import androidx.activity.ComponentActivity
@@ -32,7 +34,7 @@ import org.maplibre.android.maps.Style
  */
 @RunWith(AndroidJUnit4::class)
 class MapPanelStyleTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(MainEffects.context())
 
     @Test fun m01_repeatedBaseChangesKeepCustomLayersOnceAndApplySettings() {
         val center = LatLon(38.9071, -120.8388)
