@@ -186,6 +186,7 @@ abstract class DemoAppTestBase {
         val texts = compose.onAllNodes(SemanticsMatcher("any text") { it.config.getOrNull(SemanticsProperties.Text) != null }, useUnmergedTree = true).fetchSemanticsNodes()
         for (n in texts) {
             if (insideScroller(n)) continue                        // a panel body that scrolls: cut off by design
+            if (!generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }) continue   // on another page of a paged panel
             val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
             if (vis.width <= 0f || vis.height <= 0f) continue   // scrolled out of sight sideways
             val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "?"

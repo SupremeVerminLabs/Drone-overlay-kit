@@ -31,9 +31,7 @@ class ScreenFitTest : DemoAppTestBase() {
     // switches that change the demo or the app (not panels), and Models, which opens the phone's file picker
     private val skip = setOf("Models", "Demo mode", "Try low battery", "AR pins", "Free the remote", "Bright-sun colours", "DJI simulator", "Stop DJI simulator")
 
-    private val known = listOf(
-        Regex("""Second phone.*'The pilot keeps all flight controls\.' is cut off"""),   // found Dec 29: cut at the bottom of its page
-    )
+    private val known = emptyList<Regex>()
 
     private var shots = 0
 
