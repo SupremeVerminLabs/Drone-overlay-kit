@@ -166,6 +166,56 @@ class FullSurveyAppTest : DemoAppTestBase() {
         assertNoProblems("Guide")
     }
 
+    @Test fun control_point_from_averaged_phone_gps_and_nav_calculator() {
+        clean()
+        File(ctx.filesDir, "survey/gcp.jsonl").delete()
+        val s = launch()
+        val app = Ds.app()
+        button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tool-gcp").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("control points page") { tagShown("fs-page-gcp") }
+        compose.onNodeWithTag("gcp-name").performTextInput("north gate")
+        hideKeyboard(s)
+        compose.onNodeWithTag("gcp-start").performClick(); compose.waitForIdle()
+        // the emulator has no real GPS: fixes round a marker, as the phone would give standing on it, a second apart in time
+        val marker = com.dronesurvey.core.LatLon(38.9071, -120.8388)
+        val rnd = java.util.Random(7)
+        val t0 = System.currentTimeMillis()
+        for (i in 0 until 40) {
+            val p = com.dronesurvey.core.Geo.fromEastNorth(marker, rnd.nextGaussian() * 1.5, rnd.nextGaussian() * 1.5)
+            app.phoneGps.feedForTest(com.dronesurvey.app.data.PhoneFix(p, 4f, t0 + i * 3000L))
+            Thread.sleep(60)
+        }
+        waitFor("averaging shows a figure") { textOf("gcp-status").startsWith("Averaging:") }
+        Ds.shot("fs_12_gcp_averaging")
+        compose.onNodeWithTag("gcp-save").performClick()
+        waitFor("point saved", 30_000) { app.controlPoints.points.value.size == 1 }
+        val cp = app.controlPoints.points.value.first()
+        check(cp.id == 0 && cp.name == "north_gate" && com.dronesurvey.core.Geo.distanceM(cp.position, marker) < 2.0 && cp.estimateM >= 0.5) { "point: $cp" }
+        waitFor("row shown") { tagShown("gcp-row-0") }
+        val txt = com.dronesurvey.core.GroundControl.pointsTxt(app.controlPoints.points.value)
+        check(txt.lines().any { it.startsWith("0 -120.8") && it.contains("north_gate") }) { "points.txt: $txt" }
+        checkNoTextCutVertically("control points")
+        Ds.shot("fs_13_gcp_saved")
+
+        // nav calculator: from the drone to the new pin, and a projected point
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle()
+        compose.onNodeWithTag("fs-tool-nav").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("nav page") { tagShown("fs-page-nav") && textOf("nav-result").contains("°") }
+        compose.onNodeWithTag("nav-bearing").performTextInput("90")
+        compose.onNodeWithTag("nav-feet").performTextInput("500")
+        hideKeyboard(s)
+        waitFor("projected point") { textOf("nav-point").contains(",") }
+        checkNoTextCutVertically("nav calculator")
+        Ds.shot("fs_14_nav")
+        val spots = app.kml.spots().size
+        compose.onNodeWithTag("nav-pin").performScrollTo().performClick()
+        waitFor("projected point pinned") { app.kml.spots().size == spots + 1 }
+        assertNoProblems("Control points and nav")
+    }
+
     private fun tapPhoto(x: Float, y: Float) {
         compose.onNodeWithTag("measure-photo").performTouchInput { click(Offset(width * x, height * y)) }
         compose.waitForIdle()

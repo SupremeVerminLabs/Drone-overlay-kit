@@ -568,3 +568,14 @@ Q3. **Repeat:** take a photo, fly 30 m away, Guide › pick that photo. Follow t
 Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
     repeat; without one it shows a camera icon.
 Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X) hides it.
+
+## Ground control points and the nav calculator (on the ground)
+
+C1. **Averaging:** lay a printed marker, Full survey mode › Tools › Ground control points, stand on its centre and Start.
+    After two minutes Save. Compare with a known point (a survey mark) or a second phone; note the ± against the real error.
+C2. **Every fix:** the fix count should climb about once a second while you stand still (the phone's GPS asks for every fix
+    while averaging); the screen stays on.
+C3. **points.txt:** Share points.txt, then run `python tools/gcp/find_markers.py find <photos> points.txt` on a flight over
+    the markers. Check that each marker is found and the heights look right (USGS ground heights; 0 with a comment where none).
+C4. **Nav calculator:** from the phone to a spot you can pace out, the distance and bearing should match a compass and your
+    paces; a projected point 500 ft at 90° should land where you'd expect on the map.

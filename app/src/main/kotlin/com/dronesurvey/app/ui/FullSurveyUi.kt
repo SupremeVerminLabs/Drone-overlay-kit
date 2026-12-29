@@ -39,7 +39,9 @@ import com.dronesurvey.core.SurveyMode
 import com.dronesurvey.core.format
 
 /** The survey tools Full survey mode's Tools tab opens; the flying screen opens each one's own panel. */
-enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
+enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE,
+    /** Pages inside Full survey mode itself. */
+    GCP, NAV }
 
 /** The Full survey mode panel's tabs, in order. */
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
@@ -51,10 +53,20 @@ enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("
  * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
  */
 @Composable
-fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
+fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, toast: (String) -> Unit = {}, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val s by app.surveyMode.state.collectAsState()
     var tab by remember { mutableStateOf(start) }
+    // a page of its own inside the panel (control points, nav calculator); Back returns to the tabs
+    var page by remember { mutableStateOf<SurveyTool?>(null) }
+    androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
+    val pageNow = page
+    if (pageNow != null) {
+        CenterPanel(if (pageNow == SurveyTool.GCP) "Ground control points" else "Nav calculator", { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
+            when (pageNow) { SurveyTool.GCP -> GcpPage(app, toast); else -> NavPage(app, toast) }
+        }
+        return
+    }
     CenterPanel("Full survey mode", onClose, modifier.testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in FullSurveyTab.entries) {
@@ -68,7 +80,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         Gap(10.dp)
         when (tab) {
-            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure, onOpen)
+            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure) { t -> if (t == SurveyTool.GCP || t == SurveyTool.NAV) page = t else onOpen(t) }
             FullSurveyTab.JOB -> JobTab(app)
             FullSurveyTab.TAGS -> TagsTab(app)
             FullSurveyTab.PLACES -> PlacesTab(app)
@@ -97,6 +109,8 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) ->
     for ((tool, title, sub) in listOf(
         Triple(SurveyTool.RECORDS, "Survey records", if (photos == 0) "Where each photo was taken; search by number or tag" else "$photos photos · search by number or tag"),
         Triple(SurveyTool.FIELD_CHECK, "Field check", "After landing: blur and coverage gaps"),
+        Triple(SurveyTool.GCP, "Ground control points", app.controlPoints.points.value.size.let { if (it == 0) "Stand on each marker: phone GPS averaged" else "$it saved · share points.txt" }),
+        Triple(SurveyTool.NAV, "Nav calculator", "Distance, bearing and slope between places"),
         Triple(SurveyTool.INSPECT, "Inspection notes", if (inspect.isEmpty()) "Box problems on a still, share a report" else "${inspect.size} marked · report"),
         Triple(SurveyTool.LOGGING, "Survey logging", "What is saved for each photo and clip"),
         Triple(SurveyTool.VOICE, "Voice notes", "Hold Note on the flying screen; play them in KML / KMZ files"),

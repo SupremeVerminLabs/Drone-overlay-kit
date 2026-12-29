@@ -56,6 +56,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   Its **Guide** tab guides to a spot in My spots or **repeats a logged photo**: a card on the flying screen says how far,
   which way to turn, and how much to climb, yaw and tilt to match the old photo, with its preview once the field check
   has read it. Guidance only; you fly.
+  **Ground control points**: stand on each printed marker while the phone's GPS averages, and share the points as
+  tools/gcp's points.txt (with USGS ground heights). The **Nav calculator** gives distance, bearing, back bearing and
+  slope between the drone, the phone and your spots, and pins a point a bearing and distance away.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

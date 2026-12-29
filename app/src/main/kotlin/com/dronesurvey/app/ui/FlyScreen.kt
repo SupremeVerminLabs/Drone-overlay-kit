@@ -1231,11 +1231,12 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { sheet = Sheet.NONE })
-                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, onOpen = { tool ->
+                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, toast = toast, onOpen = { tool ->
                         surveyCheckFirst = tool == SurveyTool.FIELD_CHECK
                         if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
                         sheet = when (tool) {
                             SurveyTool.MEASURE -> Sheet.MEASURE
+                            SurveyTool.GCP, SurveyTool.NAV -> Sheet.FULL_SURVEY
                             SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
                             SurveyTool.INSPECT -> Sheet.INSPECT
                             SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
