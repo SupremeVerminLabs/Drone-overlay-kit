@@ -456,7 +456,7 @@ fun KmlPanel(
         // Going offline saves the area the map shows (not only the pins), so it says so, under the files it serves
         if (onOffline != null) {
             Gap(4.dp)
-            PanelRow(DsIcons.Down, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+            PanelRow(DsIcons.Download, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
         }
     }
 }
