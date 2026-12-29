@@ -178,17 +178,21 @@ object Inspections {
             sb.append(String.format(Locale.US, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"11\" fill=\"#d62f2f\" stroke=\"#fff\" stroke-width=\"2\"/>", sx(wh), sy(wh)))
             sb.append(String.format(Locale.US, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"12\" font-weight=\"bold\" fill=\"#fff\" text-anchor=\"middle\">%d</text>", sx(wh), sy(wh) + 4, i + 1))
         }
-        // scale bar: a round length near a quarter of the width
-        val barM = niceLength(w / 4 / scale)
+        // scale bar: a round number of feet (or miles) near a quarter of the width, as the rest of the app shows distances
+        val quarterFt = w / 4 / scale * FT
+        val (barM, barLabel) = if (quarterFt < 5280) niceLength(quarterFt).let { it / FT to String.format(Locale.US, "%.0f ft", it) }
+            else niceLength(quarterFt / 5280).let { it * 5280 / FT to String.format(Locale.US, "%s mi", it.toBigDecimal().stripTrailingZeros().toPlainString()) }
         val barPx = barM * scale
         sb.append(String.format(Locale.US, "<line x1=\"16\" y1=\"340\" x2=\"%.1f\" y2=\"340\" stroke=\"#333\" stroke-width=\"3\"/>", 16 + barPx))
-        sb.append(String.format(Locale.US, "<text x=\"16\" y=\"332\" font-size=\"12\" fill=\"#333\">%s</text>", h(Units.distance(barM))))
+        sb.append(String.format(Locale.US, "<text x=\"16\" y=\"332\" font-size=\"12\" fill=\"#333\">%s</text>", h(barLabel)))
         sb.append("<text x=\"616\" y=\"30\" font-size=\"14\" font-weight=\"bold\" fill=\"#333\" text-anchor=\"middle\">N</text>")
         sb.append("<path d=\"M616 36 l-6 14 h12 z\" fill=\"#333\"/></svg>")
         return sb.toString()
     }
 
-    /** 1, 2 or 5 times a power of ten metres, at most [m]. */
+    private const val FT = 3.28084
+
+    /** 1, 2 or 5 times a power of ten, at most [m]. */
     internal fun niceLength(m: Double): Double {
         val p = 10.0.pow(floor(log10(m)))
         return listOf(5.0, 2.0, 1.0).first { it * p <= m } * p
