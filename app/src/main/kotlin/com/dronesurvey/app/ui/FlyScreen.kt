@@ -196,8 +196,8 @@ private fun FlyScreenBody(app: AppState) {
     val missionStartIndex by app.missions.startIndex.collectAsState()
     val lowBattery by app.lowBattery.collectAsState()
     val fieldSelected by app.fieldMissions.selected.collectAsState()
-    /** A leg may move: Stop leg joins the flight column (pack 07 frame 41). */
-    val legStopShown = sticksView.stopShown && sticksView.motion is com.dronesurvey.core.Motion.Leg
+    /** A leg or a fly-through line may move: Stop leg joins the flight column (pack 07 frame 41). */
+    val legStopShown = sticksView.stopShown && (sticksView.motion is com.dronesurvey.core.Motion.Leg || sticksView.motion is com.dronesurvey.core.Motion.Line)
     val kmlMessage by app.kml.message.collectAsState()
     // second phone (docs/COMPANION.md): who is watching, who has the camera, a suggested path waiting
     val companionView by app.companion.view.collectAsState()
@@ -1176,7 +1176,9 @@ private fun FlyScreenBody(app: AppState) {
                             onStartAxis = { m -> app.companion.mainActed(); app.sticks.startAxis(m) }, onStartLeg = { app.companion.mainActed(); app.sticks.startLeg() },
                             onStop = { app.sticks.stop() }, onClearLock = { app.sticks.clearLock() },
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
-                            onClose = { sheet = Sheet.NONE })
+                            onClose = { sheet = Sheet.NONE },
+                            linesOn = settings.flyThroughLines, onLinesOn = { on -> app.settings.update { it.copy(flyThroughLines = on) } },
+                            onStartLine = { app.companion.mainActed(); app.sticks.startLine() })
                     }
                     // pack 07 frames 17-20, 32-33: the Missions sheet (import first) and the plan review
                     Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,

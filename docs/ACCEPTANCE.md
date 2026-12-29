@@ -62,3 +62,7 @@ checked with the drone or the phone, and the real-link parts of C02, D01 and P02
 - JVM: `./gradlew :core:test` (CI `build` job).
 - Emulator: `./gradlew :app:connectedDebugAndroidTest` on an x86_64 API 34 emulator at 540 x 1170 px, 240 dpi (CI
   `emulator-demo` job; screenshots are printed into the job log as base64).
+- When CI runs both: every push to any branch (skipped while that branch has an open pull request, whose own run covers
+  it), every pull request, and nightly on main at 10:00 UTC (the nightly run never publishes an APK).
+- `ScreenFitTest` opens every menu panel, its tabs and pages, and fails if any button or switch runs off the screen or
+  is cut off, or any text is sliced. It isn't written per feature, so new menu panels are checked without new test code.

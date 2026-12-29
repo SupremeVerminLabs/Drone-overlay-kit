@@ -240,6 +240,12 @@ class ScanFeatures(
         return m?.index?.plus(1)
     }
 
+    /** A fly-through line's photo, confirmed by the drone: it counts for spot [index], the spot the line asked it for. */
+    fun lineShot(index: Int, t: Telemetry) {
+        val pos = t.position?.takeIf { it.valid } ?: return
+        edit { it.withShot(ScanShot(System.currentTimeMillis(), pos, t.heightM, t.gimbalYawDeg ?: t.aircraftYawDeg, t.gimbalPitchDeg ?: assumedPitchDeg, index)) }
+    }
+
     /** The last tilt the app asked for, for drones that don't report theirs (the Mini 2 may not). */
     var assumedPitchDeg: Double? = null
 
