@@ -519,3 +519,15 @@ J2. **Simulator (Mini 2, then Air 2):** the same, with DJI's simulator on. Each 
 J3. **Your sticks win:** mid-move, touch the remote's sticks. The run locks at once and the remote flies.
 J4. **STOP and pause:** STOP on screen and the remote's pause button each end it; the sticks grey out.
 J5. **Idle:** leave both sticks alone 20 s: it brakes and hands back.
+
+## Flight gauges (demo first, then one short flight)
+
+G1. **Demo:** in flight the left side of the centre shows Home battery and Above ground, the right side Footprint and (after
+    5 s of hovering) Wind. Menu › Camera overlays › Flight gauges turns each off on its own.
+G2. **Home battery:** on a real drone the card should say DJI and match DJI's own "battery needed" figure once the drone sends
+    it. If it says EST, note the estimate against the battery used flying home; the figures in FlightGauges.kt are guesses.
+G3. **Above ground:** over a slope, compare the card with the height DJI Fly or a laser rangefinder gives. Without lidar
+    ground heights the card says Above take-off instead.
+G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
+G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
+    has two photos; check it against the overlap the mapping program reports for the same photos.
