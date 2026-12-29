@@ -3,13 +3,17 @@
 Status: pre-alpha, branch `experimental/companion`, test APK on the `companion-test` pre-release. Nothing here has flown.
 
 A second phone running the same DroneSurvey APK joins the main phone (the one plugged into the remote) over Wi-Fi.
-It can watch the flight, take the camera for a while, drop pins, and suggest a flight path. It never flies the drone.
+It can watch the flight, take the camera for a while, drop pins, and suggest a flight path. It has no sticks. It can press
+**Stop** to end an automated move, and, if the pilot turns it on, ask for one short move at a time, which flies only after
+the pilot holds **Hold to fly** on the main phone (see "Co-pilot moves").
 
 ## Who can do what
 
 | | Main phone (pilot) | Second phone |
 |---|---|---|
 | Fly (sticks, take off, land, return home) | Yes, as always | Never |
+| Stop an automated move (or its warning) | Yes (STOP) | Yes, in every mode; it ends that move and nothing else |
+| Short moves (up to 16 ft across, 10 ft up or down, 45° turn) | Flies them on a hold | Asks, only when the pilot has turned it on |
 | Watch video and the flight numbers | Yes | Yes, at a lower frame rate and a little late |
 | Gimbal tilt and zoom | Yes, always wins | Only in **Shared camera** or **Full remote camera**, until the main phone acts |
 | Photo, video start/stop, photo/video mode | Yes, always wins | Only in **Full remote camera**, until the main phone acts |
@@ -27,8 +31,9 @@ The pilot picks the mode on the main phone. Modes:
 
 These are enforced on the main phone, never trusted to the second phone:
 
-1. The main phone and the remote's sticks always win. The second phone has no path to flight commands, virtual sticks,
-   take off, land or return home. The main phone's message handler has no code that turns a second-phone message into one.
+1. The main phone and the remote's sticks always win. The second phone has no path to stick commands, take off, land or
+   return home. Only two of its messages reach automated sticks, both through the same guard as every leg: `stop_auto`, which
+   can only end an automated move, and `move`, which waits for the pilot's hold (see "Co-pilot moves").
 2. **Auto-revoke.** Any camera or flight command from the main phone (tilt, zoom, photo, video, camera mode or setting,
    take off, land, return home, an automated leg starting) takes the camera back from the second phone at once. So does
    the remote's gimbal wheel: a tilt the gimbal reports that the second phone didn't ask for counts as the pilot's.
@@ -84,7 +89,7 @@ Messages (JSON, `t` is the type):
 | main → 2nd | `picture` | `mode`: `live`, `light` or `none`, `why`, `w`, `h` (the stream's size) |
 | 2nd → main | `live_fail` | `why`: the live stream couldn't be shown; the main phone switches to the light picture |
 | main → 2nd | `welcome` / `refused` | `mode`, `main` (name) / `why` |
-| main → 2nd | `tel` | 5 times a second: position, height, home, yaw, gimbal tilt, speed, battery, GPS, link, flying, recording, camera mode, zoom, drone model |
+| main → 2nd | `tel` | 5 times a second: position, height, home, yaw, gimbal tilt, speed, battery, GPS, link, flying, recording, camera mode, zoom, drone model; `au` the automated move running (its name) or null, `mv` moves allowed |
 | main → 2nd | `mode` | `mode`: `view`, `shared`, `full` |
 | main → 2nd | `camera` | `holder`: `main` or `second`, `why` (e.g. "Main pilot took the camera") |
 | 2nd → main | `take` / `release` | ask for the camera / give it back |
@@ -96,6 +101,9 @@ Messages (JSON, `t` is the type):
 | main → 2nd | `path_state` | `id`, `state`: `received`, `approved` (opened in mission review), `declined`, `why` |
 | both | `ping` / `pong` | every second; `ms` to measure delay |
 | main → 2nd | `toast` | `text` |
+| 2nd → main | `stop_auto` | `ms`: ends the automated move running on the main phone (any mode) |
+| 2nd → main | `move` | `id`, `dir` (`fwd`, `back`, `left`, `right`, `up`, `down`, `tl`, `tr`), `amount` (metres, or degrees for a turn) |
+| main → 2nd | `move_state` | `id`, `state`: `received`, `flying`, `declined`, `why` |
 | either | `bye` | `why` |
 
 Unknown messages are ignored. A command that the current mode doesn't allow is answered with a `toast` and dropped.
@@ -172,6 +180,38 @@ Each line names its source. None of them is a guarantee.
 The "3% chance of an obstacle" and "95% line of sight" in the original idea need data the app doesn't have (a surface model
 with trees, a radio model). The card shows what is known and says unknown for the rest. A surface model (lidar first
 returns) is the natural next step for trees.
+
+## Co-pilot moves
+
+Status: built Dec 28, tested only in the core unit tests against the demo drone model. Not run in DJI's simulator, on a
+real drone, or with two real phones yet.
+
+**Stop.** While an automated move (a leg, an axis check or a co-pilot move) runs on the main phone, or during its 5 second
+warning, the second phone shows a red **STOP** with the move's name. It sends `stop_auto`; the main phone calls the same STOP
+the pilot has. It works in every mode, and it is never dropped as late, since ending automated motion only hands the drone
+back to the remote. With nothing automated running it does nothing.
+
+**Asking for a move.** The pilot turns on Menu › Tools › Second phone › **Second phone can ask for short moves**. It is off
+whenever sharing starts. The second phone then gets a **Move** button: forward, back, left or right (1, 2 or 5 m, the nose stays
+where it is), up or down (1 or 3 m), or turn in place (15° or 45°). One request waits at a time; a newer one replaces it.
+
+On the main phone the second phone chip says "2nd phone asks: ...". Tapping it opens the move card with **Decline** and
+**Hold to fly**. The hold:
+
+- works the move out from where the drone is at that moment (a request older than 20 s is dropped);
+- needs automated sticks switched on; it arms them if needed, then starts the usual 5 second warning with beeps;
+- then runs it as one supervised leg (`Motion.Nudge`): at most 1 m/s across and up or down, 20°/s turning, stopping within
+  0.5 m; the corridor, progress and time checks of a leg; the 16 ft floor and 400 ft ceiling;
+- ends at once on the remote's sticks, the pause button, the flight mode switch, STOP on either phone, a weak link, DJI's
+  own return home or landing, low battery, weak GPS or a fly-zone notice, exactly like a leg;
+- disarms when it is done, so the next move needs its own hold.
+
+If the second phone drops off while its move runs, the main phone stops the move. Real flight stays off in this build: a
+co-pilot move runs on the demo drone and in DJI's simulator only, like the axis checks. Nothing about DJI's fly zones, Remote
+ID, altitude limits, obstacle sensing or return home is changed.
+
+Code: `core/.../CoPilot.kt` (the requests, caps and checks), `Motion.Nudge` in `core/.../AutoSticks.kt`, the leg's new
+`speedCapMs`, `arriveM` and `holdHeading` in `core/.../LegSupervisor.kt`, tests in `core/.../CoPilotTest.kt`.
 
 ## Defaults picked (no questions asked)
 
