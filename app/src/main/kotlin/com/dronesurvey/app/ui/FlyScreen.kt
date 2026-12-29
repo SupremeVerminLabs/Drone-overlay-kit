@@ -99,7 +99,7 @@ import com.dronesurvey.core.Warning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -1026,7 +1026,7 @@ private fun FlyScreenBody(app: AppState) {
                                 toast(err?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
                             }
                         }
-                    }, onCancel = { confirm = null; cmd = CommandState.Ready })
+                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model) else null)
                 } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
                     onDismiss = { storageDismissed = sp.sinceMs },
                     onRetry = {
@@ -1082,7 +1082,16 @@ private fun FlyScreenBody(app: AppState) {
                         offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS },
                         onModels = openReview,
                         onDemoLowBattery = (source as? com.dronesurvey.app.drone.DemoDrone)?.let { d -> { toast(d.demoLowBattery()); sheet = Sheet.NONE } },
-                        onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null)
+                        onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null,
+                        onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
+                        onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
+                        crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
+                    Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
+                    Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE })
+                    Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
+                        onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
@@ -1147,7 +1156,12 @@ private fun FlyScreenBody(app: AppState) {
                         canMarkPhone = phoneFix != null,
                         onMarkPhone = { phoneFix?.let { f -> app.kml.addSpot(f.position, "where I stood (phone GPS" + (f.accuracyM?.let { a -> ", about " + Units.ft(a.toDouble()) } ?: "") + ")") } },
                         onExportSpots = { com.dronesurvey.app.MainActivity.ownScreenOpen = true; spotSaver.launch("My spots.kml") })
-                    Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) { app.settings.update { it.copy(safetyAcknowledged = true) }; sheet = Sheet.NONE }
+                    Sheet.SAFETY -> SafetyPanel(panel, !settings.safetyAcknowledged) {
+                        // the guide follows the safety notes the first time only, so nobody who already accepted them sees it on an update
+                        val first = !settings.safetyAcknowledged
+                        app.settings.update { it.copy(safetyAcknowledged = true) }
+                        sheet = if (first) Sheet.GUIDE else Sheet.NONE
+                    }
                     Sheet.ABOUT -> AboutPanel(panel, status, onClose = { sheet = Sheet.NONE }, update = upd, flying = t.flying || real.flying, onUpdate = {
                         val u = app.updater
                         when (val st = upd) {

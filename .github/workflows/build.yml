@@ -104,6 +104,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: this APK can't connect to a drone (demo mode still works). See docs/DJI_APP_KEY.md"; fi
           ./gradlew :app:assembleDebug --no-daemon --stacktrace

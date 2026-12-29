@@ -44,6 +44,20 @@ class AppState(private val context: Context) {
     val updater = com.dronesurvey.app.update.Updater(context)
     /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
     val survey = com.dronesurvey.app.data.SurveyLog(context)
+    val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }
+    val airspace = com.dronesurvey.app.data.WebCheck(context, "airspace", com.dronesurvey.core.AirspaceCheck::parse) { at ->
+        val body = com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.AirspaceCheck.url(at))
+        // the FAA answers "no grid" for the whole world, so an empty answer only counts near a US airport
+        // shortcut: the nearest airport decides the country, so it can be wrong right at a border; use a border outline if that matters
+        if (com.dronesurvey.core.AirspaceCheck.parse(body) == com.dronesurvey.core.Airspace.NoGrid && airports.nearestCountry(at) !in com.dronesurvey.core.AirspaceCheck.US)
+            com.dronesurvey.core.AirspaceCheck.OUTSIDE_US else body
+    }
+    val flightLog = com.dronesurvey.app.data.FlightLog(context)
+    /** Each flight's detailed track (five points a second), saved from the flight log as a CSV for Airdata. On the phone only. */
+    val tracks = com.dronesurvey.app.data.FlightTracks(context)
+    private val recorder = com.dronesurvey.core.FlightRecorder()
+    /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
+    val ticks = MutableStateFlow<Set<String>>(emptySet())
     private var demo: DemoDrone? = null
 
     private val _source = MutableStateFlow<DroneSource>(DjiDrone)
@@ -132,6 +146,32 @@ class AppState(private val context: Context) {
                 if (last == null || Geo.distanceM(last, p) > 2.0) _track.value = (_track.value + p).takeLast(5000)
             }
         }
+        scope.launch {
+            var savedAt = 0L
+            telemetry.collect { t ->
+                // a last value from the drone that was just switched away from isn't this drone's flight
+                val demo = t.model == com.dronesurvey.core.DroneModel.DEMO
+                if (demo != (_source.value is DemoDrone)) return@collect
+                val now = System.currentTimeMillis()
+                val fresh = recorder.current == null
+                recorder.observe(t, now, demo)?.let { flightLog.save(it) }
+                val f = recorder.current ?: return@collect
+                if (fresh) ticks.value = emptySet()
+                // saved while flying too, so a flight isn't lost if the app stops
+                if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
+            }
+        }
+        // weather and airspace for the next take-off: looked up on the ground only, and again when old or the place changed
+        scope.launch {
+            while (isActive) {
+                if (!telemetry.value.flying) refreshChecks(force = false)
+                delay(if (checkPlace() == null) 5_000 else 60_000)
+            }
+        }
+        // the Airdata track: watches the telemetry five times a second (never commands the drone)
+        scope.launch {
+            while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
+        }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
         // the drone's file name for each capture, matched to its survey record
         scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor()) } }
@@ -154,9 +194,26 @@ class AppState(private val context: Context) {
         }
     }
 
+    /** Where the weather and airspace checks are for: the drone, or the phone when no drone is linked. */
+    fun checkPlace(): LatLon? = telemetry.value.position?.takeIf { it.valid } ?: phoneLocation()
+
+    fun refreshChecks(force: Boolean) {
+        val at = checkPlace() ?: return
+        val now = System.currentTimeMillis()
+        if (force || weather.saved.value?.current(at, now, 15 * 60_000L, 5_000.0) != true) scope.launch { weather.refresh(at) }
+        if (force || airspace.saved.value?.current(at, now, 60 * 60_000L, com.dronesurvey.core.AirspaceCheck.MAX_MOVE_M) != true) scope.launch { airspace.refresh(at) }
+    }
+
+    fun setCrashReports(on: Boolean) {
+        settings.update { it.copy(crashReports = on) }
+        CrashReports.set(context, on)
+    }
+
     fun setDemo(on: Boolean) {
+        recorder.stop()?.let { flightLog.save(it) }
         // a clip being logged belongs to the drone shown until now
         survey.clips.sourceChanged()
+        tracks.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
         if (on) {
