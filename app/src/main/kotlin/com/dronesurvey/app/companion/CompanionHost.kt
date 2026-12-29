@@ -15,6 +15,8 @@ import com.dronesurvey.core.CheckLine
 import com.dronesurvey.core.CompanionFrame
 import com.dronesurvey.core.CompanionMode
 import com.dronesurvey.core.CompanionWire
+import com.dronesurvey.core.CoPilot
+import com.dronesurvey.core.MoveRequest
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FieldDraft
 import com.dronesurvey.core.FieldMode
@@ -67,6 +69,9 @@ data class PathReview(
     val progress: String? = null,
 )
 
+/** A short move the second phone asked for, waiting for the pilot's hold or Decline. [atMs] is elapsed realtime. */
+data class MoveAsk(val request: MoveRequest, val atMs: Long)
+
 /** What the main phone's Second phone panel shows. */
 data class HostView(
     val sharing: Boolean = false,
@@ -91,12 +96,18 @@ data class HostView(
     val pictureNow: PictureMode? = null,
     /** Why it isn't the live stream when the pilot picked it. */
     val pictureWhy: String? = null,
+    /** The pilot lets the second phone ask for short moves. Off whenever sharing starts. */
+    val movesAllowed: Boolean = false,
+    /** The move waiting for the pilot's hold, or null. */
+    val move: MoveAsk? = null,
 )
 
 /**
  * The main phone's side of the second phone link (docs/COMPANION.md). It shares the video and telemetry, applies only the
  * camera asks that [CameraHandoff] allows, saves pins as spots, and holds a suggested path for the pilot to review.
- * Nothing here can send a flight command: the only drone calls are gimbal tilt, zoom, photo, video and the camera mode.
+ * The only drone calls here are gimbal tilt, zoom, photo, video and the camera mode. Two things reach automated sticks, both
+ * through [com.dronesurvey.app.fork.AutoSticksController] and its guard: the second phone's Stop (it can only end an automated
+ * move) and a short move it asked for, which flies only on the pilot's hold here, with the setting on (core/CoPilot.kt).
  */
 class CompanionHost(private val app: AppState) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -235,7 +246,9 @@ class CompanionHost(private val app: AppState) {
                 val t = app.telemetry.value
                 val cam = app.source.value.camera.value
                 val steps = ZoomFlow.options(cam).map { it.id }
-                send(l, TelemetryWire.encode(t, cam[CamKey.ZOOM], steps, System.currentTimeMillis(), cam.zoom.crop))
+                send(l, TelemetryWire.encode(t, cam[CamKey.ZOOM], steps, System.currentTimeMillis(), cam.zoom.crop,
+                    auto = app.sticks.runningLabel(), moves = _view.value.movesAllowed))
+                _view.value.move?.let { a -> if (SystemClock.elapsedRealtime() - a.atMs > CoPilot.REQUEST_TTL_MS) declineMove("The pilot didn't fly it within ${CoPilot.REQUEST_TTL_MS / 1000} s.") }
                 if (n++ % 5 == 0) send(l, CompanionWire.msg("ping", "ms" to System.currentTimeMillis()))
                 if (SystemClock.elapsedRealtime() - l.lastRx > CameraHandoff.LINK_TIMEOUT_MS) {
                     drop("Lost ${l.name}. All control is back on this phone.", bye = false); break
@@ -350,11 +363,13 @@ class CompanionHost(private val app: AppState) {
         val l = link ?: return
         link = null
         handoff.linkLost(why)
+        // a move the second phone asked for doesn't outlive its link: its Stop can't reach this phone any more
+        if (app.sticks.nudgeRunning) app.sticks.stop()
         scope.launch(Dispatchers.IO) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
         }
-        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
+        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, move = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
         scope.launch { delay(10_000); _view.update { v -> if (v.peer == null) v.copy(lostBanner = null) else v } }
     }
 
@@ -464,8 +479,54 @@ class CompanionHost(private val app: AppState) {
                 toast(l, "Pin sent to the main phone.")
             }
             "path" -> onPath(l, m)
+            // Stop works in every mode and is never dropped as late: it can only end automated motion, which hands the drone back
+            "stop_auto" -> {
+                if (app.sticks.stopAutomated()) { note("${l.name} pressed Stop. The automated move stopped."); toast(l, "Stopped the automated move.") }
+                else toast(l, "Nothing automated is running.")
+            }
+            "move" -> onMove(l, m)
             else -> {}
         }
+    }
+
+    // ---------------------------------------------------------------- co-pilot moves
+
+    private fun moveState(id: String, state: String, why: String? = null) = sendAll(CompanionWire.msg("move_state", "id" to id, "state" to state, "why" to why))
+
+    private fun onMove(l: Link, m: Map<String, Any?>) {
+        val r = CoPilot.fromMsg(m, l.name) ?: return
+        if (!_view.value.movesAllowed) { moveState(r.id, "declined", "The pilot hasn't turned on moves from the second phone."); return }
+        CoPilot.problem(r)?.let { moveState(r.id, "declined", it); return }
+        _view.value.move?.let { old -> moveState(old.request.id, "declined", "A newer move replaced it.") }
+        _view.update { it.copy(move = MoveAsk(r, SystemClock.elapsedRealtime()), note = "${l.name} asks: ${r.label}.", noteSeq = it.noteSeq + 1) }
+        moveState(r.id, "received")
+    }
+
+    /** The pilot's switch. Turning it off declines a waiting move; a move already flying is the pilot's to stop. */
+    fun setMovesAllowed(on: Boolean) {
+        if (!on) declineMove("The pilot turned off moves from the second phone.")
+        _view.update { it.copy(movesAllowed = on) }
+    }
+
+    /**
+     * The pilot's hold on the waiting move: works it out from where the drone is now and hands it to automated sticks, which
+     * arm if needed and start the usual 5 second warning. Returns why not, or null.
+     */
+    fun flyMove(): String? {
+        val a = _view.value.move ?: return "No move waiting."
+        if (!_view.value.movesAllowed) return "Moves from the second phone are off."
+        if (SystemClock.elapsedRealtime() - a.atMs > CoPilot.REQUEST_TTL_MS) { declineMove("Too old to fly."); return "That request is too old. Ask again." }
+        val spec = CoPilot.spec(a.request, app.telemetry.value) ?: return "The drone's position, height or heading isn't known."
+        app.sticks.startNudge(spec, a.request.from)?.let { return it }
+        moveState(a.request.id, "flying", "The pilot started it. 5 second warning first.")
+        _view.update { it.copy(move = null) }
+        return null
+    }
+
+    fun declineMove(why: String = "The pilot declined it.") {
+        val a = _view.value.move ?: return
+        moveState(a.request.id, "declined", why)
+        _view.update { it.copy(move = null) }
     }
 
     // ---------------------------------------------------------------- suggested paths

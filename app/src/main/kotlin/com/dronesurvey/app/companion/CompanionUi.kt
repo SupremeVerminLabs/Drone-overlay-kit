@@ -51,6 +51,8 @@ import com.dronesurvey.core.CameraHolder
 import com.dronesurvey.core.CheckLine
 import com.dronesurvey.core.CheckStatus
 import com.dronesurvey.core.CompanionMode
+import com.dronesurvey.core.CoPilot
+import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Units
@@ -62,7 +64,8 @@ import java.util.Locale
 /*
  * The main phone's side of the second phone (docs/COMPANION.md), after Astra's pack 08 companion frames: Menu > Tools >
  * Second phone (M1, M2, M3b), the camera-holder chip on the flying screen (M4, M4b), and the card for a suggested path with
- * its checks (M6a-M6d). The second phone's own screen is CompanionScreen.kt. Nothing here moves the drone.
+ * its checks (M6a-M6d), and the card for a short move it asked for. The second phone's own screen is CompanionScreen.kt.
+ * Nothing here moves the drone except the move card's hold, which hands the move to automated sticks (core/CoPilot.kt).
  */
 
 /** tokens-08-companion.json "Unknown": its own colour, so an unknown check never reads as OK. */
@@ -80,7 +83,7 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
                    onTakeBack: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
-                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}) {
+                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {}) {
     val p = LocalPalette.current
     var picking by remember { mutableStateOf(false) }
     var pickingPicture by remember { mutableStateOf(false) }
@@ -130,6 +133,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                         for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
                     }
                 }
+                MovesRow(v.movesAllowed, onMoves)
             }
             else -> {
                 // M3b: compact controls while connected (also in flight)
@@ -147,10 +151,20 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                     DsIcons.Video, Modifier.fillMaxWidth().testTag("companion-change-picture")) { pickingPicture = true }
                 else for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m); pickingPicture = false }
                 v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                MovesRow(v.movesAllowed, onMoves)
+                if (v.move != null) SpButton("Fly or decline: ${v.move.request.label}", DsIcons.Up, Modifier.fillMaxWidth().testTag("companion-review-move"), kind = SpKind.TINTED, onClick = onReviewMove)
                 if (v.path != null) SpButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), kind = SpKind.TINTED, onClick = onReviewPath)
             }
         }
     }
+}
+
+/** The pilot's switch for co-pilot moves: off whenever sharing starts. */
+@Composable
+private fun MovesRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    com.dronesurvey.app.ui.PanelRow(DsIcons.Up, "Second phone can ask for short moves",
+        "Off at each start. Each move flies only on your hold: ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. Demo drone and DJI simulator only.",
+        Modifier.testTag("companion-moves-switch"), checked = on) { onChange(!on) }
 }
 
 /** M2 / M3: a 52 dp mode row with a radio dot, its name and what it adds. */
@@ -342,6 +356,7 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val second = v.holder == CameraHolder.SECOND
         val (text, fill, fg, border) = when {
+            v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
             v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             else -> Quad4("2nd phone · Watching", p.base.copy(alpha = 0.9f), p.accent, p.accent)
@@ -360,3 +375,27 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
 }
 
 private data class Quad4(val text: String, val fill: Color, val fg: Color, val border: Color)
+
+// ------------------------------------------------------------------------------------------------------- asked-for move
+
+/**
+ * The card for a short move the second phone asked for. Hold to fly: automated sticks arm if needed and start the usual
+ * 5 second warning; the remote's sticks or STOP end it. Decline tells the second phone.
+ */
+@Composable
+fun MoveAskPanel(modifier: Modifier, a: MoveAsk, onFly: () -> String?, onDecline: () -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val gate = remember(a.request.id) { HoldGate() }
+    PagedSheet("${a.request.from} asks: ${a.request.label}", onClose, modifier.testTag("companion-move-card"), icon = null, tag = "MOVE", tagColor = SuggestPurple,
+        footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                SpButton("Decline", null, Modifier.weight(1f).testTag("companion-move-decline"), onClick = onDecline)
+                com.dronesurvey.app.ui.HoldBar("Hold to fly", gate, a.request.id, Modifier.weight(1.8f).testTag("companion-move-fly")) { gate.result(onFly()) }
+            }
+        }) {
+        Text(if (a.request.dir.turn) "Turns in place." else "The nose stays where it is.", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("Worked out from where the drone is when you hold. Flies at ${Units.mph(CoPilot.SPEED_MS)} after the 5 second warning. Your sticks, STOP, or Stop on the second phone end it.",
+            color = p.secondary, fontSize = 12.sp)
+        Text("Needs automated sticks on. Demo drone and DJI simulator only in this build.", color = p.caution, fontSize = 12.sp)
+    }
+}

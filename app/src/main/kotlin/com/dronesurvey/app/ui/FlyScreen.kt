@@ -102,7 +102,7 @@ import com.dronesurvey.core.Traffic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -1276,6 +1276,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
                         onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
+                        onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {
@@ -1284,6 +1285,14 @@ private fun FlyScreenBody(app: AppState) {
                         else com.dronesurvey.app.companion.PathReviewPanel(panel, pr, onDecline = { app.companion.declinePath(); sheet = Sheet.NONE },
                             onReview = { val e = app.companion.reviewPath(); if (e != null) toast(e) else { app.missions.clearMessage(); sheet = Sheet.MISSION } },
                             onClose = { sheet = Sheet.NONE })
+                    }
+                    Sheet.COMPANION_MOVE -> {
+                        val mv = companionView.move
+                        if (mv == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
+                        // the hold counts as a flight command from this phone, like starting a leg: the camera comes back here
+                        else com.dronesurvey.app.companion.MoveAskPanel(panel, mv,
+                            onFly = { app.companion.mainActed(); app.companion.flyMove().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
+                            onDecline = { app.companion.declineMove(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.NONE, Sheet.OFFLINE -> {}
                 }
@@ -1302,7 +1311,7 @@ private fun FlyScreenBody(app: AppState) {
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
             onTakeBack = { app.companion.takeBack() },
-            onOpen = { sheet = if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
+            onOpen = { sheet = if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
         if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {

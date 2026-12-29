@@ -62,6 +62,8 @@ import com.dronesurvey.core.CameraHolder
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.GimbalLimits
 import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.CoPilot
+import com.dronesurvey.core.MoveDir
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
 import com.dronesurvey.core.Units
@@ -70,11 +72,13 @@ import kotlin.math.roundToInt
 
 /*
  * The second phone's screen (docs/COMPANION.md), after Astra's pack 08 companion frames S1-S8: join a main phone, then
- * watch, use the camera while the main pilot lets it, drop pins and suggest a path. There are no flight controls on this
- * screen in any mode, and nothing here sends anything until its button is tapped. Pieces are in SecondPhoneParts.kt.
+ * watch, use the camera while the main pilot lets it, drop pins and suggest a path. There are no sticks on this screen. Two
+ * things touch flight, both decided on the main phone: Stop (shown while an automated move runs there; it can only end that
+ * move) and, when the pilot allows it, asking for one short move that flies only after the pilot's hold. Nothing here sends
+ * anything until its button is tapped. Pieces are in SecondPhoneParts.kt.
  */
 
-private enum class Page { WATCH, PIN, PATH }
+private enum class Page { WATCH, PIN, PATH, MOVE }
 
 @Composable
 fun CompanionScreen(app: AppState) {
@@ -161,7 +165,7 @@ private fun JoinView(app: AppState, v: ClientView) {
                     if (pair == null) local = "Type the address (like 192.168.43.1:47470) and the 6-digit code from the main phone." else { local = null; client.connect(pair) }
                 }
             }
-            Text("On the main phone: Menu › Tools › Second phone › Start sharing. Same Wi-Fi on both phones, or join its hotspot. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone.",
+            Text("On the main phone: Menu › Tools › Second phone › Start sharing. Same Wi-Fi on both phones, or join its hotspot. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone, but the pilot can let it ask for short moves.",
                 color = p.secondary, fontSize = 12.sp)
         }
     }
@@ -211,6 +215,7 @@ private fun WatchView(app: AppState, v: ClientView) {
     when (page) {
         Page.PIN -> { PinPage(app, v) { sent -> page = Page.WATCH; if (sent) note = "Pin sent to the pilot. It stays on your map." }; return }
         Page.PATH -> { PathPage(app, v) { page = Page.WATCH }; return }
+        Page.MOVE -> { MovePage(app, v) { page = Page.WATCH }; return }
         Page.WATCH -> {}
     }
 
@@ -261,6 +266,7 @@ private fun WatchView(app: AppState, v: ClientView) {
                 Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpButton("Drop pin", DsIcons.Pin, Modifier.width(136.dp).testTag("companion-pin")) { page = Page.PIN }
                     SpButton("Suggest path", DsIcons.Route, Modifier.width(172.dp).testTag("companion-suggest")) { page = Page.PATH }
+                    if (v.movesAllowed) SpButton("Move", DsIcons.Up, Modifier.width(112.dp).testTag("companion-move")) { page = Page.MOVE }
                     val sp = v.path
                     if (sp != null) {
                         val (text, c) = when (sp.state) {
@@ -319,6 +325,8 @@ private fun WatchView(app: AppState, v: ClientView) {
                             kind = if ((wait ?: 0.0) > 0.2) SpKind.NORMAL else SpKind.PRIMARY) { client.takeCamera() }
                     }
                 }
+
+                v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
 
                 note?.let {
                     Text(it, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 104.dp)
@@ -407,6 +415,84 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- ask for a short move
+
+/** Stop: shown while the main phone runs an automated move. It ends that move only; the pilot keeps the sticks. */
+@Composable
+private fun StopAutoButton(running: String, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.width(210.dp).clip(shape).background(p.stop).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)
+        .testTag("companion-stop-auto"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(DsIcons.StopSign, null, Modifier.size(24.dp), tint = androidx.compose.ui.graphics.Color.White)
+            Text("STOP", color = androidx.compose.ui.graphics.Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+        }
+        Text("Ends: $running", color = androidx.compose.ui.graphics.Color.White, fontSize = 11.sp, maxLines = 2)
+    }
+}
+
+@Composable
+private fun MovePage(app: AppState, v: ClientView, done: () -> Unit) {
+    val client = app.companionClient
+    val p = LocalPalette.current
+    var across by remember { mutableStateOf(CoPilot.ACROSS_STEPS_M[1]) }
+    var updown by remember { mutableStateOf(CoPilot.UPDOWN_STEPS_M[0]) }
+    var turn by remember { mutableStateOf(CoPilot.TURN_STEPS_DEG[0]) }
+    BackHandler { done() }
+    // the pilot turned moves off while this page was open: nothing here can be sent
+    val allowed = v.movesAllowed
+    val waiting = v.move?.state == "sending" || v.move?.state == "received"
+    fun ask(d: MoveDir) = client.requestMove(d, when { d.turn -> turn; d.vertical -> updown; else -> across })
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Ask for a short move", v.delayMs, v.fps, done)
+        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SpLabel("Across, nose stays put")
+                StepRow(CoPilot.ACROSS_STEPS_M, across, { Units.ft(it) }) { across = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (d in listOf(MoveDir.FORWARD, MoveDir.BACK, MoveDir.LEFT, MoveDir.RIGHT))
+                        SpButton(d.label, null, Modifier.weight(1f).testTag("companion-move-${d.wire}"), enabled = allowed && !waiting) { ask(d) }
+                }
+                SpLabel("Up and down")
+                StepRow(CoPilot.UPDOWN_STEPS_M, updown, { Units.ft(it) }) { updown = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (d in listOf(MoveDir.UP, MoveDir.DOWN))
+                        SpButton(d.label, if (d == MoveDir.UP) DsIcons.Up else DsIcons.Down, Modifier.weight(1f).testTag("companion-move-${d.wire}"), enabled = allowed && !waiting) { ask(d) }
+                }
+                SpLabel("Turn in place")
+                StepRow(CoPilot.TURN_STEPS_DEG, turn, { "${it.toInt()}°" }) { turn = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (d in listOf(MoveDir.TURN_LEFT, MoveDir.TURN_RIGHT))
+                        SpButton(d.label, null, Modifier.weight(1f).testTag("companion-move-${d.wire}"), enabled = allowed && !waiting) { ask(d) }
+                }
+            }
+            Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                v.auto?.let { StopAutoButton(it, Modifier.fillMaxWidth()) { client.stopAuto() } }
+                val mv = v.move
+                when {
+                    !allowed -> SpCard("Moves are off", "The pilot turned off moves from this phone.", DsIcons.Lock, p.caution, Modifier.fillMaxWidth())
+                    mv == null -> {}
+                    mv.state == "flying" -> SpCard("The pilot is flying it", mv.request.label + ". Stop ends it.", DsIcons.Info, p.accent, Modifier.fillMaxWidth())
+                    mv.state == "declined" -> SpCard("Not flown", mv.request.label + (mv.why?.let { ": $it" } ?: "."), DsIcons.Warn, p.caution, Modifier.fillMaxWidth())
+                    else -> SpCard("Waiting for the pilot", mv.request.label + ". The pilot holds to fly it.", DsIcons.Info, SuggestPurple, Modifier.fillMaxWidth().testTag("companion-move-state"))
+                }
+                Text("One move at a time, ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. It flies only after the pilot holds Fly on the main phone, " +
+                    "after a 5 second warning. The pilot's sticks or STOP end it at once.", color = p.secondary, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+/** The step sizes for one kind of move, as a row of choices. */
+@Composable
+private fun StepRow(steps: List<Double>, value: Double, label: (Double) -> String, onPick: (Double) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (s in steps) SpButton(label(s), null, Modifier.weight(1f), kind = if (s == value) SpKind.PRIMARY else SpKind.NORMAL, height = 40.dp) { onPick(s) }
     }
 }
 

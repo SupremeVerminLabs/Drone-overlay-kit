@@ -12,6 +12,8 @@ import com.dronesurvey.core.CompanionFrame
 import com.dronesurvey.core.CompanionMode
 import com.dronesurvey.core.CompanionWire
 import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.MoveDir
+import com.dronesurvey.core.MoveRequest
 import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
@@ -38,6 +40,9 @@ import java.net.Socket
 
 /** A path this phone sent, and what the pilot did with it. */
 data class SentPath(val request: PathRequest, val state: String = "sending", val why: String? = null)
+
+/** A move this phone asked for, and what the pilot did with it: sending, received, flying or declined. */
+data class SentMove(val request: MoveRequest, val state: String = "sending", val why: String? = null)
 
 /** What the second phone's screen shows. */
 data class ClientView(
@@ -68,11 +73,17 @@ data class ClientView(
     val picture: PictureMode? = PictureMode.LIGHT,
     /** Why it isn't the live stream, or why there is no picture. */
     val pictureWhy: String? = null,
+    /** The automated move running on the main phone (its name), or null. Stop can end it. */
+    val auto: String? = null,
+    /** The pilot lets this phone ask for short moves. */
+    val movesAllowed: Boolean = false,
+    val move: SentMove? = null,
 )
 
 /**
  * The second phone's side of the link (docs/COMPANION.md). It watches, asks for the camera, sends camera asks the main
- * phone may refuse, drops pins and suggests paths. It has no way to send a flight command: the main phone would ignore one.
+ * phone may refuse, drops pins and suggests paths. It sends no stick commands. It can press Stop, which only ends an automated
+ * move on the main phone, and, when the pilot allows it, ask for a short move that flies only after the pilot's hold there.
  */
 class CompanionClient {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -188,7 +199,12 @@ class CompanionClient {
 
     private fun onMessage(m: Map<String, Any?>) {
         when (Msg.str(m, "t")) {
-            "tel" -> _view.update { it.copy(telemetry = TelemetryWire.decode(m), zoom = TelemetryWire.zoom(m), zoomSteps = TelemetryWire.zoomSteps(m), crop = TelemetryWire.crop(m)) }
+            "tel" -> _view.update { it.copy(telemetry = TelemetryWire.decode(m), zoom = TelemetryWire.zoom(m), zoomSteps = TelemetryWire.zoomSteps(m), crop = TelemetryWire.crop(m),
+                auto = TelemetryWire.auto(m), movesAllowed = TelemetryWire.moves(m)) }
+            "move_state" -> _view.update { v ->
+                val mv = v.move
+                if (mv == null || mv.request.id != Msg.str(m, "id")) v else v.copy(move = mv.copy(state = Msg.str(m, "state") ?: mv.state, why = Msg.str(m, "why")))
+            }
             "ping" -> send(CompanionWire.msg("pong", "echo" to Msg.num(m, "ms")))
             "pong" -> Msg.num(m, "echo")?.toLong()?.let { sent -> _view.update { it.copy(delayMs = ((System.currentTimeMillis() - sent) / 2).coerceAtLeast(0)) } }
             "mode" -> _view.update { it.copy(mode = CompanionMode.of(Msg.str(m, "mode")) ?: it.mode) }
@@ -250,6 +266,16 @@ class CompanionClient {
     }
 
     fun clearPath() = _view.update { it.copy(path = null) }
+
+    /** Stop: ends the automated move running on the main phone, and nothing else. */
+    fun stopAuto() = send(CompanionWire.msg("stop_auto", "ms" to System.currentTimeMillis()))
+
+    /** Asks for one short move. The pilot flies it with a hold on the main phone, or declines it. */
+    fun requestMove(dir: MoveDir, amount: Double) {
+        val r = MoveRequest("m" + System.currentTimeMillis().toString(36), dir, amount, "this phone")
+        send(r.toMsg())
+        _view.update { it.copy(move = SentMove(r)) }
+    }
     fun clearNote() = _view.update { it.copy(note = null) }
 
     fun reconnect() { lastPair?.let { connect(it) } }
@@ -257,7 +283,8 @@ class CompanionClient {
     private fun lost(why: String) {
         close()
         live.reset()
-        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, error = why) }
+        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
+            movesAllowed = false, move = null, error = why) }
     }
 
     private fun disconnect(why: String?) {

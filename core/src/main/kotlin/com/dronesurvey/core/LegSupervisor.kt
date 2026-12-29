@@ -33,6 +33,12 @@ data class LegSpec(
      * an ordinary leg. Same review, holds, warning and stops as any leg; only the motion is a turn.
      */
     val turnToYawDeg: Double? = null,
+    /** Top speed across and up or down. A second phone's short move (core/CoPilot.kt) flies slower than a leg. */
+    val speedCapMs: Double = LegSupervisor.SPEED_MS,
+    /** How close counts as there, across and in height. */
+    val arriveM: Double = LegSupervisor.ARRIVE_M,
+    /** Fly sideways or backwards without turning the nose (a second phone's short move keeps the camera's view). */
+    val holdHeading: Boolean = false,
 ) {
     val turnInPlace: Boolean get() = turnToYawDeg != null
     val distanceM: Double get() = Geo.distanceM(start, target)
@@ -185,20 +191,22 @@ object LegSupervisor {
         // time budget: never stretch a leg to make up for lag
         val budgetMs = ((spec.distanceM / 1.0 + abs(spec.targetHeightM - spec.startHeightM) / 0.5 + 25.0) * 1000).toLong()
         if (nowMs - startMs > budgetMs) return LegStep(StickCommand.ZERO, d, dh, fault = "The leg took too long.")
-        if (d <= ARRIVE_M && abs(dh) <= ARRIVE_HEIGHT_M) return LegStep(StickCommand.ZERO, d, dh, arrive = true, phase = "Arriving")
+        val arriveM = spec.arriveM
+        if (d <= arriveM && abs(dh) <= arriveM) return LegStep(StickCommand.ZERO, d, dh, arrive = true, phase = "Arriving")
 
         val brg = Geo.bearingDeg(pos, spec.target)
         val err = Geo.norm180(brg - yaw) // short way round, also across north (C03)
-        val up = (0.5 * dh).coerceIn(-CLIMB_MS, CLIMB_MS).let { if (abs(dh) <= ARRIVE_HEIGHT_M / 2) 0.0 else it }
-        val yawRate = (1.0 * err).coerceIn(-TURN_DEG_S, TURN_DEG_S)
+        val climb = min(CLIMB_MS, spec.speedCapMs)
+        val up = (0.5 * dh).coerceIn(-climb, climb).let { if (abs(dh) <= arriveM / 2) 0.0 else it }
+        val yawRate = if (spec.holdHeading) 0.0 else (1.0 * err).coerceIn(-TURN_DEG_S, TURN_DEG_S)
         // Height changes are flown on their own: climb straight up before moving across (a launch from a clearing among
         // trees must clear them first), and come straight down only once over the spot (stay high as long as possible).
-        if (dh > ARRIVE_HEIGHT_M && d > ARRIVE_M) {
+        if (dh > arriveM && d > arriveM) {
             progress.reset(nowMs, d)
             if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not climbing.")
             return LegStep(StickCommand(upMs = up, yawDegS = yawRate).clamped(), d, dh, phase = "Climbing straight up before moving")
         }
-        if (d <= ARRIVE_M) {
+        if (d <= arriveM) {
             // Over the spot: only the height is left. Straight up or down, no turning (the bearing means nothing here).
             progress.reset(nowMs, d)
             if (!progress.heightOk(nowMs, abs(dh))) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting to the spot's height.")
@@ -206,19 +214,20 @@ object LegSupervisor {
         }
         progress.heightReset()
         // Going down later: hold the height while moving across.
-        val level = if (dh < -ARRIVE_HEIGHT_M) 0.0 else up
-        if (abs(err) > FACE_DEG) {
+        val level = if (dh < -arriveM) 0.0 else up
+        if (!spec.holdHeading && abs(err) > FACE_DEG) {
             progress.reset(nowMs, d)
             return LegStep(StickCommand(upMs = level, yawDegS = yawRate).clamped(), d, dh, phase = "Turning to face the spot")
         }
         // brake early: the speed that can still stop by the arrival radius
-        val stopping = sqrt(2 * DECEL_MS2 * max(0.0, d - ARRIVE_M))
-        val fwdSpeed = min(SPEED_MS, min(stopping, 0.6 * d)).coerceAtLeast(0.2)
+        val stopping = sqrt(2 * DECEL_MS2 * max(0.0, d - arriveM))
+        val fwdSpeed = min(spec.speedCapMs, min(stopping, 0.6 * d)).coerceAtLeast(0.2)
         val r = Geo.rad(err)
         val forward = fwdSpeed * cos(r)
-        val right = (fwdSpeed * sin(r)).coerceIn(-0.5, 0.5)
+        // a leg faces the spot, so sideways is only a small correction; a held-heading move flies sideways on purpose
+        val right = (fwdSpeed * sin(r)).let { if (spec.holdHeading) it else it.coerceIn(-0.5, 0.5) }
         if (!progress.ok(nowMs, d)) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting closer to the spot.")
-        return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = "Flying to the spot")
+        return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = if (spec.holdHeading) "Moving" else "Flying to the spot")
     }
 
     /** A turn in place: only the heading moves; drifting off the spot, no turning progress or the time budget cancel it. */
