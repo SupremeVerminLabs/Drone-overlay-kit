@@ -1236,7 +1236,7 @@ private fun FlyScreenBody(app: AppState) {
                         if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
                         sheet = when (tool) {
                             SurveyTool.MEASURE -> Sheet.MEASURE
-                            SurveyTool.GCP, SurveyTool.NAV -> Sheet.FULL_SURVEY
+                            SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF -> Sheet.FULL_SURVEY
                             SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
                             SurveyTool.INSPECT -> Sheet.INSPECT
                             SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING

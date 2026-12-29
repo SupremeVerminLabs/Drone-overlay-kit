@@ -59,6 +59,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   **Ground control points**: stand on each printed marker while the phone's GPS averages, and share the points as
   tools/gcp's points.txt (with USGS ground heights). The **Nav calculator** gives distance, bearing, back bearing and
   slope between the drone, the phone and your spots, and pins a point a bearing and distance away.
+  **Sites** gather a place's photos over several visits with notes and, for a mine, the mine site form (opening,
+  condition, direction, size, hazards, access). **Survey PDF** makes a report on the phone: a cover with the job and a plan
+  of the photo spots, an index, two photo sheets to a page (with the field check's saved previews) and a page per site.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

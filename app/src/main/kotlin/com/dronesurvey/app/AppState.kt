@@ -51,6 +51,8 @@ class AppState(private val context: Context) {
     init { com.dronesurvey.app.data.PhotoPreviews.dir = java.io.File(context.filesDir, "survey/previews") }
     /** Ground control points placed by standing on each marker with the phone (Full survey mode). */
     val controlPoints = com.dronesurvey.app.data.ControlPoints(context)
+    /** Places surveyed over several visits, with the mine form; and the survey PDF (Full survey mode). */
+    val sites = com.dronesurvey.app.data.SiteStore(context)
     /** Problems marked on stills from the video, with a box and a note, for the inspection report. On the phone only. */
     val inspections = com.dronesurvey.app.data.InspectionNotes(context)
     val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }

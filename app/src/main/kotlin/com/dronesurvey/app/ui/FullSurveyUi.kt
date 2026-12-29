@@ -41,7 +41,10 @@ import com.dronesurvey.core.format
 /** The survey tools Full survey mode's Tools tab opens; the flying screen opens each one's own panel. */
 enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE,
     /** Pages inside Full survey mode itself. */
-    GCP, NAV }
+    GCP, NAV, SITES, PDF }
+
+/** Tools that open as a page inside the Full survey mode panel. */
+private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF)
 
 /** The Full survey mode panel's tabs, in order. */
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
@@ -62,8 +65,12 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     val pageNow = page
     if (pageNow != null) {
-        CenterPanel(if (pageNow == SurveyTool.GCP) "Ground control points" else "Nav calculator", { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
-            when (pageNow) { SurveyTool.GCP -> GcpPage(app, toast); else -> NavPage(app, toast) }
+        val title = when (pageNow) { SurveyTool.GCP -> "Ground control points"; SurveyTool.SITES -> "Sites"; SurveyTool.PDF -> "Survey PDF"; else -> "Nav calculator" }
+        CenterPanel(title, { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
+            when (pageNow) {
+                SurveyTool.GCP -> GcpPage(app, toast); SurveyTool.SITES -> SitesPage(app, toast); SurveyTool.PDF -> PdfPage(app, toast)
+                else -> NavPage(app, toast)
+            }
         }
         return
     }
@@ -80,7 +87,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         Gap(10.dp)
         when (tab) {
-            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure) { t -> if (t == SurveyTool.GCP || t == SurveyTool.NAV) page = t else onOpen(t) }
+            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure) { t -> if (t in INNER_PAGES) page = t else onOpen(t) }
             FullSurveyTab.JOB -> JobTab(app)
             FullSurveyTab.TAGS -> TagsTab(app)
             FullSurveyTab.PLACES -> PlacesTab(app)
@@ -109,6 +116,8 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) ->
     for ((tool, title, sub) in listOf(
         Triple(SurveyTool.RECORDS, "Survey records", if (photos == 0) "Where each photo was taken; search by number or tag" else "$photos photos · search by number or tag"),
         Triple(SurveyTool.FIELD_CHECK, "Field check", "After landing: blur and coverage gaps"),
+        Triple(SurveyTool.SITES, "Sites", app.sites.sites.value.size.let { if (it == 0) "Group a place's photos over visits; mine form" else "$it site${if (it == 1) "" else "s"}" }),
+        Triple(SurveyTool.PDF, "Survey PDF", "Cover, plan of photo spots, index, sheets, sites"),
         Triple(SurveyTool.GCP, "Ground control points", app.controlPoints.points.value.size.let { if (it == 0) "Stand on each marker: phone GPS averaged" else "$it saved · share points.txt" }),
         Triple(SurveyTool.NAV, "Nav calculator", "Distance, bearing and slope between places"),
         Triple(SurveyTool.INSPECT, "Inspection notes", if (inspect.isEmpty()) "Box problems on a still, share a report" else "${inspect.size} marked · report"),

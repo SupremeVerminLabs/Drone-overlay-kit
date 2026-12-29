@@ -216,6 +216,52 @@ class FullSurveyAppTest : DemoAppTestBase() {
         assertNoProblems("Control points and nav")
     }
 
+    @Test fun site_with_mine_form_and_survey_pdf() {
+        clean()
+        val s = launch()
+        val app = Ds.app()
+        waitFor("saved records read") { app.survey.loaded }
+        app.surveyMode.setJob(com.dronesurvey.core.SurveyJob("Hillside mine", "24-118", "A. Lee", ""))
+        app.sites.noShareForTest = true
+        compose.runOnUiThread { Ds.demoDrone().setCameraMode(CameraMode.PHOTO) {} }
+        waitFor("photo mode") { app.telemetry.value.cameraMode == CameraMode.PHOTO }
+        compose.waitForIdle()
+        repeat(3) { i ->
+            desc("Take photo").performClick(); compose.waitForIdle()
+            waitFor("photo ${i + 1} logged") { app.survey.records.value.size == i + 1 }
+            Thread.sleep(1200)
+        }
+
+        button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tool-sites").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("site-new-name").performTextInput("Lucky Strike adit")
+        hideKeyboard(s)
+        compose.onNodeWithTag("site-add").performClick()
+        waitFor("site made and open") { app.sites.sites.value.size == 1 && tagShown("site-summary") }
+        compose.onNodeWithTag("site-mine").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("mine-opening-adit").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("mine-hazard-bad_air").performScrollTo().performClick(); compose.waitForIdle()
+        for (r in app.survey.records.value) compose.onNodeWithTag("site-offer-${r.id}").performScrollTo().performClick().also { compose.waitForIdle() }
+        waitFor("photos and form saved") { app.sites.sites.value.first().let { it.recordIds.size == 3 && it.mine?.opening == com.dronesurvey.core.MineOpening.ADIT && com.dronesurvey.core.MineHazard.BAD_AIR in it.mine!!.hazards } }
+        compose.onNodeWithTag("site-summary").performScrollTo()
+        checkNoTextCutVertically("site")
+        Ds.shot("fs_15_site")
+
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle()   // back to the sites list
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle()   // back to the tools
+        compose.onNodeWithTag("fs-tool-pdf").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("PDF page") { tagShown("fs-page-pdf") }
+        checkNoTextCutVertically("survey pdf")
+        Ds.shot("fs_16_pdf")
+        compose.onNodeWithTag("pdf-make").performScrollTo().performClick()
+        waitFor("PDF written", 20_000) { app.sites.lastPdf.value?.let { it.exists() && it.length() > 1000 } == true }
+        val head = app.sites.lastPdf.value!!.inputStream().use { String(it.readNBytes(8), Charsets.ISO_8859_1) }
+        check(head.startsWith("%PDF-1.4")) { "not a PDF: $head" }
+        assertNoProblems("Sites and PDF")
+    }
+
     private fun tapPhoto(x: Float, y: Float) {
         compose.onNodeWithTag("measure-photo").performTouchInput { click(Offset(width * x, height * y)) }
         compose.waitForIdle()

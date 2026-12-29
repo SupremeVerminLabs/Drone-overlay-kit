@@ -579,3 +579,13 @@ C3. **points.txt:** Share points.txt, then run `python tools/gcp/find_markers.py
     the markers. Check that each marker is found and the heights look right (USGS ground heights; 0 with a comment where none).
 C4. **Nav calculator:** from the phone to a spot you can pace out, the distance and bearing should match a compass and your
     paces; a projected point 500 ft at 90° should land where you'd expect on the map.
+
+## Sites and the survey PDF (on the ground after a flight)
+
+P1. **Site:** Full survey mode › Tools › Sites, make a site, fill in what it is and notes, add the day's photos of it. Fly
+    the same place another day and add those: the summary counts two visits.
+P2. **Mine form:** turn on Mine opening, pick the opening, condition, hazards, sizes (feet) and access; the lines read back
+    as you'd write them in a field book.
+P3. **PDF:** after a field check (so previews are saved), Survey PDF › Make PDF and open it on a PC. Check the cover plan
+    puts the photo spots where they were, the index rows match the drone's file names, the previews sit on the right
+    sheets, and the site page shows the mine form. Letter and A4 both print without anything cut off.
