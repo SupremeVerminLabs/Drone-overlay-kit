@@ -1451,7 +1451,7 @@ private fun FlyScreenBody(app: AppState) {
         // (the Automated sticks panel shows the same countdown, sticks and STOP itself, so the overlay waits while it is open)
         // (a running leg's own bar carries Stop in the route slot instead, so the two never stack; the warning, a stop in progress
         // and an unconfirmed release keep this overlay)
-        if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp).arKeepOut(arKeep),
+        if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(8f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp).arKeepOut(arKeep),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
         // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, above the numbers strip so

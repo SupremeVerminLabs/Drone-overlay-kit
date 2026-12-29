@@ -503,8 +503,10 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.testTag("sticks-countdown"))
-                    Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    // the same red title and escape line as every other run: control unconfirmed is the one state that must stand out
+                    Text(title, color = if (v.auth == Authority.UNKNOWN) p.danger else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     LastSent(v)
                 }
                 BigStop(onStop, Modifier.widthIn(min = 122.dp))
