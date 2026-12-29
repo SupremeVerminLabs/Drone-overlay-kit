@@ -6,6 +6,7 @@ import type { Pose } from "./path";
 import type { Clearance, SurfacePoint, Tree } from "./trees";
 import type { Structure } from "./structures";
 import { EYE_M } from "./sight";
+import type { Quality, Sheet } from "./signal";
 
 const vec = (p: Pose) => new T.Vector3(p.x, p.h, -p.y);
 function clear(group: T.Group) {
@@ -53,6 +54,10 @@ export const TREE_COLORS: Record<Clearance, number> = { clear: 0x5fbf60, close: 
 export const STRUCTURE_COLORS: Record<Clearance, number> = { ...TREE_COLORS, clear: 0x8fd0ff, none: 0xa9b4bd };
 /** Line of sight colours: hidden stretches, where the pilot stands, the suggested spot. */
 export const SIGHT_COLORS = { hidden: 0xff5fd2, stand: 0xffffff, spot: 0xd9ff4d };
+/** Signal range colours: by how much spare signal is left, and the interference producers. */
+export const SIGNAL_COLORS: Record<Quality, number> & { radio: number; power: number; wifi: number } = {
+  good: 0x3fd17a, weak: 0xffc04a, lost: 0xff4a5b, radio: 0xc38bff, power: 0xff8a3d, wifi: 0x4dc3ff,
+};
 export class World {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(44, 1, 0.2, 50000);
@@ -69,6 +74,10 @@ export class World {
   canopy = new T.Group();
   /** Line of sight: hidden stretches of the line, where the pilot stands and the suggested spot. */
   sight = new T.Group();
+  /** Signal range: the coloured sheet, the path by link quality, and interference producers. */
+  signal = new T.Group();
+  /** Past flights (File › Past flights): the real track coloured by the link the drone reported. */
+  flown = new T.Group();
   dots: T.Mesh[] = [];
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
@@ -100,7 +109,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -358,6 +367,57 @@ export class World {
     };
     if (stand) post(stand, SIGHT_COLORS.stand);
     if (spot) post(spot, SIGHT_COLORS.spot);
+    this.dirty = true;
+  }
+  /** Empty arrays and a null sheet clear it. `quality` maps a margin to its colour. */
+  drawSignal(
+    sheet: Sheet | null,
+    quality: (marginDb: number) => Quality,
+    runs: Array<{ pts: Array<{ x: number; y: number; h: number }>; q: Quality }>,
+    producers: Array<{ x: number; y: number; h: number; kind: "radio" | "power" | "wifi" }>,
+  ) {
+    clear(this.signal);
+    const r = Math.max(0.28, this.size / 630);
+    if (sheet) {
+      // A see-through level sheet, a square per cell where its margin is known, coloured by link quality.
+      const pos: number[] = [], col: number[] = [], c = new T.Color(), half = sheet.step / 2;
+      for (let j = 0; j < sheet.rows; j++)
+        for (let i = 0; i < sheet.cols; i++) {
+          const v = sheet.margin[j * sheet.cols + i];
+          if (Number.isNaN(v)) continue;
+          const x = sheet.x0 + i * sheet.step, y = sheet.y0 + j * sheet.step;
+          c.setHex(SIGNAL_COLORS[quality(v)]);
+          for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+            pos.push(x + dx * half, sheet.h, -(y + dy * half));
+            col.push(c.r, c.g, c.b);
+          }
+        }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+      this.signal.add(new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false })));
+    }
+    for (const run of runs) ribbon(this.signal, run.pts as Pose[], SIGNAL_COLORS[run.q], r * 1.3);
+    for (const p of producers) {
+      const top = new T.Vector3(p.x, p.h + Math.max(6, this.size / 30), -p.y);
+      line(this.signal, [top, new T.Vector3(p.x, p.h, -p.y)], SIGNAL_COLORS[p.kind]);
+      const dot = new T.Mesh(new T.OctahedronGeometry(r * 6), new T.MeshBasicMaterial({ color: SIGNAL_COLORS[p.kind] }));
+      dot.position.copy(top);
+      this.signal.add(dot);
+    }
+    this.dirty = true;
+  }
+  /** Real flight tracks in runs of one link quality, and the spots where the link fell well below the estimate. */
+  drawFlown(runs: Array<{ pts: Array<{ x: number; y: number; h: number }>; q: Quality | null }>, spots: Array<{ x: number; y: number; h: number }>) {
+    clear(this.flown);
+    const r = Math.max(0.5, this.size / 380);
+    for (const run of runs) ribbon(this.flown, run.pts as Pose[], run.q ? SIGNAL_COLORS[run.q] : 0x8aa0b0, r);
+    for (const s of spots) {
+      const ring = new T.Mesh(new T.TorusGeometry(r * 9, r * 1.6, 8, 32), new T.MeshBasicMaterial({ color: SIGNAL_COLORS.lost }));
+      ring.position.set(s.x, s.h, -s.y);
+      ring.rotation.x = Math.PI / 2;
+      this.flown.add(ring);
+    }
     this.dirty = true;
   }
   pick(e: MouseEvent, add: boolean) {
