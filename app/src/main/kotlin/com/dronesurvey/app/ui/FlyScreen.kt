@@ -890,9 +890,14 @@ private fun FlyScreenBody(app: AppState) {
                     })
             }
             val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
-            if (stripShown) {
+            // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
+            val guideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
+            if (stripShown || guideShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
-                    SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (guideShown) GuideCard(app, t, Modifier.widthIn(max = 520.dp))
+                        if (stripShown) SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
+                    }
                 }
             }
 

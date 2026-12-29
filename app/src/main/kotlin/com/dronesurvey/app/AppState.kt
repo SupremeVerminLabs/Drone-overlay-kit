@@ -48,6 +48,7 @@ class AppState(private val context: Context) {
     val survey = com.dronesurvey.app.data.SurveyLog(context)
     /** Full survey mode: survey info, photo numbers, field tags and the way places are written, put on each new survey record. */
     val surveyMode = com.dronesurvey.app.data.SurveyModeStore(context).also { m -> survey.stamp = m::stamp }
+    init { com.dronesurvey.app.data.PhotoPreviews.dir = java.io.File(context.filesDir, "survey/previews") }
     /** Problems marked on stills from the video, with a box and a note, for the inspection report. On the phone only. */
     val inspections = com.dronesurvey.app.data.InspectionNotes(context)
     val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }

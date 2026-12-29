@@ -203,7 +203,11 @@ class DemoDrone(private val center: LatLon) : DroneSource {
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             for (name in names) {
                 val n = Regex("""DEMO_(\d+)""").find(name)?.groupValues?.get(1)?.toIntOrNull()
-                val score = n?.let { com.dronesurvey.core.Sharpness.score(demoPreview(it), DEMO_W, DEMO_H) }
+                val pixels = n?.let { demoPreview(it) }
+                val score = pixels?.let { com.dronesurvey.core.Sharpness.score(it, DEMO_W, DEMO_H) }
+                // a grey picture for the repeat-a-photo guide, as a real preview would be kept
+                pixels?.let { px -> com.dronesurvey.app.data.PhotoPreviews.save(name, android.graphics.Bitmap.createBitmap(
+                    IntArray(px.size) { i -> val g = px[i].coerceIn(0, 255); (0xFF shl 24) or (g shl 16) or (g shl 8) or g }, DEMO_W, DEMO_H, android.graphics.Bitmap.Config.ARGB_8888)) }
                 delay(120)
                 main.post { onPreview(name, score) }
             }

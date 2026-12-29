@@ -131,6 +131,41 @@ class FullSurveyAppTest : DemoAppTestBase() {
         assertNoProblems("Full survey mode")
     }
 
+    @Test fun guide_back_to_a_photo_and_to_a_spot() {
+        clean()
+        val s = launch()
+        val app = Ds.app()
+        waitFor("saved records read") { app.survey.loaded }
+        compose.runOnUiThread { Ds.demoDrone().setCameraMode(CameraMode.PHOTO) {} }
+        waitFor("photo mode") { app.telemetry.value.cameraMode == CameraMode.PHOTO }
+        compose.waitForIdle()
+        desc("Take photo").performClick(); compose.waitForIdle()
+        waitFor("photo logged with its file") { app.survey.records.value.firstOrNull()?.droneFiles?.isNotEmpty() == true }
+        val photo = app.survey.records.value.first()
+        // as the field check keeps after landing: a preview for the guide card to show
+        com.dronesurvey.app.data.PhotoPreviews.save(photo.droneFiles.first(),
+            android.graphics.Bitmap.createBitmap(240, 135, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 140, 90)) })
+
+        button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tab-guide").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-repeat-${photo.id}").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("repeat guide on") { app.surveyMode.guide.value?.recordId == photo.id }
+        waitFor("guide line shown in the tab") { textOf("fs-guide-now").isNotBlank() }
+        checkNoTextCutVertically("full survey guide")
+        Ds.shot("fs_10_guide_tab")
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle()
+        // the demo drone keeps circling, so after a few seconds it is away from where the photo was taken
+        Thread.sleep(4000)
+        waitFor("guide card on the flying screen") { tagShown("guide-card") && textOf("guide-line").isNotBlank() }
+        Ds.log("guide: ${textOf("guide-line")}")
+        Ds.shot("fs_11_guide_card")
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Stop guiding")).performClick(); compose.waitForIdle()
+        waitFor("guide off") { app.surveyMode.guide.value == null && !tagShown("guide-card") }
+        assertNoProblems("Guide")
+    }
+
     private fun tapPhoto(x: Float, y: Float) {
         compose.onNodeWithTag("measure-photo").performTouchInput { click(Offset(width * x, height * y)) }
         compose.waitForIdle()

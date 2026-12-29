@@ -35,6 +35,9 @@ class SurveyModeStore(context: Context) {
     /** Measure on picture's first line of sight, waiting for the second view (kept until used or the app closes). */
     val firstView = MutableStateFlow<com.dronesurvey.core.ViewRay?>(null)
 
+    /** What the guide card on the flying screen points to (a spot or a photo to repeat); null when off. Not kept across restarts. */
+    val guide = MutableStateFlow<com.dronesurvey.core.GuideTarget?>(null)
+
     fun update(f: (SurveyModeState) -> SurveyModeState) {
         val n = f(_s.value).let { it.copy(job = it.job.cleaned(), stickyTags = it.stickyTags.filter { t -> t in it.tags }) }
         _s.value = n

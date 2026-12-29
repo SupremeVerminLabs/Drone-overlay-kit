@@ -557,3 +557,14 @@ M3. **Two views:** Two views, tap a fence post, fly 30-60° round it at the same
 M4. **Refusals:** two views from nearly the same spot, or less than 15° apart, are refused with a reason; a picture frozen
     with no fresh position or tilt says why it can't be measured.
 M5. **Never flies:** measuring only reads the picture and the drone's state.
+
+## Guide to a spot and repeat a photo (demo first, then one short flight)
+
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Guide › pick it. The card on the flying screen says
+    how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
+Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
+Q3. **Repeat:** take a photo, fly 30 m away, Guide › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+    "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
+Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
+    repeat; without one it shows a camera icon.
+Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X) hides it.

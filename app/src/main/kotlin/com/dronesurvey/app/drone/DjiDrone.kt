@@ -674,7 +674,8 @@ object DjiDrone : DroneSource {
                         val f = files.firstOrNull { it.fileName.equals(SurveyRecords.baseName(name), ignoreCase = true) }
                         val score = if (f == null) null else runCatching {
                             if (djiCall(20_000) { f.fetchPreview(it) } != null) null
-                            else f.preview?.let { sharpnessOf(it) }.also { f.resetPreview(null) }
+                            // kept for Full survey mode's repeat-a-photo guide (data/PhotoPreviews)
+                            else f.preview?.let { com.dronesurvey.app.data.PhotoPreviews.save(f.fileName, it); sharpnessOf(it) }.also { f.resetPreview(null) }
                         }.getOrNull()
                         main.post { onPreview(name, score) }
                     }

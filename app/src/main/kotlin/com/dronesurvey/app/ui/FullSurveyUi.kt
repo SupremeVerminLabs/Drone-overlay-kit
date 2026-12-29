@@ -42,7 +42,7 @@ import com.dronesurvey.core.format
 enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
 
 /** The Full survey mode panel's tabs, in order. */
-enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places") }
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
 
 /**
  * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
@@ -72,6 +72,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
             FullSurveyTab.JOB -> JobTab(app)
             FullSurveyTab.TAGS -> TagsTab(app)
             FullSurveyTab.PLACES -> PlacesTab(app)
+            FullSurveyTab.GUIDE -> GuideTab(app)
         }
     }
 }
