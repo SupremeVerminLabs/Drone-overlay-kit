@@ -544,3 +544,15 @@ D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn'
 D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Photo hints in the planner (after a flight; nothing is sent to the drone)
+
+P1. **Download once:** File › Models › Look over photos › Download the model. Turn the internet off, close and reopen the planner:
+    photos can still be picked and looked over.
+P2. **Known problems:** fly past things you have already checked by eye (rust, a cracked wall, a puddle, a branch on a wire) and things in
+    good order. Note for each photo which known problems got a hint, which didn't, and how many hints were on nothing. Try 33 ft and 66 ft
+    away: small cracks may need the closer one.
+P3. **Time:** note the PC and the minutes for 20 full-size photos. The planner should stay usable, and Stop should end it within a few seconds.
+P4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
+P5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
+    problems are unchanged and the hints sit in their own section. Print to PDF too.

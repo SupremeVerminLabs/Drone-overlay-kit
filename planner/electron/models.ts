@@ -30,12 +30,14 @@ const OPEN_KINDS = {
   ground: { name: "Ground (terrain GeoTIFF or lidar)", extensions: ["tif", "tiff", "las", "laz"], max: MAX_CLOUD_BYTES },
   control: { name: "Ground control (gcp_list.txt)", extensions: ["txt"], max: 5 * 1024 * 1024 },
   pano: { name: "360 pictures (JPEG)", extensions: ["jpg", "jpeg"], max: 100 * 1024 * 1024 },
+  report: { name: "Inspection report (HTML)", extensions: ["html", "htm"], max: 300 * 1024 * 1024 },
 } as const;
 const SAVE_KINDS = {
   png: { name: "Picture", ext: "png" },
   jpg: { name: "360 picture (JPEG)", ext: "jpg" },
   glb: { name: "3D model (glTF binary)", ext: "glb" },
   dsreview: { name: "DroneSurvey review copy", ext: "dsreview" },
+  html: { name: "Report (HTML)", ext: "html" },
   dsmap: { name: "DroneSurvey phone map", ext: "dsmap" },
 } as const;
 

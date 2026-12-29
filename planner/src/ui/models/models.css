@@ -85,3 +85,10 @@ button.danger { color: var(--danger); }
 .change-split .models-quality-table th { white-space: normal; width: 34%; }
 .change-legend { display: flex; gap: 14px; align-items: center; margin: 0 0 6px; font-size: 13px; }
 .change-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* Photo hints: dashed boxes over each photo. */
+.hint-card { margin: 14px 0; max-width: 900px; }
+.hint-pic { position: relative; align-self: flex-start; }
+.hint-pic img { display: block; max-width: 100%; }
+.hint-box { position: absolute; box-sizing: border-box; border: 2px dashed #ffb300; }
+.hint-box span { position: absolute; left: 0; top: 0; background: #ffb300; color: #000; font-weight: 700; font-size: 13px; padding: 0 5px; }
