@@ -81,8 +81,8 @@ ipcMain.handle("planner:open", async (_e, kinds: Kind[]) => {
 const MAX_PHOTOS = 400;
 const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
 let pickedPhotos: string[] = [];
-ipcMain.handle("planner:open-photos", async () => {
-  const r = await dialog.showOpenDialog(win!, { title: "Camera check photos", properties: ["openFile", "multiSelections"], filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "JPG", "JPEG"] }] });
+ipcMain.handle("planner:open-photos", async (_e, title: unknown) => {
+  const r = await dialog.showOpenDialog(win!, { title: typeof title === "string" && title ? title.slice(0, 60) : "Camera check photos", properties: ["openFile", "multiSelections"], filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "JPG", "JPEG"] }] });
   if (r.canceled || r.filePaths.length === 0) return null;
   pickedPhotos = r.filePaths.slice(0, MAX_PHOTOS);
   return { names: pickedPhotos.map((f) => path.basename(f)), dropped: Math.max(0, r.filePaths.length - MAX_PHOTOS) };

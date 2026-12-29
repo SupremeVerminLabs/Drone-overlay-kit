@@ -173,6 +173,14 @@ Astra pack 08 part 4 (W01-W19); plan and deviations in docs/WOODLANDS.md.
   **Phone map** (.dsmap, docs/PHONE_MAP.md): the overhead picture shrunk to 4096 pixels, shown on the phone's map with
   no signal (Map layers › Background › Open phone map).
   Every saved file is read back and its SHA-256 compared before the planner says it's saved.
+- **360 panorama (start page):** stitches the photos of one panorama spot (the planner's 360 spot, or the source photos
+  DJI Fly keeps for a Sphere) into one 8192 × 4096 equirectangular picture, on this PC with no processor. Each photo is
+  placed from the drone's gimbal angles and 35 mm focal length, then every overlapping pair is lined up by comparing
+  edges and one small turn per photo is solved; brightness is evened out and overlaps feathered. Sky above the top row
+  that no photo saw is filled with plain sky colour and the page says how much. Look around in the planner's own 360
+  viewer (WebGL), or save a JPEG tagged as a photo sphere (no GPS in it). Open a 360 picture… shows any equirectangular
+  JPEG. Limits: one turn per photo can't undo parallax, so drift between photos shows as soft doubled edges on things
+  close below the drone; feathering, not seam cutting, so moving things ghost.
 
 ## Install
 
