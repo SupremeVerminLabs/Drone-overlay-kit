@@ -487,6 +487,9 @@ object DjiDrone : DroneSource {
         ac.airLink?.let { link ->
             runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(uplinkPct = q) } } }
             runCatching { link.setDownlinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(downlinkPct = q) } } }
+            // OcuSync's own figures for the flight track (signal against the planner's estimate). Listen-only, plus one read of
+            // band and channel now; nothing is set. Nothing else in the app sets these callbacks.
+            runCatching { if (link.isOcuSyncLinkSupported) link.ocuSyncLink?.let { o -> bindOcuSync(s, o) } }.onFailure { Log.w(TAG, "OcuSync link", it) }
         }
         bindCamera(s, ac.camera, model)
         ac.camera?.setSystemStateCallback { st ->
@@ -543,6 +546,35 @@ object DjiDrone : DroneSource {
                 sensorsOf(s) { it.copy(diagnostics = d) }
             }
         }.onFailure { Log.w(TAG, "diagnostics callback", it) }
+    }
+
+    private fun bindOcuSync(s: Int, o: dji.sdk.airlink.OcuSyncLink) {
+        fun link(f: (com.dronesurvey.core.LinkInfo) -> com.dronesurvey.core.LinkInfo) =
+            _telemetry.update { if (s != session.get()) it else it.copy(link = f(it.link ?: com.dronesurvey.core.LinkInfo())) }
+        o.setVideoDataRateCallback { mbps -> link { it.copy(videoMbps = mbps.toDouble().takeIf { v -> v.isFinite() && v >= 0 }) } }
+        o.setChannelInterferenceCallback { list ->
+            val (top, mhz, floor) = com.dronesurvey.core.LinkInfo.interference(
+                list.orEmpty().map { Triple(it.frequencyFrom.toDouble(), it.frequencyTo.toDouble(), it.rssi.toInt()) })
+            link { it.copy(interferenceDbm = top, interferenceMhz = mhz, noiseFloorDbm = floor) }
+        }
+        o.setWarningMessagesCallback { w -> link { it.copy(warnings = w.orEmpty().map { m -> m.name }) } }
+        o.getFrequencyBand(object : CommonCallbacks.CompletionCallbackWith<dji.common.airlink.OcuSyncFrequencyBand> {
+            override fun onSuccess(b: dji.common.airlink.OcuSyncFrequencyBand?) = link { it.copy(band = bandName(b)) }
+            override fun onFailure(e: DJIError?) { Log.i(TAG, "link band not available: ${e?.description}") }
+        })
+        o.getChannelNumber(object : CommonCallbacks.CompletionCallbackWith<Int> {
+            override fun onSuccess(c: Int?) = link { it.copy(channel = c) }
+            override fun onFailure(e: DJIError?) { Log.i(TAG, "link channel not available: ${e?.description}") }
+        })
+    }
+
+    private fun bandName(b: dji.common.airlink.OcuSyncFrequencyBand?): String? = when (b) {
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_2_DOT_4_GHZ -> "2.4 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_5_DOT_8_GHZ -> "5.8 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_5_DOT_7_GHZ -> "5.7 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_DUAL -> "Dual"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_840M_1_DOT_4_GHZ -> "840 MHz / 1.4 GHz"
+        else -> null
     }
 
     /** DJI's smart return-home state, read from the flight controller's state (nothing is sent). */

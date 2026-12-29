@@ -267,6 +267,8 @@ class DemoDrone(private val center: LatLon) : DroneSource {
             "Check nothing is blocking the gimbal")) else emptyList()) }
     }
     val demoGimbalStuck: Boolean get() = gimbalStuck
+    /** Demo: strong magnetic interference, to try the compass warning. Off again with false. */
+    fun demoCompassFault(on: Boolean) = _sensors.update { it.copy(compass = listOf(if (on) "SERIOUS_MODULUS" else "NORMAL_MODULUS")) }
 
     override fun startCalibration(c: Calibration, done: Done) {
         if (_telemetry.value.flying) { done("Land the demo drone first."); return }

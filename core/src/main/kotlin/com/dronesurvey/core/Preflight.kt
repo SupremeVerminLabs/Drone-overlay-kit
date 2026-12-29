@@ -24,7 +24,11 @@ object Preflight {
     val ACCEPTABLE = setOf(CheckState.LOOK, CheckState.UNKNOWN)
 
     /** What an acceptance holds to: the words for answers from the web, the state for what the drone reports. */
-    fun ackMark(i: CheckItem): String = if (i.key in setOf("battery", "home", "gps")) i.state.name else i.state.name + ":" + i.detail
+    fun ackMark(i: CheckItem): String = if (i.key in setOf("battery", "home", "gps")) i.state.name
+        // an old answer's age ("checked 5 min ago") ticks over every minute: it isn't a new answer, so it mustn't undo the acceptance
+        else i.state.name + ":" + i.detail.replace(AGE, "")
+
+    private val AGE = Regex("\\s*\\(checked [^)]*\\)")
 
     private fun rows(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall?, tfr: String?, traffic: String?): List<CheckItem> {
         val live = t.connected && t.stateFresh

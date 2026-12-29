@@ -217,4 +217,14 @@ class SensorHealthTest {
         assertTrue(bad.detail, bad.detail.startsWith("Compass: problem"))
         assertTrue(Preflight.items(ground, emptySet(), w, "Unknown").none { it.key == "sensors" })
     }
+
+    @Test fun bannerLinesStayShortEnoughToFitAtLargeFont() {
+        val bad = healthy.copy(compass = listOf("SERIOUS_MODULUS"), accel = listOf("LARGE_BIAS"), gimbalOverloaded = true, ultrasonicError = true,
+            diagnostics = listOf(DjiDiagnostic("GIMBAL", 1, "A very long message from DJI's firmware about the gimbal that keeps going on and on", "")))
+        for (t in listOf(ground, ground.copy(flying = true, motorsOn = true))) for (w in SensorCheck.warnings(bad, t))
+            assertTrue("${w.text.length}: ${w.text}", w.text.length <= SensorCheck.BANNER_MAX)
+        val flyingCompass = SensorCheck.warnings(bad, ground.copy(flying = true, motorsOn = true)).first { it.key == "sensor-compass" }
+        assertTrue(flyingCompass.text.endsWith("Fly it home carefully."))
+        assertTrue(SensorCheck.warnings(bad, ground).first { it.key.startsWith("dji-diag") }.text.contains("…"))
+    }
 }

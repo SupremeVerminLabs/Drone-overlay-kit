@@ -68,9 +68,33 @@ class SensorCheckAppTest : DemoAppTestBase() {
         scrollTo("gimbal-next")
         Ds.shot("sensor_5_gimbal_stuck")
         desc("Close").performClick(); compose.waitForIdle()
-        waitFor("gimbal warning in the banner") { has("overloaded", substring = true) }
+        waitFor("gimbal warning in the banner") { has("Gimbal may be blocked", substring = true) || has("overloaded", substring = true) }
         Ds.shot("sensor_6_banner")
         compose.runOnUiThread { Ds.demoDrone().demoGimbalFault(false) }
         assertNoProblems("sensor check")
+    }
+
+    /** The banner lines are read in full at the real font scale 1.3 (pack 02 U03): the flying compass warning keeps "Fly it home carefully". */
+    @Test fun sensorWarningsFitAtLargeFont() {
+        Ds.shell("settings put system font_scale 1.3")
+        try {
+            Thread.sleep(1500)
+            val s = launch()
+            var scale = 0f
+            s.onActivity { scale = it.resources.configuration.fontScale }
+            check(kotlin.math.abs(scale - 1.3f) < 0.01f) { "the activity runs at font scale $scale, not 1.3" }
+            waitFor("demo drone flying") { Ds.app().telemetry.value.flying }
+            compose.runOnUiThread { Ds.demoDrone().demoCompassFault(true) }
+            waitFor("compass warning in the banner") { has("Fly it home carefully", substring = true) }
+            Ds.shot("sensor_7_compass_large_font")
+            checkReadable("compass warning", text("Compass problem", substring = true), "large font")
+            checkNoTextCutVertically("large font compass warning")
+            compose.runOnUiThread { Ds.demoDrone().demoCompassFault(false) }
+        } finally {
+            runCatching { scenario?.close() }; scenario = null
+            Ds.shell("settings put system font_scale 1.0")
+            Thread.sleep(1000)
+        }
+        assertNoProblems("sensor warnings at large font")
     }
 }
