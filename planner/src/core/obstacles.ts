@@ -397,7 +397,7 @@ export type ObstacleWarning = Warning & {
   raiseRef?: "ground" | "takeoff";
 };
 
-const SOURCE_LABEL: Record<ObstacleSource, string> = { osm: "OSM", faa: "FAA" };
+const SOURCE_LABEL: Record<ObstacleSource, string> = { osm: "OSM", faa: "FAA", you: "measured by you" };
 
 /** "a power line (115 kV)", "an antenna, 312 ft (FAA)". */
 function withArticle(name: string): string {
@@ -509,13 +509,14 @@ const KIND_WORDS: Record<ObstacleKind, [string, string]> = {
   building: ["tall building", "tall buildings"],
   wind: ["wind turbine", "wind turbines"],
   aerialway: ["aerial lift", "aerial lifts"],
+  tree: ["measured tree", "measured trees"],
   other: ["other", "others"],
 };
 
 /** Counts obstacles by kind and source, with a one-line summary for the status bar. */
 export function summarizeObstacles(obstacles: Obstacle[]): ObstacleSummary {
-  const byKind: Record<ObstacleKind, number> = { powerline: 0, tower: 0, building: 0, wind: 0, aerialway: 0, other: 0 };
-  const bySource: Record<ObstacleSource, number> = { osm: 0, faa: 0 };
+  const byKind: Record<ObstacleKind, number> = { powerline: 0, tower: 0, building: 0, wind: 0, aerialway: 0, tree: 0, other: 0 };
+  const bySource: Record<ObstacleSource, number> = { osm: 0, faa: 0, you: 0 };
   let assumed = 0;
   for (const o of obstacles) {
     if (o.kind in byKind) byKind[o.kind]++;

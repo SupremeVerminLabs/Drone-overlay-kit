@@ -15,6 +15,8 @@ import {
   parseRouteTags, parseShapeExtras, writePois, writeRouteTags,
 } from "./shapeFile";
 import { parseZones, writeZones } from "./zones";
+import { parseTrees, writeTrees } from "./trees";
+import { parseMeasured } from "./measured";
 import { MAX_PART_S, MIN_PART_S, partsOfRoute } from "./split";
 import { parsePowerLinePlans, type PowerLineFileEntry } from "./powerLines";
 
@@ -248,10 +250,12 @@ export function buildMissionFile(
   // Split by battery and the pilot's zones (docs/MISSION_FORMAT.md additions): written only when there are any.
   const parts = partsOfRoute(route, plan.takeoff, plan.drone, s.speedMps);
   if (!parts) for (const w of known.route) delete (w as { part?: number }).part;
-  const additions: { parts?: object[]; zones?: object[]; powerLines?: object[] } = {};
+  const additions: { parts?: object[]; zones?: object[]; powerLines?: object[]; trees?: object[]; measured?: object[] } = {};
   if (parts) additions.parts = parts;
   if (powerLines?.length) additions.powerLines = powerLines;
   if (plan.zones?.length) additions.zones = writeZones(plan.zones);
+  if (plan.trees?.length) additions.trees = writeTrees(plan.trees);
+  if (plan.measured?.length) additions.measured = plan.measured;
   // Unknown top-level fields first, so a known field always wins.
   return { ...((plan.extras?.top ?? {}) as object), ...known, ...additions } as MissionFileJson;
 }
@@ -460,7 +464,7 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 }
 
 /** Top-level, settings and plan fields this planner reads or writes. Anything else in an opened file is kept as is. */
-export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts", "powerLines"];
+export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts", "powerLines", "trees", "measured"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
   "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM", "batterySplit",
@@ -522,6 +526,10 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
   if (pois?.length) plan.pois = pois;
   const zones = parseZones(v.zones);
   if (zones.length) plan.zones = zones;
+  const trees = parseTrees(v.trees);
+  if (trees.length) plan.trees = trees;
+  const measured = parseMeasured(v.measured);
+  if (measured.length) plan.measured = measured;
   const extras = parseExtras(v.extras);
   if (extras) plan.extras = extras;
   return { plan, dropped };
@@ -591,6 +599,10 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
   if (pois?.length) plan.pois = pois;
   const zones = parseZones(j.zones);
   if (zones.length) plan.zones = zones;
+  const trees = parseTrees(j.trees);
+  if (trees.length) plan.trees = trees;
+  const measured = parseMeasured(j.measured);
+  if (measured.length) plan.measured = measured;
   const extras = extrasOf(j);
   if (extras) plan.extras = extras;
   return { plan, route };

@@ -13,6 +13,7 @@ const bridge: PlannerBridge = {
   openExternal: (url: string) => ipcRenderer.invoke("planner:external", url),
   faaObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:dof", bbox),
   osmObstacles: (bbox: BBox) => ipcRenderer.invoke("planner:osm", bbox),
+  osmBuildings: (bbox: BBox) => ipcRenderer.invoke("planner:osm-buildings", bbox),
   openPhotos: () => ipcRenderer.invoke("planner:open-photos"),
   readPhoto: (n: number) => ipcRenderer.invoke("planner:read-photo", n),
   checkForUpdate: () => ipcRenderer.invoke("planner:update-check"),
