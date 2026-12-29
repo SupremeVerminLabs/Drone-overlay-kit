@@ -5,7 +5,7 @@ import "./studio.css";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
-import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
+import { bareTop, clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
 import { inside, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
@@ -886,6 +886,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     if (!force && dirty && !confirm("Discard this flight draft?")) return;
     cancelAnimationFrame(frame);
     clearTimeout(reload);
+    clearTimeout(searching);
     observer.disconnect();
     window.removeEventListener("blur", blur);
     world.dispose();
@@ -1022,10 +1023,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     text("mhint", m.tool ? MEASURE[m.tool] + " Clicks land on the ground, a tree or a building, whichever is nearest." : "Pick a tool, then click in the overview.");
     let lines: string[] = [];
     if (m.tool && m.done) {
-      const top = (x: number, y: number) => {
-        const s = o.sample(x, y);
-        return s.top ?? s.ground;
-      };
+      // a pile is measured as the lidar saw it: the growth allowance is only for clearance, and would inflate a pile's volume
+      const top = (x: number, y: number) => bareTop(o.sample(x, y));
       lines = measureLines(m.tool, m.pts, "real", { surface: top, cellM: 1 });
       if (lines.length)
         lines.push(demo ? "Practice terrain: made-up heights." : "From the heights the planner loaded: lidar heights are usually within 1 to 2 m, and the ground model has about 10 m detail, so this is good for planning, not for billing. For a pile you'll sell or pay on, build a photo model under Models and measure it there.");
