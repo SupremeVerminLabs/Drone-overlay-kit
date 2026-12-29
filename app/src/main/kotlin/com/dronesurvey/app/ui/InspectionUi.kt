@@ -264,7 +264,7 @@ fun MarkProblemView(modifier: Modifier, f: Freeze, onSave: (PicBox, String) -> U
                     label = { Text("Note") }, placeholder = { Text("Cracked tile") })
                 Gap(6.dp)
                 // the panel's X is Cancel, so the narrow column holds one full-width button
-                DsButton("Save problem", DsIcons.Pin, Modifier.fillMaxWidth().testTag("inspect-save"), style = BtnStyle.ACCENT,
+                DsButton("Save", DsIcons.Pin, Modifier.fillMaxWidth().testTag("inspect-save"), style = BtnStyle.ACCENT,
                     enabled = box?.usable == true, width = null) { box?.let { onSave(it, note) } }
             }
         }
