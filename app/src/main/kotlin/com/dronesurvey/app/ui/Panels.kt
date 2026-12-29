@@ -71,6 +71,8 @@ fun HoldPanel(
     modifier: Modifier, onFire: () -> Unit, onCancel: () -> Unit,
     /** The go / no-go weather line, on take-off only. Shown, never used: it doesn't touch the hold bar. */
     weather: com.dronesurvey.core.WeatherCall? = null,
+    /** Temporary restrictions and planes on take-off (text, worth a caution colour). Shown only, like [weather]. */
+    airNotes: List<Pair<String, Boolean>> = emptyList(),
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -108,6 +110,7 @@ fun HoldPanel(
         for (part in pageParts(check.confirmText)) Text(part, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
         // after the safety text, so long reasons never push that to a second page
         weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        for ((note, look) in airNotes) Text(note, color = if (look) p.caution else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-air"))
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -145,6 +148,7 @@ fun MenuPanel(
     onCompanion: () -> Unit = {}, companionNote: String? = null,
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
+    onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -179,6 +183,8 @@ fun MenuPanel(
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
+            MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
+            MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
         )
         MenuCategory.APP -> listOf(

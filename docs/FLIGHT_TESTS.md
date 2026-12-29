@@ -433,6 +433,18 @@ F4. **Gaps:** with a guided scan or a mission with a grid area open, skip a line
 F5. **Never flies:** the check refuses while flying, sends only the playback and photo-mode switches, and copies, changes
     or deletes nothing on the card.
 
+## Temporary restrictions and nearby planes (on the ground first, then one short flight)
+
+R1. **Temporary restrictions:** Menu › Flight › Temporary restrictions. It says Unknown, None within a mile, or names a TFR, with
+    "Checked … ago". Where tfr.faa.gov shows a TFR within about 30 miles, an orange dashed shape is on the map in the same place.
+R2. **Airplane mode:** with no signal it says Unknown (or keeps the last answer with its age), never "none".
+R3. **Nearby planes:** Menu › Flight › Nearby planes lists planes with distance, direction and height; near an airport, compare
+    with a flight-tracking site. Yellow dots show on the map while the screen is open.
+R4. **Take-off hold:** the hold shows a "Temporary restrictions:" and a "Planes:" line; the hold bar works exactly as before.
+R5. **AirSense (Air 2 only):** the planes screen says either "no reports from the drone yet" or gives AirSense's level. Note which:
+    this answers whether SDK 4.18 passes AirSense to apps.
+R6. **Never flies:** none of these send anything to the drone; sticks, Return home and Stop work as usual.
+
 ## Wind from the lean and sun for mapping
 
 W1. **Demo:** hover the demo drone (arm automated sticks, which makes it hover). It has a pretend 9 mph west wind: after
