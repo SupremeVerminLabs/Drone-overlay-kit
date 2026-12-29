@@ -76,8 +76,9 @@ class FullSurveyAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("fs-tab-tags").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-roof").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-new").performTextInput("North wall")
-        compose.onNodeWithTag("fs-tag-add").performClick()
-        hideKeyboard(s)
+        // the panel moves up over the keyboard, so close it and bring Add into view before pressing it
+        hideKeyboard(s); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tag-add").performScrollTo().performClick()
         waitFor("two tags stuck on") { app.surveyMode.state.value.stickyTags == listOf("roof", "north-wall") }
         checkNoTextCutVertically("full survey tags")
         Ds.shot("fs_3_tags")
@@ -178,7 +179,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("control points page") { tagShown("fs-page-gcp") }
         compose.onNodeWithTag("gcp-name").performTextInput("north gate")
         hideKeyboard(s)
-        compose.onNodeWithTag("gcp-start").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("gcp-start").performScrollTo().performClick(); compose.waitForIdle()
         // the emulator has no real GPS: fixes round a marker, as the phone would give standing on it, a second apart in time
         val marker = com.dronesurvey.core.LatLon(38.9071, -120.8388)
         val rnd = java.util.Random(7)
