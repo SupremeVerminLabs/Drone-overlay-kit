@@ -135,7 +135,7 @@ export function gridExtras(k: Kit, it: GridItem): HTMLElement[] {
     const x = L();
     const t = obliqueTilt(x.obliqueDeg);
     if (t === 0) { tilted.textContent = "–"; return; }
-    const sp = obliqueSpacing(spacingM(x.aglM, k.store.plan.drone, x.frontOverlapPct, x.sideOverlapPct, x.treeDensityPct ?? 0), t);
+    const sp = obliqueSpacing(spacingM(x.aglM, k.store.plan.drone, x.frontOverlapPct, x.sideOverlapPct, x.treeDensityPct ?? 0, x.canopyM ?? 0), t);
     tilted.textContent = `${fmtLength(sp.photoSpacingM)} · lines ${fmtLength(sp.lineSpacingM)}`;
   });
   return [

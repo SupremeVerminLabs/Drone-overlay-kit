@@ -29,6 +29,8 @@ interface Prepared {
   seg?: Float64Array;
   /** Points only: ground height under it, looked up once. undefined = not looked up yet. */
   ground?: number | null;
+  /** This obstacle's sideways buffer, metres (opts.bufferFor, never under the global buffer). */
+  buf: number;
 }
 
 function prepare(ob: Obstacle): Prepared | null {
@@ -44,7 +46,7 @@ function prepare(ob: Obstacle): Prepared | null {
     minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
     minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
   }
-  const out: Prepared = { ob, shape, pts: good, minLat, maxLat, minLon, maxLon };
+  const out: Prepared = { ob, shape, pts: good, minLat, maxLat, minLon, maxLon, buf: 0 };
   if (shape === 1) {
     const seg = new Float64Array((good.length - 1) * 4);
     for (let i = 0; i + 1 < good.length; i++) {
@@ -170,8 +172,17 @@ export function checkObstacles(
   };
 
   const prep: Prepared[] = [];
-  for (const ob of obstacles) { const p = prepare(ob); if (p) prep.push(p); }
+  for (const ob of obstacles) {
+    const p = prepare(ob);
+    if (!p) continue;
+    // A wider buffer for some obstacles (a power line's keep-out bubble), never narrower than the global one.
+    const own = opts.bufferFor ? opts.bufferFor(ob) : buffer;
+    p.buf = Number.isFinite(own) ? Math.max(buffer, own) : buffer;
+    prep.push(p);
+  }
   if (prep.length === 0) return [];
+  /** The widest buffer: how far around each leg to look. */
+  const maxBuffer = prep.reduce((m, p) => Math.max(m, p.buf), buffer);
   const grid = buildGrid(prep);
   const stamp = new Int32Array(prep.length);
   let stampId = 0;
@@ -225,8 +236,8 @@ export function checkObstacles(
     const ky = KX_PER_DEG;
     const bx = (b.p.lon - a.p.lon) * kx;
     const by = (b.p.lat - a.p.lat) * ky;
-    const padLat = buffer / ky;
-    const padLon = buffer / Math.max(kx, 1e-6);
+    const padLat = maxBuffer / ky;
+    const padLon = maxBuffer / Math.max(kx, 1e-6);
     const minLat = Math.min(a.p.lat, b.p.lat) - padLat, maxLat = Math.max(a.p.lat, b.p.lat) + padLat;
     const minLon = Math.min(a.p.lon, b.p.lon) - padLon, maxLon = Math.max(a.p.lon, b.p.lon) + padLon;
 
@@ -286,7 +297,7 @@ export function checkObstacles(
             if (dd < d) { d = dd; near[0] = tmp[0]; near[1] = tmp[1]; }
           }
         }
-        if (d > buffer) continue;
+        if (d > sh.p.buf) continue;
         const nearPt = { lat: a.p.lat + near[1] / ky, lon: a.p.lon + near[0] / kx };
         const top = topOf(sh.p, nearPt);
         const unknownGround = topGroundUnknown;
@@ -320,7 +331,7 @@ export function checkObstacles(
   // Obstacles right beside the takeoff point (the pilot launches next to them).
   if (takeoff) {
     const kx = KX_PER_DEG * Math.cos(rad(takeoff.lat));
-    const padLat = buffer / KX_PER_DEG, padLon = buffer / Math.max(kx, 1e-6);
+    const padLat = maxBuffer / KX_PER_DEG, padLon = maxBuffer / Math.max(kx, 1e-6);
     stampId++;
     const consider = (i: number) => {
       if (stamp[i] === stampId) return;
@@ -329,7 +340,7 @@ export function checkObstacles(
       if (best.has(p.ob.id)) return;
       if (p.maxLat < takeoff.lat - padLat || p.minLat > takeoff.lat + padLat || p.maxLon < takeoff.lon - padLon || p.minLon > takeoff.lon + padLon) return;
       const d = distanceToPrepared(takeoff, p, near);
-      if (d > buffer) return;
+      if (d > p.buf) return;
       const nearPt = { lat: takeoff.lat + near[1] / KX_PER_DEG, lon: takeoff.lon + near[0] / kx };
       const top = topOf(p, nearPt);
       const base = tg ?? 0;

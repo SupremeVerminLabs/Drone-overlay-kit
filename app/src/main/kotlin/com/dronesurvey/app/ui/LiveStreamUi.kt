@@ -1,0 +1,68 @@
+package com.dronesurvey.app.ui
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.AppState
+import com.dronesurvey.core.LiveStream
+
+/**
+ * Live stream (Menu › Tools): the drone's video out to an RTMP server, for a client or a team watching on YouTube or their
+ * own server. The address holds a private stream key, so it is shown dotted and kept on this phone only.
+ */
+@Composable
+fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val settings by app.settings.settings.collectAsState()
+    val source by app.source.collectAsState()
+    val state by source.liveStream.collectAsState()
+    var url by remember { mutableStateOf(settings.liveUrl) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val bad = LiveStream.problem(url)
+    val focus = LocalFocusManager.current
+    CenterPanel("Live stream", onClose, modifier.testTag("live-panel"), footer = {
+        DsButton(when { state.streaming -> "Stop streaming"; busy -> "Starting…"; else -> "Start streaming" }, null,
+            Modifier.fillMaxWidth().testTag("live-start"), style = if (state.streaming) BtnStyle.QUIET else BtnStyle.ACCENT,
+            enabled = state.streaming || (!busy && bad == null), width = null) {
+            if (state.streaming) { source.stopLiveStream(); return@DsButton }
+            app.settings.update { it.copy(liveUrl = url.trim()) }
+            busy = true; note = null
+            source.startLiveStream(url) { e -> busy = false; note = e }
+        }
+    }) {
+        Text(LiveStream.line(state), color = if (state.streaming) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("live-line"))
+        Gap(6.dp)
+        OutlinedTextField(url, { url = it.take(400) }, Modifier.fillMaxWidth().testTag("live-url"), singleLine = true, enabled = !state.streaming,
+            label = { Text("Server address with stream key (rtmp://…)") },
+            // the stream key is private: dotted like a password, and never shown in full anywhere else
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            // in landscape the keyboard covers the panel: Done puts it away so Start shows
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+        if (url.isNotBlank()) Text("Sends to " + LiveStream.shown(url), color = p.secondary, fontSize = 12.sp)
+        if (url.isNotBlank() && bad != null) Text(bad, color = p.caution, fontSize = 12.sp)
+        note?.let { Text(it, color = p.caution, fontSize = 12.sp, modifier = Modifier.testTag("live-note")) }
+        Gap(6.dp)
+        Text("Paste the server address and stream key your streaming service gives for \"streaming software\", joined with a /. " +
+            "The video goes from this phone over its internet, so it uses mobile data; the drone flies as usual and the phone's " +
+            "microphone stays off. Nothing is sent until you press Start.", color = p.secondary, fontSize = 12.sp)
+    }
+}
