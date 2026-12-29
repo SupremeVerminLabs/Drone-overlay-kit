@@ -544,3 +544,14 @@ D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn'
 D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Past flights on the PC (after the link signal flight, S1-S4)
+
+P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
+    dot where you stood. Opening the same file with File › Open goes to Past flights, not into the mission.
+P2. **Against the estimate:** Compare in 3D view, Signal range › Compare past flights. Note the "typically within" figure,
+    and whether the coloured track looks like what DJI Fly showed (bars dropping where you expected).
+P3. **Tune:** Tune to them, then fly the same place again another day and compare that flight with the tuned model: the
+    typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
+P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
+    and whether DJI's own warning shows in "What DJI reported".
