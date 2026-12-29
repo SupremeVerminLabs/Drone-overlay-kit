@@ -82,7 +82,8 @@ object WindAloft {
         if (r == null || !t.flying || nowMs - r.atMs !in 0..WARN_AGE_MS) return emptyList()
         val limit = FlightWeather.windLimitMs(t.model)
         val at = "at ${Units.ft(r.heightM)}, from how the drone leans"
-        val f = forecast?.let { forecastAt(it, r.heightM) }
+        // the demo drone's wind is pretend, so it isn't held against the real forecast
+        val f = forecast?.takeIf { t.model != DroneModel.DEMO }?.let { forecastAt(it, r.heightM) }
         return listOf(when {
             r.speedMs > limit -> Warning("wind-aloft", Severity.DANGER, "Wind ${r.text} $at: over the drone's ${Units.mph(limit)} limit. Come lower or head back.")
             r.speedMs >= limit * 0.7 -> Warning("wind-aloft", Severity.CAUTION, "Wind ${r.text} $at: close to the drone's ${Units.mph(limit)} limit. Keep the way home short.")
