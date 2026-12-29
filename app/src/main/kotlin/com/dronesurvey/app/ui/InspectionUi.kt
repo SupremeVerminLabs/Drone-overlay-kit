@@ -244,7 +244,7 @@ fun MarkProblemView(modifier: Modifier, f: Freeze, onSave: (PicBox, String) -> U
     CenterPanel("Mark a problem", onCancel, modifier.testTag("inspect-mark-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val aspect = f.image.width.toFloat() / f.image.height.coerceAtLeast(1)
-            Box(Modifier.height(160.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
+            Box(Modifier.height(150.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
                 .testTag("inspect-photo").pointerInput(Unit) {
                     var start = Offset.Zero
                     fun at(o: Offset) = PicBox.of(start.x / size.width.toDouble(), start.y / size.height.toDouble(), o.x / size.width.toDouble(), o.y / size.height.toDouble())
@@ -263,11 +263,9 @@ fun MarkProblemView(modifier: Modifier, f: Freeze, onSave: (PicBox, String) -> U
                 OutlinedTextField(note, { note = it.take(Inspections.NOTE_MAX) }, Modifier.fillMaxWidth().testTag("inspect-note"), maxLines = 2,
                     label = { Text("Note") }, placeholder = { Text("Cracked tile") })
                 Gap(6.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DsButton("Cancel", null, Modifier.weight(1f).testTag("inspect-cancel"), style = BtnStyle.QUIET, width = null, onClick = onCancel)
-                    DsButton("Save", DsIcons.Pin, Modifier.weight(1f).testTag("inspect-save"), style = BtnStyle.ACCENT,
-                        enabled = box?.usable == true, width = null) { box?.let { onSave(it, note) } }
-                }
+                // the panel's X is Cancel, so the narrow column holds one full-width button
+                DsButton("Save problem", DsIcons.Pin, Modifier.fillMaxWidth().testTag("inspect-save"), style = BtnStyle.ACCENT,
+                    enabled = box?.usable == true, width = null) { box?.let { onSave(it, note) } }
             }
         }
     }
