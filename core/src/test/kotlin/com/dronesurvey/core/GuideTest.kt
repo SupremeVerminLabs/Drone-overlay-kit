@@ -48,4 +48,16 @@ class GuideTest {
         // no position, no repeat
         assertNull(Guide.forRecord(rec.copy(position = null)))
     }
+
+    @Test fun aLostLinkNeverReadsAsInPlace() {
+        val spot = GuideTarget("P-003", here, heightAboveTakeoffM = 40.0, headingDeg = 90.0, tiltDeg = -30.0, recordId = "r1")
+        val live = Telemetry(connected = true, stateFresh = true, position = here, heightM = 40.0, gimbalYawDeg = 90.0, gimbalPitchDeg = -30.0)
+        assertTrue(Guide.live(spot, live)!!.inPlace)
+        assertEquals("P-003: in place, take the photo", Guide.cardLine(spot, live))
+        // the link drops: telemetry keeps the last position, but there is no reading and no green line
+        val lost = live.copy(stateFresh = false)
+        assertNull(Guide.live(spot, lost))
+        assertEquals("P-003: link lost, no fresh drone position", Guide.cardLine(spot, lost))
+        assertEquals("P-003: no drone position", Guide.cardLine(spot, live.copy(connected = false)))
+    }
 }
