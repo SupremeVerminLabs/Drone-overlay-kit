@@ -62,6 +62,9 @@ private val Pending = Color(0xFFC5D7E5)
  * What to try if the sticks don't respond after a release (pack 05: this is not verified for Mini 2 or Mavic Air 2, so it's
  * shown as something to try, never as a guaranteed escape).
  */
+/** DJI documents obstacle braking under virtual sticks only for the Phantom 4: said in every warning, never assumed. */
+const val NO_BRAKE = "The drone won't stop for obstacles by itself. Keep the path clear and the drone in sight."
+
 const val ESCAPE = "If the sticks don't respond: press the remote's pause button, then fly by hand. If they still don't respond, " +
     "pilots report that flipping the mode switch away from Normal and back hands the sticks back; that isn't verified for this drone."
 
@@ -167,7 +170,7 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.OFF -> "Off" to null
         Authority.DISARMED -> "On, not armed" to v.note
         Authority.ARMED -> "Armed: you're flying. Nothing moves until you start a move." to v.note
-        Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to what
+        Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to listOfNotNull(what, NO_BRAKE).joinToString(". ")
         Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
         Authority.NEUTRAL -> "Virtual sticks confirmed. Sending zero first." to what
         Authority.TRACK -> "Sending: $what" to v.legStep?.phase
@@ -312,6 +315,9 @@ private fun SticksPanelOn(
                 LocalHold("Hold to arm · 1 s", listOf("arm", v.armBlock == null), enabled = v.armBlock == null) { onArm() }
             }
             v.auth == Authority.ARMED -> {
+                // said before every Hold to start, not only in the countdown after it
+                Text(NO_BRAKE, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("no-brake"))
+                Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("Axis check", mode == 0, false, Modifier.weight(1f)) { mode = 0 }
                     Chip("One leg", mode == 1, false, Modifier.weight(1f), enabled = v.leg != null) { mode = 1 }

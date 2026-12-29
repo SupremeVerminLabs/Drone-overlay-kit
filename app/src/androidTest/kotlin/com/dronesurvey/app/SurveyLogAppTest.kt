@@ -102,6 +102,11 @@ class SurveyLogAppTest : DemoAppTestBase() {
         val app = Ds.app()
         val rows = records().size + clips().sumOf { 1 + it.samples.size + it.gaps.size }
         for (f in SurveyLog.Format.entries) {
+            if (f == SurveyLog.Format.SUBTITLES) {
+                // subtitles go with one clip only (checked below)
+                check(app.survey.unavailable(SurveyLog.Scope.All, f, false) != null) { "subtitles offered for the whole log" }
+                continue
+            }
             if (f.photogrammetry) {
                 // demo photos have no real files, so the photogrammetry exports refuse rather than list them
                 val err = runCatching { runBlocking { app.survey.export(SurveyLog.Scope.All, f, true) } }.exceptionOrNull()
@@ -118,7 +123,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
                 SurveyLog.Format.JSON -> check(text.contains("\"location_included\":false") && !text.contains("\"lat\"") && text.contains("\"samples\"")) { "JSON export: ${text.take(200)}" }
                 SurveyLog.Format.KML -> check(text.contains("<kml") && text.contains("DEMO_")) { "KML export: ${text.take(200)}" }
                 SurveyLog.Format.GEOJSON -> check(text.contains("\"FeatureCollection\"") && text.contains("\"video_stop\"")) { "GeoJSON export: ${text.take(200)}" }
-                SurveyLog.Format.ODM_GEO, SurveyLog.Format.METASHAPE -> Unit
+                SurveyLog.Format.ODM_GEO, SurveyLog.Format.METASHAPE, SurveyLog.Format.SUBTITLES -> Unit
             }
             check(runCatching { app.survey.shareIntent(out, f) }.isSuccess) { "${f.label} export can't be shared through the file provider" }
         }
@@ -209,6 +214,10 @@ class SurveyLogAppTest : DemoAppTestBase() {
         check(!json.contains("\"lat\"") && !json.contains(lat) && json.contains("\"location_included\":false")) { "private JSON has coordinates" }
         val withLoc = runBlocking { app.survey.exportText(SurveyLog.Scope.Clip(c.id), SurveyLog.Format.JSON, true) }
         check(withLoc.contains(lat)) { "JSON with location has no coordinates" }
+        val srt = runBlocking { app.survey.exportText(SurveyLog.Scope.Clip(c.id), SurveyLog.Format.SUBTITLES, false) }
+        check(srt.startsWith("1\r\n") && srt.contains(" --> ") && srt.contains("UTC") && !srt.contains(lat.take(6))) { "clip subtitles: ${srt.take(200)}" }
+        val srtOut = runBlocking { app.survey.export(SurveyLog.Scope.Clip(c.id), SurveyLog.Format.SUBTITLES, false) }
+        check(runCatching { app.survey.shareIntent(srtOut, SurveyLog.Format.SUBTITLES) }.isSuccess) { "subtitles can't be shared through the file provider" }
 
         // the clip in the records panel: timeline, then Export: map formats off without location; location asks first;
         // Keep private leaves it off; Cancel writes nothing
@@ -222,6 +231,11 @@ class SurveyLogAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("survey-clip-export").performClick(); compose.waitForIdle()
         waitFor("export panel opens") { tagShown("survey-export") }
         compose.onNodeWithTag("export-format-kml").assertIsNotEnabled()
+        // a clip can go out as subtitles for its video
+        compose.onNodeWithTag("export-format-srt").performClick(); compose.waitForIdle()
+        Ds.shot("survey_8_subtitles")
+        checkNoTextCutVertically("export formats")
+        compose.onNodeWithTag("export-format-csv").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("export-location").performClick(); compose.waitForIdle()
         waitFor("location asks first") { tagShown("survey-location-confirm") }
         Ds.shot("survey_7_location")

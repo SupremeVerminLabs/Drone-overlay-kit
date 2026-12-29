@@ -122,6 +122,12 @@ export interface PlannerBridge {
   openPhotos?(title?: string): Promise<{ names: string[]; dropped: number } | null>;
   /** Bytes of photo n from the last openPhotos dialog, or null (too big, or no such photo). */
   readPhoto?(n: number): Promise<Uint8Array | null>;
+  /** A file the app ships for blurring faces and plates (the two detectors and the runtime's wasm), or null. */
+  redactAsset?(name: "centerface.onnx" | "plates.onnx" | "ort-wasm-simd-threaded.wasm"): Promise<Uint8Array | null>;
+  /** Picks a folder to write blurred copies into. null when cancelled. */
+  pickOutputFolder?(): Promise<{ folder: string } | null>;
+  /** Writes one file into the folder picked last, never over an existing file (adds " (2)" and so on). */
+  writeToOutputFolder?(name: string, data: Uint8Array): Promise<{ name: string } | { error: string }>;
   /** Shares these .dsmission bytes on the PC's private network addresses for 10 minutes (one path, random token).
    *  Replaces any send already running. Never rejects; problems come back in error. */
   sendToPhone(name: string, data: Uint8Array): Promise<SendStartResult>;
