@@ -53,6 +53,9 @@ class AirportData(private val context: Context) {
         d
     }
 
+    /** The country code of the airport nearest [at], or null when there is none within [REGION_M]. */
+    suspend fun nearestCountry(at: LatLon): String? = region(at).airports.minByOrNull { Geo.distanceM(it.position, at) }?.country
+
     /** Recomputes the airports round [origin] when it has moved more than [MOVE_M] since last time. Null clears the list. */
     fun update(origin: LatLon?) {
         if (origin == null || !origin.valid) { lastOrigin = null; _nearby.value = emptyList(); return }
