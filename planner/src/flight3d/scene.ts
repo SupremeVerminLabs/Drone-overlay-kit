@@ -76,6 +76,8 @@ export class World {
   sight = new T.Group();
   /** Signal range: the coloured sheet, the path by link quality, and interference producers. */
   signal = new T.Group();
+  /** Past flights (File › Past flights): the real track coloured by the link the drone reported. */
+  flown = new T.Group();
   dots: T.Mesh[] = [];
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
@@ -107,7 +109,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.signal, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -402,6 +404,19 @@ export class World {
       const dot = new T.Mesh(new T.OctahedronGeometry(r * 6), new T.MeshBasicMaterial({ color: SIGNAL_COLORS[p.kind] }));
       dot.position.copy(top);
       this.signal.add(dot);
+    }
+    this.dirty = true;
+  }
+  /** Real flight tracks in runs of one link quality, and the spots where the link fell well below the estimate. */
+  drawFlown(runs: Array<{ pts: Array<{ x: number; y: number; h: number }>; q: Quality | null }>, spots: Array<{ x: number; y: number; h: number }>) {
+    clear(this.flown);
+    const r = Math.max(0.5, this.size / 380);
+    for (const run of runs) ribbon(this.flown, run.pts as Pose[], run.q ? SIGNAL_COLORS[run.q] : 0x8aa0b0, r);
+    for (const s of spots) {
+      const ring = new T.Mesh(new T.TorusGeometry(r * 9, r * 1.6, 8, 32), new T.MeshBasicMaterial({ color: SIGNAL_COLORS.lost }));
+      ring.position.set(s.x, s.h, -s.y);
+      ring.rotation.x = Math.PI / 2;
+      this.flown.add(ring);
     }
     this.dirty = true;
   }
