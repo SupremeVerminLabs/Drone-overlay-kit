@@ -19,6 +19,25 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 - **Limits:** older than an hour, or for a place more than 10 km away, is Unknown. So is a forecast with a value missing, unless
   another value is already a No-go. Gusts are a forecast at 10 m, not a measurement at the drone.
 
+## Wind at the drone and sun for mapping (`WindAloft.kt`, `Sun.kt`)
+
+- **Wind from the lean.** While the drone hovers still (drifting under 0.7 m/s, climbing or sinking under 0.5 m/s, 5 m or
+  more up) for 5 seconds, its pitch and roll are averaged and turned into a wind speed and direction: it leans into the wind
+  just enough for its thrust to hold against it. The model is tan(tilt) = a·v + b·v², with a and b solved from DJI's own
+  figures for each drone (top speed and the tilt it allows, in S and N mode): Mini 2 16 m/s at 40° and 10 m/s at 25°,
+  Mavic Air 2 19 m/s at 35° and 12 m/s at 20°. The demo drone uses the Mini 2's. Other drones get no reading.
+- **How reliable.** Rough. Studies that calibrated a drone against a wind meter (DJI Phantom 4: MDPI Atmosphere 13(4) 551,
+  2022; DJI Air 3S: EGUsphere 2026-5393) got within about 0.3 to 0.5 m/s. This one is not calibrated that way, and nobody
+  has checked it on a Mini 2, which is much lighter than those drones: expect it off by a third or more, most in gusts. A
+  lean past the figures' range shows as "at least".
+- **Warnings in flight** (banner, for 2 minutes after a reading): over the drone's limit (danger), from 70% of it
+  (caution), or at least 2.5 m/s and 40% over the forecast for that height (caution). The weather panel shows the last
+  reading and its age. Nothing is ever blocked.
+- **Sun for mapping.** Sun height and direction from the usual low-precision formulas (within about a degree) for the
+  drone's or phone's position. Caution under 20° up (shadows over 2.7 times as long as things are tall) or when it will be
+  within 30 minutes; no-go once it has set. Shown in the weather panel, as a checklist row, and on the take-off confirm when
+  it isn't fine.
+
 ## Airspace (`Airspace.kt`)
 
 - **Source:** the FAA's UAS Facility Map on ArcGIS (`CEILING`, `APT1_NAME`, `APT1_FAAID`, `APT1_LAANC`, `AIRSPACE_1`).

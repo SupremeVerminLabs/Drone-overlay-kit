@@ -394,7 +394,9 @@ private fun FlyScreenBody(app: AppState) {
     var lastPos by remember { mutableStateOf<LatLon?>(null) }
     var lastYaw by remember { mutableStateOf<Double?>(null) }
     // DJI's fly-zone messages go in the banner with the app's own warnings
-    val liveWarnings = FlightSafety.warnings(t) + FlyZones.warnings(zv)
+    val windAloft by app.windAloft.collectAsState()
+    val savedWeather by app.weather.saved.collectAsState()
+    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv)
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
         if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
@@ -1016,7 +1018,10 @@ private fun FlyScreenBody(app: AppState) {
                                 toast(err?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
                             }
                         }
-                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model) else null)
+                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model).let { w ->
+                        // low sun matters for mapping photos, so it joins the weather lines only when it isn't fine
+                        val sun = sunCall(app); if (sun.verdict == com.dronesurvey.core.Verdict.GO || sun.verdict == com.dronesurvey.core.Verdict.UNKNOWN) w else w.copy(reasons = w.reasons + sun.reasons.map { "For mapping: $it" })
+                    } else null)
                 } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
                     onDismiss = { storageDismissed = sp.sinceMs },
                     onRetry = {
