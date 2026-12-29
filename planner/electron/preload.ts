@@ -27,6 +27,13 @@ const bridge: PlannerBridge = {
   onUpdateProgress: (cb: (fraction: number) => void) => { ipcRenderer.on("planner:update-progress", (_e, f: number) => cb(f)); },
   lidarItems: (bbox: BBox) => ipcRenderer.invoke("planner:lidar-items", bbox),
   lidarTile: (itemId: string, z: number, x: number, y: number) => ipcRenderer.invoke("planner:lidar-tile", itemId, z, x, y),
+  hints: {
+    ready: () => ipcRenderer.invoke("hints:ready"),
+    get: () => ipcRenderer.invoke("hints:get"),
+    look: (rgba) => ipcRenderer.invoke("hints:look", rgba),
+    stop: () => ipcRenderer.invoke("hints:stop"),
+    onProgress: (cb) => { ipcRenderer.on("hints:progress", (_e, f: number) => cb(f)); },
+  },
   downloads: {
     list: (kinds, area) => ipcRenderer.invoke("downloads:list", kinds, area),
     get: (id) => ipcRenderer.invoke("downloads:get", id),
