@@ -10,19 +10,45 @@ on:
         description: "Keep the emulator screenshots as an artifact (1 day) for a design review"
         type: boolean
         default: false
+  # every branch: a feature branch is tested as soon as it is pushed (the gate job skips it once it has a pull request)
   push:
-    branches: [main]
     # a change to docs alone doesn't change the app, so it doesn't rebuild or republish it
     paths-ignore: ["**.md", "docs/**", "LICENSE", "planner/**", ".github/workflows/planner.yml"]
   pull_request:
     paths-ignore: ["**.md", "docs/**", "LICENSE", "planner/**", ".github/workflows/planner.yml"]
+  # nightly on main (10:00 UTC, 2 AM Pacific), so a test that only fails now and then, or a change in the emulator image,
+  # shows up without waiting for the next push. It builds and tests but never publishes.
+  schedule:
+    - cron: "0 10 * * *"
 
 jobs:
+  # A push to a branch that already has an open pull request is tested by the pull request's run (main merged in), so the
+  # push run is skipped instead of running everything twice.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.pr.outputs.run }}
+    steps:
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            N=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq length || echo 0)
+            if [ "$N" != 0 ]; then RUN=false; echo "Open pull request for $GITHUB_REF_NAME: its own run tests this push"; fi
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'publish-latest' }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      # runs that publish (main, not the nightly) wait for each other; everything else replaces its own older run
+      group: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && 'publish-latest' || format('ci-{0}-{1}', github.event_name, github.ref) }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     permissions:
       contents: write
     timeout-minutes: 40
@@ -92,7 +118,7 @@ jobs:
           "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -q 'extractNativeLibs.*=true\|extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff' && echo "extractNativeLibs=true" || echo "::warning::could not confirm extractNativeLibs"
 
       - name: Publish rolling 'latest' release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
           HAVE_KEY: ${{ secrets.DJI_API_KEY != '' }}
@@ -116,7 +142,7 @@ jobs:
       # and SHA256SUMS, no source code. Needs the RELEASES_TOKEN secret (fine-grained, Contents read/write on that repo only);
       # without it this step only says so.
       - name: Publish to the public releases repo
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           RELEASES_REPO: SupremeVerminLabs/DroneSurvey-releases
@@ -148,12 +174,14 @@ jobs:
   # Opens the app in demo mode on an x86_64 emulator (the DJI part is skipped there) and saves screenshots.
   # Evidence that the screen, map, lidar layer, footprint and AR pins draw. NOT evidence for anything that talks to a drone.
   emulator-demo:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # a newer push to the same pull request replaces the run still going for the older one
+    # a newer push to the same branch or pull request replaces the run still going for the older one (main runs them all)
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && format('emu-pr-{0}', github.ref) || format('emu-{0}', github.run_id) }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('emu-{0}', github.run_id) || format('emu-{0}-{1}', github.event_name, github.ref) }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
