@@ -122,7 +122,8 @@ fun MeasureView(modifier: Modifier, app: AppState, f: Freeze, onAgain: () -> Uni
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val aspect = f.image.width.toFloat() / f.image.height.coerceAtLeast(1)
             Box(Modifier.height(150.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
-                .testTag("measure-photo").pointerInput(mode) {
+                // keyed on the picture and the first view too: a tap handler kept from the last picture would write to its old state
+                .testTag("measure-photo").pointerInput(mode, f, first) {
                     detectTapGestures { o ->
                         val at = Offset(o.x / size.width, o.y / size.height)
                         val next = if (taps.size >= mode.taps) listOf(at) else taps + at
