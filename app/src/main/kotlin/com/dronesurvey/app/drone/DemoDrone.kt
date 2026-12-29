@@ -1,6 +1,9 @@
 package com.dronesurvey.app.drone
 
 import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.Calibration
+import com.dronesurvey.core.DjiDiagnostic
+import com.dronesurvey.core.SensorReadings
 import com.dronesurvey.core.CameraBook
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CameraState
@@ -241,7 +244,64 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         _zones.update { it.copy(notices = FlyZones.merge(it.notices, n, System.currentTimeMillis())) }
     }
 
-    override fun setGimbalPitch(deg: Double, done: Done) { publish { sim.gimbalPitchDeg = com.dronesurvey.core.GimbalLimits.clamp(deg, com.dronesurvey.core.GimbalLimits.upLimit(com.dronesurvey.core.DroneModel.DEMO, true)) }; done(null) }
+    override fun setGimbalPitch(deg: Double, done: Done) {
+        // a pretend stuck gimbal takes the command and doesn't move, as a real blocked one does
+        if (!gimbalStuck) publish { sim.gimbalPitchDeg = com.dronesurvey.core.GimbalLimits.clamp(deg, com.dronesurvey.core.GimbalLimits.upLimit(com.dronesurvey.core.DroneModel.DEMO, true)) }
+        done(null)
+    }
+
+    // ---------------- sensor check on the pretend drone: healthy readings, pretend calibrations, a pretend gimbal fault ----------------
+
+    private val healthy = SensorReadings(compass = listOf("NORMAL_MODULUS"), compassError = false, compassCalibration = "NOT_CALIBRATING",
+        gyro = listOf("NORMAL_BIAS"), accel = listOf("NORMAL_BIAS"), imuCalibration = "NONE", imuPreheating = false, ultrasonicError = false,
+        gimbalPitchAtStop = false, gimbalRollAtStop = false, gimbalYawAtStop = false, gimbalOverloaded = false, gimbalCalibrating = false, gimbalRollFineTuneDeg = 0.0)
+    private val _sensors = MutableStateFlow(healthy)
+    override val sensors: StateFlow<SensorReadings> = _sensors
+    @Volatile private var gimbalStuck = false
+    @Volatile private var calibrating: Job? = null
+
+    /** Demo: a gimbal that won't move, with DJI's message for it, to try the gimbal check. Off again with false. */
+    fun demoGimbalFault(on: Boolean) {
+        gimbalStuck = on
+        _sensors.update { it.copy(gimbalOverloaded = on, diagnostics = if (on) listOf(DjiDiagnostic("GIMBAL", 2003, "Gimbal motor overloaded (demo)",
+            "Check nothing is blocking the gimbal")) else emptyList()) }
+    }
+    val demoGimbalStuck: Boolean get() = gimbalStuck
+    /** Demo: strong magnetic interference, to try the compass warning. Off again with false. */
+    fun demoCompassFault(on: Boolean) = _sensors.update { it.copy(compass = listOf(if (on) "SERIOUS_MODULUS" else "NORMAL_MODULUS")) }
+
+    override fun startCalibration(c: Calibration, done: Done) {
+        if (_telemetry.value.flying) { done("Land the demo drone first."); return }
+        if (calibrating?.isActive == true) { done("A calibration is already running."); return }
+        done(null)
+        calibrating = scope.launch {
+            when (c) {
+                Calibration.COMPASS -> {
+                    _sensors.update { it.copy(compassCalibration = "HORIZONTAL", compass = listOf("CALIBRATING")) }; delay(4_000)
+                    _sensors.update { it.copy(compassCalibration = "VERTICAL") }; delay(4_000)
+                    _sensors.update { it.copy(compassCalibration = "SUCCESSFUL", compass = listOf("NORMAL_MODULUS")) }
+                }
+                Calibration.IMU -> {
+                    val sides = listOf("NOSE_DOWN", "TAIL_DOWN", "LEFT_DOWN", "RIGHT_DOWN", "BOTTOM_DOWN")
+                    for (i in sides.indices) { _sensors.update { it.copy(imuCalibration = "CALIBRATING", imuCalibrationPct = i * 20, imuSidesLeft = sides.drop(i)) }; delay(2_000) }
+                    _sensors.update { it.copy(imuCalibration = "SUCCESSFUL", imuCalibrationPct = null, imuSidesLeft = null) }
+                }
+                Calibration.GIMBAL -> {
+                    for (pct in 0..100 step 10) { _sensors.update { it.copy(gimbalCalibrating = true, gimbalCalibrationPct = pct) }; delay(400) }
+                    _sensors.update { it.copy(gimbalCalibrating = false, gimbalCalibrationPct = null, gimbalCalibrationOk = true) }
+                }
+            }
+        }
+    }
+
+    override fun stopCalibration(c: Calibration, done: Done) {
+        if (c != Calibration.COMPASS) { done("DJI has no stop for this calibration. Let it finish, or restart the drone."); return }
+        calibrating?.cancel(); _sensors.update { it.copy(compassCalibration = "NOT_CALIBRATING", compass = listOf("NORMAL_MODULUS")) }; done(null)
+    }
+
+    override fun fineTuneGimbalRoll(deltaDeg: Double, done: Done) {
+        _sensors.update { it.copy(gimbalRollFineTuneDeg = ((it.gimbalRollFineTuneDeg ?: 0.0) + deltaDeg).coerceIn(-10.0, 10.0)) }; done(null)
+    }
 
     // ---------------- automated sticks (from the feature fork, for missions) on the pretend drone ----------------
 
