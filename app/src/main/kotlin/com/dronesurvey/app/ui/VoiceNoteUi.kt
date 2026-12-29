@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -140,9 +141,10 @@ fun VoiceNoteButton(rec: VoiceNoteRecorder, app: AppState, enabled: Boolean, mod
     }
     val shape = RoundedCornerShape(8.dp)
     val on = rec.recording
-    Column(modifier, horizontalAlignment = Alignment.End) {
+    // the line sits beside the button, not above it, so the button never moves under the finger when recording starts
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (on) Text("Recording " + clock(elapsed) + ". Let go to pin it, slide off to throw it away.",
-            Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.94f)).padding(horizontal = 8.dp, vertical = 4.dp)
+            Modifier.padding(end = 6.dp).clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.94f)).padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("voice-note-recording"),
             color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Box(Modifier.width(65.dp).height(48.dp).clip(shape)

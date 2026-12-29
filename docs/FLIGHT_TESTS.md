@@ -418,7 +418,7 @@ T4. **Never flies:** holding the picture sends nothing to the drone; the remote'
 
 ## Spoken field notes (demo first, then one hover over ground you can walk to)
 
-V1. **Demo:** the Note button sits left of the zoom box. The first hold asks for the microphone. Then hold Note still: a
+V1. **Demo:** the Note button sits halfway down, just left of the tilt scale. The first hold asks for the microphone. Then hold Note still: a
     fill runs across it, the phone buzzes and "Recording 0:00" shows. Say a few words and let go. A message says "Voice note
     pinned as Spot N" with the words (or "audio only" on a phone without on-device speech-to-text), and the pin shows where
     the middle of the picture met the ground. A quick tap or a brush past it records nothing; sliding off before letting go

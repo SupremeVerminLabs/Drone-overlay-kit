@@ -803,17 +803,6 @@ private fun FlyScreenBody(app: AppState) {
                     Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp)
                         .height(if (compactSource) Pack07.SOURCE_H_LINE else Pack07.SOURCE_H))
 
-                // ---- spoken field notes: left of the zoom source, across the screen from Land and Return home ----
-                if ((sheet == Sheet.NONE && confirm == null && t.connected) || voiceRec.recording)
-                    VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE + Pack07.RAIL_W + 8.dp, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp),
-                        toast = toast) {
-                        // where the middle of the picture meets the ground when the recording starts, else the drone itself
-                        val (fix, _) = locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM)
-                        fix?.let { it.position to it.note(settings.demo, "camera centre") }
-                            ?: t.position?.takeIf { it.valid }?.let { it to "at the drone (camera not on the ground)" + if (settings.demo) " (demo)" else "" }
-                    }
-
                 // ---- bottom row: view switch, the five readings, zoom ----
                 Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Pack07.EDGE, end = Pack07.EDGE, bottom = Pack07.EDGE),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -972,6 +961,17 @@ private fun FlyScreenBody(app: AppState) {
                         onHide = { app.scan.setGuiding(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION })
                 }
             }
+            // ---- spoken field notes: the centre's right edge, halfway down, across the screen from Land and Return home and clear
+            // of the bottom slot (route cards, survey strip, progress chip); it gives way to every centre panel unless recording ----
+            if ((!clean && centreFree && !scopeVisible && lb == null && t.connected) || voiceRec.recording)
+                VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = centreEnd),
+                    toast = toast) {
+                    // where the middle of the picture meets the ground when the recording starts, else the drone itself
+                    val (fix, _) = locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM)
+                    fix?.let { it.position to it.note(settings.demo, "camera centre") }
+                        ?: t.position?.takeIf { it.valid }?.let { it to "at the drone (camera not on the ground)" + if (settings.demo) " (demo)" else "" }
+                }
             // how a reviewed leg ended (frames 42-46): shown once in the centre; the next leg always needs its own review and hold
             com.dronesurvey.app.ui.mission.LegWatcher(sticksView, ss, missionRunning) { r ->
                 mui.legResult = r
