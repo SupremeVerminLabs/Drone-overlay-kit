@@ -88,6 +88,10 @@ data class Telemetry(
     val estimatedHomeSec: Int? = null,
     /** DJI AirSense's last report (Mavic Air 2 only, when the SDK passes it on); null when none came. */
     val airSense: AirSense? = null,
+    /** The horizontal obstacle readings (the Mavic Air 2's front and back sensors), when the drone sends them. Only read. */
+    val obstacles: ObstacleScan? = null,
+    /** Height over whatever is below, from the downward time-of-flight sensor (DJI calls it ultrasonic), only while in range. */
+    val downTofM: Double? = null,
 ) {
     val horizontalSpeedMs: Double get() = hypot(velN, velE)
     val verticalSpeedMs: Double get() = -velD

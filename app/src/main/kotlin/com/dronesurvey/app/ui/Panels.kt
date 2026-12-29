@@ -162,6 +162,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Obstacle sensors: the drone's sensor readings on a 3D drone. */
+    onObstacles: () -> Unit = {},
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
@@ -203,6 +205,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
+            MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )

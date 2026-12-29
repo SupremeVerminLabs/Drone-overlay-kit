@@ -221,6 +221,9 @@ class DemoSim(
         batteryLow = battery < 30.0, smartRth = smartRth,
         smartRthCountdownSec = if (smartRth == SmartRth.COUNTING_DOWN) kotlin.math.ceil(rthCountdown.coerceAtLeast(0.0)).toInt() else null,
         rthBatteryNeededPct = if (smartRth != SmartRth.IDLE) 21 else null,
+        // pretend obstacle readings (a tree in front, a wall behind) while flying; the ground below only within the ToF's 8 m
+        obstacles = if (flying) Obstacles.demo(flightTime, System.currentTimeMillis()) else null,
+        downTofM = height.takeIf { flying && it in 0.1..8.0 },
     )
 
     companion object {

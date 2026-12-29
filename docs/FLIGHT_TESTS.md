@@ -531,3 +531,21 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+
+## Obstacle sensors in 3D (on the ground first, then one slow hover; Mavic Air 2, then Mini 2)
+
+The app only listens to DJI's obstacle readings; it never changes DJI's braking or avoidance settings.
+
+O1. **Does the Air 2 send them?** Drone on, props off, on a table. Menu › Flight › Obstacle sensors. Hold a hand 1 m in front of
+    the nose: Front should read about 1 m and a red slice appear ahead. If Front stays "no reading from the drone yet", the SDK
+    isn't passing them to this app; note it.
+O2. **Which source:** the app prefers DJI's 1-degree perception data and falls back to the older sectors. With the hand moving
+    slowly left to right, the slice should follow smoothly (perception) or jump in a few steps (sectors). Note which.
+O3. **Left and right:** hand at the nose's right, then left, then behind on each side. The slice must be on the same side in
+    the 3D view (drag it to look from behind). If the back slices are swapped, the back sensor's sector order is backwards
+    (core/Obstacles.kt fromSectors).
+O4. **Distances:** a wall at 2, 5 and 10 m, measured with a tape: compare Front and Back with the tape.
+O5. **Down:** in a hover at about 2 m, Down should match the height; above 8 m it says nothing within 8 m. Same on the Mini 2,
+    whose panel should show only the downward cone.
+O6. **Flight screen card:** turn on "Show on the flight screen"; the small 3D drone sits above the left gauges and opens the
+    panel when tapped. It must never cover the flight buttons.
