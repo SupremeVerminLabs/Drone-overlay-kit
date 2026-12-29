@@ -107,7 +107,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, INSPECT, INSPECT_MARK }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, INSPECT, INSPECT_MARK }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -431,6 +431,7 @@ private fun FlyScreenBody(app: AppState) {
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
+    val liveState by source.liveStream.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
     val airNow = airTick.let { System.currentTimeMillis() }
@@ -1218,6 +1219,7 @@ private fun FlyScreenBody(app: AppState) {
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
+                        onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
@@ -1227,6 +1229,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.GAMEPAD -> GamepadPanel(panel, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),

@@ -166,6 +166,8 @@ fun MenuPanel(
     onGamepad: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
+    /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
+    onLiveStream: () -> Unit = {}, liveOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
@@ -194,6 +196,7 @@ fun MenuPanel(
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(

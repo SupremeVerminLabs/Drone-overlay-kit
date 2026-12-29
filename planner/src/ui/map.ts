@@ -74,6 +74,7 @@ export class MapView {
   /** Text labels on the map (there are no map fonts): the pilot's zones and battery-split part starts. */
   private zoneTags: maplibregl.Marker[] = [];
   private partTags: maplibregl.Marker[] = [];
+  private hintTags: maplibregl.Marker[] = [];
   readonly ready: Promise<void>;
   private loaded = false;
   private basemap = "usgsImagery";
@@ -233,9 +234,13 @@ export class MapView {
   }
 
   /** "Part 2" labels where each battery-split part starts (empty clears them). */
-  setPartTags(tags: { at: LatLon; text: string }[]): void {
-    for (const m of this.partTags) m.remove();
-    this.partTags = tags.map((t) => {
+  setPartTags(tags: { at: LatLon; text: string }[]): void { this.partTags = this.tags(this.partTags, tags); }
+  /** Photos with hints to review, where each was taken (empty clears them). */
+  setHintTags(tags: { at: LatLon; text: string }[]): void { this.hintTags = this.tags(this.hintTags, tags); }
+
+  private tags(old: maplibregl.Marker[], tags: { at: LatLon; text: string }[]): maplibregl.Marker[] {
+    for (const m of old) m.remove();
+    return tags.map((t) => {
       const el = document.createElement("div");
       el.className = "part-tag";
       el.textContent = t.text;
