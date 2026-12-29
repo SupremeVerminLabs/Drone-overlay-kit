@@ -146,6 +146,8 @@ class AutoSticksController(
     private val legGate: () -> String? = { null },
     /** Fly-through lines are switched on for the current route (default off). */
     private val linesAllowed: () -> Boolean = { false },
+    /** Legs may fly DJI's simulator (off by default); a real drone in the air refuses them either way. */
+    private val simLegsAllowed: () -> Boolean = { false },
     /** Take the photo a fly-through line asks for, for spot n (its result is logged with [record]). */
     private val shoot: (Int) -> Unit = {},
 ) {
@@ -316,7 +318,7 @@ class AutoSticksController(
             appInFront = appInFront, supported = l != null, stateAgeMs = l?.stateAtMs?.let { n - it },
             // DJI's FlySafe messages live in the fly-zone view; they expire there once DJI stops repeating them
             flyZoneNotice = source.value.flyZones.value.notices.firstOrNull()?.djiText,
-            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, offVerifiedAgeMs = offVerifiedAt?.let { n - it },
+            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, simLegs = simLegsAllowed(), offVerifiedAgeMs = offVerifiedAt?.let { n - it },
             planRevision = s?.let { revision(it) }, spot = spot, envelope = s?.let { envelope(it) },
             spotsDone = s?.done?.keys ?: emptySet(),
             routeBlock = if (s != null) legGate() else null,
@@ -458,7 +460,7 @@ class AutoSticksController(
         }
         val leg = legReview(inp)
         val line = lineReview(inp)
-        val shadow = if (real && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
+        val shadow = if (real && !(t.simulatorActive && inp.simLegs) && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
         _view.value = AutoSticksView(
             auth = g.auth, enabled = g.enabled, motion = g.motion, reason = g.reason, note = g.note, message = message,
             preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { sec(n - submittedAt) },
@@ -491,7 +493,7 @@ class AutoSticksController(
         // spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
         val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s))
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
-            listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real), spotNote(spot.index))
+            listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real && !t.simulatorActive), spotNote(spot.index))
     }
 
     /** The line from where the drone is, when lines are on and it is at the start of one (or the one running). */

@@ -46,6 +46,15 @@ class AppState(private val context: Context) {
     val updater = com.dronesurvey.app.update.Updater(context)
     /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
     val survey = com.dronesurvey.app.data.SurveyLog(context)
+    /** Full survey mode: survey info, photo numbers, field tags and the way places are written, put on each new survey record. */
+    val surveyMode = com.dronesurvey.app.data.SurveyModeStore(context).also { m -> survey.stamp = m::stamp }
+    init { com.dronesurvey.app.data.PhotoPreviews.dir = java.io.File(context.filesDir, "survey/previews") }
+    /** Ground control points placed by standing on each marker with the phone (Full survey mode). */
+    val controlPoints = com.dronesurvey.app.data.ControlPoints(context)
+    /** Places surveyed over several visits, with the mine form; and the survey PDF (Full survey mode). */
+    val sites = com.dronesurvey.app.data.SiteStore(context)
+    /** docs/FLIGHT_TESTS.md as built into the app, with the pilot's answers (Full survey mode › Flight tests). */
+    val flightTests = com.dronesurvey.app.data.FlightTestStore(context)
     /** Problems marked on stills from the video, with a box and a note, for the inspection report. On the phone only. */
     val inspections = com.dronesurvey.app.data.InspectionNotes(context)
     val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }
@@ -65,6 +74,8 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Game controller buttons (core/Gamepad.kt), from MainActivity to the flying screen, which runs them like its own buttons. */
+    val gamepad = kotlinx.coroutines.flow.MutableSharedFlow<com.dronesurvey.core.PadAction>(extraBufferCapacity = 8)
     /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
     val remoteId = com.dronesurvey.app.data.RemoteIdScanner(context)
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
@@ -108,6 +119,11 @@ class AppState(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val telemetry = _source.flatMapLatest { it.telemetry }.stateIn(scope, SharingStarted.Eagerly, DjiDrone.telemetry.value)
+    /** What the drone's sensors report about themselves, for the sensor check. Read only. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sensors = _source.flatMapLatest { it.sensors }.stateIn(scope, SharingStarted.Eagerly, com.dronesurvey.core.SensorReadings())
+    /** The last in-air hover check's results on this run of the app (null: none yet). */
+    val hoverResults = MutableStateFlow<List<com.dronesurvey.core.SensorRow>?>(null)
     @OptIn(ExperimentalCoroutinesApi::class)
     val status = _source.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, "")
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -144,6 +160,7 @@ class AppState(private val context: Context) {
         // fly-through lines: guided scans only (a planner mission's waypoints can ask for actions on arrival), and only when switched on
         linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
             scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
+        simLegsAllowed = { settings.settings.value.simLegs },
         shoot = { i -> linePhoto(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
@@ -202,7 +219,8 @@ class AppState(private val context: Context) {
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
                 liveFlight.value = recorder.current
                 val f = recorder.current ?: return@collect
-                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap() }
+                // a hover check from before this take-off (or on the demo drone) no longer says anything about this flight
+                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); hoverResults.value = null }
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }
@@ -310,6 +328,7 @@ class AppState(private val context: Context) {
         tracks.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
+        hoverResults.value = null
         if (on) {
             val d = DemoDrone(phoneLocation() ?: DEFAULT_DEMO_CENTER).also { it.start() }
             demo?.stop(); demo = d; _source.value = d

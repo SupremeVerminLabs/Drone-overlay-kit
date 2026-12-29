@@ -55,6 +55,17 @@ data class Palette(
             secondary = Color.White, pending = Color.White, border = Color.White, edge = Color.White, divider = Color(0xFFDDDDDD),
             holdTrack = Color.Black, brightSun = true, controlBorder = 1.5.dp, emphasisedBorder = 1.8.dp, flightValueSp = 17f,
         )
+        /**
+         * Night colours (Full survey mode, from FieldSurveyCamera's night mode): red on black, so eyes stay used to the dark.
+         * Warnings keep their own hues, brighter than the rest. The video and map pictures themselves aren't tinted.
+         */
+        val Night = Day.copy(
+            base = Color.Black, surface = Color(0xFF0A0202), raised = Color(0xFF1C0606), soft = Color(0xFF0A0202), selected = Color(0xFF3A0B0B),
+            border = Color(0xFF7A1E1A), text = Color(0xFFFF6A5A), secondary = Color(0xFFB8463E), accent = Color(0xFFFF3B30),
+            goingHome = Color(0xFFFF8A5A), disabledText = Color(0xFF6E2C27), holdTrack = Color(0xFF220707), demo = Color(0xFFFF9A40),
+            pending = Color(0xFFE07A6E), preview = Color(0xFFFFA040), area = Color(0xFFFF5A48), holdFill = Color(0xFF5E1212),
+            edge = Color(0xFFA0423A), divider = Color(0xFF4A1616), info = Color(0xFF3A1414),
+        )
     }
 }
 

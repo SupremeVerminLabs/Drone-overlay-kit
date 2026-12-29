@@ -162,6 +162,10 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Sensor check: compass, IMU, gimbal readings, the hover check, DJI's calibrations and the gimbal check. */
+    onSensors: () -> Unit = {},
+    /** Which game controller button does what. */
+    onGamepad: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
     /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
@@ -172,6 +176,8 @@ fun MenuPanel(
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
     /** Battery power (opt-in): live watts and a graph of the flight. */
     powerOn: Boolean = false, onPower: () -> Unit = {},
+    /** Full survey mode: every survey tool in one place, with job info, field tags and coordinate formats (FullSurveyUi.kt). */
+    onFullSurvey: () -> Unit = {}, fullSurveyNote: String? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -186,6 +192,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
         )
         MenuCategory.TOOLS -> listOf(
+            MenuItem(DsIcons.Survey, "Full survey mode", fullSurveyNote ?: "Every survey tool, job info, tags", tag = "menu-full-survey", onClick = onFullSurvey),
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
             MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
             MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),
@@ -206,6 +213,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
+            MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
@@ -222,6 +230,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
             MenuItem(DsIcons.Warn, "Send crash reports", "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
             MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
+            MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
         )
     }
     PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,
