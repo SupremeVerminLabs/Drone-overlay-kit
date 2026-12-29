@@ -12,6 +12,9 @@ export interface SurfacePoint {
   /** Growth allowance included in `top`, metres. */
   growth?: number;
 }
+/** The surface without the tree growth allowance (what is there now by the lidar), else the bare ground. */
+export const bareTop = (s: SurfacePoint): number | null => (s.top != null ? s.top - (s.growth ?? 0) : s.ground);
+
 export interface Tree {
   x: number;
   y: number;

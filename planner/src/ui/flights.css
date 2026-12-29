@@ -1,10 +1,15 @@
 /* File › Past flights…: a panel over the map's right side. */
 .fl-panel {
-  position: absolute; top: 80px; right: 22px; bottom: 22px; z-index: 9; width: min(380px, calc(100% - 44px));
+  /* z 7: under the Map layers menu (8), so imagery and overlays can still be changed while it's open */
+  position: absolute; top: 80px; right: 22px; bottom: 22px; z-index: 7; width: min(380px, calc(100% - 44px));
   display: flex; flex-direction: column; background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--radius);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 .fl-panel[hidden] { display: none; }
+/* while it's open, the map's zoom, compass and fit buttons move left of it, and the hint and chip keep clear of it */
+#map-area:has(> .fl-panel:not([hidden])) .maplibregl-ctrl-top-right { right: calc(min(380px, 100% - 44px) + 34px) !important; }
+#map-area:has(> .fl-panel:not([hidden])) .hint { max-width: calc(100% - min(380px, 100% - 44px) - 66px); }
+#map-area:has(> .fl-panel:not([hidden])) .map-chip { left: calc((100% - min(380px, 100% - 44px) - 22px) / 2); }
 .fl-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; }
 .fl-panel h2 { margin: 0; font-size: 18px; }
 .fl-panel h3 { margin: 14px 0 4px; font-size: 15px; }

@@ -9,7 +9,7 @@ import { checkRoute, type Zone } from "../core/airspace";
 import { addSafeStart, type SafeStartResult } from "../core/safeStart";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
-import { effectiveOverlap, gsdCmPerPx, spacingM } from "../core/camera";
+import { effectiveOverlap, footprintM, gsdCmPerPx, overlapAtPct, shutterForSharp, spacingM } from "../core/camera";
 import { areaM2, distanceM } from "../core/geo";
 import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
@@ -416,12 +416,20 @@ export interface GridStats {
   areaM2: number;
   photos: number | null;
   error: string | null;
+  /** Overlap on the ground when spacing is set on the treetops (equal to front/side with no canopy height). */
+  groundFront: number; groundSide: number;
+  /** Detail on the treetops or roofs, and their height (0 = none set). */
+  topGsdCm: number; canopyM: number;
+  /** Slowest shutter (1/N s) that keeps motion blur under a pixel on top, or null if none will. */
+  shutter: number | null;
 }
 
 /** Live numbers for one area grid, shown under its sliders. */
 export function gridStats(item: GridItem, drone: DroneKind, index = 0): GridStats {
   const o = effectiveOverlap(item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
-  const sp = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
+  const canopy = Math.max(0, item.canopyM ?? 0);
+  const sp = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0, canopy);
+  const ground = footprintM(item.aglM, drone);
   let photos: number | null = null;
   let error: string | null = null;
   try {
@@ -432,5 +440,8 @@ export function gridStats(item: GridItem, drone: DroneKind, index = 0): GridStat
   return {
     front: o.front, side: o.side, photoSpacingM: sp.photoSpacingM, lineSpacingM: sp.lineSpacingM,
     gsdCm: gsdCmPerPx(item.aglM, drone, item.photoWidthPx), areaM2: areaM2(item.polygon), photos, error,
+    groundFront: overlapAtPct(sp.photoSpacingM, ground.heightM), groundSide: overlapAtPct(sp.lineSpacingM, ground.widthM),
+    topGsdCm: gsdCmPerPx(Math.max(1, item.aglM - canopy), drone, item.photoWidthPx), canopyM: canopy,
+    shutter: shutterForSharp(gsdCmPerPx(Math.max(1, item.aglM - canopy), drone, item.photoWidthPx), item.speedMps),
   };
 }
