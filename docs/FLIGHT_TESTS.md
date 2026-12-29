@@ -403,3 +403,28 @@ T1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log �
 T2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
 T3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
+## Tap to locate (demo first, then one hover over ground you can walk to)
+
+T1. **Demo:** press and hold a spot on the pretend picture. A message says "Pinned 38.xxxxxx, -120.xxxxxx, likely within …"
+    and a new pin shows in My spots (map and AR). Holding the sky, or just under the horizon, says to hold lower and adds
+    nothing. A quick tap does nothing, and pin labels on the picture still open as before.
+T2. **Real drone, one hover at 30 to 60 m:** put the gimbal at about -45°, hold the picture on something you can walk to
+    (a fence post, a car). Walk there with the phone and compare: the miss should usually be inside the "likely within"
+    figure. Try once with the gimbal near -15°: the figure should grow, and so should the miss.
+T3. **No ground heights (airplane mode, no offline area):** the message ends "(level ground guess)" and the pin's note says
+    it assumes level ground.
+T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.
+
+## Temporary restrictions and nearby planes (on the ground first, then one short flight)
+
+R1. **Temporary restrictions:** Menu › Flight › Temporary restrictions. It says Unknown, None within a mile, or names a TFR, with
+    "Checked … ago". Where tfr.faa.gov shows a TFR within about 30 miles, an orange dashed shape is on the map in the same place.
+R2. **Airplane mode:** with no signal it says Unknown (or keeps the last answer with its age), never "none".
+R3. **Nearby planes:** Menu › Flight › Nearby planes lists planes with distance, direction and height; near an airport, compare
+    with a flight-tracking site. Yellow dots show on the map while the screen is open.
+R4. **Take-off hold:** the hold shows a "Temporary restrictions:" and a "Planes:" line; the hold bar works exactly as before.
+R5. **AirSense (Air 2 only):** the planes screen says either "no reports from the drone yet" or gives AirSense's level. Note which:
+    this answers whether SDK 4.18 passes AirSense to apps.
+R6. **Never flies:** none of these send anything to the drone; sticks, Return home and Stop work as usual.
+
