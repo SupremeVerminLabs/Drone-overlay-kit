@@ -24,6 +24,10 @@ export interface Obstacle {
   heightKnown: boolean;
   /** Top above mean sea level when the source gives it (FAA does), metres. */
   topMslM?: number;
+  /** Power lines: highest voltage in kilovolts when the map gives it (OSM voltage tag). */
+  voltageKv?: number;
+  /** Power lines: OpenStreetMap power=minor_line (a small distribution line). */
+  minorLine?: boolean;
   geometry: ObstacleGeometry;
 }
 
@@ -71,4 +75,9 @@ export interface ObstacleCheckOptions {
    * below the lowest wire (bottomAglM above the ground under the wire). Where that ground isn't known, it isn't clear.
    */
   underLines?: Record<string, { bottomAglM: number; marginM: number }>;
+  /**
+   * Optional sideways buffer per obstacle (power lines use their keep-out bubble, core/powerLineBubble.ts). It is never
+   * used narrower than horizontalBufferM.
+   */
+  bufferFor?: (ob: Obstacle) => number;
 }

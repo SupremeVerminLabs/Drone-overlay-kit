@@ -84,8 +84,8 @@ class FlightLogTest {
     @Test fun exports() {
         val f = flown().copy(drone = "Air 2, blue & \"mine\"")
         val csv = FlightLogFormat.csv(listOf(f)).split("\r\n")
-        assertEquals(16, csv[0].split(",").size)
-        assertTrue(csv[1], csv[1].contains("\"Air 2, blue & \"\"mine\"\"\"") && csv[1].endsWith(",SN1,12,97,"))
+        assertEquals(22, csv[0].split(",").size)
+        assertTrue(csv[1], csv[1].contains("\"Air 2, blue & \"\"mine\"\"\"") && csv[1].endsWith(",SN1,12,97,,,,,,,"))
         for (x in listOf(FlightLogFormat.gpx(f), FlightLogFormat.kml(f)))
             assertNotNull(javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(x.byteInputStream()))
         assertEquals(21, Regex("<trkpt ").findAll(FlightLogFormat.gpx(f)).count())

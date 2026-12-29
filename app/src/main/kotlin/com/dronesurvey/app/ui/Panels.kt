@@ -172,6 +172,8 @@ fun MenuPanel(
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
+    /** Battery power (opt-in): live watts and a graph of the flight. */
+    powerOn: Boolean = false, onPower: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -212,6 +214,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
         MenuCategory.APP -> listOf(
