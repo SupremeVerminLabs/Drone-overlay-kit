@@ -326,6 +326,19 @@ fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     }
 }
 
+/** Menu › App › Game controller: which button does what. A paired controller just works; there is nothing to switch on. */
+@Composable
+fun GamepadPanel(modifier: Modifier, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Game controller", onClose, modifier.testTag("gamepad-panel")) {
+        Line("Pair a Bluetooth game controller with the phone and its buttons work the camera, like the buttons on the right of the screen.", size = 14)
+        Gap(6.dp)
+        for (l in com.dronesurvey.core.Gamepad.GUIDE) Line(l, size = 14, bold = true)
+        Gap(6.dp)
+        Line("No button flies the drone. Fly with the remote as usual.", p.secondary, 12)
+    }
+}
+
 private val GUIDE = listOf(
     "What this app does" to listOf("It shows the drone's video with pins on it, and a map of what the camera sees.",
         "You fly with the remote's sticks, as usual. Take off, land and return home each need a one-second hold on screen."),
