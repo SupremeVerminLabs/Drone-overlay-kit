@@ -570,6 +570,13 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
 
+## Game controller buttons (on the ground, then one short flight)
+
+K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with the phone. Menu › App › Game controller lists its buttons.
+K2. **Camera:** A takes a photo (or starts / stops video), B switches photo / video, X levels the camera, Y points it straight
+    down, D-pad up / down tilts 10°, LB / RB zoom. Note any controller whose D-pad does nothing.
+K3. **Never flies:** no button moves the drone; the remote's sticks, Return home and Stop work as usual.
+
 ## Clip subtitles (one short video; demo first)
 
 T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
@@ -621,3 +628,15 @@ E4. **Energy used:** after a flight, the flight log's "Battery power" line again
     (start % minus end %) × the pack's Wh (Air 2 about 40 Wh, Mini 2 about 17 Wh).
 E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
     may be reported differently on that drone.
+
+## Close-up route from a model (demo, then DJI's simulator, props off; never a real automated flight)
+
+CR1. **Planner:** open a build with a building, Measure › Area round it, Make the route. The height it says should match the building.
+     The rings go round it on the map, and no spot is over a tree you can see.
+CR2. **Demo:** open the mission on the phone, use it as a guided route, arm and fly three legs, one of them the drop between rings.
+CR3. **Switch:** with DJI's simulator on and "Legs in DJI's simulator" off, One leg is refused. Turn the switch on and it can be started.
+CR4. **Simulator (Air 2, then Mini 2):** near the planned takeoff, fly the first ring. Note how far the drone drifts off each straight line and how
+     near each spot it stops. Touch a stick, press pause and STOP mid-leg: each ends it.
+CR5. **Simulator stopped mid-leg:** the run ends and locks.
+CR6. **By hand, outdoors:** with the switch still on, One leg is refused in the air. Follow the guided route by hand on the top ring only, and note
+     how far the building really is at four spots (rangefinder or map) against the distance picked.
