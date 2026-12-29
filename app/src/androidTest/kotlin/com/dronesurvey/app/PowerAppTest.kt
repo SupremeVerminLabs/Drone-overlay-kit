@@ -34,7 +34,7 @@ class PowerAppTest : DemoAppTestBase() {
         check(!shown("power-live") && shown("power-on")) { "the power tab showed figures before it was turned on" }
         Ds.shot("power_1_off"); checkNoTextCutVertically("power off")
 
-        compose.onNodeWithTag("power-on").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("power-on").performClick(); compose.waitForIdle()
         check(app.settings.settings.value.powerTab) { "Turn on didn't switch the power tab on" }
         waitFor("power-live")
         // circling for a while gives a graph, a distance and Wh per km
