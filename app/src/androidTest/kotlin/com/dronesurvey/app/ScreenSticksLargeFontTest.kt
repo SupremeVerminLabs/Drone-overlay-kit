@@ -122,10 +122,13 @@ class ScreenSticksLargeFontTest {
         compose.onNodeWithText("Menu").performClick(); compose.waitForIdle(); Thread.sleep(500)
         compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitForIdle(); Thread.sleep(3500)
+        compose.waitForIdle()
+        // the off buttons come back once the stopped run has fully ended
+        waitFor("Turn automated sticks off", 20_000, "jl_failed_ended")
         compose.onNodeWithTag("hand-switch", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Turn automated sticks off", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitForIdle()
-        waitFor("Hold to turn on", 3_000, "jl_failed_off")
+        waitFor("Hold to turn on", 10_000, "jl_failed_off")
     }
 }
