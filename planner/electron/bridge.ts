@@ -58,9 +58,9 @@ export interface ModelsBridge {
   onJobStatus(cb: (s: JobStatus) => void): void;
   /** A file from the project's results folder ("rev-N/path"). */
   readResult(rel: string): Promise<OpenedFile | { error: string }>;
-  openFile(kind: "cloud" | "ground" | "control" | "pano"): Promise<OpenedFile | { error: string } | null>;
+  openFile(kind: "cloud" | "ground" | "control" | "points" | "pano"): Promise<OpenedFile | { error: string } | null>;
   /** Saves and reads back; sha256 is of what's on disk. */
-  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
   exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
 }
 
