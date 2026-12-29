@@ -95,4 +95,9 @@ class SurveyModeTest {
         // UTM stops at 84° N, so the decimal place is shown
         assertEquals("85.000000, 0.000000", CoordFormat.format(CoordMode.UTM, LatLon(85.0, 0.0)))
     }
+
+    @Test fun menuNoteShowsStickyTagsAndTheNextNumber() {
+        org.junit.Assert.assertNull(SurveyMode.menuNote(SurveyJob("", "", "", ""), emptyList(), emptyList()))
+        org.junit.Assert.assertEquals("#roof · P-001 next", SurveyMode.menuNote(SurveyJob("Hill", "", "", ""), listOf("roof"), emptyList()))
+    }
 }

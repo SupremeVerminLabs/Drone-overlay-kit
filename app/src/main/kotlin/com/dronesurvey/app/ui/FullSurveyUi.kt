@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +56,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
     val p = LocalPalette.current
     val s by app.surveyMode.state.collectAsState()
     var tab by remember { mutableStateOf(start) }
-    CenterPanel("Full survey mode", onClose, modifier.testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
+    CenterPanel("Full survey mode", onClose, modifier.imePadding().testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in FullSurveyTab.entries) {
                 val on = tab == t
@@ -180,6 +181,6 @@ private fun PlacesTab(app: AppState) {
             Modifier.testTag("fs-coord-${m.id}"), checked = s.coordMode == m) { app.surveyMode.setCoordMode(m) }
         Gap(6.dp)
     }
-    Text("UTM and MGRS use WGS84 standard zones (no Norway or Svalbard exceptions) and fall back to decimal beyond 84° N and 80° S.",
+    Text("UTM and MGRS use the standard zones and switch to decimal degrees near the poles (beyond 84° N and 80° S).",
         color = p.secondary, fontSize = 12.sp)
 }
