@@ -1,7 +1,7 @@
 # DroneSurvey Planner 0.9.8
 
-- **Signal range:** the Flight studio has a new Signal range tab. It estimates how much spare signal the drone's radio link should have from where you stand: the flight line is coloured green (good), amber (may drop) or red (likely lost), and a see-through sheet at the height you pick shows where the link should reach ("flying here keeps the link"). It counts distance, the ground, buildings and towers in the way, and trees. The panel names the weakest point and what causes it.
-- **Interference near the path:** cell and radio towers and power lines from the map, and busy built-up areas (a stand-in for wifi), are listed and marked in 3D. They lower the estimate, more on 2.4 GHz.
-- Pick 2.4 GHz, 5.8 GHz or the better of the two (the drone switches by itself), and FCC (US, 10 km) or CE (Europe, 6 km) rules.
-- **Save estimate…** writes the estimate along the line for comparing with real flights; **Open calibration…** reads a model file back. Format: docs/SIGNAL_MODEL.md.
-- It's an estimate built from DJI's published range and textbook radio models, not checked against a real flight yet. Nothing here has flown.
+- **Change between two visits:** File › Models has a new step, 6 Change (Export is now 7). With a model open, pick another version of the project or open a LAS, LAZ or PLY model of the same place from another visit. The planner lays the two over each other and draws a north-up map: blue where the top surface rose (growth, new piles, fill), red where it dropped (felled trees, dug-out or hauled-away material), grey where it stayed within the limit you pick (6 in to 3.3 ft).
+- Beside the map: the area both models cover, how much rose and dropped (area, cubic yards, biggest rise and drop), and how far apart the two models were where nothing changed.
+- Models scaled from the photos' GPS are often a few feet apart sideways and many feet apart in height between visits. The planner lines them up sideways (up to 10 ft) and matches their heights on the ground that didn't change, and says how far it moved them. Both assume most of the area didn't change; with ground control on both visits you can turn them off.
+- Save picture… writes the map as a PNG with the totals under it.
+- Both models need a map reference (UTM in the same zone). Tested on made-up models only, not on two real builds of the same site.
