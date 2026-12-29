@@ -30,6 +30,11 @@ leg: review, turn, fly, brake, settle), `app/drone/DjiSticks.kt` (the only DJI c
 - The **signal-loss setting** (`ConnectionFailSafeBehavior`: hover, land, return home) can be read and set on Mini 2 and
   Mavic Air 2. The app can't act after the link is lost: the drone's own setting decides. DJI doesn't document how long a
   "hover" lasts before low battery takes over; check in DJI Fly or on the bench.
+- **No obstacle braking under virtual sticks.** DJI's v4 reference documents collision avoidance while virtual sticks are on
+  only for the Phantom 4 (`setVirtualStickAdvancedModeEnabled`). Nothing in this app assumes the Mavic Air 2 or Mini 2 will
+  stop for an obstacle during an automated move (axis checks, legs, fly-through lines, on-screen sticks, second phone moves),
+  and the Mini 2 has no forward or backward sensors at all. Plan every automated path clear of trees, wires and buildings
+  with margin, keep the drone in sight, and be ready on pause. The 5-second warning and the safety notes say this.
 - Whether the RC-N1 reports its stick positions through v4 (`RemoteController.setHardwareStateCallback`) is unconfirmed.
   If it doesn't, the panel shows "not reported" and automation stays off on that remote (pack 05: missing stick data is
   never treated as centred). The manual guide still works.
