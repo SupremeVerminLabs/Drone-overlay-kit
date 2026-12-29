@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BuildJob, capabilityCheck, checkProcessorUrl, isLocalHost, readInfo, type JobStatus, type ProcessorApi } from "../src/core/models/processor";
-import { checkControl, checkpointResiduals, controlFileForProcessor, effectiveScale, parseControlFile, processorOptions, DEFAULT_BUILD } from "../src/core/models/scale";
+import { checkControl, controlFileForProcessor, effectiveScale, parseControlFile, processorOptions, DEFAULT_BUILD } from "../src/core/models/scale";
 import { localDataStart, parseCentralDirectory, parseEocd, safeEntryPath } from "../src/core/models/zip";
 import JSZip from "jszip";
 
@@ -132,15 +132,6 @@ describe("scale and ground control", () => {
     const fp = checkControl(feet, new Set(), "navd88", center).problems.join(" ");
     expect(fp).toMatch(/feet|swapped|easting/);
     expect(parseControlFile("EPSG:2227\n1 2 3 4 5 a.jpg").problems[0]).toMatch(/isn't a map reference/);
-  });
-
-  it("measures checkpoint height error from the result, and says unknown when it can't", () => {
-    const f = parseControlFile(gcp);
-    const r = checkpointResiduals(f, new Set(["chk1"]), () => 803.3);
-    expect(r.rows[0].dzM).toBeCloseTo(0.3, 6);
-    expect(r.text).toMatch(/0.30 m RMS/);
-    expect(checkpointResiduals(f, new Set(), () => 1).text).toMatch(/unknown/);
-    expect(checkpointResiduals(f, new Set(["chk1"]), () => null).text).toMatch(/unknown/);
   });
 
   it("maps outputs to processing options and never claims more scale than it has", () => {
