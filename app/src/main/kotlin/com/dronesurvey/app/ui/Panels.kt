@@ -88,13 +88,15 @@ fun HoldPanel(
                     state is CommandState.Failed -> "Nothing was retried. Hold again only if you still want this." to p.caution
                     state is CommandState.Sending -> "Sent. Waiting for the drone to answer…" to p.secondary
                     !live.allowed -> (live.reason ?: "Not available right now.") to p.caution
+                    takeoffWarnings(live, weather, airNotes).isNotEmpty() -> "Holding accepts the warnings above; the flight log notes them. Release early to cancel." to p.caution
                     else -> "Release early to cancel the hold." to p.accent
                 }
                 Text(line, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val anyway = takeoffWarnings(live, weather, airNotes).isNotEmpty()
                     HoldBar(
-                        if (state is CommandState.Sending) "Sending…" else "Hold to $verb · 1 s", gate, eligibilityKey,
+                        if (state is CommandState.Sending) "Sending…" else "Hold to $verb${if (anyway) " anyway" else ""} · 1 s", gate, eligibilityKey,
                         Modifier.weight(1f), enabled = live.allowed && state !is CommandState.Sending, onFire = onFire,
                     )
                     Box(
@@ -113,6 +115,17 @@ fun HoldPanel(
         for ((note, look) in airNotes) Text(note, color = if (look) p.caution else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-air"))
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/**
+ * What holding take-off anyway accepts: the check's own warnings (a low battery), a weather call that isn't Go, and the TFR and
+ * plane lines worth a caution colour. Empty when there is nothing to accept, and for every other action.
+ */
+fun takeoffWarnings(check: ActionCheck, weather: com.dronesurvey.core.WeatherCall?, airNotes: List<Pair<String, Boolean>>): List<String> {
+    if (check.action != FlightAction.TAKEOFF) return emptyList()
+    val w = weather?.takeIf { it.verdict == com.dronesurvey.core.Verdict.CAUTION || it.verdict == com.dronesurvey.core.Verdict.NO_GO }
+    return check.accepting + listOfNotNull(w?.let { (listOf("Weather ${it.verdict.label}") + it.reasons).joinToString(". ") { r -> r.trimEnd('.') } + "." }) +
+        airNotes.filter { it.second }.map { it.first }
 }
 
 /** Splits text into the pieces a paged sheet moves between pages: paragraphs, and a long paragraph into its sentences. */
@@ -149,6 +162,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Warnings accepted and hidden now; when there are any, a row brings them back. */
+    acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -186,6 +201,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),

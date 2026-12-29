@@ -71,6 +71,28 @@ class AppState(private val context: Context) {
     private val recorder = com.dronesurvey.core.FlightRecorder()
     /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
     val ticks = MutableStateFlow<Set<String>>(emptySet())
+    /** Checklist rows the pilot accepted, with what each said then ([com.dronesurvey.core.Preflight.ackMark]). Cleared at take-off. */
+    val checkAccepted = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Banner warnings the pilot accepted ([com.dronesurvey.core.WarningAcks]). Hidden only; for this run of the app. */
+    val warningAcks = MutableStateFlow<Map<String, com.dronesurvey.core.WarningAck>>(emptyMap())
+
+    /** Hides a banner warning until it changes, and notes it in the flight log. */
+    fun acceptWarning(w: com.dronesurvey.core.Warning) {
+        warningAcks.value = com.dronesurvey.core.WarningAcks.accept(warningAcks.value, w, System.currentTimeMillis())
+        noteAccepted("${w.severity.name.lowercase().replaceFirstChar { it.uppercase() }}: ${w.text}")
+    }
+
+    /** Marks a checklist row accepted until its answer changes, and notes it in the flight log. */
+    fun acceptCheck(i: com.dronesurvey.core.CheckItem) {
+        checkAccepted.value = checkAccepted.value + (i.key to com.dronesurvey.core.Preflight.ackMark(i))
+        noteAccepted("Checklist, ${i.label}: ${i.detail}")
+    }
+
+    /** "14:02:11 Accepted: ..." on the flight in the air, else on the next one. */
+    fun noteAccepted(what: String) {
+        val line = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " Accepted: " + what
+        scope.launch { if (recorder.note(line)) recorder.current?.let { flightLog.save(it) } }
+    }
     private var demo: DemoDrone? = null
 
     private val _source = MutableStateFlow<DroneSource>(DjiDrone)
@@ -158,7 +180,7 @@ class AppState(private val context: Context) {
                 val fresh = recorder.current == null
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
                 val f = recorder.current ?: return@collect
-                if (fresh) ticks.value = emptySet()
+                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap() }
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }

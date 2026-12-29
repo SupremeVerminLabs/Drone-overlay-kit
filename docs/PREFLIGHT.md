@@ -102,3 +102,26 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   addresses and serial numbers out of the text (`CrashScrub.kt`).
 - **To turn it on for real:** make a Sentry project, add its DSN as the `SENTRY_DSN` secret in this repo (or `sentry.dsn` in
   `local.properties`), and turn on "Prevent Storing of IP Addresses" in the Sentry project, since any server sees the sender's IP address.
+
+## Accepting warnings
+
+Every warning the app makes can be accepted, so it informs without getting in the way. DJI's own fly zones and firmware
+limits are the drone's, not the app's, and stay as they are.
+
+- **Banner warnings** (battery, GPS, home point, height, distance, wind at the drone, temporary restrictions, nearby planes,
+  AirSense, the app's fly-zone notes, second phone, remote, storage): **Accept** on the band accepts the top one; the list
+  has **Accept** on each row and **Accept all**. An accepted warning stays hidden until it gets more serious (caution to
+  danger), or something new appears: another TFR, another plane, AirSense a level higher, or the wind another 2 m/s
+  (about 4.5 mph) stronger. Once it has been gone for a minute it is forgotten, so it shows again next time. **Show
+  accepted** in the list, or Menu › Flight › Show accepted warnings, brings them all back.
+- **Take-off**: a battery under 20% (or not read yet) no longer refuses take-off. The panel names it, and the bar reads
+  **Hold to take off anyway** whenever the battery, weather (Caution or No-go), a TFR or planes are worth a warning.
+- **Checklist**: a Check or Unknown row has **Accept**. It reads Accepted until its answer changes (a new weather call, a
+  new TFR, more planes; for battery, home point and GPS until they turn OK). Accepted rows clear at take-off, like ticks.
+- **Mission review**: **Accept all** folds a plan's warnings into one line; **Show** opens them again.
+- **Low battery return home**: **Hide** hides the panel only. The drone's own countdown and return home carry on, and
+  Stop return home stays in the flight column.
+
+Each acceptance is noted with its time in the flight log (the flight's details, under "Warnings accepted"): on the flight
+in the air, or on the next one when it was made on the ground. Not changed: the automated-sticks locks (they decide when
+the app may fly the drone itself) and the hold-to-confirm on every flight command.

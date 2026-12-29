@@ -330,6 +330,13 @@ private fun SurfaceNote(lines: List<SurfaceLine>, tag: String = "plan-surface", 
 private fun WarningPager(warnings: List<String>) {
     val p = LocalPalette.current
     var page by remember(warnings) { mutableIntStateOf(0) }
+    // accepted: folded to one line until the plan's warnings change (another file, or the drone's home point moved)
+    var accepted by remember(warnings) { mutableStateOf(false) }
+    if (accepted) {
+        MNote("${warnings.size} warning${if (warnings.size == 1) "" else "s"} accepted", "Tap Show to read them again.", Modifier.testTag("mission-warnings-accepted"),
+            tone = MTone.INFO, icon = MIcons.Triangle, trailing = { MButton("Show", Modifier.testTag("warn-show"), kind = MKind.OUTLINE) { accepted = false } })
+        return
+    }
     val i = page.coerceIn(0, warnings.size - 1)
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MColors.overrideTrack.copy(alpha = 0.55f))
         .border(1.dp, p.caution, RoundedCornerShape(8.dp)).padding(start = 12.dp, top = 6.dp, bottom = 6.dp).testTag("mission-warnings"),
@@ -345,6 +352,7 @@ private fun WarningPager(warnings: List<String>) {
             MIconButton(DsIcons.Up, "Previous warning", Modifier.testTag("warn-prev"), enabled = i > 0) { page = i - 1 }
             MIconButton(DsIcons.Down, "Next warning", Modifier.testTag("warn-next"), enabled = i < warnings.size - 1) { page = i + 1 }
         }
+        MButton(if (warnings.size == 1) "Accept" else "Accept all", Modifier.padding(horizontal = 6.dp).testTag("warn-accept"), kind = MKind.OUTLINE) { accepted = true }
     }
 }
 

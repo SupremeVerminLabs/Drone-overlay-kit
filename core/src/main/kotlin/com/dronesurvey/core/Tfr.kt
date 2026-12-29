@@ -166,7 +166,8 @@ object TfrCheck {
         val p = at?.takeIf { it.valid } ?: return null
         if (saved == null || !saved.current(p, nowMs, MAX_AGE_MS, MAX_MOVE_M)) return null
         val h = hits(saved.value, p).firstOrNull() ?: return null
-        return if (h.inside) Warning("tfr", Severity.DANGER, "Inside temporary flight restriction ${name(h.tfr)}. It may be active now: check it on the FAA page.")
-        else Warning("tfr", Severity.CAUTION, "Temporary flight restriction ${name(h.tfr)} ${Units.distance(h.distanceM)} away. Don't fly into it.")
+        val marks = setOf("tfr:" + h.tfr.id)
+        return if (h.inside) Warning("tfr", Severity.DANGER, "Inside temporary flight restriction ${name(h.tfr)}. It may be active now: check it on the FAA page.", marks)
+        else Warning("tfr", Severity.CAUTION, "Temporary flight restriction ${name(h.tfr)} ${Units.distance(h.distanceM)} away. Don't fly into it.", marks)
     }
 }
