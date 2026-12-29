@@ -21,6 +21,11 @@ on:
   schedule:
     - cron: "0 10 * * *"
 
+# A newer push to the same branch or pull request cancels the older run (main and the nightly run every commit to the end).
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && format('apk-{0}', github.run_id) || format('apk-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   # A push to a branch that already has an open pull request is tested by the pull request's run (main merged in), so the
   # push run is skipped instead of running everything twice.
@@ -174,15 +179,18 @@ jobs:
 
   # Opens the app in demo mode on an x86_64 emulator (the DJI part is skipped there) and saves screenshots.
   # Evidence that the screen, map, lidar layer, footprint and AR pins draw. NOT evidence for anything that talks to a drone.
-  emulator-demo:
+  # The tests are split across 4 emulators by AndroidJUnitRunner's own sharding (by test name), so every test still runs
+  # once in every run, about 4x sooner. Within a shard the order is unchanged, so ZzCutoutRotationTest stays last in its own.
+  emulator-shard:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # a newer push to the same branch or pull request replaces the run still going for the older one (main runs them all)
-    concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('emu-{0}', github.run_id) || format('emu-{0}-{1}', github.event_name, github.ref) }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 30
+    strategy:
+      # the other shards keep going, so one failing or flaky shard can be re-run on its own
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -215,7 +223,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           # one line, so the logs and screenshots are collected even when the test fails
           script: |
-            adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put global hide_error_dialogs 1; for o in $(adb shell cmd overlay list | tr -d '\r' | grep -o 'com.android.internal.display.cutout.emulation[^ ]*'); do adb shell cmd overlay disable "$o"; done; adb shell wm size reset; adb shell wm density reset; sleep 2; adb shell wm size 540x1170; adb shell wm density 240; sleep 2; echo "cutout check:"; adb shell dumpsys display | grep -i cutout | head -3; adb logcat -c; ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace; R=$?; mkdir -p shots; for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pull /data/local/tmp/$f shots/; done; adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150; exit $R
+            adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put global hide_error_dialogs 1; for o in $(adb shell cmd overlay list | tr -d '\r' | grep -o 'com.android.internal.display.cutout.emulation[^ ]*'); do adb shell cmd overlay disable "$o"; done; adb shell wm size reset; adb shell wm density reset; sleep 2; adb shell wm size 540x1170; adb shell wm density 240; sleep 2; echo "cutout check:"; adb shell dumpsys display | grep -i cutout | head -3; adb logcat -c; ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.numShards=4 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}; R=$?; mkdir -p shots; for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pull /data/local/tmp/$f shots/; done; adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150; exit $R
       # Small JPEG copies of the screenshots printed into the log (base64), so they can be looked at without downloading artifacts
       - name: Screenshots
         if: always()
@@ -239,7 +247,7 @@ jobs:
         if: failure() || inputs.design_review || github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
-          name: demo-screenshots
+          name: demo-screenshots-${{ matrix.shard }}
           path: shots
           if-no-files-found: ignore
           retention-days: 1
@@ -247,7 +255,28 @@ jobs:
         if: failure()
         continue-on-error: true
         with:
-          name: androidTest-reports
+          name: androidTest-reports-${{ matrix.shard }}
           path: app/build/reports/androidTests
           if-no-files-found: ignore
           retention-days: 1
+
+  # One check with the old name: passes only when every shard passed. Puts the shards' screenshots back into one
+  # demo-screenshots artifact, as before.
+  emulator-demo:
+    needs: [gate, emulator-shard]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        if: needs.emulator-shard.result == 'failure' || inputs.design_review || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        with:
+          name: demo-screenshots
+          pattern: demo-screenshots-*
+          retention-days: 1
+          delete-merged: true
+      - name: All emulator shards passed
+        run: |
+          echo "Shards: ${{ needs.emulator-shard.result }}"
+          [ "${{ needs.emulator-shard.result }}" = success ]
