@@ -388,6 +388,8 @@ fun KmlPanel(
     onClose: () -> Unit, spotCount: Int = 0, canMarkDrone: Boolean = false, canMarkCentre: Boolean = false,
     onMarkDrone: () -> Unit = {}, onMarkCentre: () -> Unit = {}, onExportSpots: () -> Unit = {},
     canMarkPhone: Boolean = false, onMarkPhone: () -> Unit = {},
+    /** My spots that are voice notes (newest first), the audio file playing now, and play or stop for one. */
+    voiceNotes: List<com.dronesurvey.core.Spot> = emptyList(), playing: String? = null, onPlay: (String) -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("KML / KMZ files", onClose, modifier, footer = {
@@ -408,6 +410,19 @@ fun KmlPanel(
         if (spotCount > 0) {
             Gap(6.dp)
             PanelRow(DsIcons.File, "Save My spots as a KML file", "$spotCount spot${if (spotCount == 1) "" else "s"}", onClick = onExportSpots)
+        }
+        if (voiceNotes.isNotEmpty()) {
+            Gap(10.dp)
+            Caption("Voice notes")
+            Gap(4.dp)
+            voiceNotes.forEachIndexed { i, v ->
+                val audio = com.dronesurvey.core.VoiceNotes.audioFile(v.note) ?: return@forEachIndexed
+                val on = audio == playing
+                if (i > 0) Gap(6.dp)
+                PanelRow(if (on) DsIcons.Stop else DsIcons.Play, v.name + ": " + (com.dronesurvey.core.VoiceNotes.words(v.note)?.let { "\"$it\"" } ?: "audio only"),
+                    if (on) "Playing, tap to stop" else "Tap to play. The pin is on the map and over the video.",
+                    Modifier.testTag("voice-note-play-$i")) { onPlay(audio) }
+            }
         }
         Gap(10.dp)
         Caption("Files")

@@ -25,8 +25,8 @@ data class TapFix(
     val likelyErrorM: Double,
 ) {
     /** One line for the pin's note in My spots and for the screen. */
-    fun note(demo: Boolean = false): String =
-        "tapped on the video, " + Units.distance(groundRangeM) + " from the drone, likely within " + Units.distance(likelyErrorM) +
+    fun note(demo: Boolean = false, how: String = "tapped on the video"): String =
+        "$how, " + Units.distance(groundRangeM) + " from the drone, likely within " + Units.distance(likelyErrorM) +
             (if (ground == TapGround.FLAT) " (assumes level ground, no ground heights here)" else " (USGS ground heights)") +
             if (demo) " (demo)" else ""
 
