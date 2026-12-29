@@ -53,6 +53,8 @@ data class AppSettings(
     val flyThroughLines: Boolean = false,
     /** Two on-screen sticks that fly through automated sticks (demo drone and DJI's simulator only). Off until tried in the simulator. */
     val screenSticks: Boolean = false,
+    /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
+    val remoteIdListen: Boolean = false,
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
     val hudOff: Set<String> = emptySet(),
     /** The small 3D obstacle sensor view on the flight screen (Menu > Flight > Obstacle sensors). Off until the pilot turns it on. */
@@ -95,6 +97,7 @@ class SettingsStore(context: Context) {
             flyThroughLines = o.optBoolean("lines", false),
             screenSticks = o.optBoolean("screenSticks", false),
             obstacles3d = o.optBoolean("obstacles3d", false),
+            remoteIdListen = o.optBoolean("remoteId", false),
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
         )
     }.getOrDefault(AppSettings())
@@ -105,7 +108,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("remoteId", s.remoteIdListen)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted()))
 }
 
