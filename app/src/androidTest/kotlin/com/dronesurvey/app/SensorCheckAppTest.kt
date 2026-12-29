@@ -68,7 +68,7 @@ class SensorCheckAppTest : DemoAppTestBase() {
         scrollTo("gimbal-next")
         Ds.shot("sensor_5_gimbal_stuck")
         desc("Close").performClick(); compose.waitForIdle()
-        waitFor("gimbal warning in the banner") { has("Gimbal may be blocked", substring = true) || has("overloaded", substring = true) }
+        waitFor("gimbal warning in the banner") { has("the gimbal may be blocked", substring = true) || has("overloaded", substring = true) }
         Ds.shot("sensor_6_banner")
         compose.runOnUiThread { Ds.demoDrone().demoGimbalFault(false) }
         assertNoProblems("sensor check")
