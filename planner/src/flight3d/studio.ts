@@ -10,6 +10,13 @@ import { crownFromHeight } from "../core/trees";
 import { inside, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
+import {
+  DEFAULT_MODEL, estimate, estimateFile, marginOf, parseModel, pilotNoiseOf, producersNear, qualityOf, sheet, sourcesFrom,
+  type Band, type Cause, type Estimate, type Quality, type SignalModel,
+} from "./signal";
+import { calibrationFile, estimator, fullDbOf, knobsOf, modelWith, TUNE } from "./pastFlights";
+import { calibrate, DEFAULT_FULL_DB, fit as fitOf, interferenceSpots, samples, type Calibration, type Sample as FlightSample, type Spot as FlightSpot } from "../core/flights/calibrate";
+import { linkQuality, type FlightLog } from "../core/flights/log";
 interface Options {
   label: string;
   drone: DroneKind;
@@ -42,6 +49,11 @@ interface Options {
   /** Saves the pilot's height for a structure; clearHeight goes back to the data's. */
   setHeight?: (s: Structure, heightM: number) => void;
   clearHeight?: (id: string) => void;
+  /** Flights loaded in File › Past flights, and the local point of a latitude and longitude, to compare them here. */
+  flights?: () => FlightLog[];
+  toLocal?: (p: LatLon) => { x: number; y: number };
+  /** The comparison, handed back so the map can colour the flights by it. */
+  onCompared?: (ss: FlightSample[], spots: FlightSpot[]) => void;
 }
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
@@ -63,7 +75,23 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   Drag to orbit, right-drag to pan, scroll to zoom toward the mouse. The view follows the drone as you fly. Click a tree, building, line or tower for its height. Double-click to add a pin there at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
   <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲ Not near the line</span></div>
   </div>
-  <aside><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
+  <aside><div class="tabs3" role="tablist"><button role="tab" id="tabflight3" aria-selected="true">Flight</button><button role="tab" id="tabsignal3" aria-selected="false">Signal range</button></div>
+  <div id="panesignal3" role="tabpanel" hidden><small>SIGNAL RANGE · ESTIMATE</small>
+  <p id="sigsum3"></p><p id="sigweak3"></p>
+  <label for="sigh3">Sheet height above home<strong id="sighOut3"></strong></label><input id="sigh3" type="range" min="5" max="120" step="5" value="60">
+  <label><input type="checkbox" checked id="sigsheet3"> Show where the link reaches at that height</label>
+  <div class="row3"><label>Band <select id="sigband3"><option value="">Best of 2.4 and 5.8 GHz</option><option value="2.4">2.4 GHz only</option><option value="5.8">5.8 GHz only</option></select></label>
+  <label>Rules <select id="sigregion3"><option value="FCC">FCC (US), 10 km</option><option value="CE">CE (Europe), 6 km</option></select></label></div>
+  <p class="hint3"><span style="color:#3fd17a">■ Good</span> 10 dB or more spare　<span style="color:#ffc04a">■ May drop</span>　<span style="color:#ff4a5b">■ Likely lost</span></p>
+  <small>INTERFERENCE NEAR THE PATH</small><div id="sigsrc3"></div>
+  <p class="hint3"><span style="color:#c38bff">◆ Radio or cell tower</span>　<span style="color:#ff8a3d">◆ Power line</span>　<span style="color:#4dc3ff">◆ Busy area (wifi)</span></p>
+  <div class="row3"><button id="sigsave3">Save estimate…</button><button id="sigopen3">Open calibration…</button><button id="sigreset3" hidden>Default model</button></div>
+  <p id="sigmodel3" class="hint3"></p>
+  <small>PAST FLIGHTS · REAL AGAINST ESTIMATE</small><p id="flsum3"></p>
+  <div class="row3"><button id="flcompare3">Compare past flights</button><button id="fltune3" hidden>Tune to them</button><button id="flsave3" hidden>Save calibration…</button></div>
+  <p id="flres3"></p><div id="flspots3"></div>
+  <p class="hint3">An estimate, not a measurement. Free space is scaled so DJI's published range (unobstructed, no interference) is the edge, then it takes off what the ground, buildings and towers block (knife-edge diffraction), the trees (over or through the crowns, whichever loses less) and a rough guess at interference: buildings stand in for wifi, and radio towers and power lines are from the map. It doesn't know about other drones, your phone or local wifi, and a calibration from your flights makes it better.</p></div>
+  <div id="paneflight3" role="tabpanel"><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
   <div id="adjust3"></div>
   <label><input type="checkbox" id="photo3"> Take photo at pin</label>
   <div class="row3"><b id="count3"></b><i></i><button id="undo3">Undo</button><button id="clear3">Clear</button></div>
@@ -80,7 +108,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div id="measure3"><small>MEASURE</small><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
   <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
   <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></div>
-  <div id="message3" role="status"></div>
+  </div><div id="message3" role="status"></div>
   </aside></section>
   <footer><button id="play3">▶ Play</button><select aria-label="Playback rate" id="rate3"><option>1×</option><option selected>4×</option><option>12×</option></select><input type="range" aria-label="Path time" id="time3" min="0" max="1000" value="0"><span id="stat3"></span><button id="export3" class="primary3">${demo ? "Export rehearsal" : "Add & review export"} ↗</button></footer>`;
   document.body.append(d);
@@ -155,6 +183,11 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const eye = eyeAt();
     const by = eye && grid ? blocked(grid, eye, pose) : null;
     if (by) el("coords").append(`　·　Hidden from you by ${BY[by]}`);
+    const pilot = signalOn && grid && cached ? controller() : null;
+    if (pilot && grid && cached) {
+      const m = marginOf(estimate(model, grid, cached.src, pilot, pose, cached.noise), band());
+      el("coords").append(`　·　Link ${QUALITY[qualityOf(model, m)]} (${dB(m)})`);
+    }
     text(
       "read",
       `${pose.h.toFixed(1)} m ↑　${Math.round(pose.yaw) % 360}° HDG　${Math.round(pose.pitch)}° TILT`,
@@ -304,10 +337,237 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       world.drawSight(v.hidden.map((h) => h.pts), eye, spot && (spot.x !== stand.x || spot.y !== stand.y) ? { x: spot.x, y: spot.y, h: spot.ground + EYE_M } : null);
     }, 400);
   }
+  // ---- Signal range: how much of the radio link is left, along the line and on a level sheet ----
+  let modelNote = "Using the calibration you opened.",
+    fullDb = DEFAULT_FULL_DB;
+  let model: SignalModel = DEFAULT_MODEL,
+    signalOn = false,
+    working = 0,
+    pathRows: Array<{ p: ReturnType<typeof along>[number]; e: Estimate }> = [],
+    cached: { src: ReturnType<typeof sourcesFrom>; noise: ReturnType<typeof pilotNoiseOf> } | null = null;
+  const QUALITY: Record<Quality, string> = { good: "good", weak: "may drop", lost: "likely lost" };
+  const CAUSE: Record<Cause, string> = { distance: "distance", hill: "the ground", building: "buildings", tower: "towers", tree: "trees", interference: "interference" };
+  const band = () => (field("sigband").value || undefined) as Band | undefined;
+  const controller = () => {
+    const g = grid && groundAt(grid, stand.x, stand.y);
+    return g == null ? null : { ...stand, h: g + model.controllerM };
+  };
+  const dB = (v: number) => (v >= 0 ? `${Math.round(v)} dB spare` : `${Math.round(-v)} dB short`);
+  function signal() {
+    clearTimeout(working);
+    if (!signalOn) {
+      cached = null;
+      return world.drawSignal(null, () => "good", [], []);
+    }
+    working = window.setTimeout(signalNow, 250);
+  }
+  function signalNow() {
+    const pilot = controller(), path = line();
+    if (!grid || !pilot) {
+      world.drawSignal(null, () => "good", [], []);
+      pathRows = [];
+      return text("sigsum", grid ? "No ground height where you stand yet, so the link can't be estimated." : "");
+    }
+    const src = sourcesFrom(world.structures), noise = pilotNoiseOf(model, src, pilot), b = band();
+    cached = { src, noise };
+    const lengthM = along(path, 1e9).at(-1)?.d ?? 0;
+    const pts = path.length ? along(path, Math.max(5, lengthM / 400)) : [];
+    pathRows = pts.map((p) => ({ p, e: estimate(model, grid!, src, pilot, p, noise) }));
+    const q = (r: (typeof pathRows)[number]) => qualityOf(model, marginOf(r.e, b));
+    // The line by quality, in runs; each run starts where the last ended so the colours meet.
+    const runs: Array<{ pts: Array<{ x: number; y: number; h: number }>; q: Quality }> = [];
+    pathRows.forEach((r, i) => {
+      const k = q(r), last = runs.at(-1);
+      if (last && last.q === k) last.pts.push(r.p);
+      else runs.push({ q: k, pts: i ? [pathRows[i - 1].p, r.p] : [r.p] });
+    });
+    const from = !stand.x && !stand.y ? "launch" : "the suggested spot";
+    if (pathRows.length) {
+      const share = (k: Quality) => Math.round((pathRows.filter((r) => q(r) === k).length / pathRows.length) * 100);
+      const worst = pathRows.reduce((a, r) => (marginOf(r.e, b) < marginOf(a.e, b) ? r : a));
+      const wb = b ?? worst.e.best, w = worst.e.bands[wb];
+      text("sigsum", `From ${from}, the link should be good for ${share("good")}% of the flight, may drop for ${share("weak")}% and is likely lost for ${share("lost")}%.`);
+      text("sigweak", `Weakest ${Math.round(worst.p.d)} m along, ${Math.round(worst.e.distM)} m from you: ${dB(w.marginDb)} on ${wb} GHz (${QUALITY[q(worst)]}), mostly from ${CAUSE[w.cause]}.`);
+    } else {
+      text("sigsum", `The sheet shows where the link should reach from ${from}.`);
+      text("sigweak", "");
+    }
+    const near = producersNear(model, src, pts);
+    const list = el("sigsrc");
+    list.replaceChildren();
+    for (const p of near.slice(0, 8)) {
+      const li = document.createElement("p");
+      li.textContent = p.kind === "wifi" ? `${p.name}, ${Math.round(p.atM)} m along` : `${p.name}, ${Math.round(p.nearestM)} m from the path at ${Math.round(p.atM)} m along`;
+      list.append(li);
+    }
+    if (!near.length) list.textContent = world.structures.length ? "None found near the path in the map data." : "No map data drawn yet (buildings, towers, power lines).";
+    else if (near.length > 8) list.append(`and ${near.length - 8} more.`);
+    const h = +field("sigh").value,
+      box = world.extent(),
+      sh = field("sigsheet").checked ? sheet(model, grid, src, pilot, h, box, 70, b) : null;
+    const at = (x: number, y: number) => (grid && groundAt(grid, x, y)) ?? 0;
+    world.drawSignal(sh, (v) => qualityOf(model, v), runs, near.map((p) => ({ x: p.x, y: p.y, h: at(p.x, p.y), kind: p.kind })));
+    text("sigmodel", model === DEFAULT_MODEL ? "Using the built-in model." : modelNote);
+    el("sigreset").hidden = model === DEFAULT_MODEL;
+    hud();
+  }
+  function showTab(sig: boolean) {
+    signalOn = sig;
+    // The pink hidden-from-you line would sit on top of the red "likely lost" line.
+    world.sight.visible = !sig;
+    el("panesignal").hidden = !sig;
+    el("paneflight").hidden = sig;
+    el("tabsignal").setAttribute("aria-selected", String(sig));
+    el("tabflight").setAttribute("aria-selected", String(!sig));
+    signal();
+  }
+  el("tabflight").onclick = () => showTab(false);
+  el("tabsignal").onclick = () => showTab(true);
+  field("sigh").oninput = () => {
+    text("sighOut", field("sigh").value + " m");
+    signal();
+  };
+  for (const id of ["sigsheet", "sigband"]) field(id).onchange = signal;
+  field("sigregion").onchange = () => {
+    model = { ...model, region: field("sigregion").value as SignalModel["region"] };
+    signal();
+  };
+  el("sigsave").onclick = () => {
+    const pilot = controller();
+    if (!pilot || !pathRows.length) return note("Nothing to save yet: the estimate needs a flight line and ground where you stand.");
+    const at = o.at ?? ((x: number, y: number) => ({ lat: y, lon: x }));
+    const data = estimateFile(model, o.drone, pilot, at(pilot.x, pilot.y), pathRows, at);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    a.download = "signal-estimate.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note(o.at ? "Saved the signal estimate along the line." : "Saved. Demo terrain has no map position, so lat/lon hold local metres.");
+  };
+  el("sigopen").onclick = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      try {
+        const t = await f.text();
+        model = parseModel(t);
+        fullDb = fullDbOf(t);
+        modelNote = "Using the calibration you opened.";
+        field("sigregion").value = model.region;
+        note(`Opened the calibration in ${f.name}.`);
+        signal();
+      } catch (e) {
+        note(`That calibration couldn't be used: ${(e as Error).message}`);
+      }
+    };
+    input.click();
+  };
+  el("sigreset").onclick = () => {
+    model = DEFAULT_MODEL;
+    fullDb = DEFAULT_FULL_DB;
+    field("sigregion").value = model.region;
+    signal();
+  };
+  // ---- Past flights (File › Past flights): the real link against this estimate, tuning it, possible interference ----
+  let tuned: { cal: Calibration; before: SignalModel; flights: FlightLog[] } | null = null,
+    flightsOn = false,
+    widened = false;
+  const pts = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v)}`;
+  const flightQ = (v: number | null): Quality | null => (v == null ? null : v >= 80 ? "good" : v >= 40 ? "weak" : "lost");
+  function pastFlights(): { fs: FlightLog[]; est: ReturnType<typeof estimator> } | null {
+    const fs = o.flights?.() ?? [];
+    el("fltune").hidden = el("flsave").hidden = true;
+    if (!fs.length) { text("flsum", "No past flights loaded. On the map, File › Past flights adds the tracks saved on the phone."); return null; }
+    if (!grid || !o.toLocal) { text("flsum", "Ground heights aren't loaded here yet, so the flights can't be compared."); return null; }
+    return { fs, est: estimator(model, grid, sourcesFrom(world.structures), o.toLocal) };
+  }
+  function compareFlights() {
+    const got = pastFlights();
+    el("flspots").replaceChildren();
+    text("flres", "");
+    if (!got) { world.drawFlown([], []); o.onCompared?.([], []); return; }
+    const { fs, est } = got, toLocal = o.toLocal!;
+    const ss = samples(fs, est, knobsOf(model, fullDb)), done = ss.filter((s) => s.estimate != null), f0 = fitOf(ss);
+    const spots = interferenceSpots(ss);
+    if (done.length < ss.length / 2 && !widened) {
+      // once per press: grow the view (and its ground and trees) to take in the flights; the reload compares again
+      widened = true;
+      const flown = fs.flatMap((f) => f.points.filter((_, i) => i % 25 === 0).map((p) => ({ ...toLocal(p), h: p.heightM ?? 0 }) as Pose));
+      world.fit([...o.base, ...pins, pose, ...flown]);
+      o.refresh?.([...line(), ...flown]);
+      ground();
+      draw();
+    }
+    text("flsum", !ss.length ? "These flights have no link quality to compare." : !done.length
+      ? "None of the flights is inside this 3D view's ground yet. Its ground is loading for them; press Compare again once it's drawn."
+      : `${done.length} of ${ss.length} points compared${done.length < ss.length ? " (the rest are outside this 3D view's ground)" : ""}. The real link was ${Math.abs(f0.meanError) < 1 ? "about as estimated" : `${Math.abs(Math.round(f0.meanError))} points ${f0.meanError > 0 ? "better" : "worse"} than the estimate`} on average, typically within ${Math.round(f0.typicalError)} (DJI's 0 to 100).`);
+    el("fltune").hidden = done.length < 30;
+    // the real tracks, in runs of one quality, at the height the drone reported
+    const runs: Array<{ pts: Array<{ x: number; y: number; h: number }>; q: Quality | null }> = [];
+    for (const f of fs) {
+      let prev: { x: number; y: number; h: number } | null = null, t = -Infinity;
+      for (const p of f.points) {
+        if (p.t < t + 1000 || p.heightM == null) continue;
+        t = p.t;
+        const at = { ...toLocal(p), h: p.heightM }, q = flightQ(linkQuality(p)), last = runs.at(-1);
+        if (last && prev && last.q === q) last.pts.push(at); else runs.push({ q, pts: prev ? [prev, at] : [at] });
+        prev = at;
+      }
+    }
+    world.drawFlown(runs, spots.map((s) => ({ ...toLocal(s.at), h: fs.find((f) => f.name === s.flight)?.points.find((p) => p.t >= s.startMs)?.heightM ?? 0 })));
+    const list = el("flspots");
+    for (const s of spots.slice(0, 8)) {
+      const li = document.createElement("p");
+      // DJI's figure only when it stood out from the usual noise (about -95 dBm) or DJI warned
+      const dji = s.warnings.length ? ` DJI warned: ${s.warnings.map((w) => w.toLowerCase().replace(/_/g, " ")).join(", ")}.` : s.strongestInterferenceDbm != null && s.strongestInterferenceDbm > -85 ? ` DJI heard ${s.strongestInterferenceDbm} dBm.` : "";
+      li.textContent = `Possible interference: ${Math.round(s.worstDrop)} points below the estimate for ${Math.max(1, Math.round((s.endMs - s.startMs) / 1000))} s, ${Math.round(s.distanceFromPilotM)} m from you.${dji}`;
+      list.append(li);
+    }
+    o.onCompared?.(ss, spots);
+  }
+  el("flcompare").onclick = () => { flightsOn = true; widened = false; compareFlights(); };
+  el("fltune").onclick = () => {
+    const got = pastFlights();
+    if (!got) return;
+    text("flres", "Tuning…");
+    setTimeout(() => {
+      const before = model, cal = calibrate(got.fs, got.est, knobsOf(model, fullDb), TUNE);
+      if (cal.after.n < 30) { text("flres", "Too few points inside this 3D view's ground to tune on."); return; }
+      model = modelWith(before, cal.knobs);
+      fullDb = cal.knobs.fullDb;
+      modelNote = "Using the model tuned to your past flights.";
+      tuned = { cal, before, flights: got.fs };
+      signal();
+      compareFlights();
+      el("flsave").hidden = false;
+      const moved = cal.moved.map((m) => `${m.label} ${Math.round(m.from * 10) / 10} → ${Math.round(m.to * 10) / 10} ${m.unit}`).join("; ");
+      text("flres", `Typical error ${Math.round(cal.before.typicalError)} → ${Math.round(cal.after.typicalError)} points, average ${pts(cal.before.meanError)} → ${pts(cal.after.meanError)}. ${moved ? `Changed: ${moved}.` : "Nothing needed changing."}${cal.leftOut ? ` ${cal.leftOut} points in possible interference were left out.` : ""} It now fits these flights better; it still can't see what will be different next time.`);
+    }, 30);
+  };
+  el("flsave").onclick = () => {
+    if (!tuned) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(calibrationFile(tuned.before, tuned.cal, tuned.flights), null, 2)], { type: "application/json" }));
+    a.download = "signal-calibration.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note("Saved the calibration. Open calibration… reads it in the 3D view.");
+  };
+  if (o.flights?.().length) setTimeout(() => showTab(true), 0);
+  {
+    // The sheet starts at the line's typical height.
+    const hs = o.base.map((p) => p.h).sort((a, b) => a - b), mid = hs[Math.floor(hs.length / 2)] ?? 60;
+    field("sigh").value = String(Math.min(120, Math.max(5, Math.round(mid / 5) * 5)));
+    text("sighOut", field("sigh").value + " m");
+  }
   const gapOf = (t: Tree) => pathGap(t, pins.length ? curve : o.base, o.reachM ?? 10);
   const line = () => (pins.length ? curve : o.base);
   function shadeTrees() {
     sight();
+    signal();
     world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
@@ -647,11 +907,13 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     spotgo: () => {
       if (spot) stand = { x: spot.x, y: spot.y };
       sight();
+      signal();
       hud();
     },
     spothome: () => {
       stand = { x: 0, y: 0 };
       sight();
+      signal();
       hud();
     },
     help: () => {
@@ -950,6 +1212,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
         if (!d.isConnected) return;
         ground();
         draw();
+        if (flightsOn) compareFlights();
       }, 1500);
     },
   };

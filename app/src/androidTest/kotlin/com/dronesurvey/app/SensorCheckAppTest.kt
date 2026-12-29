@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 /**
  * Menu › Flight › Sensor check on the demo drone: readings and readiness, a pretend compass calibration, the gimbal check on
  * a working gimbal and on the demo's pretend stuck one, and the gimbal warning in the banner. Evidence for the app's side
- * only, NOT for what a real Mini 2 or Mavic Air 2 reports through DJI's SDK (FLIGHT_TESTS.md S1-S8).
+ * only, NOT for what a real Mini 2 or Mavic Air 2 reports through DJI's SDK (FLIGHT_TESTS.md C1-C8).
  */
 @RunWith(AndroidJUnit4::class)
 class SensorCheckAppTest : DemoAppTestBase() {

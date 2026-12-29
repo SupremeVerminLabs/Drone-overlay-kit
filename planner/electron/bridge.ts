@@ -4,6 +4,7 @@ import type { Obstacle } from "../src/core/obstacleTypes";
 import type { UpdateInfo } from "../src/core/update";
 import type { LidarItemsResult, LidarTileResult } from "../src/core/lidar";
 import type { JobStatus, ProcessorInfo } from "../src/core/models/processor";
+import type { AreaOption, DownloadKind } from "../src/core/areaDownloads";
 
 export interface UpdateCheckResult { current: string; newest: UpdateInfo | null; available: boolean; error?: string }
 
@@ -57,14 +58,29 @@ export interface ModelsBridge {
   onJobStatus(cb: (s: JobStatus) => void): void;
   /** A file from the project's results folder ("rev-N/path"). */
   readResult(rel: string): Promise<OpenedFile | { error: string }>;
-  openFile(kind: "cloud" | "ground" | "control" | "pano"): Promise<OpenedFile | { error: string } | null>;
+  openFile(kind: "cloud" | "ground" | "control" | "points" | "pano"): Promise<OpenedFile | { error: string } | null>;
   /** Saves and reads back; sha256 is of what's on disk. */
-  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
   exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
+}
+
+/** Area downloads (docs/AREA_DOWNLOADS.md): terrain and lidar files for an area, saved on the PC. Never rejects. */
+export interface SavedAreaFile extends AreaOption { file: string; savedBytes: number; savedAt: string }
+export interface DownloadsBridge {
+  /** What can be downloaded for the area, and what's already saved there (works with no internet). */
+  list(kinds: DownloadKind[], area: BBox): Promise<{ options: Array<AreaOption & { saved: boolean }>; saved: SavedAreaFile[]; errors: string[]; freeBytes: number | null }>;
+  /** Downloads an option from the last list (by id) into the planner's folder. */
+  get(id: string): Promise<{ saved?: SavedAreaFile; error?: string }>;
+  stop(id: string): Promise<void>;
+  /** A saved file's bytes. */
+  read(id: string): Promise<OpenedFile | { error: string }>;
+  remove(id: string): Promise<{ error?: string }>;
+  onProgress(cb: (p: { id: string; done: number; total: number | null }) => void): void;
 }
 
 export interface PlannerBridge {
   models?: ModelsBridge;
+  downloads?: DownloadsBridge;
   version: string;
   /** Shows Windows' open dialog. Kinds pick the file filters. null when cancelled. */
   openFile(kinds: AnyFileKind[]): Promise<OpenedFile | null>;

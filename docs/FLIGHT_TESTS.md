@@ -532,25 +532,49 @@ G4. **Footprint:** camera straight down at 60 m, the card's size against two mar
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
 
+## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
+
+D1. **Switch:** Menu › Flight › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
+    asks for Nearby devices and Location; after a no, the screen says how to allow it in Android's settings.
+D2. **Another drone:** with a friend's Remote ID drone (or a broadcast module) powered on nearby, it is listed with its ID,
+    distance and direction, Bluetooth or Wi-Fi, and its pilot's place. Pink dot on the map, dashed line to the pilot. Note which
+    of Bluetooth and Wi-Fi it was heard by, and from how far away it is still heard.
+D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn't heard or is listed as "Probably yours" and gives
+    no warning. Note which.
+D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
+    shows up. Advice only: nothing is sent to either drone.
+D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Past flights on the PC (after the link signal flight, S1-S4)
+
+P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
+    dot where you stood. Opening the same file with File › Open goes to Past flights, not into the mission.
+P2. **Against the estimate:** Compare in 3D view, Signal range › Compare past flights. Note the "typically within" figure,
+    and whether the coloured track looks like what DJI Fly showed (bars dropping where you expected).
+P3. **Tune:** Tune to them, then fly the same place again another day and compare that flight with the tuned model: the
+    typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
+P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
+    and whether DJI's own warning shows in "What DJI reported".
+
 ## Sensor check (demo first, then on the ground, then one hover; Mavic Air 2 first, then Mini 2)
 
-S1. **Demo:** Menu › Flight › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
+C1. **Demo:** Menu › Flight › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
     Start walks through "turn it level", "nose down", "Compass calibrated". Check the gimbal says Moves normally; turn on
     Try a gimbal fault and check again: Stuck or blocked, and the banner shows the gimbal warning with Accept.
-S2. **Readings (ground, each drone):** note what Compass, IMU, Downward sensor and Gimbal say with the drone on open ground,
+C2. **Readings (ground, each drone):** note what Compass, IMU, Downward sensor and Gimbal say with the drone on open ground,
     then next to a car. Compass should go from OK to Check or Problem near the car. Note any row that stays Unknown: that
     reading isn't reaching the app through SDK 4.18 on that drone (the Mini 2 may never report the gimbal's angle).
-S3. **DJI's messages:** if DJI Fly shows a warning (gimbal, compass, IMU), note whether the same text appears under DJI: in
+C3. **DJI's messages:** if DJI Fly shows a warning (gimbal, compass, IMU), note whether the same text appears under DJI: in
     the sensor check. Whether these drones send DJI's diagnostics to apps is unconfirmed.
-S4. **Compass calibration:** away from metal, Calibrate compass › Start. Note whether the drone accepts it, whether the screen
+C4. **Compass calibration:** away from metal, Calibrate compass › Start. Note whether the drone accepts it, whether the screen
     follows DJI's horizontal and vertical stages, and whether DJI Fly afterwards agrees the compass is fine.
-S5. **IMU and gimbal calibration:** on flat ground, gimbal cover off, each in turn. Note whether the drone accepts it, the
+C5. **IMU and gimbal calibration:** on flat ground, gimbal cover off, each in turn. Note whether the drone accepts it, the
     sides the IMU asks for, and the percentage shown. The SDK documents these calls, but not for these two drones.
-S6. **Gimbal check:** on the ground, camera pointing at something with detail. It should say Moves normally. Then hold a
+C6. **Gimbal check:** on the ground, camera pointing at something with detail. It should say Moves normally. Then hold a
     finger lightly against the camera during the check (gently: don't force it) and note whether it says it strains or is
     stuck. Note how long the check takes.
-S7. **Hover check:** at 15 ft or higher in calm air, Start hover check, let go of the sticks for 10 s, then fly straight forward
+C7. **Hover check:** at 15 ft or higher in calm air, Start hover check, let go of the sticks for 10 s, then fly straight forward
     for 5 s. Holding position, Holding height, Steady and Flies where it points should read OK. Repeat once in a breeze and
     note what changes. Compare the downward sensor height with the barometer low over flat ground.
-S8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a few times: the horizon should lean, and the trim
+C8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a few times: the horizon should lean, and the trim
     should read back. Set it back to where it was.

@@ -8,7 +8,7 @@ Advice only: nothing here blocks take-off or any button, and DJI's own checks an
 
 Checked against the SDK jar the build uses (`com.dji:dji-sdk-provided:4.18`, read with `javap`). The jar confirms the calls
 exist; it does not say which drones answer them. Every line below is unconfirmed on a real Mini 2 or Mavic Air 2 until
-FLIGHT_TESTS.md S2 to S5 are done.
+FLIGHT_TESTS.md C2 to C5 are done.
 
 | Part | Read | Calibrate | Notes |
 |---|---|---|---|

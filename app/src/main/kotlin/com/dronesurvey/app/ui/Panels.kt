@@ -164,6 +164,8 @@ fun MenuPanel(
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
     /** Sensor check: compass, IMU, gimbal readings, the hover check, DJI's calibrations and the gimbal check. */
     onSensors: () -> Unit = {},
+    /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
+    onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
@@ -206,6 +208,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
+            MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
@@ -312,6 +315,8 @@ fun LayersPanel(
                         Gap(6.dp)
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
+                    // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -396,12 +401,18 @@ fun KmlPanel(
     canMarkPhone: Boolean = false, onMarkPhone: () -> Unit = {},
     /** My spots that are voice notes (newest first), the audio file playing now, and play or stop for one. */
     voiceNotes: List<com.dronesurvey.core.Spot> = emptyList(), playing: String? = null, onPlay: (String) -> Unit = {},
+    /** Going offline, offered beside the import: saves ground heights for the pins and the area. */
+    onOffline: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     CenterPanel("KML / KMZ files", onClose, modifier, footer = {
         DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
+        if (onOffline != null) {
+            PanelRow(DsIcons.Down, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+            Gap(8.dp)
+        }
         // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
         Caption("My spots")
         Gap(4.dp)

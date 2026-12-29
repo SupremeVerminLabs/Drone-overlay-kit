@@ -182,7 +182,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             }
         }
         Gap(6.dp)
-        SLine("Advice only: it never blocks take-off or any button. DJI's own checks and limits still apply. Real-flight checks: FLIGHT_TESTS.md S1-S8.", p.secondary, 12)
+        SLine("Advice only: it never blocks take-off or any button. DJI's own checks and limits still apply. Real-flight checks: FLIGHT_TESTS.md C1-C8.", p.secondary, 12)
     }
 }
 
