@@ -399,7 +399,19 @@ M7. **Never covers the flight controls:** while Models is open on the ground, Re
 
 ## Airdata track (demo first, then one short flight)
 
-T1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
-T2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
-T3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
+## Tap to locate (demo first, then one hover over ground you can walk to)
+
+T1. **Demo:** press and hold a spot on the pretend picture. A message says "Pinned 38.xxxxxx, -120.xxxxxx, likely within …"
+    and a new pin shows in My spots (map and AR). Holding the sky, or just under the horizon, says to hold lower and adds
+    nothing. A quick tap does nothing, and pin labels on the picture still open as before.
+T2. **Real drone, one hover at 30 to 60 m:** put the gimbal at about -45°, hold the picture on something you can walk to
+    (a fence post, a car). Walk there with the phone and compare: the miss should usually be inside the "likely within"
+    figure. Try once with the gimbal near -15°: the figure should grow, and so should the miss.
+T3. **No ground heights (airplane mode, no offline area):** the message ends "(level ground guess)" and the pin's note says
+    it assumes level ground.
+T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.

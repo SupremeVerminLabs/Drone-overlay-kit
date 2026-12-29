@@ -25,6 +25,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, and an FAA airspace check (Menu › Flight).
   Advice only: none of it blocks or sends anything ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
 - **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports, and a detailed track (five points a second) saved as a CSV for Airdata.
+- **Tap to locate:** press and hold a spot on the live picture to pin it in My spots with its coordinates. The pin's note and the
+  message say how far off it is likely to be (from GPS, compass, tilt and height errors); it follows USGS ground heights where
+  they're loaded, and otherwise assumes level ground and says so. Reads the drone's state only; nothing is sent to the drone.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18
@@ -67,4 +70,5 @@ Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Li
 
 - Field Atlas (source in `lab/`): a terrain analysis tool for spotting old sites. Open it from the planner with File > Field Atlas.
 - `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).
+- `tools/gcp/` finds printed ground markers in survey photos and writes the `gcp_list.txt` for Models' surveyed scale ([tools/gcp/README.md](tools/gcp/README.md)).
 - `tools/video/` turns a survey video pass into mapping photos with their positions ([tools/video/README.md](tools/video/README.md)).
