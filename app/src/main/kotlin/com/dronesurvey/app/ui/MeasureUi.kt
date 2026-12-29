@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -119,6 +120,18 @@ fun MeasureView(modifier: Modifier, app: AppState, f: Freeze, onAgain: () -> Uni
     }
 
     CenterPanel("Measure on picture", onClose, modifier.testTag("measure-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN") {
+        // full width above the picture: three tabs in the side column were too narrow for their names
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (m in MeasureMode.entries) {
+                val on = m == mode
+                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                    .selectable(on, role = Role.Tab) { mode = m; taps = emptyList(); result = null }.testTag("measure-mode-${m.name.lowercase()}"),
+                    contentAlignment = Alignment.Center) {
+                    Text(m.label, color = if (on) p.onLight else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+                }
+            }
+        }
+        Gap(6.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val aspect = f.image.width.toFloat() / f.image.height.coerceAtLeast(1)
             Box(Modifier.height(150.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
@@ -142,17 +155,6 @@ fun MeasureView(modifier: Modifier, app: AppState, f: Freeze, onAgain: () -> Uni
                 }
             }
             Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (m in MeasureMode.entries) {
-                        val on = m == mode
-                        Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
-                            .selectable(on, role = Role.Tab) { mode = m; taps = emptyList(); result = null }.testTag("measure-mode-${m.name.lowercase()}"),
-                            contentAlignment = Alignment.Center) {
-                            Text(m.label, color = if (on) p.onLight else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
-                        }
-                    }
-                }
-                Gap(4.dp)
                 val r = result
                 Text(r?.text ?: when (mode) {
                     MeasureMode.HEIGHT -> if (taps.isEmpty()) "Tap the bottom of the thing where it meets the ground." else "Now tap its top."
