@@ -142,6 +142,7 @@ class AppState(private val context: Context) {
         // fly-through lines: guided scans only (a planner mission's waypoints can ask for actions on arrival), and only when switched on
         linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
             scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
+        simLegsAllowed = { settings.settings.value.simLegs },
         shoot = { i -> linePhoto(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */

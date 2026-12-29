@@ -555,3 +555,15 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
     typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
+
+## Close-up route from a model (demo, then DJI's simulator, props off; never a real automated flight)
+
+CR1. **Planner:** open a build with a building, Measure › Area round it, Make the route. The height it says should match the building.
+     The rings go round it on the map, and no spot is over a tree you can see.
+CR2. **Demo:** open the mission on the phone, use it as a guided route, arm and fly three legs, one of them the drop between rings.
+CR3. **Switch:** with DJI's simulator on and "Legs in DJI's simulator" off, One leg is refused. Turn the switch on and it can be started.
+CR4. **Simulator (Air 2, then Mini 2):** near the planned takeoff, fly the first ring. Note how far the drone drifts off each straight line and how
+     near each spot it stops. Touch a stick, press pause and STOP mid-leg: each ends it.
+CR5. **Simulator stopped mid-leg:** the run ends and locks.
+CR6. **By hand, outdoors:** with the switch still on, One leg is refused in the air. Follow the guided route by hand on the top ring only, and note
+     how far the building really is at four spots (rangefinder or map) against the distance picked.

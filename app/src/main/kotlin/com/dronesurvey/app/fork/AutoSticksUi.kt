@@ -200,12 +200,13 @@ fun SticksPanel(
     linesOn: Boolean = false, onLinesOn: (Boolean) -> Unit = {}, onStartLine: () -> String? = { null },
     /** On-screen sticks (default off): the switch, and starting a session. */
     handOn: Boolean = false, onHandOn: (Boolean) -> Unit = {}, onStartHand: () -> String? = { null },
+    simLegs: Boolean = false, onSimLegs: (Boolean) -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
         if (!v.on) {
             Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's (or mission's) next spot. " +
-                "This build runs them on the demo drone; axis checks also in DJI's simulator. On a real drone in the air a leg is only shown, never sent.",
+                "This build runs them on the demo drone and in DJI's simulator (legs there only once switched on). On a real drone in the air a leg is only shown, never sent.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
             Text("• It never arms, takes off or moves without your press, and only while the drone is already flying.\n" +
@@ -218,7 +219,7 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs)
     }
 }
 
@@ -262,6 +263,7 @@ private fun SticksPanelOn(
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
     linesOn: Boolean, onLinesOn: (Boolean) -> Unit, onStartLine: () -> String?,
     handOn: Boolean, onHandOn: (Boolean) -> Unit, onStartHand: () -> String?,
+    simLegs: Boolean, onSimLegs: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
@@ -395,6 +397,9 @@ private fun SticksPanelOn(
             Gap(6.dp)
             // default off: not run in DJI's simulator yet (docs/AUTO_STICKS.md, "On-screen sticks")
             SmallButton(if (handOn) "On-screen sticks: on (test) · tap for off" else "On-screen sticks: off · tap to try in demo", Modifier.fillMaxWidth().testTag("hand-switch")) { onHandOn(!handOn) }
+            Gap(6.dp)
+            // default off: no leg has run in DJI's simulator yet (docs/AUTO_STICKS.md, "Legs in DJI's simulator")
+            SmallButton(if (simLegs) "Legs in DJI's simulator: on (test) · tap for off" else "Legs in DJI's simulator: off · tap to allow", Modifier.fillMaxWidth().testTag("sim-legs-switch")) { onSimLegs(!simLegs) }
             Gap(6.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }

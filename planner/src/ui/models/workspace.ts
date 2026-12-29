@@ -1,6 +1,6 @@
 // File › Models… (Woodlands phase 1, docs/WOODLANDS.md): build a model from photos with a local processor and review
 // it against ground data. Steps: choose (W01), photos (W02), scale and outputs (W03), build (W04), view (W05-W07),
-// ground (W08-W11, W17), export (W15, W16, W18, W19). Post-processing only: nothing here plans or flies a route.
+// ground (W08-W11, W17), export (W15, W16, W18, W19). Nothing here flies a drone; the close-up route (closeupPanel.ts) goes to the mission for review.
 // The decisions (flags, scale, alignment, thinning, file formats) live in core/models; this file draws and wires.
 import "./models.css";
 import type { ModelsBridge, OpenedFile } from "../../../electron/bridge";
@@ -29,6 +29,9 @@ import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
 import { PanoramaPane } from "./panorama";
 import { ChangePane } from "./change";
+import { closeupLines, closeupPanel } from "./closeupPanel";
+import { closeupArea, closeupRoute, type Closeup } from "../../core/closeup";
+import type { DroneKind, ElevationFn, LatLon } from "../../core/types";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
 type Step = "start" | "pano" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
@@ -41,6 +44,11 @@ const mb = (b: number) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${
 export interface ModelsHost {
   /** The open mission's name (for linking a project to it), or "". */
   missionName(): string;
+  /** Ground heights round these points, once they're loaded. */
+  groundFor(points: LatLon[]): Promise<ElevationFn>;
+  drone(): DroneKind;
+  /** Puts a close-up route in the open mission; says why not when it can't. */
+  addCloseup(name: string, route: Closeup): string | null;
   version: string;
   /** The main window's mission area or map view, for downloads when no model is open. */
   downloadArea?(): { area: BBox | null; label: string };
@@ -124,7 +132,7 @@ export class ModelsWorkspace {
     const closeBtn = btn("Close", () => this.close(), "", "Closes Models. A build on the processor keeps going.");
     closeBtn.id = "models-close";
     this.dlg = h("dialog", { class: "models-dialog", id: "models-dialog", "aria-label": "Models" },
-      h("header", { class: "models-head" }, h("h2", {}, "Models"), h("span", { class: "models-sub", id: "models-project" }), h("span", { class: "models-note" }, "Post-processing only. Nothing here plans or flies a route."), closeBtn),
+      h("header", { class: "models-head" }, h("h2", {}, "Models"), h("span", { class: "models-sub", id: "models-project" }), h("span", { class: "models-note" }, "Works on photos and models after a flight. Nothing here flies a drone."), closeBtn),
       h("div", { class: "models-main" }, this.nav, this.body));
     this.dlg.addEventListener("cancel", (e) => { if (this.busy) e.preventDefault(); });
     document.body.append(this.dlg);
@@ -696,6 +704,7 @@ export class ModelsWorkspace {
       h("p", {}, scale === "local" ? "Local scale: shape only. No feet, acres or distances." : `About ${fmtM(lb.maxX - lb.minX, scale)} by ${fmtM(lb.maxY - lb.minY, scale)}, ${fmtM(lb.maxZ - lb.minZ, scale)} from lowest to highest point.`),
       h("p", { class: "models-small" }, `Map reference: ${c.crs?.label ?? "none in the file"} · heights: ${VERTICAL_TEXT[this.frame!.vertical]}`),
       v ? this.measurePanel(v) : null,
+      v ? closeupPanel({ local: scale === "local", outlined: () => this.measure.tool === "area" && this.measure.done, make: (d) => void this.closeup(v, d) }) : null,
       this.coverage ? h("p", { id: "models-coverage" }, `Supported: ${Math.round(this.coverage.share * 100)}% of the area (${this.coverage.rule}). Gaps are shown as gaps; nothing is filled in.`) : null,
       this.qualityLine(),
       this.checkPanel(v),
@@ -770,6 +779,16 @@ export class ModelsWorkspace {
     box.append(h("h4", {}, "Measure"), h("div", { class: "models-row" }, ...toolBtns), hint, result, h("div", { class: "models-row" }, finish, undo, clear));
     requestAnimationFrame(show);
     return box;
+  }
+
+  private async closeup(v: PointViewer, distM: number): Promise<void> {
+    const c = this.cloud!, frame = this.frame!, outline = this.measure.pts;
+    const r = await this.withBusy("Making the close-up route…", async () => closeupRoute(c.xyz, c.count, frame, outline, v.clipRange(), distM, this.host.drone(), await this.host.groundFor(closeupArea(frame, outline, distM))));
+    if (!r) return;
+    const error = "error" in r ? r.error : this.host.addCloseup(`Close-up of ${this.project?.name ?? this.cloudLabel}`, r);
+    if (error || "error" in r) { window.alert(error); return; }
+    this.close();
+    window.alert(`Close-up route added to the mission.\n\n${closeupLines(r).join("\n\n")}`);
   }
 
   private qualityLine(): HTMLElement | null {

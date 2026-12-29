@@ -2,9 +2,10 @@
 // layer picker over the map, summary + Mission/Shape/Checks tabs on the left, the height profile with playback below).
 // The planner only plans. It never connects to a drone.
 import "./ui/styles.css";
-import type { LatLon, Warning } from "./core/types";
+import type { Closeup } from "./core/closeup";
+import type { LatLon, WaypointsItem, Warning } from "./core/types";
 import type { OpenedFile } from "../electron/bridge";
-import { defaultPlan, type MissionFileJson } from "./core/missionFile";
+import { defaultPlan, newItem, type MissionFileJson } from "./core/missionFile";
 import { destination } from "./core/geo";
 import { shapeExtentPoints } from "./core/shapes";
 import { ELEVATION_SOURCE } from "./core/elevation";
@@ -952,8 +953,24 @@ extras.onImportZone = () => void importZoneOutline();
 $("btn-ground").addEventListener("click", () => void loadGroundModel());
 $("btn-ground-download").addEventListener("click", downloadGroundModel);
 
+/** Its rings are level only when every spot is measured from the ground under it, so the mission has to do that. */
+function addCloseup(name: string, r: Closeup): string | null {
+  const s = store.plan.settings;
+  if (store.plan.items.length && (!s.terrainFollow || s.heightMode === "obstacles")) return "The open mission doesn't measure heights above the ground, which this route needs. Start a new mission (File › New mission), then make the route again.";
+  const it = newItem("waypoints", r.points[0], store.plan.drone) as WaypointsItem;
+  Object.assign(it, { name, points: r.points, aglM: r.points[0].aglM, speedMps: 2, gimbalPitchDeg: 0 });
+  chooser.hide();
+  store.change((p) => { p.settings.terrainFollow = true; p.settings.heightMode = "ground"; p.items.push(it); }, "map");
+  store.select(it.id);
+  view.fitPoints(r.points);
+  return null;
+}
+
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
 const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea,
+  drone: () => store.plan.drone,
+  groundFor: async (points) => { await terrain.cache.prefetch(points); return elevFn() ?? (() => null); },
+  addCloseup,
   markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
