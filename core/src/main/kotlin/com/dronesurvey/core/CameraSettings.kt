@@ -196,6 +196,17 @@ object CameraProfiles {
     val kelvinSteps = (2000..10000 step 500).map { it.toString() }
     val intervalSteps = listOf("2", "3", "5", "7", "10", "15", "20", "30", "60")
 
+    /**
+     * The shortest gap DJI lists between photos for this drone and format (the Timed shot steps on the spec sheet): 2 s for
+     * JPEG, 5 s with RAW, 7 s for the Air 2's 48 MP mode. DJI's SDK also refuses a new photo while the last one is still
+     * being saved (SystemState.isStoringPhoto), so photos the app fires one by one can't come faster than this either.
+     */
+    fun minIntervalSec(model: DroneModel, values: Map<CamKey, String>): Int = when {
+        !isMini2(model) && values[CamKey.PHOTO_MODE] == "PHOTO_HIGH_RESOLUTION" -> 7
+        values[CamKey.PHOTO_FORMAT] == "RAW_AND_JPEG" || values[CamKey.PHOTO_FORMAT] == "RAW" -> 5
+        else -> 2
+    }
+
     /** The profile used for a model: the demo drone and unknown aircraft use the Mavic Air 2's (the primary test drone). */
     private fun isMini2(model: DroneModel) = model == DroneModel.MINI_2
 
@@ -243,9 +254,7 @@ object CameraProfiles {
             CamKey.BURST_COUNT -> opts(key, "BURST_COUNT_3", "BURST_COUNT_5", "BURST_COUNT_7")
             CamKey.AEB_COUNT -> opts(key, "AEB_COUNT_3", "AEB_COUNT_5").map { if (mini && it.id == "AEB_COUNT_5") it.no("The Mini 2 takes 3 AEB frames.") else it }
             CamKey.INTERVAL_SEC -> {
-                // with RAW the Mini 2 needs at least 5 s between shots (DJI spec); the Air 2's 48 MP mode needs 7 s
-                val raw = values[CamKey.PHOTO_FORMAT] == "RAW_AND_JPEG"
-                val minSec = when { !mini && values[CamKey.PHOTO_MODE] == "PHOTO_HIGH_RESOLUTION" -> 7; raw -> 5; else -> 2 }
+                val minSec = minIntervalSec(model, values)
                 opts(key, *intervalSteps.toTypedArray()).map { if (it.id.toInt() < minSec) it.no("Needs at least $minSec s with the current format.") else it }
             }
             CamKey.VIDEO_MODE -> listOf(

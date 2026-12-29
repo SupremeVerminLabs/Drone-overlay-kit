@@ -17,6 +17,7 @@ import { readGlb, writePointsGlb } from "../../core/models/glb";
 import { readReviewPackage, writeReviewPackage, REVIEW_MAX_POINTS } from "../../core/models/reviewPackage";
 import { PHONE_MAP_MAX_SIDE, readOrthophoto, readPhoneMap, writePhoneMap } from "../../core/models/phoneMap";
 import { productKind, provenanceJson, type ProductRecord } from "../../core/models/provenance";
+import { GRADE_TEXT, qualityReport, readOdmStats, statsFile, type QualityReport } from "../../core/models/quality";
 import { GroundModel, readGeoTiff } from "../../core/geotiff";
 import { loadCloud } from "./loadCloud";
 import { readIntake } from "./intakeRun";
@@ -63,6 +64,8 @@ export class ModelsWorkspace {
   private canvas: HTMLCanvasElement | null = null;
   private showUnsupported = false;
   private photoBlockers: string[] = [];
+  /** Quality verdict per revision, read from OpenDroneMap's report; "loading" while it is being read. */
+  private quality = new Map<number, QualityReport | { error: string } | "loading">();
   /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
   private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
 
@@ -182,6 +185,7 @@ export class ModelsWorkspace {
     this.measure = { tool: null, pts: [], done: false };
     if (this.viewer) this.viewer.marks = null;
     this.cloud = null; this.coverage = null; this.frame = null; this.ground = null; this.confirmed = false; this.align = null; this.cloudRevision = null;
+    this.quality.clear();
     this.viewer?.setModel(null); this.viewer?.setGround(null); this.viewer?.setMask(null);
   }
 
@@ -383,7 +387,48 @@ export class ModelsWorkspace {
       pane.append(h("div", { class: "models-rev" }, h("b", {}, `Version ${r.n}${p.active === r.n ? " (in use)" : ""}`),
         ` · ${r.createdAt.slice(0, 16).replace("T", " ")} · ${r.points.toLocaleString("en-US")} points · ${revisionProducts(r.files).join(", ")} `,
         btn("Open in viewer", () => void this.openRevision(r.n), "small")));
+      if (p.active === r.n) pane.append(this.qualityBox(r.n));
+      else {
+        const q = this.qualityFor(r.n);
+        const more = h("details", { class: "models-quality-more" }, h("summary", {}, typeof q === "object" && !("error" in q) ? `Quality: ${GRADE_TEXT[q.grade]}` : "Quality"), this.qualityBox(r.n));
+        pane.append(more);
+      }
     }
+  }
+
+  /** The verdict for a revision, starting the read of its report the first time it is asked for. */
+  private qualityFor(n: number): QualityReport | { error: string } | "loading" {
+    const have = this.quality.get(n);
+    if (have) return have;
+    this.quality.set(n, "loading");
+    void this.loadQuality(n).then((q) => { this.quality.set(n, q); if (this.visible && (this.step === "build" || this.step === "view")) this.render(); });
+    return "loading";
+  }
+
+  private async loadQuality(n: number): Promise<QualityReport | { error: string }> {
+    const r = this.project?.revisions.find((x) => x.n === n);
+    const file = r ? statsFile(r.files) : null;
+    if (!file || !this.api) return { error: "This build has no OpenDroneMap report (odm_report/stats.json), so its quality can't be judged here." };
+    try {
+      const f = await this.api.readResult(`rev-${n}/${file}`);
+      if ("error" in f) return { error: f.error };
+      return qualityReport(readOdmStats(new TextDecoder().decode(f.data)));
+    } catch (e) { return { error: (e as Error).message }; }
+  }
+
+  /** Model quality: OpenDroneMap's own numbers for one build, with a plain verdict. */
+  private qualityBox(n: number): HTMLElement {
+    const q = this.qualityFor(n);
+    const box = h("div", { class: "models-quality", id: `models-quality-${n}` }, h("h4", {}, `Model quality, version ${n}`));
+    if (q === "loading") { box.append(h("p", { class: "models-small" }, "Reading OpenDroneMap's report…")); return box; }
+    if ("error" in q) { box.append(h("p", { class: "models-note-line" }, q.error)); return box; }
+    box.classList.add(`grade-${q.grade}`);
+    box.append(h("p", { class: "models-quality-head" }, q.headline));
+    if (q.notFor) box.append(h("p", {}, `Not good enough for ${q.notFor}.`));
+    const rows = h("table", { class: "models-quality-table" });
+    for (const r of q.rows) rows.append(h("tr", { class: `grade-${r.grade}` }, h("th", {}, r.label), h("td", {}, h("b", {}, r.grade === "unknown" ? "" : GRADE_TEXT[r.grade]), r.grade === "unknown" ? "" : " · ", r.value, r.note ? h("div", { class: "models-small" }, r.note) : null)));
+    box.append(rows, h("p", { class: "models-small" }, "From OpenDroneMap's report for this build (odm_report/stats.json; the full report is report.pdf in the same folder). The limits are rules of thumb for small DJI drones, not a survey standard."));
+    return box;
   }
 
   private freeBytes: number | null = null;
@@ -537,6 +582,7 @@ export class ModelsWorkspace {
       h("p", { class: "models-small" }, `Map reference: ${c.crs?.label ?? "none in the file"} · heights: ${VERTICAL_TEXT[this.frame!.vertical]}`),
       v ? this.measurePanel(v) : null,
       this.coverage ? h("p", { id: "models-coverage" }, `Supported: ${Math.round(this.coverage.share * 100)}% of the area (${this.coverage.rule}). Gaps are shown as gaps; nothing is filled in.`) : null,
+      this.qualityLine(),
       this.residualLine(),
       h("label", { class: "models-field" }, "Colour", colour),
       h("label", { class: "models-field" }, "Point size", size),
@@ -608,6 +654,13 @@ export class ModelsWorkspace {
     box.append(h("h4", {}, "Measure"), h("div", { class: "models-row" }, ...toolBtns), hint, result, h("div", { class: "models-row" }, finish, undo, clear));
     requestAnimationFrame(show);
     return box;
+  }
+
+  private qualityLine(): HTMLElement | null {
+    if (this.cloudRevision == null) return null;
+    const q = this.qualityFor(this.cloudRevision);
+    if (q === "loading" || "error" in q) return null;
+    return h("p", { id: "models-quality-line", class: q.grade === "poor" ? "models-warn" : q.grade === "fair" ? "models-note-line" : "" }, `Model quality: ${q.headline} Details on Build › Results.`);
   }
 
   private residualLine(): HTMLElement | null {

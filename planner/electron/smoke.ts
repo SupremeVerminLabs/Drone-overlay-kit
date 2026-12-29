@@ -632,6 +632,33 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
         await until("!!document.getElementById('models-no-processor') || !!document.getElementById('models-proc-found')", 30000);
         result.modelsBuild = await js<unknown>(`(() => ({ none: !!document.getElementById('models-no-processor'), found: !!document.getElementById('models-proc-found'), text: (document.getElementById('models-build')?.innerText ?? '').slice(0, 500), start: document.getElementById('models-start')?.disabled }))()`);
         await shot("41-models-build.png");
+        // Model quality: put a finished build with OpenDroneMap's report in the project, reopen it, and read the verdict.
+        const projDir = path.join(outDir, "models-project");
+        await fs.mkdir(path.join(projDir, "results", "rev-1", "odm_report"), { recursive: true });
+        await fs.writeFile(path.join(projDir, "results", "rev-1", "odm_report", "stats.json"), JSON.stringify({
+          processing_statistics: { area: 41250.7 },
+          reconstruction_statistics: { components: 1, has_gps: true, has_gcp: false, initial_shots_count: 142, reconstructed_shots_count: 141, average_track_length: 4.14, reprojection_error_pixels: 0.87 },
+          gps_errors: { average_error: 2.31 }, gcp_errors: {}, "3d_errors": { ce90: 0.034, le90: 0.071 },
+          odm_processing_statistics: { total_time_human: "40m 12s", average_gsd: 1.84 },
+        }));
+        const pj = JSON.parse(await fs.readFile(path.join(projDir, "project.json"), "utf8"));
+        pj.revisions = [{ n: 1, createdAt: new Date().toISOString(), uuid: "smoke-quality", files: ["odm_report/stats.json", "odm_georeferencing/odm_georeferenced_model.laz"], pointCloud: "odm_georeferencing/odm_georeferenced_model.laz", points: 1000 }];
+        pj.active = 1;
+        await fs.writeFile(path.join(projDir, "project.json"), JSON.stringify(pj));
+        // Models has no way back to its start screen, so a reload gives a fresh one with Open project.
+        await js("document.getElementById('models-dialog')?.close(), true");
+        win.webContents.reload();
+        await until("!!document.getElementById('btn-models')", 30000);
+        await wait(1000);
+        await js("document.getElementById('btn-models').click(), true");
+        await until("!!document.getElementById('models-open')");
+        await js("document.getElementById('models-open').click(), true");
+        await until("!!document.querySelector('.models-step[data-step=build]')");
+        await js("document.querySelector('.models-step[data-step=build]').click(), true");
+        await until("!!document.querySelector('#models-quality-1 .models-quality-head')");
+        result.modelsQuality = await js<string>("document.getElementById('models-quality-1')?.innerText ?? ''");
+        await js("document.getElementById('models-quality-1')?.scrollIntoView(), true");
+        await shot("42-models-quality.png");
       }
       result.modelsProjectFile = await fs.stat(path.join(outDir, "models-project", "project.json")).then(() => true, () => false);
       await js("document.getElementById('models-dialog')?.close(), true");
@@ -670,6 +697,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     const mb = result.modelsBuild as { none?: boolean; found?: boolean; start?: boolean } | undefined;
     if (!mb || !(mb.none || mb.found) || (mb.none && mb.start !== true)) errors.push(`Models processor check: ${JSON.stringify(mb)}`);
     if (!result.modelsProjectFile) errors.push("Models didn't write project.json");
+    if (!/Good\. Good enough for counting things/.test(String(result.modelsQuality ?? ""))) errors.push(`Models quality check: ${JSON.stringify(result.modelsQuality)}`);
   }
   if (!(Number(result.photosOpen) > 0)) errors.push("no photos after drawing an area");
   if (result.zoneRows !== 1 || result.zoneTags !== 1) errors.push(`drawing a no-fly circle made ${String(result.zoneRows)} zone rows and ${String(result.zoneTags)} labels (expected 1 each)`);
