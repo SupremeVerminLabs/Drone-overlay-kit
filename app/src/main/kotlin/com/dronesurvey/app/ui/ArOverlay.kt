@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import com.dronesurvey.core.ArLabels
 import com.dronesurvey.core.ArPins
 import com.dronesurvey.core.Airports
 import com.dronesurvey.core.ZoneArLine
@@ -22,6 +23,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.toArgb
 import com.dronesurvey.core.CameraPose
 import com.dronesurvey.core.Fov
@@ -49,7 +55,11 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
               /** Where the survey compass tape may start, below the top bar and any warning line. */
               hudTop: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(56f),
               /** For the survey readout: the gimbal's reported tilt (null: not reported), height above ground if known. */
-              tiltDeg: Double? = null, tiltReported: Boolean = false, aglM: Double? = null) {
+              tiltDeg: Double? = null, tiltReported: Boolean = false, aglM: Double? = null,
+              /** Labels keep out of these (root px): flight gauges, the Note button, an open panel, the route card. */
+              keepOut: Collection<androidx.compose.ui.geometry.Rect> = emptyList(),
+              /** Labels stay inside this (root px): the centre between the flight column and the rail. Null: the whole picture. */
+              labelArea: androidx.compose.ui.geometry.Rect? = null) {
     val all: List<PlacedPin> = if (pose == null) emptyList()
         else (ArPins.place(pose, fov, pins, maxRangeM) + ArPins.place(pose, fov, extraPins, Double.MAX_VALUE)).sortedByDescending { it.screen.distanceM }
     // tap targets found while drawing (label boxes), newest last; a tap picks the topmost one it lands on
@@ -68,9 +78,16 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
     val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEB081522.toInt() }
     val edgeLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF526D81.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
     val airportEdge = Paint(edgeLine).apply { color = 0xFF81CDFF.toInt(); strokeWidth = 2f * density }
-    Canvas(modifier.then(tapMod)) {
+    // where this drawing sits on the screen, to turn the root-px keep-out areas into its own
+    val origin = remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    Canvas(modifier.then(tapMod).onGloballyPositioned { origin.value = it.positionInRoot() }) {
         hits.clear()
         val w = size.width; val h = size.height
+        val o = origin.value
+        val blocks = keepOut.map { ArLabels.Box(it.left - o.x, it.top - o.y, it.right - o.x, it.bottom - o.y) }
+        val area = labelArea?.let { ArLabels.Box(it.left - o.x, it.top - o.y, it.right - o.x, it.bottom - o.y) } ?: ArLabels.Box(4f, 0f, w - 4f, h)
+        // a label is drawn only where it covers no control or panel, so it never hides one or peeks out from under it
+        fun free(r: RectF) = ArLabels.free(ArLabels.Box(r.left, r.top, r.right, r.bottom), area, blocks)
         // the small corner preview: dots only, no labels or chips (they would cover the whole preview)
         val compact = w < 320f * density
         if (drawSyntheticView && pose != null) {
@@ -109,7 +126,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val t1 = z.category.label + " · Approx."
                 val t2 = z.name.take(30)
                 val tw = maxOf(label.measureText(t1), small.measureText(t2)) + 20f * density
-                val r = RectF((x - tw / 2).coerceIn(4f, w - tw - 4f), y - 46f * density, 0f, y - 6f * density).also { it.right = it.left + tw }
+                val r = RectF((x - tw / 2).coerceIn(area.left, maxOf(area.left, area.right - tw)), y - 46f * density, 0f, y - 6f * density).also { it.right = it.left + tw }
+                if (!free(r)) continue
                 val border = Paint(edgeLine).apply { color = zoneColor(z.category).toArgbInt(); strokeWidth = 2f * density }
                 nc.drawRoundRect(r, 5f * density, 5f * density, box)
                 nc.drawRoundRect(r, 5f * density, 5f * density, border)
@@ -128,15 +146,20 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 // the picked target gets a mint ring so it stands out from the other pins
                 if (target != null && Geo.distanceM(target, p.pin.position) < 1.0) drawCircle(Color(0xFF70F2DF), 11f * d, Offset(x, y), style = Stroke(2.5f * d))
                 val stem = 18f * d
-                drawLine(Color.White, Offset(x, y), Offset(x, y - stem), 2f * d)
-                drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))
                 val airport = Airports.isAirportPin(p.pin)
                 val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
                 // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
                 val sub = if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
                 val tw = maxOf(label.measureText(title), sub?.let { small.measureText(it) } ?: 0f) + 20f * d
                 val th = (if (sub == null) 26f else 40f) * d
-                val r = RectF(x - tw / 2, y - stem - th, x + tw / 2, y - stem)
+                // above the pin, slid sideways to stay in the centre, else below it; with no room the dot is drawn alone
+                val r = ArLabels.place(x, y, tw, th, stem, area, blocks)?.let { RectF(it.left, it.top, it.right, it.bottom) }
+                if (r != null) {
+                    val above = r.bottom <= y
+                    drawLine(Color.White, Offset(x, y), Offset(x.coerceIn(r.left + 6f * d, r.right - 6f * d), if (above) r.bottom else r.top), 2f * d)
+                }
+                drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))
+                if (r == null) continue
                 nc.drawRoundRect(r, 5f * d, 5f * d, box)
                 nc.drawRoundRect(r, 5f * d, 5f * d, if (airport) airportEdge else edgeLine)
                 nc.drawText(title, r.left + 10f * d, r.top + 18f * d, label)
@@ -156,6 +179,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val y = h - 80f * d - i * (ch + 6f * d)
                 val cx = if (left) w / 2 - 6f * d - cw else w / 2 + 6f * d
                 val r = RectF(cx, y - ch / 2, cx + cw, y + ch / 2)
+                if (!free(r)) continue
                 nc.drawRoundRect(r, 6f * d, 6f * d, box)
                 nc.drawRoundRect(r, 6f * d, 6f * d, edgeLine)
                 val ax = if (left) r.left + 14f * d else r.right - 14f * d
@@ -233,4 +257,11 @@ private fun DrawScope.drawSurveyViewport(
         val t = (if (r.elevationDeg > 0) "+" else "") + r.elevationDeg
         nc.drawText(t, w / 2 + half + 6f * d, y + 4f * d, rung)
     }
+}
+
+/** Marks this element as a place AR pin labels keep out of ([map] feeds [ArOverlay]'s keepOut), for as long as it is shown. */
+fun Modifier.arKeepOut(map: MutableMap<Any, androidx.compose.ui.geometry.Rect>): Modifier = composed {
+    val key = remember { Any() }
+    DisposableEffect(key) { onDispose { map.remove(key) } }
+    onGloballyPositioned { val r = it.boundsInRoot(); if (map[key] != r) map[key] = r }
 }
