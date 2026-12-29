@@ -10,7 +10,7 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   gimbal tilt, with a line to where the middle of the picture lands.
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
-- **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON. Never uploaded.
+- **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON, or the photo positions for mapping programs (a WebODM / OpenDroneMap geo.txt, or a Metashape reference CSV, heights above sea level from the lidar ground). Never uploaded.
 - **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
   at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
   is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
@@ -64,3 +64,4 @@ Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Li
 
 - Field Atlas (source in `lab/`): a terrain analysis tool for spotting old sites. Open it from the planner with File > Field Atlas.
 - `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).
+- `tools/video/` turns a survey video pass into mapping photos with their positions ([tools/video/README.md](tools/video/README.md)).

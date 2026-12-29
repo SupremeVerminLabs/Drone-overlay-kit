@@ -40,6 +40,11 @@ class SurveyLog(private val context: Context) {
         JSON("json", "application/json", "JSON", false),
         KML("kml", "application/vnd.google-earth.kml+xml", "KML", true),
         GEOJSON("geojson", "application/geo+json", "GeoJSON", true),
+        // photo positions for photogrammetry programs (core SurveyExport.photoPoses)
+        ODM_GEO("geo.txt", "text/plain", "WebODM", true),
+        METASHAPE("metashape.csv", "text/csv", "Metashape", true);
+
+        val photogrammetry: Boolean get() = this == ODM_GEO || this == METASHAPE
     }
 
     /** What an export holds: everything, one photo or video record, or one clip. */
@@ -201,6 +206,7 @@ class SurveyLog(private val context: Context) {
     /** Whether [format] can hold anything for [scope] with or without location; null when it can, else why not. */
     fun unavailable(scope: Scope, format: Format, includeLocation: Boolean): String? = when {
         format.needsLocation && !includeLocation -> "${format.label} is a map file, so it needs precise location in the copy."
+        format.photogrammetry && scope is Scope.Clip -> "${format.label} holds photo positions; a clip has none."
         format.needsLocation && scope is Scope.Clip -> "${format.label} holds photo and video records; use CSV or JSON for a clip's samples."
         else -> null
     }
@@ -221,6 +227,10 @@ class SurveyLog(private val context: Context) {
             Format.JSON -> SurveyExport.json(records, clipList, includeLocation, System.currentTimeMillis(), BuildConfig.VERSION_NAME)
             Format.KML -> SurveyRecords.toKml(records)
             Format.GEOJSON -> SurveyRecords.toGeoJson(records)
+            Format.ODM_GEO, Format.METASHAPE -> {
+                if (SurveyExport.photoPoses(records).isEmpty()) throw IllegalStateException("No photos with a position and the drone's file name yet.")
+                if (format == Format.ODM_GEO) SurveyExport.odmGeo(records) else SurveyExport.metashapeCsv(records)
+            }
         }
     }
 
