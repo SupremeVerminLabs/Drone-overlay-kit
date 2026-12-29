@@ -25,6 +25,8 @@ object DsIcons {
     val Close: ImageVector by lazy { icon("close", "M5 5l14 14M19 5 5 19") }
     val Airport: ImageVector by lazy { icon("airport", "M12 2q2 0 2 3v4l8 5v2l-8-2v4l3 2v2l-5-1-5 1v-2l3-2v-4l-8 2v-2l8-5V5q0-3 2-3Z") }
     val Down: ImageVector by lazy { icon("down", "M5 9l7 7 7-7") }
+    /** An arrow into a tray, for saving or fetching something; Down is a chevron and reads as "open this". */
+    val Download: ImageVector by lazy { icon("download", "M12 3v12M7 10l5 5 5-5M5 20h14") }
     val Drone: ImageVector by lazy { icon("drone", "M12 2 3 21l9-4 9 4Z") }
     val Expand: ImageVector by lazy { icon("expand", "M4 10V4h6M14 20h6v-6M4 4l6 6m4 4 6 6") }
     val File: ImageVector by lazy { icon("file", "M5 2h9l5 5v15H5ZM14 2v6h5M9 13h6m-6 4h5") }

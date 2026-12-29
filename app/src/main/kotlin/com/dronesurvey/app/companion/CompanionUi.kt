@@ -201,7 +201,7 @@ private fun PictureRow(p: Palette, m: com.dronesurvey.core.PictureMode, on: Bool
         Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         com.dronesurvey.app.ui.CutText("  " + when (m) {
             com.dronesurvey.core.PictureMode.LIVE -> "The drone's own video, smooth. Needs strong Wi-Fi."
-            com.dronesurvey.core.PictureMode.LIGHT -> "A small picture 4 times a second. Works on weak Wi-Fi."
+            com.dronesurvey.core.PictureMode.LIGHT -> "4 small pictures a second. Weak Wi-Fi is fine."
         }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

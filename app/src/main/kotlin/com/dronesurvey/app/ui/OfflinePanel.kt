@@ -183,7 +183,7 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
             }
             Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp)) {
                 if (running) DsButton("Stop downloading", DsIcons.Stop, Modifier.fillMaxWidth(), style = BtnStyle.QUIET, width = null) { offline.stopAll() }
-                else DsButton("Download this area", DsIcons.Down, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null,
+                else DsButton("Download this area", DsIcons.Download, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null,
                     enabled = b != null && !tooBig && !nothing && !noRoom) {
                     val area = b ?: return@DsButton
                     message = null; offline.clearMessage()

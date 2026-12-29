@@ -102,7 +102,7 @@ fun FlyZonesPanel(
             Gap(10.dp)
             Caption("Custom unlocks (from DJI's unlock website)")
             Gap(4.dp)
-            PanelRow(DsIcons.Down, "Load my custom unlocks onto the drone", "Fetches what DJI approved for this drone and account", enabled = connected && signedIn, onClick = onLoadCustom)
+            PanelRow(DsIcons.Download, "Load my custom unlocks onto the drone", "Fetches what DJI approved for this drone and account", enabled = connected && signedIn, onClick = onLoadCustom)
             for (c in v.customUnlocks) {
                 Gap(6.dp)
                 PanelRow(null, c.name, (if (c.expired) "Expired · " else "") + listOf(c.start, c.end).filter { it.isNotBlank() }.joinToString(" to "),

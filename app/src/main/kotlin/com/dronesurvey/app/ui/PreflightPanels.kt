@@ -273,8 +273,10 @@ fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     CenterPanel("Nearby planes", onClose, modifier.testTag("traffic-panel"), footer = {
         DsButton(if (busy) "Checking…" else "Check again", null, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, enabled = !busy && here != null, width = null) { app.refreshTraffic(force = true) }
     }) {
-        Traffic.lines(saved, here, app.droneAltFt(), now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
-        saved?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
+        val lines = Traffic.lines(saved, here, app.droneAltFt(), now)
+        lines.forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
+        // an out-of-date answer already says when it was checked
+        saved?.takeUnless { lines[0].startsWith("Unknown now") }?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
         if (t.connected && t.model == DroneModel.MAVIC_AIR_2) {
