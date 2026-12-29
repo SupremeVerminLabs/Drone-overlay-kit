@@ -20,6 +20,10 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   mission's grid area or the guided scan's, else the outline round the day's photos) fewer than two sharp photos cover,
   as reshoot spots you can pin to My spots, and, on a tap, reads the drone's small photo previews and lists the photos
   that look blurred. Refused while flying; copies, changes or deletes nothing on the drone's card.
+- **Inspection notes:** Menu › Tools › Inspection notes › Mark a problem freezes the video, you drag a box round the problem
+  and type a short note. The box's middle is placed on the ground (as tap to locate) and pinned to My spots, and the newest
+  survey photo is linked. Share report makes one HTML page (stills inside, opens offline, prints to PDF from a browser) with
+  a map and each still, box, note, place and drone file.
 - **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
   at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
   is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).

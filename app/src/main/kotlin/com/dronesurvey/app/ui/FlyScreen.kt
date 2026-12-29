@@ -100,10 +100,12 @@ import com.dronesurvey.core.Warning
 import com.dronesurvey.core.WarningAcks
 import com.dronesurvey.core.TfrCheck
 import com.dronesurvey.core.Traffic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -225,6 +227,7 @@ private fun FlyScreenBody(app: AppState) {
     val zv by app.flyZones.collectAsState()
     val surveyRecords by app.survey.records.collectAsState()
     val surveyClips by app.survey.clips.clips.collectAsState()
+    val inspectNotes by app.inspections.notes.collectAsState()
     val liveClip by app.survey.clips.current.collectAsState()
     val storageProblem by app.survey.storageProblem.collectAsState()
     // the storage panel (pack 06 frame 25) shows until dismissed; the banner line stays while the problem lasts
@@ -251,6 +254,9 @@ private fun FlyScreenBody(app: AppState) {
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
+    // inspection notes: the still frozen for marking, and whether one is being taken
+    var freeze by remember { mutableStateOf<Freeze?>(null) }
+    var grabbing by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
     // a new number for every confirm panel opened, so each gets its own HoldGate even when two checks are equal
     var confirmSeq by remember { mutableStateOf(0) }
@@ -1180,6 +1186,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
+                        onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
@@ -1188,6 +1195,28 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),
+                        onMark = {
+                            // the drone's state is taken with the picture, so the box is placed from where the camera was looking then
+                            val tNow = t; val pose = groundPose; val fovNow = fov
+                            val unplaced = unplacedReason(pose, shown.stateFresh, tNow, zoomNow != null)
+                            val hg = homeGround; val tk = settings.map.takeoffAboveGroundM; val demoNow = settings.demo
+                            grabbing = true
+                            scope.launch {
+                                val atMs = System.currentTimeMillis()
+                                val jpeg = grabStill(app, cam.zoom.crop)
+                                val img = jpeg?.let { withContext(Dispatchers.Default) { stillImage(it) } }
+                                grabbing = false
+                                if (jpeg == null || img == null) toast("No picture to mark yet. Wait for the video, then try again.")
+                                else { freeze = Freeze(jpeg, img, tNow, pose, fovNow, unplaced, hg, tk, demoNow, atMs); sheet = Sheet.INSPECT_MARK }
+                            }
+                        }, onClose = { sheet = Sheet.NONE }, toast = toast)
+                    Sheet.INSPECT_MARK -> {
+                        val f = freeze
+                        if (f == null) LaunchedEffect(Unit) { sheet = Sheet.INSPECT }
+                        else MarkProblemView(panel, f, onSave = { box, note -> saveProblem(app, scope, f, box, note, toast); freeze = null; sheet = Sheet.INSPECT },
+                            onCancel = { freeze = null; sheet = Sheet.INSPECT })
+                    }
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
