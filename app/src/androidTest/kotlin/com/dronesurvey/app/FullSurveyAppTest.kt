@@ -179,7 +179,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("control points page") { tagShown("fs-page-gcp") }
         compose.onNodeWithTag("gcp-name").performTextInput("north gate")
         hideKeyboard(s)
-        compose.onNodeWithTag("gcp-start").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("gcp-start").performScrollTo().performClick(); compose.waitForIdle()
         // the emulator has no real GPS: fixes round a marker, as the phone would give standing on it, a second apart in time
         val marker = com.dronesurvey.core.LatLon(38.9071, -120.8388)
         val rnd = java.util.Random(7)
