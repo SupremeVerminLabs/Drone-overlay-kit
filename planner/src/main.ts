@@ -45,7 +45,9 @@ import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
 import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
 import { cameraSpec } from "./core/camera";
-import { bbox, distanceM } from "./core/geo";
+import { bbox, distanceM, type BBox } from "./core/geo";
+import { validArea } from "./core/areaDownloads";
+import { openAreaDownloads } from "./ui/areaDownloads";
 import { buildMissionFile } from "./core/missionFile";
 import { SendDialog } from "./ui/sendPhone";
 import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
@@ -872,10 +874,27 @@ function pickLocal(accept: string): Promise<File | null> {
 
 async function loadGroundModel(): Promise<void> {
   const f = await pickLocal(".tif,.tiff");
-  if (!f) return;
+  if (f) await useGroundModel({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+}
+
+/** The area to download for: the mission (takeoff and route, 200 m round), else the map view. */
+function downloadArea(): { area: BBox | null; label: string } {
+  const pts = [...(store.plan.takeoff ? [store.plan.takeoff] : []), ...computed.route];
+  const m = bbox(pts, 200);
+  if (m) return { area: validArea(m), label: "the mission, with 200 m round it" };
+  const b = view.map.getBounds();
+  return { area: validArea({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }), label: "the map view" };
+}
+
+function downloadGroundModel(): void {
+  const { area, label } = downloadArea();
+  void openAreaDownloads({ title: "Download ground heights for this area", kinds: ["terrain"], area, areaLabel: label, use: useGroundModel });
+}
+
+async function useGroundModel(f: { name: string; data: Uint8Array }): Promise<void> {
   toast(`Reading ${f.name}…`, 20000);
   try {
-    const grid = await readGeoTiff(new Uint8Array(await f.arrayBuffer()));
+    const grid = await readGeoTiff(f.data);
     const model = new GroundModel(f.name, grid);
     if (!(model.filled > 0)) { window.alert(`${f.name} has no ground heights in it (every pixel is "no data").`); return; }
     groundModel = model;
@@ -920,12 +939,14 @@ async function importZoneOutline(): Promise<void> {
 }
 
 extras.onLoadGroundModel = () => void loadGroundModel();
+extras.onDownloadGroundModel = downloadGroundModel;
 extras.onRemoveGroundModel = removeGroundModel;
 extras.onImportZone = () => void importZoneOutline();
 $("btn-ground").addEventListener("click", () => void loadGroundModel());
+$("btn-ground-download").addEventListener("click", downloadGroundModel);
 
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
-const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion() });
+const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
 
