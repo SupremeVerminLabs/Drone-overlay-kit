@@ -426,7 +426,6 @@ private fun FlyScreenBody(app: AppState) {
     val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
-    val surveyRecords by app.survey.records.collectAsState()
     val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
         val agl = com.dronesurvey.core.AboveGroundGauge.of(t, settings.map.takeoffAboveGroundM, homeGround, groundBelow)
         GaugeValues(
