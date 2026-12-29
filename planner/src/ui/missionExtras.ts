@@ -34,6 +34,7 @@ export class MissionExtras {
   /** File picker for a KML outline to add as a zone. */
   onImportZone: () => void = () => {};
   onLoadGroundModel: () => void = () => {};
+  onDownloadGroundModel: () => void = () => {};
   onRemoveGroundModel: () => void = () => {};
   groundModel: () => GroundModelInfo | null = () => null;
   /** The ground model an opened plan was made with, when it isn't the one loaded now (null otherwise). */
@@ -288,7 +289,9 @@ export class MissionExtras {
       else block.append(h("p", { class: "note" }, "Using the online ground tiles (USGS 3DEP in the US)."));
       const b = btn("Load ground model…", () => this.onLoadGroundModel(), "small");
       b.id = "btn-load-ground";
-      block.append(b);
+      const d = btn("Download for this area…", () => this.onDownloadGroundModel(), "small", "USGS ground heights (bare earth, 1 m where USGS has lidar) or worldwide 30 m heights, saved on this PC");
+      d.id = "btn-download-ground";
+      block.append(h("div", { class: "zone-head" }, b, d));
       return block;
     }
     const named = this.missingModelName();
@@ -300,7 +303,7 @@ export class MissionExtras {
         g.total === 0 ? "Add a takeoff point and a route to see what it covers."
           : g.outside ? `${g.outside} of ${g.total} points (takeoff and spots) are outside it: the online tiles are used there. Its edge is the dashed line on the map.`
             : `It covers the takeoff and all ${g.total - 1} spots.`),
-      h("div", { class: "zone-head" }, btn("Load another…", () => this.onLoadGroundModel(), "small"), btn("Remove", () => this.onRemoveGroundModel(), "small danger")),
+      h("div", { class: "zone-head" }, btn("Load another…", () => this.onLoadGroundModel(), "small"), btn("Download…", () => this.onDownloadGroundModel(), "small", "Ground heights for this area from USGS or Copernicus"), btn("Remove", () => this.onRemoveGroundModel(), "small danger")),
     );
     return block;
   }
