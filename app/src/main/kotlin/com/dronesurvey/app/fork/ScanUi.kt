@@ -531,9 +531,12 @@ private fun Square(icon: ImageVector, description: String, iconModifier: Modifie
 fun HandMapCard(
     modifier: Modifier, session: ScanSession, guide: com.dronesurvey.core.LineGuide?, auto: Boolean,
     onAuto: (Boolean) -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
+    /** Tilts the camera to the line's planned tilt (a tap on the card while it asks for that). */
+    onTilt: (Double) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val done = session.targetSpot == null
+    val tiltAsked = guide != null && lineHints(guide).startsWith("Tilt camera")
     val on = guide?.onLine == true
     val warn = guide != null && (guide.tooFast || !guide.heightOk)
     val edge = when { done -> p.accent; guide == null -> p.secondary; warn -> p.caution; on -> p.accent; else -> ScanColors.target }
@@ -548,7 +551,7 @@ fun HandMapCard(
                 else -> Icon(ForkIcons.Spot, null, Modifier.size(24.dp), tint = edge)
             }
         }
-        Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
+        Column(Modifier.weight(1f).clickable { if (tiltAsked) onTilt(guide!!.plannedPitchDeg) else onOpen() }) {
             val title = when {
                 done -> "All ${session.total} spots done"
                 guide == null -> "Photos by distance"
@@ -575,10 +578,14 @@ fun HandMapCard(
 private fun lineHints(g: com.dronesurvey.core.LineGuide?): String {
     if (g == null) return "Waiting for position"
     val c = g.climbM
+    val turn = g.turnDeg
+    val tilt = g.tiltDeg
     return when {
         g.alongM < -g.spacingM -> "To the start · ${Units.distance(-g.alongM)}"
         !g.onLine -> (if (g.crossM > 0) "← " else "→ ") + "${ftv(kotlin.math.abs(g.crossM))} ft to the line"
         !g.heightOk && c != null -> (if (c > 0) "↑ " else "↓ ") + "${ftv(kotlin.math.abs(c))} ft to line height"
+        turn != null && kotlin.math.abs(turn) > 25 -> "Turn nose " + (if (turn > 0) "→ " else "← ") + "${kotlin.math.abs(turn).toInt()}° to face the planned way"
+        tilt != null && kotlin.math.abs(tilt) > 10 -> "Tilt camera to " + (if (g.plannedPitchDeg > -5) "level" else "${-g.plannedPitchDeg.toInt()}° down") + " · tap"
         g.tooFast -> "Slow to ${Units.mph(g.maxSpeedMs)}"
         else -> "On line · under ${Units.mph(g.maxSpeedMs)}"
     }

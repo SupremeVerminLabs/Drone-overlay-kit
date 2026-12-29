@@ -982,7 +982,8 @@ private fun FlyScreenBody(app: AppState) {
                 guideShown && ss != null && ss.plan.settings.capture == com.dronesurvey.core.ScanCapture.DISTANCE ->
                     com.dronesurvey.app.fork.HandMapCard(routeSlot, ss, com.dronesurvey.core.HandMapping.guide(ss, t, app.scan.minIntervalS()), scanAuto,
                         onAuto = { on -> app.scan.setAutoPhotos(on) }, onNextLine = { app.scan.otherLine(true) },
-                        onSpots = { app.scan.setByDistance(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION })
+                        onSpots = { app.scan.setByDistance(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION },
+                        onTilt = { d -> if (t.connected) pitchTo(d) else toast("Connect the drone to set the tilt.") })
                 guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot, ss, missionOpen?.mission,
                     onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
                     onClose = { app.scan.setGuiding(false) },
