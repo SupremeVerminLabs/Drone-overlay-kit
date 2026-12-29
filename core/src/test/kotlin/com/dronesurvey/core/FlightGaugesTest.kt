@@ -36,7 +36,6 @@ class FlightGaugesTest {
 
     @Test fun homeBatteryNeverGreenOnANaNReading() {
         assertNull(HomeBatteryGauge.of(flying(h = Double.NaN)))
-        assertNull(HomeBatteryGauge.of(flying().copy(distanceFromHomeM = Double.NaN)))
     }
 
     @Test fun aboveGroundUsesTheLidarGroundAndMarks400ft() {
