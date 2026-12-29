@@ -212,7 +212,7 @@ fun MenuPanel(
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
             // what is already saved (or downloading) sits right next to Going offline
-            MenuItem(DsIcons.Down, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
+            MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
             MenuItem(DsIcons.Warn, "Send crash reports", "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
             MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
@@ -313,7 +313,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Download, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -325,7 +325,7 @@ fun LayersPanel(
                 }
                 Gap(6.dp)
                 // lidar needs signal, so what is saved for offline sits right here
-                if (onOffline != null) { PanelRow(DsIcons.Down, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }
+                if (onOffline != null) { PanelRow(DsIcons.Download, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }
                 for (l in MapLayers.lidar) {
                     val on = s.lidarOn.containsKey(l.id)
                     val op = s.lidarOn[l.id] ?: l.defaultOpacity
@@ -407,7 +407,7 @@ fun KmlPanel(
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
         if (onOffline != null) {
-            PanelRow(DsIcons.Down, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+            PanelRow(DsIcons.Download, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
             Gap(8.dp)
         }
         // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
@@ -543,5 +543,5 @@ private fun UpdateRow(u: com.dronesurvey.app.update.Updater.State, flying: Boole
         is com.dronesurvey.app.update.Updater.State.Ready -> Triple("Install build ${u.build}", if (flying) "Land first: installing restarts the app." else "Android will ask you to confirm.", !flying)
         is com.dronesurvey.app.update.Updater.State.Failed -> Triple("Check for updates", u.message, true)
     }
-    PanelRow(DsIcons.Down, label, sub, enabled = enabled, onClick = onUpdate)
+    PanelRow(DsIcons.Download, label, sub, enabled = enabled, onClick = onUpdate)
 }
