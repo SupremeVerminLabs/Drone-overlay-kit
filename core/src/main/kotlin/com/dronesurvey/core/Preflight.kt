@@ -7,7 +7,8 @@ data class CheckItem(val key: String, val label: String, val state: CheckState, 
 
 /** The pre-flight checklist. Advice only: nothing uses it to allow or block anything. */
 object Preflight {
-    fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall? = null): List<CheckItem> {
+    /** [tfr] and [traffic]: the first line of each check's answer, or null to leave the row out. */
+    fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall? = null, tfr: String? = null, traffic: String? = null): List<CheckItem> {
         val live = t.connected && t.stateFresh
         val battery = t.batteryPct.takeIf { live }
         val gps = t.gpsLevel.takeIf { live }
@@ -32,6 +33,11 @@ object Preflight {
             sun?.let { CheckItem("sun", "Sun for mapping", when (it.verdict) { Verdict.GO -> CheckState.OK; Verdict.UNKNOWN -> CheckState.UNKNOWN; else -> CheckState.LOOK }, it.reasons.joinToString(" ")) },
             // never OK: even outside every grid the pilot still has to confirm it
             CheckItem("airspace", "Airspace", if (airspace.startsWith("Unknown")) CheckState.UNKNOWN else CheckState.LOOK, airspace),
+            tfr?.let { CheckItem("tfr", "Temporary restrictions", when {
+                it.startsWith("Unknown") -> CheckState.UNKNOWN; it.startsWith("No ") -> CheckState.OK; else -> CheckState.LOOK
+            }, it) },
+            // never OK: planes without ADS-B never show, so the pilot still looks and listens
+            traffic?.let { CheckItem("traffic", "Nearby planes", if (it.startsWith("Unknown")) CheckState.UNKNOWN else CheckState.LOOK, it) },
         )
     }
 }

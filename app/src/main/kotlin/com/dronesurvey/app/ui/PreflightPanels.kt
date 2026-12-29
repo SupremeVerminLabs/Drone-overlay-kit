@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +33,8 @@ import com.dronesurvey.core.Preflight
 import com.dronesurvey.core.Sun
 import com.dronesurvey.core.SunCall
 import com.dronesurvey.core.Telemetry
+import com.dronesurvey.core.TfrCheck
+import com.dronesurvey.core.Traffic
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Verdict
 import com.dronesurvey.core.WeatherCall
@@ -49,8 +52,9 @@ fun verdictColor(p: Palette, v: Verdict): Color = when (v) {
 /** The clock, so an answer turns old on screen without a tap. */
 @Composable
 private fun nowMs(): Long {
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(5_000); value = System.currentTimeMillis() } }
-    return now
+    // the tick only makes it re-read: the clock is read here, so an answer that just arrived never counts as from the future
+    val tick by produceState(0) { while (true) { delay(5_000); value++ } }
+    return tick.let { System.currentTimeMillis() }
 }
 
 @Composable
@@ -147,12 +151,19 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
 }
 
 @Composable
-fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: DroneModel, onWeather: () -> Unit, onAirspace: () -> Unit, onClose: () -> Unit) {
+fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: DroneModel, onWeather: () -> Unit, onAirspace: () -> Unit, onClose: () -> Unit,
+    onTfr: () -> Unit = {}, onTraffic: () -> Unit = {}) {
     RefreshOnOpen(app)
+    WantTraffic(app)
     val p = LocalPalette.current
     val ticks by app.ticks.collectAsState()
     val airspace by app.airspace.saved.collectAsState()
-    val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, app.checkPlace(), nowMs())[0], sunCall(app))
+    val tfrs by app.tfrs.saved.collectAsState()
+    val planes by app.traffic.saved.collectAsState()
+    val here = app.checkPlace()
+    val now = nowMs()
+    val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, here, now)[0], sunCall(app),
+        TfrCheck.lines(tfrs, here, now)[0], Traffic.lines(planes, here, app.droneAltFt(), now)[0])
     CenterPanel("Pre-flight checklist", onClose, modifier.testTag("checklist-panel")) {
         for (i in items) {
             val word = when (i.state) {
@@ -163,6 +174,8 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
                 i.byHand -> PanelRow(null, "${i.label}: $word", i.detail, tag, checked = i.state == CheckState.TICKED) { app.ticks.value = if (i.key in ticks) ticks - i.key else ticks + i.key }
                 i.key == "weather" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onWeather)
                 i.key == "airspace" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onAirspace)
+                i.key == "tfr" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onTfr)
+                i.key == "traffic" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onTraffic)
                 else -> androidx.compose.foundation.layout.Column(tag) {
                     Line("${i.label}: $word", when (i.state) { CheckState.OK -> p.accent; CheckState.LOOK -> p.caution; else -> p.secondary }, bold = true)
                     Line(i.detail, p.secondary, 11)
@@ -171,6 +184,92 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
             Gap(6.dp)
         }
         Line("Advice only. It never blocks take-off. Ticks clear when you take off.", p.secondary, 12)
+    }
+}
+
+/** While shown, planes are looked up every 15 s on the ground too. */
+@Composable
+private fun WantTraffic(app: AppState) = DisposableEffect(app) {
+    app.trafficWanted.value++
+    app.refreshTraffic(force = false)
+    onDispose { app.trafficWanted.value-- }
+}
+
+/** Opens a web page without handing the remote to DJI Fly. */
+private fun openPage(ctx: android.content.Context, url: String, onMessage: (String?) -> Unit) {
+    MainActivity.ownScreenOpen = true
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        .onFailure { MainActivity.ownScreenOpen = false; onMessage("No web browser found on this phone.") }
+}
+
+/** The take-off hold's lines for temporary restrictions and planes: shown, never used to allow or block anything. */
+@Composable
+fun airNotes(app: AppState): List<Pair<String, Boolean>> {
+    val tfrs by app.tfrs.saved.collectAsState()
+    val planes by app.traffic.saved.collectAsState()
+    val here = app.checkPlace()
+    val now = nowMs()
+    LaunchedEffect(app) { app.refreshTraffic(force = false) }
+    val tfr = TfrCheck.lines(tfrs, here, now)[0]
+    val traffic = Traffic.lines(planes, here, app.droneAltFt(), now)[0]
+    // true: worth a caution colour
+    return listOf("Temporary restrictions: $tfr" to !tfr.startsWith("No "), "Planes: $traffic" to (!traffic.startsWith("No ") && !traffic.startsWith("Unknown")))
+}
+
+@Composable
+fun TfrPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Unit, onClose: () -> Unit) {
+    RefreshOnOpen(app)
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    val saved by app.tfrs.saved.collectAsState()
+    val problem by app.tfrs.problem.collectAsState()
+    val busy by app.tfrs.busy.collectAsState()
+    val here = app.checkPlace()
+    val now = nowMs()
+    CenterPanel("Temporary restrictions", onClose, modifier.testTag("tfr-panel"), footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsButton(if (busy) "Checking…" else "Check again", null, Modifier.weight(1f), style = BtnStyle.QUIET, enabled = !busy && here != null, width = null) { app.refreshChecks(force = true) }
+            DsButton("FAA TFR page", null, Modifier.weight(1f), style = BtnStyle.ACCENT, width = null) { openPage(ctx, TfrCheck.PAGE_URL, onMessage) }
+        }
+    }) {
+        TfrCheck.lines(saved, here, now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
+        saved?.let { Line("Checked ${it.ageText(here, now, TfrCheck.MAX_MOVE_M)}", p.secondary, 12) }
+        if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
+        problem?.let { Line(it, p.caution) }
+        Gap(6.dp)
+        Line("From the FAA's TFR map at tfr.faa.gov, drawn on the map in orange. Advice only: it never blocks take-off and doesn't change DJI's fly zones.", p.secondary, 12)
+    }
+}
+
+@Composable
+fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
+    WantTraffic(app)
+    val p = LocalPalette.current
+    val saved by app.traffic.saved.collectAsState()
+    val problem by app.traffic.problem.collectAsState()
+    val busy by app.traffic.busy.collectAsState()
+    val t by app.telemetry.collectAsState()
+    val here = app.checkPlace()
+    val now = nowMs()
+    CenterPanel("Nearby planes", onClose, modifier.testTag("traffic-panel"), footer = {
+        DsButton(if (busy) "Checking…" else "Check again", null, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, enabled = !busy && here != null, width = null) { app.refreshTraffic(force = true) }
+    }) {
+        Traffic.lines(saved, here, app.droneAltFt(), now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
+        saved?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
+        if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
+        problem?.let { Line(it, p.caution) }
+        if (t.connected && t.model == DroneModel.MAVIC_AIR_2) {
+            Gap(6.dp)
+            val a = t.airSense
+            Line(when {
+                a == null -> "AirSense: no reports from the drone yet. It may not pass them to this app."
+                now - a.atMs > 10_000 -> "AirSense: the last report is old."
+                (a.level ?: 0) <= 0 && a.planes.isEmpty() -> "AirSense: no planes reported."
+                else -> "AirSense: ${a.planes.size} ${if (a.planes.size == 1) "plane" else "planes"}, warning level ${a.level ?: "unknown"} of 4."
+            }, p.text, bold = true)
+        }
+        Gap(6.dp)
+        Line("${Traffic.ATTRIBUTION}. Looked up every 15 s in flight and while this screen is open. Only the drone's place is sent. Advice only: you fly, and you give way to manned aircraft.", p.secondary, 12)
     }
 }
 

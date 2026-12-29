@@ -412,6 +412,18 @@ object DjiDrone : DroneSource {
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
         DjiSticks.attach(ac, s)
+        // AirSense (ADS-B receiver): the Mavic Air 2 has one, the Mini 2 doesn't. Only listens; whether this SDK passes the
+        // Air 2's reports to apps is unconfirmed, so no report shows as "none yet", never as "clear".
+        if (model == DroneModel.MAVIC_AIR_2) runCatching {
+            ac.flightController?.setASBInformationCallback { info ->
+                val planes = info.airplaneStates.orEmpty().map { a ->
+                    com.dronesurvey.core.AirSensePlane(a.code, airSenseLevel(a.warningLevel), a.relativeDirection?.name?.takeIf { it != "UNKNOWN" },
+                        a.distance.takeIf { it > 0 }, a.heading)
+                }
+                val report = com.dronesurvey.core.AirSense(airSenseLevel(info.warningLevel), planes, System.currentTimeMillis())
+                _telemetry.update { if (s != session.get()) it else it.copy(airSense = report) }
+            }
+        }.onFailure { Log.w(TAG, "AirSense callback", it) }
         // the Airdata track also wants pack voltage, current and temperature (with the battery state) and cell voltages (only on
         // request: asked at most every 5 s, and not again on this link once the drone refuses; unconfirmed on the Mini 2 and Air 2)
         val bat = ac.battery
@@ -482,6 +494,8 @@ object DjiDrone : DroneSource {
     private fun smartRth(s: FlightControllerState): com.dronesurvey.core.SmartRth = runCatching {
         com.dronesurvey.core.SmartRth.valueOf(s.goHomeAssessment?.smartRTHState?.name ?: "UNKNOWN")
     }.getOrDefault(com.dronesurvey.core.SmartRth.UNKNOWN)
+
+    private fun airSenseLevel(l: dji.common.flightcontroller.adsb.AirSenseWarningLevel?): Int? = l?.name?.removePrefix("LEVEL_")?.toIntOrNull()
 
     private fun gpsLevel(l: GPSSignalLevel?): Int? = when (l) {
         null -> null
