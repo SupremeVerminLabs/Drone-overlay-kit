@@ -44,13 +44,10 @@ class GamepadAppTest : DemoAppTestBase() {
 
         button("Menu").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-guide").performScrollTo().performClick(); compose.waitForIdle()
-        compose.waitUntil(5_000) { has("Next") }
-        // the guide is paged: Next until the controller page
-        repeat(6) { if (!has("Game controller")) { button("Next").performClick(); compose.waitForIdle() } }
-        check(has("Game controller")) { "the guide has no controller page" }
-        compose.waitForIdle(); Ds.shot("gamepad_1_guide")
-        checkNoTextCutVertically("guide controller page")
+        compose.onNodeWithTag("menu-gamepad").performScrollTo().performClick(); compose.waitForIdle()
+        compose.waitUntil(5_000) { has("No button flies the drone.", substring = true) }
+        compose.waitForIdle(); Ds.shot("gamepad_1_buttons")
+        checkNoTextCutVertically("game controller panel")
         assertNoProblems("gamepad")
     }
 }

@@ -61,7 +61,10 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val a = if (fromPad(event.source)) com.dronesurvey.core.Gamepad.action(event.keyCode) else null
         if (a == null) return super.dispatchKeyEvent(event)
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) app.gamepad.tryEmit(a)
+        // D-pad keys run on release: Android swallows the first D-pad press after a touch to leave touch mode, never the release
+        val dpad = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val fire = if (dpad) event.action == android.view.KeyEvent.ACTION_UP else event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (fire) app.gamepad.tryEmit(a)
         return true
     }
 

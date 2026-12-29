@@ -162,6 +162,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Which game controller button does what. */
+    onGamepad: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
@@ -216,6 +218,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
             MenuItem(DsIcons.Warn, "Send crash reports", "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
             MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
+            MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
         )
     }
     PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,

@@ -326,6 +326,19 @@ fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     }
 }
 
+/** Menu › App › Game controller: which button does what. A paired controller just works; there is nothing to switch on. */
+@Composable
+fun GamepadPanel(modifier: Modifier, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Game controller", onClose, modifier.testTag("gamepad-panel")) {
+        Line("Pair a Bluetooth game controller with the phone and its buttons work the camera, like the buttons on the right of the screen.", size = 14)
+        Gap(6.dp)
+        for (l in com.dronesurvey.core.Gamepad.GUIDE) Line(l, size = 14, bold = true)
+        Gap(6.dp)
+        Line("No button flies the drone. Fly with the remote as usual.", p.secondary, 12)
+    }
+}
+
 private val GUIDE = listOf(
     "What this app does" to listOf("It shows the drone's video with pins on it, and a map of what the camera sees.",
         "You fly with the remote's sticks, as usual. Take off, land and return home each need a one-second hold on screen."),
@@ -333,8 +346,6 @@ private val GUIDE = listOf(
         "If Android asks which app to use, pick DroneSurvey. If DJI Fly has the remote, close DJI Fly first."),
     "Try it safely" to listOf("Menu, Flight, Demo mode flies a pretend drone. Nothing is sent to a real one.",
         "Maps and layers are in Menu, Map & AR. Weather, airspace and the flight log are in Menu, Flight."),
-    "Game controller" to listOf("Pair a Bluetooth game controller with the phone and its buttons work the camera. They never fly the drone.") +
-        com.dronesurvey.core.Gamepad.GUIDE,
     "Before each flight" to listOf("The pre-flight checklist shows battery, GPS, home point, weather and airspace in one place. It is in Menu, Flight."),
 )
 
