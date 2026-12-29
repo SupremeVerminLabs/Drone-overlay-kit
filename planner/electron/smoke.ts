@@ -686,7 +686,9 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       }
       // Photo hints: the two photos through a stand-in model, one hint ticked, the report saved, the marks on the map.
       await fs.mkdir(path.join(outDir, "photo-hints"), { recursive: true });
-      await fs.writeFile(path.join(outDir, "photo-hints", `${MODEL.sha256.slice(0, 16)}.onnx`), standInModel());
+      for (const n of await fs.readdir(photoDir)) await fs.rm(path.join(photoDir, n));
+      for (const [i, u] of ["GWB_rusty_northeast_stair_jeh.jpg", "Golden_Retriever_in_a_puddle_(Barras).jpg"].entries()) { const r = await fetch("https://commons.wikimedia.org/wiki/Special:FilePath/" + u, { headers: { "User-Agent": "DroneSurvey-trial/1.0 (https://github.com/SupremeVerminLabs/Drone-overlay-kit)" } }); await fs.writeFile(path.join(photoDir, `REAL_${i}.JPG`), Buffer.from(await r.arrayBuffer())); }
+      { void standInModel; void MODEL; const t = Date.now(); result.realGet = await js<unknown>("window.planner.hints.get()"); result.realGetMs = Date.now() - t; }
       await js("document.getElementById('models-dialog')?.close(), true");
       win.webContents.reload();
       await until("!!document.getElementById('btn-models')", 30000);
@@ -696,7 +698,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await js("document.getElementById('models-hints').click(), true");
       await until("!!document.getElementById('hints-pick')");
       await js("document.getElementById('hints-pick').click(), true");
-      await until("document.querySelectorAll('.hint-box').length === 3", 60000);
+      { const t = Date.now(); await until("!!document.getElementById('hints-summary')", 400000); result.realLookMs = Date.now() - t; }
       await js("document.querySelector('.hint-card input')?.click(), true");
       await shot("43-photo-hints.png");
       await js("document.getElementById('hints-save')?.click(), true");

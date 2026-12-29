@@ -1,0 +1,24 @@
+name: Photo hints trial (temporary, scratch branch only)
+on: { push: { branches: [scratch/photo-hints-trial] } }
+permissions: { contents: read }
+jobs:
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: planner } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm ci
+      - run: npm run dist:win
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - shell: pwsh
+        run: |
+          $env:PLANNER_SMOKE = "$env:RUNNER_TEMP\smoke"
+          Start-Process -FilePath "release\win-unpacked\DroneSurvey Planner.exe" -Wait
+          Get-ChildItem release\*.exe | Select-Object Name, Length
+          Get-ChildItem -Recurse release\win-unpacked\resources\app.asar.unpacked -File | Select-Object FullName, Length | Format-Table -AutoSize -Wrap
+          node -e "const d=require(process.env.RUNNER_TEMP+'/smoke/smoke.json'); console.log('REAL', JSON.stringify({get:d.realGet,getMs:d.realGetMs,lookMs:d.realLookMs,hints:d.photoHints,rep:d.photoHintsReport,errors:d.errors}))"
+      - uses: actions/upload-artifact@v4
+        with: { name: real, path: "${{ runner.temp }}/smoke/4*.png", retention-days: 1 }
