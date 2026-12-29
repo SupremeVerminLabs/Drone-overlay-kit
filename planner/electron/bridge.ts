@@ -79,6 +79,8 @@ export interface PlannerBridge {
   faaObstacles(bbox: BBox): Promise<FaaObstaclesResult>;
   /** OpenStreetMap obstacles (raw Overpass JSON) for an area, fetched on the Windows side. */
   osmObstacles(bbox: BBox): Promise<{ json?: unknown; error?: string; server?: string }>;
+  /** Every building outline in a small area (the 3D view). */
+  osmBuildings?(bbox: BBox): Promise<{ json?: unknown; error?: string; server?: string }>;
   /** Reads the planner releases on GitHub. Never rejects. */
   checkForUpdate(): Promise<UpdateCheckResult>;
   /** Downloads the newer installer from the last check and checks its SHA-256. Only on the user's click. */

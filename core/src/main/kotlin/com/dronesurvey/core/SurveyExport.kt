@@ -92,6 +92,49 @@ object SurveyExport {
         "end_offset_ms" to (g.endMs?.toString() ?: ""), "reason" to g.reason, "demo" to c.demo.toString(),
     )
 
+    // ---------------------------------------------------------------- photogrammetry
+
+    /** One photo file's pose for a photogrammetry program. [altitudeM] is above sea level (USGS lidar ground), null when unknown. */
+    data class PhotoPose(val file: String, val lat: Double, val lon: Double, val altitudeM: Double?, val yawDeg: Double?, val gimbalPitchDeg: Double?)
+
+    /**
+     * Photos (not demo) with a position and the drone's file name, one pose per file (a RAW + JPEG photo gives two). The
+     * altitude is the lidar ground at home + the take-off spot's height above it + the drone's height above take-off, which
+     * is steadier than the absolute altitude a consumer drone writes into its photos.
+     */
+    fun photoPoses(records: List<SurveyRecord>): List<PhotoPose> = records
+        .filter { it.kind == CaptureKind.PHOTO && !it.demo && it.position != null && it.droneFiles.isNotEmpty() }
+        .flatMap { r ->
+            val alt = r.groundAtHomeM?.let { g -> r.heightAboveTakeoffM?.let { h -> g + r.takeoffAboveGroundM + h } }
+            r.droneFiles.map { PhotoPose(SurveyRecords.baseName(it), r.position!!.lat, r.position.lon, alt, r.cameraHeadingDeg, r.gimbalPitchDeg) }
+        }
+
+    /**
+     * WebODM / OpenDroneMap image geolocation file (name it geo.txt): "EPSG:4326", then one line per photo, "name lon lat
+     * [alt]". Angles are left out: ODM only uses them for radiometric calibration.
+     */
+    fun odmGeo(records: List<SurveyRecord>): String = buildString {
+        append("EPSG:4326\n")
+        for (p in photoPoses(records)) {
+            append(p.file).append(' ').append(f(p.lon, 8)).append(' ').append(f(p.lat, 8))
+            if (p.altitudeM != null) append(' ').append(f(p.altitudeM, 2))
+            append('\n')
+        }
+    }
+
+    /**
+     * Agisoft Metashape reference CSV ("label,longitude,latitude,altitude,yaw,pitch,roll"). Metashape's pitch is 0 straight
+     * down, so it is the gimbal tilt + 90; roll is 0 (the gimbal keeps the camera level). Unknown values are empty.
+     */
+    fun metashapeCsv(records: List<SurveyRecord>): String = buildString {
+        append("label,longitude,latitude,altitude,yaw,pitch,roll\r\n")
+        for (p in photoPoses(records)) {
+            val yaw = p.yawDeg?.let { ((it % 360) + 360) % 360 }
+            append(listOf(SurveyRecords.csvCell(p.file), f(p.lon, 8), f(p.lat, 8), f(p.altitudeM, 2), f(yaw, 2),
+                f(p.gimbalPitchDeg?.plus(90.0), 2), "0").joinToString(",")).append("\r\n")
+        }
+    }
+
     // ---------------------------------------------------------------- JSON
 
     fun clipJson(c: SurveyClip, includeLocation: Boolean): String = SurveyClips.Json().apply {

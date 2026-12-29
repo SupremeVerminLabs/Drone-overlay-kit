@@ -527,8 +527,12 @@ private fun ExportView(app: AppState, v: SurveyView.Export, busy: Boolean, onCan
         }
         Gap(6.dp)
         if (why != null) Text(why, color = p.caution, fontSize = 12.sp, modifier = Modifier.testTag("export-why"))
-        else Text(if (format.needsLocation) "Map file of the photo and video records, with location." else "Data only. Original media stays on the aircraft.",
-            color = p.secondary, fontSize = 12.sp)
+        else Text(when {
+            format == SurveyLog.Format.ODM_GEO -> "Photo positions for WebODM or OpenDroneMap. Rename it geo.txt and add it with the photos."
+            format == SurveyLog.Format.METASHAPE -> "Photo positions for Metashape: Reference pane, Import reference. Heights are above sea level."
+            format.needsLocation -> "Map file of the photo and video records, with location."
+            else -> "Data only. Original media stays on the aircraft."
+        }, color = p.secondary, fontSize = 12.sp)
         val mapNote = when {
             v.scope is SurveyLog.Scope.Clip -> "KML and GeoJSON hold photo and video records; use CSV or JSON for a clip's samples."
             !includeLocation -> "KML and GeoJSON are map files, so they need precise location in the copy."
