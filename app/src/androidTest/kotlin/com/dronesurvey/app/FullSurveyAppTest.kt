@@ -149,7 +149,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         button("Menu").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("fs-tab-guide").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tab-guide").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-repeat-${photo.id}").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("repeat guide on") { app.surveyMode.guide.value?.recordId == photo.id }
         waitFor("guide line shown in the tab") { textOf("fs-guide-now").isNotBlank() }
