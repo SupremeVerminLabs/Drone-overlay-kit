@@ -68,6 +68,8 @@ data class Telemetry(
     /** Remote-to-drone and drone-to-remote link quality, 0 to 100. */
     val uplinkPct: Int? = null,
     val downlinkPct: Int? = null,
+    /** OcuSync's own link figures, read only, for the flight track (see [LinkInfo]); null when the SDK hasn't sent any. */
+    val link: LinkInfo? = null,
     val flightMode: String? = null,
     val goingHome: Boolean = false,
     val landing: Boolean = false,
@@ -136,4 +138,32 @@ object GimbalLimits {
     }
     /** The tilt to ask for: [deg] kept inside the range this gimbal allows. */
     fun clamp(deg: Double, upLimitDeg: Double): Double = deg.coerceIn(DOWN_DEG, upLimitDeg.coerceIn(0.0, 30.0))
+}
+
+/**
+ * What OcuSync reports about its radio link besides the 0-100 quality: video bitrate, band, channel, the strongest
+ * interference it hears and its own warnings. All listen-only. Which of these the Mini 2 and Air 2 actually send is
+ * unconfirmed until a real flight (docs/FLIGHT_TESTS.md S1-S4).
+ */
+data class LinkInfo(
+    val videoMbps: Double? = null,
+    /** DJI's band name, e.g. "2.4 GHz", "5.8 GHz", "Dual". */
+    val band: String? = null,
+    val channel: Int? = null,
+    /** Strongest interference OcuSync hears, dBm as DJI reports it, and the middle of that frequency range, MHz. */
+    val interferenceDbm: Int? = null,
+    val interferenceMhz: Double? = null,
+    /** Average over all the ranges DJI reports: the noise floor the link works against. */
+    val noiseFloorDbm: Double? = null,
+    /** DJI's link warnings, e.g. "STRONG_DOWN_LINK_INTERFERENCE", "WEAK_SIGNAL". */
+    val warnings: List<String> = emptyList(),
+) {
+    companion object {
+        /** Sums up DJI's interference list: (from MHz, to MHz, rssi dBm) per range. */
+        fun interference(ranges: List<Triple<Double, Double, Int>>): Triple<Int?, Double?, Double?> {
+            if (ranges.isEmpty()) return Triple(null, null, null)
+            val top = ranges.maxBy { it.third }
+            return Triple(top.third, (top.first + top.second) / 2, ranges.map { it.third.toDouble() }.average())
+        }
+    }
 }

@@ -8,10 +8,12 @@
 import type { LatLon } from "../types";
 import { distanceM } from "../geo";
 import { fromUtm, GRS80, WGS84, type Ellipsoid } from "../utm";
+import { shutterOptions, shutterPlan } from "./rollingShutter";
 
 export type ScaleMode = "local" | "approximate" | "surveyed";
 export type HeightRef = "ellipsoid" | "navd88" | "unknown";
-export type Quality = "low" | "medium" | "high";
+/** "preview" is a quick look: an overhead picture straight from the sparse model, to check coverage in minutes. */
+export type Quality = "preview" | "low" | "medium" | "high";
 
 export interface Outputs {
   /** Textured 3D mesh. */
@@ -180,30 +182,7 @@ export function controlFileForProcessor(f: ControlFile, checkNames: ReadonlySet<
   return [f.header, ...f.marks.filter((m) => !checkNames.has(m.name)).map((m) => m.line)].join("\n") + "\n";
 }
 
-export interface CheckResidual { name: string; dzM: number | null; note: string }
-
-/**
- * Vertical residuals at the checkpoints: the result's height near each checkpoint (sampleZ, in the control file's
- * reference and units) minus the surveyed height. Horizontal error isn't measured here and is reported as unknown.
- */
-export function checkpointResiduals(f: ControlFile, checkNames: ReadonlySet<string>, sampleZ: (x: number, y: number) => number | null):
-  { rows: CheckResidual[]; rmseM: number | null; text: string } {
-  const pos = controlPointPositions(f);
-  const k = f.units === "ft" ? 0.3048 : 1;
-  const rows: CheckResidual[] = [];
-  for (const name of f.names) {
-    if (!checkNames.has(name)) continue;
-    const p = pos.get(name)!;
-    const z = sampleZ(p.x, p.y);
-    rows.push(z == null ? { name, dzM: null, note: "no model points nearby" } : { name, dzM: (z - p.z) * k, note: "" });
-  }
-  const got = rows.filter((r) => r.dzM != null).map((r) => r.dzM!);
-  const rmseM = got.length ? Math.sqrt(got.reduce((s, v) => s + v * v, 0) / got.length) : null;
-  const text = !rows.length ? "Accuracy unknown: no checkpoints were kept out."
-    : rmseM == null ? "Accuracy unknown: the model has no points near the checkpoints."
-    : `Height error at ${got.length} checkpoint${got.length === 1 ? "" : "s"}: ${rmseM.toFixed(2)} m RMS. Sideways error isn't measured here.`;
-  return { rows, rmseM, text };
-}
+// The checkpoint accuracy report (height and sideways error) is in markers.ts.
 
 // ------------------------------------------------------------------------------------------------- processor options
 
@@ -214,9 +193,13 @@ export interface BuildSettings {
   quality: Quality;
   /** Point names kept out as checkpoints (surveyed only). */
   checks: string[];
+  /** Undo the skew of photos taken while moving (OpenDroneMap's rolling-shutter). */
+  rollingShutter: boolean;
+  /** A measured sensor readout (ms) for every photo, or null to use OpenDroneMap's list. */
+  readoutMs: number | null;
 }
 
-export const DEFAULT_BUILD: BuildSettings = { scale: "approximate", heightRef: "unknown", outputs: { ...DEFAULT_OUTPUTS }, quality: "medium", checks: [] };
+export const DEFAULT_BUILD: BuildSettings = { scale: "approximate", heightRef: "unknown", outputs: { ...DEFAULT_OUTPUTS }, quality: "medium", checks: [], rollingShutter: true, readoutMs: null };
 
 /** The scale a build can actually claim: photos without GPS force local, surveyed needs a control file. */
 export function effectiveScale(s: BuildSettings, withGps: number, hasControl: boolean): ScaleMode {
@@ -226,7 +209,16 @@ export function effectiveScale(s: BuildSettings, withGps: number, hasControl: bo
 }
 
 /** OpenDroneMap processing options ([{ name, value }], as NodeODM's /task/new/init takes them). */
-export function processorOptions(s: BuildSettings): Array<{ name: string; value: string | boolean }> {
+export function processorOptions(s: BuildSettings, cameras: string[] = []): Array<{ name: string; value: string | boolean }> {
+  // OpenDroneMap's fast-orthophoto skips the dense cloud and mesh and drapes the photos over the sparse model.
+  if (s.quality === "preview") return [
+    { name: "fast-orthophoto", value: true },
+    { name: "feature-quality", value: "low" },
+    { name: "skip-3dmodel", value: true },
+    { name: "skip-orthophoto", value: false },
+    { name: "dsm", value: false },
+    { name: "dtm", value: false },
+  ];
   const q = s.quality === "low" ? "low" : s.quality === "high" ? "high" : "medium";
   return [
     { name: "pc-quality", value: q },
@@ -235,5 +227,6 @@ export function processorOptions(s: BuildSettings): Array<{ name: string; value:
     { name: "skip-orthophoto", value: !s.outputs.orthophoto },
     { name: "dsm", value: s.outputs.surface },
     { name: "dtm", value: s.outputs.groundEstimate },
+    ...shutterOptions(shutterPlan(s, cameras)),
   ];
 }
