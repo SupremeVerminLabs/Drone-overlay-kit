@@ -19,6 +19,7 @@ import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
 import { treeObstacles } from "./core/trees";
+import { withMeasured } from "./core/measured";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
@@ -44,7 +45,7 @@ import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
 import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
 import { cameraSpec } from "./core/camera";
-import { distanceM } from "./core/geo";
+import { bbox, distanceM } from "./core/geo";
 import { buildMissionFile } from "./core/missionFile";
 import { SendDialog } from "./ui/sendPhone";
 import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
@@ -158,9 +159,9 @@ function planPoints(): LatLon[] {
   return pts;
 }
 
-/** Loaded obstacles (when that check is on) plus the trees the pilot measured, which are always checked. */
+/** Loaded obstacles (when that check is on) with the pilot's own heights, plus their trees: theirs are always checked. */
 function knownObstacles() {
-  return [...(obstacles.enabled ? obstacles.obstacles : []), ...treeObstacles(store.plan.trees)];
+  return [...withMeasured(obstacles.enabled ? obstacles.obstacles : [], store.plan.measured), ...treeObstacles(store.plan.trees)];
 }
 
 function runCompute(): void {
@@ -1002,11 +1003,14 @@ scheduleCompute(0, true);
       const {openStudio}=await import("./flight3d/studio");
       const {fromLocal,toLocal,bearingDeg}=await import("./core/geo");
       const {makeTree}=await import("./core/trees");
+      const {makeMeasured}=await import("./core/measured");
+      const {toStructures}=await import("./flight3d/structures");
+      const {loadBuildings}=await import("./ui/buildings");
       const {compilePath,poseAt}=await import("./flight3d/path");
       runCompute();
       const plan=store.plan;
       // Trees set in the 3D view change the plan while it's open; anything else means "reopen before adding".
-      const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined});
+      const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined,measured:undefined});
       const snapshot=shape(plan);
       const center=view.map.getCenter();
       const home=plan.takeoff??{lat:center.lat,lon:center.lng};
@@ -1021,6 +1025,19 @@ scheduleCompute(0, true);
       let studio:{reload():void}|undefined;
       const treeLidar=new SurfaceLoader(()=>studio?.reload());
       const basePts=computed.route.map(p=>({lat:p.lat,lon:p.lon}));
+      // Building outlines from OpenStreetMap, once per area (heights come from the lidar, or the map's tags).
+      let footprints:import("./core/osmObstacles").Footprint[]=[],outlineKey="",outlineText="Loading building outlines from OpenStreetMap…";
+      const outlines=(pts:LatLon[])=>{
+        const key=JSON.stringify(bbox(pts,150));
+        if(key===outlineKey)return;
+        outlineKey=key;
+        void loadBuildings(pts).then(r=>{
+          if(key!==outlineKey)return;
+          footprints=r.footprints;
+          outlineText=r.error?r.error+" Only known obstacles are drawn.":`${r.footprints.length} building outlines from OpenStreetMap.`;
+          studio?.reload();
+        });
+      };
       studio=openStudio({
         drone:plan.drone,label:"Home  /  "+label,
         base:computed.route.map((p,i,route)=>poseAt(home,p,p.altM,p.headingDeg??bearingDeg(route[i-1]??home,p),p.gimbalPitchDeg)),
@@ -1035,7 +1052,19 @@ scheduleCompute(0, true);
           terrain.request(pts);
           surfaceLoader.request(pts,s.surfaceBufferM,above);
           treeLidar.request(pts,Math.max(30,s.surfaceBufferM??0),true);
+          outlines(pts);
         },
+        structures:()=>{
+          // Like the route check: loaded obstacles with the pilot's heights, then outlines; draws only near the plan.
+          const loaded=withMeasured(obstacles.enabled?obstacles.obstacles:[],store.plan.measured);
+          return toStructures(loaded,footprints,p=>toLocal(home,p),pSample);
+        },
+        structureStatus:()=>outlineText+(obstacles.enabled?"":" The known obstacle check is off, so power lines and towers aren't drawn."),
+        setHeight:(st,h)=>{
+          const m=makeMeasured(st.id,st.kind,st.name.replace(/, height set by you$/,""),h,st.geometry);
+          if(m)store.change(p=>{p.measured=[...(p.measured??[]).filter(o=>o.id!==m.id),m]},"panel");
+        },
+        clearHeight:id=>store.change(p=>{p.measured=(p.measured??[]).filter(o=>o.id!==id);if(!p.measured.length)delete p.measured},"panel"),
         myTrees:()=>(store.plan.trees??[]).map(t=>{
           const q=toLocal(home,t),g=elev(t),origin=elev(home);
           const ground=g!=null&&origin!=null?g-origin:0;
