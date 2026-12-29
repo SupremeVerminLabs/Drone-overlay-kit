@@ -58,7 +58,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div id="guide3" hidden><b>Fly the virtual camera</b>
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
-  Drag to orbit, right-drag to pan, scroll to zoom. Double-click ground to add a pin at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
+  Drag to orbit, right-drag to pan, scroll to zoom toward the mouse. The view follows the drone as you fly. Click a tree, building, line or tower for its height. Double-click to add a pin there at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
   <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲ Not near the line</span></div>
   </div>
   <aside><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
@@ -647,23 +647,27 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       w = Math.min(246, box.width * 0.35);
     return e.clientX > box.right - w - 18 && e.clientY < box.top + 18 + w / world.lens.aspect;
   }
+  // A drag (orbit or pan) also ends in a click: only a click that stayed put picks anything.
+  let downAt = { x: 0, y: 0 };
+  stage.addEventListener("pointerdown", (e) => (downAt = { x: e.clientX, y: e.clientY }), true);
+  const dragged = (e: MouseEvent) => Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5;
   stage.onclick = (e) => {
     if (e.target === world.renderer.domElement) {
+      if (dragged(e)) return stage.focus();
       stage.focus();
       if (!fpv && !inInset(e)) {
-        const i = world.pick(e, false);
-        if (typeof i === "number") return select(i);
-        const k = world.pickTree(e);
-        if (k != null) return showTree(world.trees[k]);
-        const sIdx = world.pickBuilt(e);
-        if (sIdx != null) return showStructure(world.structures[sIdx]);
-        const p = world.pick(e, true);
-        if (p && typeof p !== "number") showTree(null, p);
+        // Whatever is nearest under the mouse wins, so a tree behind a building can't be picked through it.
+        const h = world.hit(e);
+        if (!h) return;
+        if ("pin" in h) select(h.pin);
+        else if ("tree" in h) showTree(world.trees[h.tree]);
+        else if ("built" in h) showStructure(world.structures[h.built]);
+        else showTree(null, h.ground);
       }
     }
   };
   stage.ondblclick = (e) => {
-    if (!fpv && !inInset(e) && e.target === world.renderer.domElement && world.pick(e, false) == null) {
+    if (!fpv && !inInset(e) && !dragged(e) && e.target === world.renderer.domElement && world.pick(e, false) == null) {
       const p = world.pick(e, true);
       if (p && typeof p !== "number") {
         pose = { ...pose, ...p };
@@ -674,6 +678,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   d.onkeydown = (e) => {
     e.stopPropagation();
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Typing in a field (a tree's height, the layer list) types; it doesn't fly.
+    const tgt = e.target;
+    if ((tgt instanceof HTMLInputElement && tgt.type !== "range" && tgt.type !== "checkbox") || tgt instanceof HTMLSelectElement || tgt instanceof HTMLTextAreaElement) return;
     if (e.target !== stage && (e.code.startsWith("Arrow") || e.code === "Space")) return;
     if (!/^(Key[WASDQERF]|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Space)$/.test(e.code)) return;
     e.preventDefault();
@@ -738,12 +745,17 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       };
       if (Object.values(u).some(Boolean)) {
         if (playing) pause();
+        const was = pose;
         pose = advance(pose, u, dt, !!(k("ShiftLeft") || k("ShiftRight") || (armed && btn[7])));
+        // The overview camera follows the drone, so flying never leaves it off screen.
+        if (!fpv) world.follow(pose.x - was.x, pose.y - was.y, pose.h - was.h);
         hud();
         if (recording && moved(pins[pins.length - 1], pose)) drop();
       }
       if (playing) {
+        const was = pose;
         seek(t + dt * parseFloat(field("rate").value));
+        if (!fpv) world.follow(pose.x - was.x, pose.y - was.y, pose.h - was.h);
         if (t >= duration) pause();
       }
     }
