@@ -173,6 +173,9 @@ class MicCapture : VoiceCapture {
                     }
                     out.seek(0); out.write(VoiceNotes.wavHeader(bytes.toInt()))
                 }
+            } catch (e: Exception) {
+                // a full or unwritable phone must end the note, not the app (an uncaught throw here kills the whole app in flight)
+                Log.w(TAG, "voice note: write failed", e); running = false
             } finally { runCatching { rec.stop() }; rec.release() }
         }.apply { name = "voice-note"; start() }
         return true

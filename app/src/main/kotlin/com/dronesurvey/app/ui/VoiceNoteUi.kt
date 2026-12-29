@@ -51,6 +51,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -88,7 +89,8 @@ class VoiceNoteRecorder(private val app: AppState, private val scope: CoroutineS
         autoStop?.cancel()
         val c = cap ?: return; val f = file ?: return; val at = where
         cap = null; file = null; where = null
-        scope.launch {
+        // NonCancellable: the microphone must be stopped even when the flight screen (and its scope) has just gone
+        scope.launch(NonCancellable) {
             val ms = withContext(Dispatchers.IO) { c.stop() }
             when {
                 !keep -> { withContext(Dispatchers.IO) { f.delete() }; at?.cancel(); toast("Voice note thrown away.") }

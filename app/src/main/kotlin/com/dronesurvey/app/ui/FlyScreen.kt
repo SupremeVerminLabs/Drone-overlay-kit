@@ -38,6 +38,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -285,6 +286,8 @@ private fun FlyScreenBody(app: AppState) {
     }
     // spoken field notes: one recorder for the screen, so a note keeps recording if the screen redraws under the finger
     val voiceRec = remember { VoiceNoteRecorder(app, scope, toast) }
+    // the screen closing mid-note (for example the activity is rebuilt) must not leave the microphone recording forever
+    DisposableEffect(voiceRec) { onDispose { voiceRec.finish(keep = false) } }
     val voicePlaying by app.voiceNotes.playing.collectAsState()
     // second phone: a pin, a path request, a join or a lost link shows as a notice
     LaunchedEffect(companionView.noteSeq) { companionView.note?.let { toast(it); app.companion.clearNote() } }
