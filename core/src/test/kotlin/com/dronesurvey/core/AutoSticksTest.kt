@@ -75,8 +75,17 @@ class AutoSticksTest {
         val sim = ok.copy(real = true, t = flyingT.copy(simulatorActive = true))
         assertNull(g.arm(0, sim))
         val spec = LegSpec(0, "1", Geo.destination(home, 0.0, 20.0), 30.0, home, 30.0, planRevision = 7)
-        assertNotNull(g.startBlock(Motion.Leg(spec), sim.copy(planRevision = 7)))
+        val leg = Motion.Leg(spec)
+        val ready = sim.copy(planRevision = 7, spot = spotAt(spec.target, 30.0, known = false), envelope = FlightEnvelope(square(home, 60.0), 0.0))
+        assertNotNull("off by default, simulator or not", g.startBlock(leg, ready))
+        assertNull("switched on, in DJI's simulator", g.startBlock(leg, ready.copy(simLegs = true)))
+        assertNotNull("switched on, in the air", g.startBlock(leg, ready.copy(simLegs = true, t = flyingT)))
         assertNull("axis checks run in DJI's simulator", g.startBlock(fwd, sim))
+        // the simulator stopping mid-leg ends the run and locks
+        g.toTrack(leg, ready.copy(simLegs = true))
+        g.tick(ready.copy(simLegs = true, t = flyingT), 6_600)
+        assertEquals(Authority.LOCKED, g.also { it.offVerified(6_700) }.auth)
+        assertEquals("DJI's simulator stopped.", g.reason)
     }
 
     @Test fun offNeverClearsALatchA06() {

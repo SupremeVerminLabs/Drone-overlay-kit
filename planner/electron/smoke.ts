@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { isNewerThanCurrent } from "../src/core/update";
 import { nativeImage } from "electron";
-import { buildJpeg } from "../test/modelsFixtures";
 import { MODEL, PROMPTS, SIDE } from "../src/core/models/photoHints";
+import { buildJpeg, buildLas } from "../test/modelsFixtures";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -668,6 +668,12 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
         const pj = JSON.parse(await fs.readFile(path.join(projDir, "project.json"), "utf8"));
         pj.revisions = [{ n: 1, createdAt: new Date().toISOString(), uuid: "smoke-quality", files: ["odm_report/stats.json", "odm_georeferencing/odm_georeferenced_model.laz"], pointCloud: "odm_georeferencing/odm_georeferenced_model.laz", points: 1000 }];
         pj.active = 1;
+        // the close-up route's model: a flat-roofed building, 12 by 8 m and 9 m tall, on open ground near Georgetown
+        const pts: Array<{ x: number; y: number; z: number; r: number; g: number; b: number }> = [], add = (x: number, y: number, z: number, c: number) => pts.push({ x: 687000 + x, y: 4308000 + y, z: 800 + z, r: c, g: c, b: c });
+        for (let x = -50; x <= 50; x += 1) for (let y = -50; y <= 50; y += 1) add(x, y, 0, 90);
+        for (let x = -6; x <= 6; x += 0.25) { for (let y = -4; y <= 4; y += 0.25) add(x, y, 9, 220); for (let z = 0; z <= 9; z += 0.25) { add(x, -4, z, 160); add(x, 4, z, 160); } }
+        pj.revisions[0].pointCloud = "building.las";
+        await fs.writeFile(path.join(projDir, "results", "rev-1", "building.las"), buildLas(pts, { epsg: 32610 }));
         await fs.writeFile(path.join(projDir, "project.json"), JSON.stringify(pj));
         // Models has no way back to its start screen, so a reload gives a fresh one with Open project.
         await js("document.getElementById('models-dialog')?.close(), true");
@@ -683,6 +689,22 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
         result.modelsQuality = await js<string>("document.getElementById('models-quality-1')?.innerText ?? ''");
         await js("document.getElementById('models-quality-1')?.scrollIntoView(), true");
         await shot("42-models-quality.png");
+        await js("document.querySelector('.models-step[data-step=view]').click(), true");
+        await until("!!document.getElementById('models-open-active')");
+        await js("document.getElementById('models-open-active').click(), true");
+        await until("!!document.getElementById('models-closeup-make')");
+        // the outline, as Measure › Area leaves it; level ground, so the check doesn't need the internet
+        await js(`(() => { const m = window.__plannerModels, o = m.cloud.origin; window.__alerts = []; window.alert = (t) => { window.__alerts.push(t); };
+          m.host.groundFor = async () => () => 800;
+          m.measure = { tool: "area", done: true, pts: [[-9, -7], [9, -7], [9, 7], [-9, 7]].map(([x, y]) => ({ x: 687000 + x - o[0], y: 4308000 + y - o[1], z: 800 - o[2] })) }; m.render(); return true; })()`);
+        await wait(600);
+        await js("document.getElementById('models-closeup').scrollIntoView({ block: 'center' }), true");
+        await shot("45-closeup-panel.png");
+        await js("document.getElementById('models-closeup-make').click(), true");
+        await until("(window.__alerts ?? []).length > 0", 30000);
+        await wait(1500);
+        result.closeup = await js<unknown>("({ alerts: window.__alerts, open: document.getElementById('models-dialog').open })");
+        await shot("46-closeup-route.png");
       }
       // Photo hints: the two photos through a stand-in model, one hint ticked, the report saved, the marks on the map.
       await fs.mkdir(path.join(outDir, "photo-hints"), { recursive: true });
@@ -739,6 +761,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   }
   const ph = result.photoHints as { boxes?: number } | undefined, pr = result.photoHintsReport as { items?: number; rust?: boolean; findings?: boolean } | undefined;
   if (ph?.boxes !== 3 || result.photoHintsTags !== 3 || pr?.items !== 1 || !pr.rust || !pr.findings) errors.push(`photo hints: ${JSON.stringify({ ph, tags: result.photoHintsTags, pr })}`);
+  if (!/Close-up route added[^]*photos in \d rings/.test(String((result.closeup as { alerts?: string[] } | undefined)?.alerts?.[0]))) errors.push(`close-up route: ${JSON.stringify(result.closeup)}`);
   const mp = result.modelsPhotos as { rows?: number; summary?: string; positions?: boolean } | undefined;
   if (!result.modelsMenu || !result.modelsOpen) errors.push(`File › Models… didn't open the Models window: ${JSON.stringify({ menu: result.modelsMenu, open: result.modelsOpen })}`);
   else if (mp?.rows !== 3 || !/3 picked · 2 included · 1 duplicate/.test(mp.summary ?? "") || !mp.positions) errors.push(`Models photo intake: ${JSON.stringify(mp)}`);
