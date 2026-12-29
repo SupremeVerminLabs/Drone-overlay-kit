@@ -87,7 +87,9 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         val blocks = keepOut.map { ArLabels.Box(it.left - o.x, it.top - o.y, it.right - o.x, it.bottom - o.y) }
         val area = labelArea?.let { ArLabels.Box(it.left - o.x, it.top - o.y, it.right - o.x, it.bottom - o.y) } ?: ArLabels.Box(4f, 0f, w - 4f, h)
         // a label is drawn only where it covers no control or panel, so it never hides one or peeks out from under it
-        fun free(r: RectF) = ArLabels.free(ArLabels.Box(r.left, r.top, r.right, r.bottom), area, blocks)
+        // labels already placed count as blocks too, so labels never sit on each other
+        val taken = ArrayList<ArLabels.Box>(blocks)
+        fun free(r: RectF) = ArLabels.free(ArLabels.Box(r.left, r.top, r.right, r.bottom), area, taken)
         // the small corner preview: dots only, no labels or chips (they would cover the whole preview)
         val compact = w < 320f * density
         if (drawSyntheticView && pose != null) {
@@ -128,12 +130,30 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val tw = maxOf(label.measureText(t1), small.measureText(t2)) + 20f * density
                 val r = RectF((x - tw / 2).coerceIn(area.left, maxOf(area.left, area.right - tw)), y - 46f * density, 0f, y - 6f * density).also { it.right = it.left + tw }
                 if (!free(r)) continue
+                taken += ArLabels.Box(r.left, r.top, r.right, r.bottom)
                 val border = Paint(edgeLine).apply { color = zoneColor(z.category).toArgbInt(); strokeWidth = 2f * density }
                 nc.drawRoundRect(r, 5f * density, 5f * density, box)
                 nc.drawRoundRect(r, 5f * density, 5f * density, border)
                 nc.drawText(t1, r.left + 10f * density, r.top + 17f * density, label)
                 nc.drawText(t2, r.left + 10f * density, r.top + 33f * density, small)
                 onZoneTap?.let { cb -> hits += RectF(r).apply { inset(-6f * density, -6f * density) } to { cb(z.zoneId, z.partIndex) } }
+            }
+        }
+        // pin labels are placed nearest first, so a near pin keeps its label when two would overlap (drawn far first, below)
+        val d0 = density
+        val titles = HashMap<PlacedPin, Pair<String, String?>>()
+        val boxes = HashMap<PlacedPin, RectF>()
+        if (!compact) for (p in placed.filter { it.screen.inView }.sortedBy { it.screen.distanceM }) {
+            val airport = Airports.isAirportPin(p.pin)
+            val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
+            // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
+            val sub = if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
+            titles[p] = title to sub
+            val tw = maxOf(label.measureText(title), sub?.let { small.measureText(it) } ?: 0f) + 20f * d0
+            val th = (if (sub == null) 26f else 40f) * d0
+            // above the pin, slid sideways to stay in the centre, else below it; with no room the dot is drawn alone
+            ArLabels.place((p.screen.x * w).toFloat(), (p.screen.y * h).toFloat(), tw, th, 18f * d0, area, taken)?.let {
+                taken += it; boxes[p] = RectF(it.left, it.top, it.right, it.bottom)
             }
         }
         var leftCount = 0; var rightCount = 0
@@ -145,15 +165,9 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 if (compact) { drawCircle(color, 3f * d, Offset(x, y)); drawCircle(Color.White, 3f * d, Offset(x, y), style = Stroke(1f * d)); continue }
                 // the picked target gets a mint ring so it stands out from the other pins
                 if (target != null && Geo.distanceM(target, p.pin.position) < 1.0) drawCircle(Color(0xFF70F2DF), 11f * d, Offset(x, y), style = Stroke(2.5f * d))
-                val stem = 18f * d
                 val airport = Airports.isAirportPin(p.pin)
-                val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
-                // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
-                val sub = if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
-                val tw = maxOf(label.measureText(title), sub?.let { small.measureText(it) } ?: 0f) + 20f * d
-                val th = (if (sub == null) 26f else 40f) * d
-                // above the pin, slid sideways to stay in the centre, else below it; with no room the dot is drawn alone
-                val r = ArLabels.place(x, y, tw, th, stem, area, blocks)?.let { RectF(it.left, it.top, it.right, it.bottom) }
+                val (title, sub) = titles.getValue(p)
+                val r = boxes[p]
                 if (r != null) {
                     val above = r.bottom <= y
                     drawLine(Color.White, Offset(x, y), Offset(x.coerceIn(r.left + 6f * d, r.right - 6f * d), if (above) r.bottom else r.top), 2f * d)
@@ -180,6 +194,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 val cx = if (left) w / 2 - 6f * d - cw else w / 2 + 6f * d
                 val r = RectF(cx, y - ch / 2, cx + cw, y + ch / 2)
                 if (!free(r)) continue
+                taken += ArLabels.Box(r.left, r.top, r.right, r.bottom)
                 nc.drawRoundRect(r, 6f * d, 6f * d, box)
                 nc.drawRoundRect(r, 6f * d, 6f * d, edgeLine)
                 val ax = if (left) r.left + 14f * d else r.right - 14f * d

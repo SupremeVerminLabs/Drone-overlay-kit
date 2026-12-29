@@ -1450,7 +1450,7 @@ private fun FlyScreenBody(app: AppState) {
         // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, above the numbers strip so
         // height and speed stay readable, greyed until the guard tracks
         if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
-            Modifier.align(Alignment.BottomStart).zIndex(7f).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
             Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
         ) { app.sticks.screenSticks(it) }
 
