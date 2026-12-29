@@ -43,9 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          # Flight control: automated sticks, on-screen sticks, STOP and the stick guard, second-phone moves, the drone layer,
-          # guided routes, their emulator tests, and the build itself. A change here keeps the full emulator suite on its PR.
-          FLIGHT: '^(app/src/main/kotlin/com/dronesurvey/app/(drone|companion)/|app/src/main/kotlin/com/dronesurvey/app/fork/(AutoSticks|ScreenSticks)|app/src/main/kotlin/com/dronesurvey/app/ui/mission/(MissionState|RouteUi)\.kt|core/src/main/kotlin/com/dronesurvey/core/(AutoSticks|CoPilot|Companion|ScreenSticks|StickAuthority|LegSupervisor)\.kt|app/src/androidTest/kotlin/com/dronesurvey/app/(AutoSticks|ScreenSticks|Companion)DemoTest\.kt|\.github/workflows/build\.yml|(app/|core/)?build\.gradle\.kts|settings\.gradle\.kts|gradle/)'
+          # Flight control: automated sticks, on-screen sticks, STOP, Land and Return home (flight screen), the stick guard and
+          # line/leg supervisors, flight safety and missions, second-phone moves, the drone layer, low battery, any emulator test,
+          # and the build itself. A change here keeps the full emulator suite on its PR.
+          FLIGHT: '^(app/src/main/kotlin/com/dronesurvey/app/(drone|companion|fork)/|app/src/main/kotlin/com/dronesurvey/app/(ui/(FlyScreen|FlightShell)|MainActivity)\.kt|app/src/main/kotlin/com/dronesurvey/app/ui/mission/(MissionState|RouteUi)\.kt|core/src/main/kotlin/com/dronesurvey/core/(AutoSticks|CoPilot|Companion|ScreenSticks|StickAuthority|LegSupervisor|LineSupervisor|FlightSafety|Mission[A-Za-z]*|PowerLines)\.kt|app/src/androidTest/|\.github/workflows/build\.yml|(app/|core/)?build\.gradle\.kts|settings\.gradle\.kts|gradle/)'
         run: |
           RUN=true
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
