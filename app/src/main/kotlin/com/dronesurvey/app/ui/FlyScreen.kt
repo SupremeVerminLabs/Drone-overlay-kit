@@ -898,7 +898,8 @@ private fun FlyScreenBody(app: AppState) {
             if (stripShown || surveyGuideShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (surveyGuideShown) GuideCard(app, t, Modifier.widthIn(max = 520.dp))
+                        // shown, not t: the watchdog marks state stale when reports stop arriving, so a dropped link never stays green
+                        if (surveyGuideShown) GuideCard(app, shown, Modifier.widthIn(max = 520.dp))
                         if (stripShown) SurveyStrip(t, app::telemetryAgeMs, app.survey.ground, liveClip, settings.surveySave, Modifier.widthIn(max = 520.dp).fillMaxWidth())
                     }
                 }

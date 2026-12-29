@@ -63,6 +63,22 @@ object Guide {
         return GuideReading(d, b, turn, climb, hOff, tOff, inPlace, target.radiusM > 0 && d <= target.radiusM)
     }
 
+    /**
+     * The reading from the drone's own state, or null when there is no live drone position: not linked, or linked but its
+     * state reports have stopped (a lost link keeps the last position, which must never count as in place).
+     */
+    fun live(target: GuideTarget, t: Telemetry): GuideReading? {
+        if (!t.connected || !t.stateFresh) return null
+        val at = t.position?.takeIf { it.valid } ?: return null
+        return read(target, at, t.heightM, t.gimbalYawDeg ?: t.aircraftYawDeg, t.gimbalPitchDeg)
+    }
+
+    /** The guide card's line for the drone as it is now: [line] from a live reading, else why there is none. */
+    fun cardLine(target: GuideTarget, t: Telemetry): String = live(target, t)?.let { line(target, it) } ?: when {
+        !t.connected -> "${target.name}: no drone position"
+        else -> "${target.name}: link lost, no fresh drone position"
+    }
+
     /** One line for the guide card: "P-012: 320 ft, turn right 30° · climb 15 ft · tilt 5° down". */
     fun line(t: GuideTarget, r: GuideReading): String {
         if (r.inPlace) return "${t.name}: in place, take the photo"
