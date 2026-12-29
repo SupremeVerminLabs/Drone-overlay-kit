@@ -1,5 +1,11 @@
 # DroneSurvey Planner 0.9.9
 
-- **Quick look:** File › Models › 2 Scale and outputs › Detail has a new first choice, Quick look. It asks OpenDroneMap for a rough overhead picture and a thin point cloud only (its fast-orthophoto setting), which usually takes minutes instead of an hour, so you can check the photos for gaps and blur before a full build, or on a laptop before leaving the site. Don't measure on a quick look; build again with Low or higher for the model.
-- **Overhead picture in Results:** each version in 3 Build › Results that has an overhead picture gets an Overhead picture button. It shows the picture north up, shrunk to at most 4096 pixels across, with Full size to look closer. Places nothing was stitched show dark red, so a hole inside the flown area stands out as a gap to fly again.
-- Not tried on a real processor yet: whether OpenDroneMap's quick setting always returns the point cloud the planner needs to keep a version.
+- **Download terrain and lidar for an area:** every place that loads ground or lidar data now has a Download button
+  beside it: Mission tab › Ground model (and File › Download ground heights…), and in File › Models the ground step
+  and the point cloud buttons. It lists files for the mission or model area with each file's size, downloads the one
+  you pick, and opens it as if you had loaded it yourself.
+- Sources, all free with no sign-up: USGS ground heights cut to the area (bare earth, 1 m where USGS has lidar, US
+  only), USGS lidar point cloud tiles (LAZ, often hundreds of MB), and Copernicus 30 m heights worldwide (tree and
+  roof tops, not bare earth).
+- Downloads are saved on the PC and listed first next time, so they open with no internet. Delete removes one.
+- Not yet tried against the live USGS and Copernicus servers (the test machine can't reach them).

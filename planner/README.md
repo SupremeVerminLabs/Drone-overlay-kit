@@ -117,6 +117,10 @@ Dronelink-style features").
   Change method lists one code, the code series (2 codes a second, Pause with Previous / Next part, Slower), the Same
   Wi-Fi link (End link, Create new link) and Save file / USB with numbered steps. docs/PACK08.md lists what differs from
   Astra's frames.
+- **Download terrain and lidar for an area:** beside each ground or lidar import (Mission tab › Ground model, File ›
+  Download ground heights…, and in Models the ground step and point cloud buttons) a Download button lists USGS 3DEP
+  ground heights, USGS lidar tiles (LAZ) and Copernicus 30 m heights for the area with each file's size, saves the one
+  picked on the PC (listed first next time, opens with no internet) and opens it like an import. docs/AREA_DOWNLOADS.md.
 - **File › Load ground model…:** a single-band GeoTIFF of ground heights (float32, int16 or uint16; uncompressed, Deflate
   or LZW; strips or tiles) in latitude/longitude (EPSG:4326, NAD83) or a UTM zone on NAD83 or WGS 84 (for example
   EPSG:26910, 6339 or 32610). Anything else is refused with what to do about it. Its heights are used where it covers and
