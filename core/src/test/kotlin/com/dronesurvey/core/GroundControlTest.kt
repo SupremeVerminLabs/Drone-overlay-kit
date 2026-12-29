@@ -63,12 +63,24 @@ class GroundControlTest {
         )
         val lines = GroundControl.pointsTxt(pts).lines().filter { it.isNotBlank() && !it.startsWith("#") }
         assertEquals("EPSG:4326", lines[0])
-        val f0 = lines[1].split(Regex("\\s+")); val f1 = lines[2].split(Regex("\\s+"))
-        assertEquals(listOf("0", "-120.80001200", "38.90001300", "0.000", "gcp0"), f0.take(5))
+        // the marker with no ground height is left out, not written with z = 0
+        assertEquals(2, lines.size)
+        val f1 = lines[1].split(Regex("\\s+"))
         assertEquals(listOf("1", "-120.80105000", "38.90052000", "515.020", "north_gate"), f1.take(5))
-        assertTrue(GroundControl.pointsTxt(pts).contains("# gcp0: no ground height was known") || GroundControl.pointsTxt(pts).contains("no ground height was known, z is 0"))
+        assertTrue(GroundControl.pointsTxt(pts).contains("# gcp0 (0) left out: no ground height"))
+        assertEquals(1, GroundControl.leftOut(pts))
         assertEquals(2, GroundControl.nextId(pts)); assertEquals(0, GroundControl.nextId(emptyList()))
         assertEquals(pts[0], GroundControl.fromJson(GroundControl.toJson(pts[0])))
         assertEquals(pts[1], GroundControl.fromJson(GroundControl.toJson(pts[1])))
+    }
+
+    @Test fun averagingDropsFixesFromBeforeStart() {
+        val a = PointAverager()
+        a.clear(sinceMs = 100_000)
+        // the last fix from before Start, minutes old, would stretch the time and shrink the error figure
+        assertFalse(a.add(here, 3.0, 10_000))
+        assertTrue(a.add(here, 3.0, 100_500)); assertTrue(a.add(Geo.fromEastNorth(here, 1.0, 0.0), 3.0, 101_500))
+        assertEquals(2, a.count)
+        assertEquals(1.0, a.result()!!.durationS, 0.01)
     }
 }
