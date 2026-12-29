@@ -396,3 +396,15 @@ M6. **Ground only (demo drone, then real drone on the bench, props off):** with 
     ground", back to the flight screen, nothing moves. A file picked after take-off is refused the same way.
 M7. **Never covers the flight controls:** while Models is open on the ground, Return home, Stop, Land, the warnings and the
     battery stay where they always are and work as usual.
+
+## Tap to locate (demo first, then one hover over ground you can walk to)
+
+T1. **Demo:** press and hold a spot on the pretend picture. A message says "Pinned 38.xxxxxx, -120.xxxxxx, likely within …"
+    and a new pin shows in My spots (map and AR). Holding the sky, or just under the horizon, says to hold lower and adds
+    nothing. A quick tap does nothing, and pin labels on the picture still open as before.
+T2. **Real drone, one hover at 30 to 60 m:** put the gimbal at about -45°, hold the picture on something you can walk to
+    (a fence post, a car). Walk there with the phone and compare: the miss should usually be inside the "likely within"
+    figure. Try once with the gimbal near -15°: the figure should grow, and so should the miss.
+T3. **No ground heights (airplane mode, no offline area):** the message ends "(level ground guess)" and the pin's note says
+    it assumes level ground.
+T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.

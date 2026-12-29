@@ -132,7 +132,7 @@ Astra pack 08 part 4 (W01-W19); plan and deviations in docs/WOODLANDS.md.
   missing GPS are called out; camera positions (not footprints) are drawn when photos have GPS. "Keep copies in the
   project folder" copies the originals so the card can come out.
 - **Scale and outputs (W03):** local only (no feet, acres or distances), approximate (photo GPS), or surveyed control
-  from a gcp_list.txt marked in another tool. The control file's map reference, axis order, units (feet are caught
+  from a gcp_list.txt marked in another tool (`tools/gcp/find_markers.py` writes one from printed markers). The control file's map reference, axis order, units (feet are caught
   against the photos' position) and height reference are checked separately; points ticked as checkpoints are left
   out of the file the processor gets and are used afterwards to report the model's height error (sideways error is
   reported as unknown). Outputs: point cloud (always), textured mesh, overhead picture, top-surface heights, and a
