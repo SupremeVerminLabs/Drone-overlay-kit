@@ -78,16 +78,20 @@ object WindAloft {
     }
 
     /** Warnings for the in-flight banner: wind near or over the drone's limit, or well over the forecast. Empty when calm or old. */
+    const val WIND_STEP_MS = 2.0
+
     fun warnings(r: WindReading?, t: Telemetry, forecast: Weather?, nowMs: Long): List<Warning> {
         if (r == null || !t.flying || nowMs - r.atMs !in 0..WARN_AGE_MS) return emptyList()
         val limit = FlightWeather.windLimitMs(t.model)
         val at = "at ${Units.ft(r.heightM)}, from how the drone leans"
         // the demo drone's wind is pretend, so it isn't held against the real forecast
         val f = forecast?.takeIf { t.model != DroneModel.DEMO }?.let { forecastAt(it, r.heightM) }
+        // an accepted wind warning comes back when the wind rises another 2 m/s (about 4.5 mph)
+        val marks = WarningAcks.steps("wind", (r.speedMs / WIND_STEP_MS).toInt())
         return listOf(when {
-            r.speedMs > limit -> Warning("wind-aloft", Severity.DANGER, "Wind ${r.text} $at: over the drone's ${Units.mph(limit)} limit. Come lower or head back.")
-            r.speedMs >= limit * 0.7 -> Warning("wind-aloft", Severity.CAUTION, "Wind ${r.text} $at: close to the drone's ${Units.mph(limit)} limit. Keep the way home short.")
-            f != null && r.speedMs >= f + maxOf(2.5, f * 0.4) -> Warning("wind-aloft", Severity.CAUTION, "Wind ${r.text} $at: stronger than the forecast's ${Units.mph(f)} up here.")
+            r.speedMs > limit -> Warning("wind-aloft", Severity.DANGER, "Wind ${r.text} $at: over the drone's ${Units.mph(limit)} limit. Come lower or head back.", marks)
+            r.speedMs >= limit * 0.7 -> Warning("wind-aloft", Severity.CAUTION, "Wind ${r.text} $at: close to the drone's ${Units.mph(limit)} limit. Keep the way home short.", marks)
+            f != null && r.speedMs >= f + maxOf(2.5, f * 0.4) -> Warning("wind-aloft", Severity.CAUTION, "Wind ${r.text} $at: stronger than the forecast's ${Units.mph(f)} up here.", marks)
             else -> return emptyList()
         })
     }
