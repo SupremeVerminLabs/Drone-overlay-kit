@@ -61,6 +61,8 @@ data class AppSettings(
     val liveUrl: String = "",
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
     val hudOff: Set<String> = emptySet(),
+    /** Menu > Flight > Battery power shows live watts and the graph: off until the pilot turns it on. */
+    val powerTab: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -102,6 +104,7 @@ class SettingsStore(context: Context) {
             remoteIdListen = o.optBoolean("remoteId", false),
             liveUrl = o.optString("liveUrl", ""),
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
+            powerTab = o.optBoolean("powerTab", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -112,7 +115,7 @@ class SettingsStore(context: Context) {
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("liveUrl", s.liveUrl)
-        .put("hudOff", org.json.JSONArray(s.hudOff.sorted()))
+        .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab)
 }
 
 /** The synthetic view's three strengths over the video, percent. */

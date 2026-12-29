@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import androidx.compose.foundation.layout.Box
@@ -41,7 +43,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class HoldBarTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(MainEffects.context())
 
     private class TestOwner : LifecycleOwner {
         val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
