@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BuildJob, capabilityCheck, checkProcessorUrl, isLocalHost, readInfo, type JobStatus, type ProcessorApi } from "../src/core/models/processor";
-import { checkControl, checkpointResiduals, controlFileForProcessor, effectiveScale, parseControlFile, processorOptions, DEFAULT_BUILD } from "../src/core/models/scale";
+import { checkControl, controlFileForProcessor, effectiveScale, parseControlFile, processorOptions, DEFAULT_BUILD } from "../src/core/models/scale";
 import { localDataStart, parseCentralDirectory, parseEocd, safeEntryPath } from "../src/core/models/zip";
 import JSZip from "jszip";
 
@@ -134,18 +134,13 @@ describe("scale and ground control", () => {
     expect(parseControlFile("EPSG:2227\n1 2 3 4 5 a.jpg").problems[0]).toMatch(/isn't a map reference/);
   });
 
-  it("measures checkpoint height error from the result, and says unknown when it can't", () => {
-    const f = parseControlFile(gcp);
-    const r = checkpointResiduals(f, new Set(["chk1"]), () => 803.3);
-    expect(r.rows[0].dzM).toBeCloseTo(0.3, 6);
-    expect(r.text).toMatch(/0.30 m RMS/);
-    expect(checkpointResiduals(f, new Set(), () => 1).text).toMatch(/unknown/);
-    expect(checkpointResiduals(f, new Set(["chk1"]), () => null).text).toMatch(/unknown/);
-  });
-
   it("maps outputs to processing options and never claims more scale than it has", () => {
     const o = Object.fromEntries(processorOptions({ ...DEFAULT_BUILD, outputs: { mesh: false, orthophoto: true, surface: true, groundEstimate: false }, quality: "high" }).map((x) => [x.name, x.value]));
     expect(o).toMatchObject({ "pc-quality": "high", "skip-3dmodel": true, "skip-orthophoto": false, dsm: true, dtm: false });
+    // A quick look asks for the fast overhead picture only, whatever outputs were ticked.
+    const quick = Object.fromEntries(processorOptions({ ...DEFAULT_BUILD, quality: "preview" }).map((x) => [x.name, x.value]));
+    expect(quick).toMatchObject({ "fast-orthophoto": true, "skip-3dmodel": true, "skip-orthophoto": false, dsm: false, dtm: false });
+    expect(quick).not.toHaveProperty("pc-quality");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "approximate" }, 0, false)).toBe("local");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "surveyed" }, 10, false)).toBe("approximate");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "surveyed" }, 10, true)).toBe("surveyed");

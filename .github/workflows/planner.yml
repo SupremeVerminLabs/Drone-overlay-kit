@@ -12,6 +12,11 @@ on:
   pull_request:
     paths: ["lab/**", "planner/**", ".github/workflows/planner.yml"]
 
+# A newer push to the same pull request cancels its older run. Branch pushes (which may publish) all run to the end.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('planner-pr-{0}', github.ref) || format('planner-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 defaults:
   run:
     working-directory: planner
