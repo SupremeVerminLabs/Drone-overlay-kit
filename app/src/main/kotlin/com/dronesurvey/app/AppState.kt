@@ -44,6 +44,8 @@ class AppState(private val context: Context) {
     val updater = com.dronesurvey.app.update.Updater(context)
     /** Where each photo and video was taken and which way the camera pointed. On the phone only. */
     val survey = com.dronesurvey.app.data.SurveyLog(context)
+    /** Problems marked on stills from the video, with a box and a note, for the inspection report. On the phone only. */
+    val inspections = com.dronesurvey.app.data.InspectionNotes(context)
     val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }
     val airspace = com.dronesurvey.app.data.WebCheck(context, "airspace", com.dronesurvey.core.AirspaceCheck::parse) { at ->
         val body = com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.AirspaceCheck.url(at))

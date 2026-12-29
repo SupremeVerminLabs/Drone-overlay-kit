@@ -60,19 +60,27 @@ fun locateAndPin(
         !zoomKnown -> { toast("Wait for the zoom to settle, then hold the picture again."); return }
     }
     val p = pose!!
-    val tiltReported = t.gimbalPitchReported
-    val heightAboveTakeoff = t.heightM
-    val home = t.home?.takeIf { it.valid }
     scope.launch {
-        // load the ground heights out to the farthest spot a ray is followed; a slow network just means level ground
-        withTimeoutOrNull(4_000) { app.terrainTiles.ensure(p.position, TapLocate.MAX_RANGE_M) }
-        // the camera's height above sea level from the same tiles as the ground (as the synthetic view does), else the lidar point
-        val homeMsl = home?.let { app.terrainTiles.heightAt(it) } ?: homeGroundM
-        val camMsl = if (homeMsl != null && heightAboveTakeoff != null) homeMsl + takeoffAboveGroundM + heightAboveTakeoff else null
-        val fix = withContext(Dispatchers.Default) { TapLocate.locate(p, fov, x, y, tiltReported, camMsl, app.terrainTiles::heightAt) }
+        val fix = locateSpot(app, t, p, fov, x, y, homeGroundM, takeoffAboveGroundM)
         if (fix == null) { toast("That spot is at or too near the horizon. Hold lower in the picture."); return@launch }
         app.kml.addSpot(fix.position, fix.note(demo)).join()
         toast("Pinned " + TapLocate.coords(fix.position) + ", likely within " + Units.distance(fix.likelyErrorM) +
             if (fix.ground == TapGround.FLAT) " (level ground guess)" else "")
     }
+}
+
+/**
+ * Where the point (x, y) of the picture meets the ground for the camera at [p] (null at or near the horizon). Loads the ground
+ * heights first; a slow network just means level ground. Reads the drone's state only; nothing is sent to the drone.
+ */
+suspend fun locateSpot(
+    app: AppState, t: Telemetry, p: CameraPose, fov: Fov, x: Double, y: Double, homeGroundM: Double?, takeoffAboveGroundM: Double,
+): com.dronesurvey.core.TapFix? {
+    val home = t.home?.takeIf { it.valid }
+    // load the ground heights out to the farthest spot a ray is followed
+    withTimeoutOrNull(4_000) { app.terrainTiles.ensure(p.position, TapLocate.MAX_RANGE_M) }
+    // the camera's height above sea level from the same tiles as the ground (as the synthetic view does), else the lidar point
+    val homeMsl = home?.let { app.terrainTiles.heightAt(it) } ?: homeGroundM
+    val camMsl = t.heightM?.let { h -> homeMsl?.let { it + takeoffAboveGroundM + h } }
+    return withContext(Dispatchers.Default) { TapLocate.locate(p, fov, x, y, t.gimbalPitchReported, camMsl, app.terrainTiles::heightAt) }
 }

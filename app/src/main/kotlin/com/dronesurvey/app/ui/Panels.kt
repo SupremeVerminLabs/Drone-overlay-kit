@@ -149,6 +149,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Inspection notes: box a problem on a still from the video, note it, share a report. */
+    onInspect: () -> Unit = {}, inspectCount: Int = 0,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -165,6 +167,7 @@ fun MenuPanel(
         MenuCategory.TOOLS -> listOf(
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
             MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
+            MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),

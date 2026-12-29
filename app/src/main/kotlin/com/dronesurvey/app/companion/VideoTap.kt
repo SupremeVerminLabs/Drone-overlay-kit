@@ -35,14 +35,14 @@ object VideoTap {
     fun hasView(): Boolean = view?.get() != null
 
     /** One frame as JPEG, or null when there is no picture yet. The demo drone gets a drawn picture. */
-    suspend fun jpegFrame(app: AppState): ByteArray? {
-        val bmp: Bitmap = if (app.source.value is DemoDrone) demoFrame(app) else withContext(Dispatchers.Main) {
+    suspend fun jpegFrame(app: AppState, width: Int = WIDTH, quality: Int = QUALITY): ByteArray? {
+        val bmp: Bitmap = if (app.source.value is DemoDrone) demoFrame(app, width) else withContext(Dispatchers.Main) {
             val v = view?.get()?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return@withContext null
-            val h = max(1, WIDTH * v.height / v.width)
-            runCatching { v.getBitmap(WIDTH, h) }.getOrNull()
+            val h = max(1, width * v.height / v.width)
+            runCatching { v.getBitmap(width, h) }.getOrNull()
         } ?: return null
         return try {
-            ByteArrayOutputStream(48 * 1024).also { bmp.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }.toByteArray()
+            ByteArrayOutputStream(48 * 1024).also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
         } finally { bmp.recycle() }
     }
 
@@ -51,19 +51,21 @@ object VideoTap {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 22f }
 
     /** A pretend picture for demo mode: a horizon that moves with the gimbal tilt, and the demo drone's numbers. */
-    private fun demoFrame(app: AppState): Bitmap {
-        val w = WIDTH; val h = WIDTH * 9 / 16
+    private fun demoFrame(app: AppState, w: Int): Bitmap {
+        val h = w * 9 / 16
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val t = app.telemetry.value
         val tilt = t.gimbalPitchDeg ?: 0.0
         // level camera: horizon in the middle; tilted down it rises, about 3 px a degree
-        val y = (h / 2f - tilt.toFloat() * 3f).coerceIn(0f, h.toFloat())
+        val k = w / WIDTH.toFloat()
+        val y = (h / 2f - tilt.toFloat() * 3f * k).coerceIn(0f, h.toFloat())
         c.drawRect(0f, 0f, w.toFloat(), y, sky)
         c.drawRect(0f, y, w.toFloat(), h.toFloat(), ground)
-        c.drawText("DEMO: no camera, a drawn picture", 16f, h / 2f - 40f, text)
+        val text = Paint(text).apply { textSize = 22f * k }
+        c.drawText("DEMO: no camera, a drawn picture", 16f * k, h / 2f - 40f * k, text)
         val line = String.format(Locale.US, "Tilt %.0f°  ·  %s up  ·  %s", tilt, t.heightM?.let { Units.ft(it) } ?: "—", java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()))
-        c.drawText(line, 16f, h / 2f - 10f, text)
+        c.drawText(line, 16f * k, h / 2f - 10f * k, text)
         return b
     }
 }
