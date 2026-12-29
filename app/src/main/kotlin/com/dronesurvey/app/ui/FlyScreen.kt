@@ -925,7 +925,8 @@ private fun FlyScreenBody(app: AppState) {
 
             // the picked pin: direction from the drone's nose, name and distance; tap to clear (shown when no panel is open)
             val tg = target
-            if (tg != null && centreFree && !clean && !scopeVisible) {
+            // hidden while the guide card shows: it would sit on top of it and repeat its distance and direction
+            if (tg != null && centreFree && !clean && !scopeVisible && !surveyGuideShown) {
                 // distance from the drone, or from the phone when no drone is linked
                 val fromPhone = t.position == null && phoneFix != null
                 val pos = t.position ?: phoneFix?.position

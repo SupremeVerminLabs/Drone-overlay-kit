@@ -43,7 +43,7 @@ import com.dronesurvey.core.format
 enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
 
 /** The Full survey mode panel's tabs, in order. */
-enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Find again") }
 
 /**
  * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
@@ -63,7 +63,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                     .selectable(selected = on, role = Role.Tab) { tab = t }.testTag("fs-tab-${t.name.lowercase()}").padding(4.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
                 }
             }
         }
