@@ -105,7 +105,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK, SENSORS }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -437,7 +437,10 @@ private fun FlyScreenBody(app: AppState) {
         Traffic.airSenseWarning(t.airSense, airNow))
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
-    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
+    // the sensor check's faults (compass, IMU, gimbal, DJI's diagnostics): warnings only, each can be accepted
+    val sensorReadings by app.sensors.collectAsState()
+    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings +
+        com.dronesurvey.core.SensorCheck.warnings(sensorReadings, t)
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
     val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
@@ -1185,15 +1188,16 @@ private fun FlyScreenBody(app: AppState) {
                         onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null,
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS },
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC })
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS })
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),
                         onMark = {

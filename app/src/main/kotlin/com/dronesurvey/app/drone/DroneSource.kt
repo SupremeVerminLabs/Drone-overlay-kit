@@ -2,6 +2,8 @@ package com.dronesurvey.app.drone
 
 import android.app.Activity
 import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.Calibration
+import com.dronesurvey.core.SensorReadings
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.FlightAction
@@ -93,6 +95,16 @@ interface DroneSource {
      */
     fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) =
         done("This drone can't show its photos to the app.")
+
+    // ---- sensor check (core/SensorHealth.kt). Reading only, except the calibrations, which go through DJI's own calls. ----
+    /** What the compass, IMU, downward sensor and gimbal report about themselves, and DJI's own diagnostics. */
+    val sensors: StateFlow<SensorReadings> get() = NO_SENSORS
+    /** Starts one of DJI's calibrations. The screen calls this only after the pilot read its steps and tapped Start, on the ground. */
+    fun startCalibration(c: Calibration, done: Done) = done("This drone can't be calibrated from the app.")
+    /** Stops a running calibration (DJI has a stop call only for the compass). */
+    fun stopCalibration(c: Calibration, done: Done) = done("This calibration can't be stopped from the app.")
+    /** Nudges the gimbal's roll trim by [deltaDeg] (DJI's fine tune), when the pilot taps it. */
+    fun fineTuneGimbalRoll(deltaDeg: Double, done: Done) = done("This drone's gimbal roll can't be adjusted from the app.")
 }
 
 /** The blur score ([Sharpness.score]) of a photo preview, scaled to DJI's 960 px preview width so scores compare. */
@@ -114,3 +126,4 @@ private val NO_CAMERA: StateFlow<CameraState> = MutableStateFlow(CameraState())
 private val NO_HISTOGRAM: StateFlow<IntArray?> = MutableStateFlow(null)
 private val NOT_BUSY: StateFlow<Boolean> = MutableStateFlow(false)
 private val NO_FILES: SharedFlow<DroneMediaFile> = MutableSharedFlow()
+private val NO_SENSORS: StateFlow<SensorReadings> = MutableStateFlow(SensorReadings())

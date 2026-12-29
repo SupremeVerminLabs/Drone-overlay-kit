@@ -104,6 +104,11 @@ class AppState(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val telemetry = _source.flatMapLatest { it.telemetry }.stateIn(scope, SharingStarted.Eagerly, DjiDrone.telemetry.value)
+    /** What the drone's sensors report about themselves, for the sensor check. Read only. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sensors = _source.flatMapLatest { it.sensors }.stateIn(scope, SharingStarted.Eagerly, com.dronesurvey.core.SensorReadings())
+    /** The last in-air hover check's results on this run of the app (null: none yet). */
+    val hoverResults = MutableStateFlow<List<com.dronesurvey.core.SensorRow>?>(null)
     @OptIn(ExperimentalCoroutinesApi::class)
     val status = _source.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, "")
     @OptIn(ExperimentalCoroutinesApi::class)
