@@ -137,6 +137,10 @@ describe("scale and ground control", () => {
   it("maps outputs to processing options and never claims more scale than it has", () => {
     const o = Object.fromEntries(processorOptions({ ...DEFAULT_BUILD, outputs: { mesh: false, orthophoto: true, surface: true, groundEstimate: false }, quality: "high" }).map((x) => [x.name, x.value]));
     expect(o).toMatchObject({ "pc-quality": "high", "skip-3dmodel": true, "skip-orthophoto": false, dsm: true, dtm: false });
+    // A quick look asks for the fast overhead picture only, whatever outputs were ticked.
+    const quick = Object.fromEntries(processorOptions({ ...DEFAULT_BUILD, quality: "preview" }).map((x) => [x.name, x.value]));
+    expect(quick).toMatchObject({ "fast-orthophoto": true, "skip-3dmodel": true, "skip-orthophoto": false, dsm: false, dtm: false });
+    expect(quick).not.toHaveProperty("pc-quality");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "approximate" }, 0, false)).toBe("local");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "surveyed" }, 10, false)).toBe("approximate");
     expect(effectiveScale({ ...DEFAULT_BUILD, scale: "surveyed" }, 10, true)).toBe("surveyed");

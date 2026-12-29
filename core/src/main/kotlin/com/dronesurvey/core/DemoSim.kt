@@ -212,6 +212,9 @@ class DemoSim(
         // a pretend two-cell pack (7.0 V empty to 8.4 V full), so the Airdata track's battery columns can be tried
         batteryVoltageMv = (7000 + battery * 14).toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,
         uplinkPct = linkPct.coerceIn(0, 100), downlinkPct = (linkPct - 5).coerceIn(0, 100), flightMode = "Demo: ${phase.label}",
+        // pretend OcuSync figures so the flight track's link columns can be tried; not a radio model
+        link = LinkInfo(videoMbps = (24.0 - Geo.distanceM(home, pos) / 60.0).coerceIn(4.0, 24.0) * linkPct / 90.0, band = "2.4 GHz", channel = 3,
+            interferenceDbm = -91, interferenceMhz = 2442.5, noiseFloorDbm = -97.0, warnings = if (linkPct < 50) listOf("WEAK_SIGNAL") else emptyList()),
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
         recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(),

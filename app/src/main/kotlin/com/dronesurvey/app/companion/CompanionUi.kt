@@ -396,6 +396,7 @@ fun MoveAskPanel(modifier: Modifier, a: MoveAsk, onFly: () -> String?, onDecline
         Text(if (a.request.dir.turn) "Turns in place." else "The nose stays where it is.", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Text("Worked out from where the drone is when you hold. Flies at ${Units.mph(CoPilot.SPEED_MS)} after the 5 second warning. Your sticks, STOP, or Stop on the second phone end it.",
             color = p.secondary, fontSize = 12.sp)
+        Text(com.dronesurvey.app.fork.NO_BRAKE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Needs automated sticks on. Demo drone and DJI simulator only in this build.", color = p.caution, fontSize = 12.sp)
     }
 }

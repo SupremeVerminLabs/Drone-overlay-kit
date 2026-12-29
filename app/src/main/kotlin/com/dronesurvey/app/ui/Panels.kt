@@ -313,7 +313,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Download, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Download, "Going offline", offlineStatus ?: "Save map tiles and USGS ground heights for the area the map shows, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -406,10 +406,6 @@ fun KmlPanel(
         DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
-        if (onOffline != null) {
-            PanelRow(DsIcons.Download, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
-            Gap(8.dp)
-        }
         // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
         Caption("My spots")
         Gap(4.dp)
@@ -457,6 +453,11 @@ fun KmlPanel(
             }
             Gap(6.dp)
         }
+        // Going offline saves the area the map shows (not only the pins), so it says so, under the files it serves
+        if (onOffline != null) {
+            Gap(4.dp)
+            PanelRow(DsIcons.Down, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+        }
     }
 }
 
@@ -479,6 +480,7 @@ fun SafetyPanel(modifier: Modifier, firstTime: Boolean, onOk: () -> Unit) {
 val SAFETY_NOTES = listOf(
     "This is a new, untested app. Fly the first flights low, slow and close, with the DJI Fly app installed as a backup.",
     "You fly with the remote's sticks, as usual. The app only adds takeoff, landing and return home, each behind a hold-to-confirm.",
+    "Automated moves (automated sticks, on-screen sticks, second phone moves, fly-through lines) don't stop for obstacles: DJI documents obstacle braking under app control only for the Phantom 4. Keep the path clear yourself.",
     "Return home and the remote's pause button always work. If anything looks wrong in this app, pause with the remote and fly back with the sticks.",
     "DJI's fly-zone limits (geofencing) stay on and the app shows DJI's zones and warnings. It unlocks a zone only when you ask, signed in to your own DJI account, for zones DJI lets pilots unlock.",
     "Keep the drone where you can see it, under 400 ft, and away from people and airports. In the US, recreational flights need the TRUST certificate and FAA rules apply.",

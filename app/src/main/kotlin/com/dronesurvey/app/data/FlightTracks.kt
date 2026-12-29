@@ -31,7 +31,8 @@ class FlightTracks(context: Context) {
     private var openStartMs = 0L
 
     /** Main thread, five times a second. */
-    fun tick(t: Telemetry, ageMs: Long?, ground: SurveyGround) = handle(recorder.observe(System.currentTimeMillis(), t, ageMs, ground))
+    fun tick(t: Telemetry, ageMs: Long?, ground: SurveyGround, pilot: com.dronesurvey.core.LatLon? = null) =
+        handle(recorder.observe(System.currentTimeMillis(), t, ageMs, ground, pilot))
 
     /** The shown drone changed (demo on or off): the open track belongs to the old one. */
     fun sourceChanged() = handle(listOfNotNull(recorder.end()))
