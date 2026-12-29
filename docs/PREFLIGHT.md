@@ -11,7 +11,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 
 | | Caution | No-go |
 |---|---|---|
-| Wind (10, 80 or 120 m) or gusts | from 7.35 m/s (16 mph) | over 10.5 m/s (23 mph) |
+| Wind (10, 80 or 120 m) or gusts | from 70% of the limit | over the drone's limit: Mini 2 10.5 m/s (23 mph), Air 2 8.0 m/s (18 mph, the low end of DJI's 29 to 38 km/h) |
 | Rain or snow | 30% chance | 60% chance, or falling now |
 | Temperature | under 5 °C, or outside the drone's range (Mini 2: 0 to 40 °C, Air 2: -10 to 40 °C) | |
 | Visibility | under 3 miles, or fog | |
@@ -68,6 +68,11 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   report, so 0 shows as "not reported".
 - Demo and DJI simulator flights are marked and left out of the battery book.
 - Exports go only where the pilot saves them. **They hold exact locations.** Heights in GPX and KML are above take-off, not sea level.
+- **Save for Airdata** (on a flight's page): a second, detailed track (`FlightTrack.kt`, files/tracks/) recorded five times a second from
+  motors on to motors off: position, heights, speed, attitude, gimbal, battery (charge, voltage, current, temperature, cells),
+  satellites and signal. Saved as CSV in Litchi's V2 log layout with "_v2" in the name, which Airdata's manual upload page takes for
+  Litchi logs; Open DroneLog reads it too. Litchi's full column list isn't published, so whether Airdata accepts it needs one real
+  upload. Cell voltages are only on request from DJI and may stay empty on these drones.
 
 ## Crash reports (`CrashReports.kt`)
 

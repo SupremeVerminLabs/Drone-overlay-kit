@@ -396,3 +396,10 @@ M6. **Ground only (demo drone, then real drone on the bench, props off):** with 
     ground", back to the flight screen, nothing moves. A file picked after take-off is refused the same way.
 M7. **Never covers the flight controls:** while Models is open on the ground, Return home, Stop, Land, the warnings and the
     battery stay where they always are and work as usual.
+
+## Airdata track (demo first, then one short flight)
+
+T1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+T2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
+    currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
+T3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.

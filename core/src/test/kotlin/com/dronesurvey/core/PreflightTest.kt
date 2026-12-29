@@ -16,10 +16,14 @@ class PreflightTest {
 
     @Test fun weatherLimits() {
         assertEquals(Verdict.GO, call(calm).verdict)
-        assertEquals(Verdict.CAUTION, call(calm.copy(wind120Ms = 7.4)).verdict)
-        assertEquals(Verdict.CAUTION, call(calm.copy(gustMs = 10.5)).verdict)
-        assertEquals(Verdict.NO_GO, call(calm.copy(gustMs = 10.6)).verdict)
-        assertEquals(Verdict.NO_GO, call(calm.copy(wind80Ms = 11.0)).verdict)
+        assertEquals(Verdict.CAUTION, call(calm.copy(wind120Ms = 7.4), DroneModel.MINI_2).verdict)
+        assertEquals(Verdict.CAUTION, call(calm.copy(gustMs = 10.5), DroneModel.MINI_2).verdict)
+        assertEquals(Verdict.NO_GO, call(calm.copy(gustMs = 10.6), DroneModel.MINI_2).verdict)
+        assertEquals(Verdict.NO_GO, call(calm.copy(wind80Ms = 11.0), DroneModel.MINI_2).verdict)
+        // the Air 2's limit is lower: 9 m/s is a caution for the Mini 2 but over the Air 2's limit
+        assertEquals(Verdict.CAUTION, call(calm.copy(wind120Ms = 9.0), DroneModel.MINI_2).verdict)
+        assertEquals(Verdict.NO_GO, call(calm.copy(wind120Ms = 9.0), DroneModel.MAVIC_AIR_2).verdict)
+        assertEquals(Verdict.CAUTION, call(calm.copy(wind120Ms = 5.6), DroneModel.MAVIC_AIR_2).verdict)
         assertEquals(Verdict.CAUTION, call(calm.copy(rainPct = 30.0)).verdict)
         assertEquals(Verdict.NO_GO, call(calm.copy(rainPct = 60.0)).verdict)
         assertEquals(Verdict.NO_GO, call(calm.copy(precipMm = 0.1)).verdict)

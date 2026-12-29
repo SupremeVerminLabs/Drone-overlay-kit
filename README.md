@@ -25,7 +25,7 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, an FAA airspace check, FAA temporary flight
   restrictions on the map, and nearby manned aircraft from a free ADS-B feed (plus AirSense on the Air 2) (Menu › Flight).
   Advice only: none of it blocks or sends anything ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
-- **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports.
+- **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports, and a detailed track (five points a second) saved as a CSV for Airdata.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18
