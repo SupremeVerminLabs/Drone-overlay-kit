@@ -315,6 +315,9 @@ private fun SticksPanelOn(
                 LocalHold("Hold to arm · 1 s", listOf("arm", v.armBlock == null), enabled = v.armBlock == null) { onArm() }
             }
             v.auth == Authority.ARMED -> {
+                // said before every Hold to start, not only in the countdown after it
+                Text(NO_BRAKE, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("no-brake"))
+                Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("Axis check", mode == 0, false, Modifier.weight(1f)) { mode = 0 }
                     Chip("One leg", mode == 1, false, Modifier.weight(1f), enabled = v.leg != null) { mode = 1 }
