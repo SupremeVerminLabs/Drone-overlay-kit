@@ -440,11 +440,12 @@ private fun LegReviewCard(v: AutoSticksView) {
 }
 
 @Composable
-private fun LastSent(v: AutoSticksView) {
+private fun LastSent(v: AutoSticksView, oneLine: Boolean = false) {
     val p = LocalPalette.current
     val text = if (v.lastSubmitted == null) "Last sent: nothing yet"
     else "Last sent: ${describe(v.lastSubmitted)} · ${ago(v.submittedAgoMs)} · answered ${ago(v.answeredAgoMs)}"
-    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center)
+    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
+        maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 /** The drone's own choice when the signal is lost completely: what was asked, and what the drone reads back. */
@@ -498,7 +499,11 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
             }
         } else if (v.motion == Motion.Hand) {
-            // on-screen sticks: the words beside STOP in one short row, so the sticks below keep the numbers strip clear
+            // on-screen sticks: the words beside STOP in one short row, so the sticks below keep the numbers strip clear. Text grows
+            // to the app's tested large font (1.3x) and no further: at Android's 200% this panel would cover the sticks entirely
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.3f))) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 18.sp, fontWeight = FontWeight.Bold,
@@ -507,9 +512,10 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                     Text(title, color = if (v.auth == Authority.UNKNOWN) p.danger else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
                     if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    LastSent(v)
+                    LastSent(v, oneLine = true)
                 }
                 BigStop(onStop, Modifier.widthIn(min = 122.dp))
+            }
             }
         } else {
             if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 22.sp, fontWeight = FontWeight.Bold,
