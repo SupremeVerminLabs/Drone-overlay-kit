@@ -233,8 +233,9 @@ jobs:
               for i in range(0, len(b), 2000): print(b[i:i+2000])
               print("===END===")
           PY
+      # main keeps its screenshots for a day too, so the newest set of every screen can be fetched
       - uses: actions/upload-artifact@v4
-        if: failure() || inputs.design_review
+        if: failure() || inputs.design_review || github.ref == 'refs/heads/main'
         continue-on-error: true
         with:
           name: demo-screenshots
