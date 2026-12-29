@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,6 +103,7 @@ import com.dronesurvey.core.Warning
 import com.dronesurvey.core.WarningAcks
 import com.dronesurvey.core.TfrCheck
 import com.dronesurvey.core.Traffic
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,15 +263,19 @@ private fun FlyScreenBody(app: AppState) {
     }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
-    var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
+    val sheetState = remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
+    var sheet by sheetState
     // Survey records opened from Full survey mode's Field check row starts on the field check
-    var surveyCheckFirst by remember { mutableStateOf(false) }
+    val checkFirstState = remember { mutableStateOf(false) }
+    var surveyCheckFirst by checkFirstState
     // a tool opened from Full survey mode closes back to it; opened from the menu, it closes to the flying screen
-    var fromHub by remember { mutableStateOf(false) }
+    val fromHubState = remember { mutableStateOf(false) }
+    var fromHub by fromHubState
     fun closeHubTool() { sheet = if (fromHub) Sheet.FULL_SURVEY else Sheet.NONE; fromHub = false }
     LaunchedEffect(sheet) { if (sheet == Sheet.NONE || sheet == Sheet.MENU) fromHub = false }
     // inspection notes: the still frozen for marking, and whether one is being taken
-    var freeze by remember { mutableStateOf<Freeze?>(null) }
+    val freezeState = remember { mutableStateOf<Freeze?>(null) }
+    var freeze by freezeState
     var grabbing by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ActionCheck?>(null) }
     // a new number for every confirm panel opened, so each gets its own HoldGate even when two checks are equal
@@ -1276,37 +1282,11 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.GAMEPAD -> GamepadPanel(panel, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.POWER -> PowerPanel(panel, app, onClose = { sheet = Sheet.NONE })
-                    Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
-                        onMark = { freezeNow { f -> freeze = f; sheet = Sheet.INSPECT_MARK } }, onClose = { closeHubTool() }, toast = toast)
-                    Sheet.INSPECT_MARK -> {
-                        val f = freeze
-                        if (f == null) LaunchedEffect(Unit) { sheet = Sheet.INSPECT }
-                        else MarkProblemView(panel, f, onSave = { box, note -> saveProblem(app, scope, f, box, note, toast); freeze = null; sheet = Sheet.INSPECT },
-                            onCancel = { freeze = null; sheet = Sheet.INSPECT })
-                    }
+                    Sheet.INSPECT, Sheet.INSPECT_MARK, Sheet.FULL_SURVEY, Sheet.MEASURE -> PictureSheets(panel, app, scope, sheetState, freezeState,
+                        checkFirstState, fromHubState, canGrab, grabbing, toast, freezeNow, onCloseHub = { closeHubTool() })
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { closeHubTool() })
-                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, grabbing = grabbing, toast = toast, onOpen = { tool ->
-                        surveyCheckFirst = tool == SurveyTool.FIELD_CHECK
-                        fromHub = true
-                        if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
-                        sheet = when (tool) {
-                            SurveyTool.MEASURE -> Sheet.MEASURE
-                            SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS -> Sheet.FULL_SURVEY
-                            SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
-                            SurveyTool.INSPECT -> Sheet.INSPECT
-                            SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
-                            SurveyTool.VOICE -> Sheet.KML
-                            SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
-                        }
-                    }, onClose = { sheet = Sheet.NONE })
-                    Sheet.MEASURE -> {
-                        val f = freeze
-                        if (f == null) LaunchedEffect(Unit) { sheet = Sheet.FULL_SURVEY }
-                        else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze = n } }, toast = toast,
-                            onClose = { freeze = null; sheet = Sheet.FULL_SURVEY })
-                    }
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
                         onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { closeHubTool() })
@@ -1554,6 +1534,47 @@ private fun FlyScreenBody(app: AppState) {
 }
 
 /** Tap target over the corner preview: the whole thumbnail is one target, with its name and the expand hint (pack 07 frame 01). */
+/**
+ * The sheets that work on a picture frozen from the video (inspection notes, Full survey mode and its Measure view).
+ * Kept out of FlyScreenBody, whose layout lambda is at the JVM's 64 KB limit for one method.
+ */
+@Composable
+private fun PictureSheets(panel: Modifier, app: AppState, scope: CoroutineScope, sheet: MutableState<Sheet>, freeze: MutableState<Freeze?>,
+                          checkFirst: MutableState<Boolean>, fromHub: MutableState<Boolean>, canGrab: Boolean, grabbing: Boolean,
+                          toast: (String) -> Unit, freezeNow: ((Freeze) -> Unit) -> Unit, onCloseHub: () -> Unit) {
+    when (sheet.value) {
+        Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
+            onMark = { freezeNow { f -> freeze.value = f; sheet.value = Sheet.INSPECT_MARK } }, onClose = onCloseHub, toast = toast)
+        Sheet.INSPECT_MARK -> {
+            val f = freeze.value
+            if (f == null) LaunchedEffect(Unit) { sheet.value = Sheet.INSPECT }
+            else MarkProblemView(panel, f, onSave = { box, note -> saveProblem(app, scope, f, box, note, toast); freeze.value = null; sheet.value = Sheet.INSPECT },
+                onCancel = { freeze.value = null; sheet.value = Sheet.INSPECT })
+        }
+        Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, grabbing = grabbing, toast = toast, onOpen = { tool ->
+            checkFirst.value = tool == SurveyTool.FIELD_CHECK
+            fromHub.value = true
+            if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze.value = f; sheet.value = Sheet.MEASURE }; return@FullSurveyPanel }
+            sheet.value = when (tool) {
+                SurveyTool.MEASURE -> Sheet.MEASURE
+                SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS -> Sheet.FULL_SURVEY
+                SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
+                SurveyTool.INSPECT -> Sheet.INSPECT
+                SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
+                SurveyTool.VOICE -> Sheet.KML
+                SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
+            }
+        }, onClose = { sheet.value = Sheet.NONE })
+        Sheet.MEASURE -> {
+            val f = freeze.value
+            if (f == null) LaunchedEffect(Unit) { sheet.value = Sheet.FULL_SURVEY }
+            else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze.value = n } }, toast = toast,
+                onClose = { freeze.value = null; sheet.value = Sheet.FULL_SURVEY })
+        }
+        else -> {}
+    }
+}
+
 @Composable
 private fun PreviewTap(tag: String, description: String, label: String, onClick: () -> Unit) {
     val p = LocalPalette.current
