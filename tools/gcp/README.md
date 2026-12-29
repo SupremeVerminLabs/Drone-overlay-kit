@@ -24,6 +24,8 @@ python find_markers.py find  D:\flight\photos points.txt --out D:\flight\gcp
 4. **Find**: writes `gcp_list.txt` (marker centres, sub-pixel) and `markers_found.csv`. It says which points weren't
    found, which are in fewer than 3 photos, and any marker numbers that aren't in `points.txt` (left out).
 5. Check a few rows of `markers_found.csv` against the photos, then load `gcp_list.txt` in Models › Load control file.
+   The planner can suggest where to lay the markers and turn a GNSS receiver's CSV into `points.txt`
+   (planner/docs/GROUND_MARKERS.md).
 
 The photos are never changed. Pixel positions are in the photo's stored pixels (EXIF rotation ignored, as OpenDroneMap
 reads them). Default markers are the `4x4_50` set; `--dict` picks another, the same for `print` and `find`.

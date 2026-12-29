@@ -31,10 +31,12 @@ export interface ModelsProject {
   job: { uuid: string; startedAt: string } | null;
   revisions: Revision[];
   active: number | null;
+  /** Where the pilot clicked each checkpoint marker's centre on a version's model: revision -> name -> model grid e, n, z (m). */
+  checkPicks: Record<string, Record<string, [number, number, number]>>;
 }
 
 export function newProject(name: string, now = new Date()): ModelsProject {
-  return { format: "dronesurvey-models", version: 1, name, createdAt: now.toISOString(), mission: null, photos: [], build: structuredClone(DEFAULT_BUILD), control: null, processorUrl: DEFAULT_PROCESSOR_URL, job: null, revisions: [], active: null };
+  return { format: "dronesurvey-models", version: 1, name, createdAt: now.toISOString(), mission: null, photos: [], build: structuredClone(DEFAULT_BUILD), control: null, processorUrl: DEFAULT_PROCESSOR_URL, job: null, revisions: [], active: null, checkPicks: {} };
 }
 
 /** Reads project.json text, or throws plain words. Unknown fields are ignored; a newer version is refused. */
@@ -49,6 +51,7 @@ export function parseProject(text: string): ModelsProject {
     photos: Array.isArray(j.photos) ? j.photos : [],
     build: { ...base.build, ...(j.build ?? {}), outputs: { ...base.build.outputs, ...(j.build?.outputs ?? {}) } },
     revisions: Array.isArray(j.revisions) ? j.revisions : [],
+    checkPicks: j.checkPicks && typeof j.checkPicks === "object" ? j.checkPicks : {},
   };
 }
 
