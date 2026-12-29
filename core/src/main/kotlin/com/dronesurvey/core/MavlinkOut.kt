@@ -2,6 +2,7 @@ package com.dronesurvey.core
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -62,7 +63,7 @@ object MavlinkOut {
     /** SYS_STATUS: the battery's voltage, current and percentage (-1 where the drone doesn't say). */
     fun sysStatus(t: Telemetry, seq: Int): ByteArray = frame(1, 124, seq, buf(31).putInt(0).putInt(0).putInt(0).putShort(0)
         .putShort((t.batteryVoltageMv ?: 65535).coerceIn(0, 65535).toShort())
-        .putShort((t.batteryCurrentMa?.let { (-it / 10).coerceIn(-32767, 32767) } ?: -1).toShort())
+        .putShort((t.batteryCurrentMa?.let { (abs(it) / 10).coerceIn(0, 32767) } ?: -1).toShort())
         .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0)
         .put((t.batteryPct ?: -1).coerceIn(-1, 100).toByte()).array())
 

@@ -28,6 +28,14 @@ class MavlinkOutTest {
         assertNull(MavlinkOut.position(Telemetry(), 0, null, 0))
     }
 
+    @Test fun batteryCurrentIsSentAsDrawWhicheverSignDjiUses() {
+        // current_battery sits at bytes 22..23 of the frame, in units of 10 mA, positive while drawing
+        for (ma in listOf(-1500, 1500)) {
+            val b = MavlinkOut.sysStatus(Telemetry(batteryVoltageMv = 11800, batteryCurrentMa = ma), 0)
+            assertEquals(150, (b[22].toInt() and 0xFF) or (b[23].toInt() shl 8))
+        }
+    }
+
     @Test fun targets() {
         assertEquals("255.255.255.255" to 14550, MavlinkOut.target(""))
         assertEquals("192.168.1.20" to 14550, MavlinkOut.target(" 192.168.1.20 "))

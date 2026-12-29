@@ -10,6 +10,8 @@ import type { Computed } from "./compute";
 import type { Store } from "./state";
 import { btn, h, tip } from "./dom";
 import { entryText, entryUnit, fmtEntry, fromEntry } from "./units";
+import { bubbleText, bubbleWhyText } from "../core/powerLineBubble";
+import { wireHintText, type WireHints } from "./wireHints";
 
 const legName = (r: CrossingReadout) => (r.fromIndex < 0 ? `Takeoff to spot ${r.toIndex + 1}` : `Spot ${r.fromIndex + 1} to ${r.toIndex + 1}`);
 
@@ -31,6 +33,10 @@ export class PowerLinesCard {
   private key = "";
   /** A crossing row was clicked: show it on the map. */
   onLocate: (p: LatLon) => void = () => {};
+  /** "Look for lidar wire points" was pressed. */
+  onLookWires: () => void = () => {};
+  /** The lidar wire hints, when the app has them (main.ts). */
+  wireHints: WireHints | null = null;
 
   private last: Computed | null = null;
 
@@ -55,7 +61,8 @@ export class PowerLinesCard {
     this.last = c;
     const rs = c.powerLines ?? [];
     const s = this.store.plan.settings;
-    const key = JSON.stringify([rs.map((r) => [r.obstacleId, r.at, r.plan, r.clearanceM, r.droneAglM, r.ok, r.reason, r.heights]), s.powerLinePlans, s.powerLineUnderMarginM, s.powerLineUnderFloorM, entryUnit("len")]);
+    const wh = this.wireHints;
+    const key = JSON.stringify([rs.map((r) => [r.obstacleId, r.at, r.plan, r.clearanceM, r.droneAglM, r.ok, r.reason, r.heights, r.bubble, wh?.result(r.obstacleId, r.at)]), s.powerLinePlans, s.powerLineUnderMarginM, s.powerLineUnderFloorM, entryUnit("len"), wh?.status, wh?.message]);
     if (key === this.key) return;
     // Don't rebuild under the pilot's cursor; the next change after they leave the box redraws it.
     if (this.root.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === "INPUT" && (document.activeElement as HTMLInputElement).type === "number") return;
@@ -84,10 +91,20 @@ export class PowerLinesCard {
           ? h("li", {}, `Lowest wire: ${fmtEntry("len", h0.bottomAglM)} above the ground (your measurement).`)
           : h("li", { class: "unknown" }, `Lowest wire: ${NESC_REFERENCE_TEXT}`),
       );
+      // The keep-out bubble (core/powerLineBubble.ts): what the route check holds the drone out of around this line.
+      const tallest = g.reduce((m, r) => ((r.bubble.topMslM ?? -Infinity) > (m.bubble.topMslM ?? -Infinity) ? r : m), g[0]);
+      facts.append(
+        h("li", { class: "pl-bubble" }, bubbleText(tallest.bubble, tallest.heights.groundM)),
+        h("li", { class: "note" }, bubbleWhyText(tallest.bubble)),
+      );
       const rows = h("div", { class: "pl-rows" });
+      const year = new Date().getFullYear();
       for (const r of g) {
         const row = btn(clearanceText(r), () => this.onLocate(r.at), `pl-row ${r.reason || !r.ok ? (r.plan === "warn" ? "caution" : "danger") : "ok"}`, "Show this crossing on the map");
         rows.append(row);
+        // Lidar wire points: a hint in its own neutral style, never coloured as clear.
+        const hint = wireHintText(wh?.result(r.obstacleId, r.at), year);
+        if (hint) rows.append(h("p", { class: `note pl-wirehint${hint.caution ? " caution" : ""}` }, hint.text));
       }
       const name = `pl-mode-${id.replace(/[^a-z0-9]/gi, "-")}`;
       const radio = (m: PowerLinePlanMode, label: string, disabled = false, why = "") => {
@@ -145,6 +162,15 @@ export class PowerLinesCard {
           box(floor, "Above the ground", "The least height above the highest ground along the stretch under the line. Default 16 ft (5 m).", (st, m) => { st.powerLineUnderFloorM = m; }, "pl:floor"),
         ),
         h("p", { class: "note" }, "The drone comes down only once it's over the spot before the line, and climbs again only once it's over the spot after it. GPS height can drift a few feet: keep the margins generous, and watch the drone."),
+      ));
+    }
+    // Lidar wire points (docs/POWER_LINES.md): only on request, since it reads point clouds around every crossing.
+    if (wh) {
+      const busy = wh.status === "loading";
+      const look = btn(busy ? `Reading lidar… (${wh.nodes} tiles)` : wh.status === "idle" ? "Look for lidar wire points" : "Look again for lidar wire points", () => this.onLookWires(), "secondary", "Read the USGS lidar point clouds around each crossing for points classified as wires. A hint only: nothing is planned from it.");
+      (look as HTMLButtonElement).disabled = busy;
+      kids.push(h("div", { class: "pl-wires" }, look,
+        wh.status === "failed" ? h("p", { class: "note caution" }, `The lidar wire points couldn't be read${wh.message ? `: ${wh.message}` : "."}`) : h("span"),
       ));
     }
     kids.push(h("p", { class: "note" }, "Planning aid only. Check every line on site before flying near it."));
