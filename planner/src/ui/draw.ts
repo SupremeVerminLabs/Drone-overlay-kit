@@ -465,7 +465,7 @@ export class Draw {
         const m = Number(p.height);
         const detail = document.createElement("div");
         const known = p.known === true || p.known === "true";
-        detail.textContent = `${known ? "" : "About "}${Math.round(m)} m (${Math.round(m * 3.28084)} ft) tall${known ? "" : " (height not in the data, assumed)"} · ${p.source === "faa" ? "FAA obstacle file" : "OpenStreetMap"}`;
+        detail.textContent = `${known ? "" : "About "}${Math.round(m)} m (${Math.round(m * 3.28084)} ft) tall${known ? "" : " (height not in the data, assumed)"} · ${p.source === "faa" ? "FAA obstacle file" : p.source === "you" ? "set by you in the 3D view" : "OpenStreetMap"}`;
         div.append(title, detail);
       }
       new maplibregl.Popup({ maxWidth: "320px" }).setLngLat(e.lngLat).setDOMContent(div).addTo(map);

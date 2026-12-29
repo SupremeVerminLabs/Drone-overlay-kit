@@ -102,6 +102,12 @@ class SurveyLogAppTest : DemoAppTestBase() {
         val app = Ds.app()
         val rows = records().size + clips().sumOf { 1 + it.samples.size + it.gaps.size }
         for (f in SurveyLog.Format.entries) {
+            if (f.photogrammetry) {
+                // demo photos have no real files, so the photogrammetry exports refuse rather than list them
+                val err = runCatching { runBlocking { app.survey.export(SurveyLog.Scope.All, f, true) } }.exceptionOrNull()
+                check(err is IllegalStateException && err.message!!.startsWith("No photos")) { "${f.label} export listed demo photos: $err" }
+                continue
+            }
             val loc = f.needsLocation
             val out = runBlocking { app.survey.export(SurveyLog.Scope.All, f, loc) }
             val text = out.readText()
@@ -112,6 +118,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
                 SurveyLog.Format.JSON -> check(text.contains("\"location_included\":false") && !text.contains("\"lat\"") && text.contains("\"samples\"")) { "JSON export: ${text.take(200)}" }
                 SurveyLog.Format.KML -> check(text.contains("<kml") && text.contains("DEMO_")) { "KML export: ${text.take(200)}" }
                 SurveyLog.Format.GEOJSON -> check(text.contains("\"FeatureCollection\"") && text.contains("\"video_stop\"")) { "GeoJSON export: ${text.take(200)}" }
+                SurveyLog.Format.ODM_GEO, SurveyLog.Format.METASHAPE -> Unit
             }
             check(runCatching { app.survey.shareIntent(out, f) }.isSuccess) { "${f.label} export can't be shared through the file provider" }
         }
