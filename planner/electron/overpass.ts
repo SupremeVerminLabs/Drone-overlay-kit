@@ -2,7 +2,7 @@
 // app name as its User-Agent (the public Overpass servers turn away requests that look like an unnamed browser
 // script: CI saw HTTP 406). The page asks for an area; the query itself is built here from that area only.
 import { app, net } from "electron";
-import { overpassQuery } from "../src/core/osmObstacles";
+import { MAX_BUILDINGS_SPAN_DEG, overpassBuildingsQuery, overpassQuery } from "../src/core/osmObstacles";
 import type { BBox } from "../src/core/geo";
 
 const SERVERS = [
@@ -16,14 +16,14 @@ const MAX_BYTES = 40 * 1024 * 1024;
 
 export interface OsmResult { json?: unknown; error?: string; server?: string }
 
-function validBox(v: unknown): BBox | null {
+function validBox(v: unknown, maxSpan = MAX_SPAN_DEG): BBox | null {
   if (!v || typeof v !== "object") return null;
   const b = v as Record<string, unknown>;
   const n = (k: string) => (typeof b[k] === "number" && Number.isFinite(b[k]) ? (b[k] as number) : NaN);
   const bb = { west: n("west"), south: n("south"), east: n("east"), north: n("north") };
   if (Object.values(bb).some((x) => Number.isNaN(x))) return null;
   if (bb.west >= bb.east || bb.south >= bb.north || bb.south < -90 || bb.north > 90 || bb.west < -180 || bb.east > 180) return null;
-  if (bb.east - bb.west > MAX_SPAN_DEG || bb.north - bb.south > MAX_SPAN_DEG) return null;
+  if (bb.east - bb.west > maxSpan || bb.north - bb.south > maxSpan) return null;
   return bb;
 }
 
@@ -54,7 +54,17 @@ async function ask(server: string, query: string): Promise<unknown> {
 export async function osmObstacles(bbox: unknown): Promise<OsmResult> {
   const bb = validBox(bbox);
   if (!bb) return { error: "That area is too big or not valid for OpenStreetMap obstacles. Make the mission smaller." };
-  const query = overpassQuery(bb);
+  return overpass(overpassQuery(bb), "power lines and buildings from OpenStreetMap aren't checked", "OpenStreetMap obstacles");
+}
+
+/** Every building outline in a small area, for the 3D view. Never throws. */
+export async function osmBuildings(bbox: unknown): Promise<OsmResult> {
+  const bb = validBox(bbox, MAX_BUILDINGS_SPAN_DEG);
+  if (!bb) return { error: "That area is too big for building outlines (about 5 km across at most)." };
+  return overpass(overpassBuildingsQuery(bb), "buildings aren't drawn in 3D", "Building outlines");
+}
+
+async function overpass(query: string, busyEffect: string, what: string): Promise<OsmResult> {
   const why: string[] = [];
   // Public Overpass servers are shared and say "busy" (429/504) at times: try each, then the first again after a pause.
   for (const [i, server] of [...SERVERS, SERVERS[0]].entries()) {
@@ -67,6 +77,6 @@ export async function osmObstacles(bbox: unknown): Promise<OsmResult> {
   }
   const busy = why.some((w) => /HTTP (429|50[234])/.test(w));
   return { error: busy
-    ? "The OpenStreetMap obstacle servers are busy right now, so power lines and buildings from OpenStreetMap aren't checked. Change the plan or try again in a minute."
-    : `OpenStreetMap obstacles couldn't be loaded (${why.join("; ")}).` };
+    ? `The OpenStreetMap servers are busy right now, so ${busyEffect}. Change the plan or try again in a minute.`
+    : `${what} couldn't be loaded (${why.join("; ")}).` };
 }

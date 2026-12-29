@@ -4,6 +4,7 @@ import { halfFovTangents } from "../core/camera";
 import type { DroneKind } from "../core/types";
 import type { Pose } from "./path";
 import type { Clearance, SurfacePoint, Tree } from "./trees";
+import type { Structure } from "./structures";
 
 const vec = (p: Pose) => new T.Vector3(p.x, p.h, -p.y);
 function clear(group: T.Group) {
@@ -47,6 +48,8 @@ function ribbon(parent: T.Group, path: Pose[], color: number, r: number) {
 export type Sample = (x: number, y: number) => SurfacePoint;
 /** Crown colours by how far the flight line passes above the top. */
 export const TREE_COLORS: Record<Clearance, number> = { clear: 0x5fbf60, close: 0xffc04a, below: 0xff5b4a, none: 0x3f8f55 };
+/** Buildings, power lines and towers: the same warning colours, and grey when the line isn't near. */
+export const STRUCTURE_COLORS: Record<Clearance, number> = { ...TREE_COLORS, clear: 0x8fd0ff, none: 0xa9b4bd };
 export class World {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(44, 1, 0.2, 50000);
@@ -62,6 +65,11 @@ export class World {
   dots: T.Mesh[] = [];
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
+  built = new T.Group();
+  structures: Structure[] = [];
+  private looks = Object.fromEntries(
+    Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.MeshStandardMaterial({ color: c, flatShading: true, side: T.DoubleSide })]),
+  ) as Record<Clearance, T.MeshStandardMaterial>;
   terrain?: T.Mesh;
   private picture: T.Texture | null = null;
   origin = new T.Vector3();
@@ -84,7 +92,7 @@ export class World {
     this.orbit.maxPolarAngle = Math.PI * 0.485;
     this.orbit.minDistance = 12;
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.routes, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -242,6 +250,64 @@ export class World {
     this.canopy.add(crowns, trunks);
     this.dirty = true;
   }
+  /**
+   * Buildings as blocks from their lowest ground to their roof, power lines as poles with a wire between their tops,
+   * towers as poles. Each part keeps its structure's index for picking.
+   */
+  raise(list: Structure[]) {
+    this.built.traverse((o) => {
+      if (o instanceof T.Mesh) o.geometry.dispose(); // the shared materials stay
+    });
+    this.built.clear();
+    this.structures = list;
+    const wire = Math.max(0.25, this.size / 900);
+    list.forEach((s, idx) => {
+      const parts: T.BufferGeometry[] = [];
+      const low = Math.min(...s.grounds),
+        high = Math.max(...s.grounds) + s.heightM;
+      if (s.shape === "polygon") {
+        const shape = new T.Shape(s.pts.map((p) => new T.Vector2(p.x, p.y)));
+        parts.push(new T.ExtrudeGeometry(shape, { depth: Math.max(0.5, high - low), bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0));
+      } else {
+        s.pts.forEach((p, i) => {
+          const g = s.grounds[i] ?? 0;
+          parts.push(new T.CylinderGeometry(0.5, 0.8, s.heightM, 6).translate(p.x, g + s.heightM / 2, -p.y));
+        });
+        for (let i = 1; i < s.pts.length; i++) {
+          const a = new T.Vector3(s.pts[i - 1].x, (s.grounds[i - 1] ?? 0) + s.heightM, -s.pts[i - 1].y),
+            b = new T.Vector3(s.pts[i].x, (s.grounds[i] ?? 0) + s.heightM, -s.pts[i].y),
+            len = a.distanceTo(b);
+          if (len < 0.01) continue;
+          const seg = new T.CylinderGeometry(wire, wire, len, 4).rotateX(Math.PI / 2);
+          seg.lookAt(b.clone().sub(a));
+          parts.push(seg.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+        }
+      }
+      for (const geo of parts) {
+        const mesh = new T.Mesh(geo, this.looks.none);
+        mesh.userData.idx = idx;
+        this.built.add(mesh);
+      }
+    });
+    this.dirty = true;
+  }
+  /** Colours the structures, one entry per raised structure. */
+  shadeBuilt(classes: Clearance[]) {
+    this.built.children.forEach((o) => ((o as T.Mesh).material = this.looks[classes[o.userData.idx as number] ?? "none"]));
+    this.dirty = true;
+  }
+  /** The structure under the mouse (index into structures), or null. */
+  pickBuilt(e: MouseEvent): number | null {
+    if (!this.built.visible || !this.built.children.length) return null;
+    const b = this.renderer.domElement.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(
+      new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height),
+      this.camera,
+    );
+    const hit = ray.intersectObjects(this.built.children)[0];
+    return hit ? (hit.object.userData.idx as number) : null;
+  }
   /** Colours the crowns, one entry per planted tree. */
   shade(classes: Clearance[]) {
     if (!this.crowns) return;
@@ -343,6 +409,8 @@ export class World {
     this.picture?.dispose();
     this.orbit.dispose();
     [this.land, this.grid, this.canopy, this.routes, this.marker, this.aim].forEach(clear);
+    this.built.traverse((o) => o instanceof T.Mesh && o.geometry.dispose());
+    Object.values(this.looks).forEach((m) => m.dispose());
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
