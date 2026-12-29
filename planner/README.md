@@ -33,6 +33,11 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   solid; power line wires don't count. It looks for a spot within 150 m of launch, on open ground, that sees more of the
   flight, marks it with a green post, and Look from there shows the view from it. The read-out under the drone says when
   it is hidden and by what. A guide for picking where to stand, not a replacement for watching the drone.
+- **Signal range (3D view, Signal range tab):** estimates the radio link's spare signal from where you stand, along the
+  flight line (green, amber, red) and on a level sheet at a height you pick. Free space scaled to DJI's published range,
+  knife-edge diffraction over the ground, buildings and towers, foliage loss for trees, and a rough noise rise near
+  cell and radio towers, power lines and built-up areas (wifi stand-in). Save estimate / Open calibration use the files
+  in docs/SIGNAL_MODEL.md. An estimate until flights calibrate it.
 - **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
   drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
   overridden; overrides are saved in the mission file.
@@ -117,6 +122,10 @@ Dronelink-style features").
   Change method lists one code, the code series (2 codes a second, Pause with Previous / Next part, Slower), the Same
   Wi-Fi link (End link, Create new link) and Save file / USB with numbered steps. docs/PACK08.md lists what differs from
   Astra's frames.
+- **Download terrain and lidar for an area:** beside each ground or lidar import (Mission tab › Ground model, File ›
+  Download ground heights…, and in Models the ground step and point cloud buttons) a Download button lists USGS 3DEP
+  ground heights, USGS lidar tiles (LAZ) and Copernicus 30 m heights for the area with each file's size, saves the one
+  picked on the PC (listed first next time, opens with no internet) and opens it like an import. docs/AREA_DOWNLOADS.md.
 - **File › Load ground model…:** a single-band GeoTIFF of ground heights (float32, int16 or uint16; uncompressed, Deflate
   or LZW; strips or tiles) in latitude/longitude (EPSG:4326, NAD83) or a UTM zone on NAD83 or WGS 84 (for example
   EPSG:26910, 6339 or 32610). Anything else is refused with what to do about it. Its heights are used where it covers and
