@@ -80,6 +80,30 @@ class FlightTrackTest {
         assertEquals("2025-12-28 14:13:22.000", last[cols.indexOf("datetime(local)")])
     }
 
+    @Test fun linkColumnsCarryThePilotAndOcuSyncFigures() {
+        val r = TrackRecorder({ "f${++n}" })
+        val pilot = Geo.fromEastNorth(home, -3.0, 2.0)
+        val link = LinkInfo(videoMbps = 18.25, band = "2.4 GHz", channel = 7, interferenceDbm = -88, interferenceMhz = 2440.0, noiseFloorDbm = -95.5,
+            warnings = listOf("STRONG_DOWN_LINK_INTERFERENCE", "WEAK_SIGNAL"))
+        val pt = r.observe(t0, tel(true).copy(link = link), 50, ground, pilot).filterIsInstance<TrackEvent.Point>().single().point
+        val row = FlightTrackCsv.line(pt, t0, zone).trimEnd('\r', '\n').split(",")
+        val cols = FlightTrackCsv.HEADER
+        assertEquals(cols.size, row.size)
+        assertEquals(SurveyRecords.fmt(pilot.lat, 7), row[cols.indexOf("pilot_latitude")])
+        assertEquals("18.3", row[cols.indexOf("videoBitrate(Mbps)")])
+        assertEquals("2.4 GHz", row[cols.indexOf("linkBand")])
+        assertEquals("7", row[cols.indexOf("linkChannel")])
+        assertEquals("-88", row[cols.indexOf("interference(dBm)")])
+        assertEquals("-95.5", row[cols.indexOf("noiseFloor(dBm)")])
+        assertEquals("STRONG_DOWN_LINK_INTERFERENCE WEAK_SIGNAL", row[cols.indexOf("linkWarnings")])
+    }
+
+    @Test fun interferenceSumUpTakesTheStrongestRange() {
+        val (top, mhz, floor) = LinkInfo.interference(listOf(Triple(2400.0, 2410.0, -95), Triple(2430.0, 2440.0, -80), Triple(2460.0, 2470.0, -96)))
+        assertEquals(-80, top); assertEquals(2435.0, mhz!!, 1e-9); assertEquals(-90.33, floor!!, 0.01)
+        assertNull(LinkInfo.interference(emptyList()).first)
+    }
+
     @Test fun exportNameCarriesV2ForAirdata() =
         assertEquals("DroneSurvey-2025-12-28_14-13-20_v2.csv", FlightTrackCsv.exportName(t0, zone))
 }
