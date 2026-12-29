@@ -108,18 +108,25 @@ class KmlLibrary(context: Context, private val elevation: Elevation) {
     fun spots(): List<Spot> = _files.value.firstOrNull { it.id == spotsId }?.let { Spots.fromDocument(it.doc) } ?: emptyList()
 
     /** Adds a spot to "My spots" (made on first use), shown on the map and as an AR pin like any KML pin. */
-    fun addSpot(position: LatLon, what: String) = scope.launch {
+    fun addSpot(position: LatLon, what: String) = addSpots(listOf(position to what))
+
+    /** Adds several spots in one write (separate [addSpot] calls at once would each overwrite the others). */
+    fun addSpots(items: List<Pair<LatLon, String>>) = scope.launch {
+        if (items.isEmpty()) return@launch
         try {
+            val added = ArrayList<Spot>()
+            for ((position, what) in items) added += Spot(Spots.nextName(spots() + added), position, what)
             val list = spots()
-            val spot = Spot(Spots.nextName(list), position, what)
-            val bytes = Spots.toKml(list + spot).toByteArray()
+            val spot = added.last()
+            val what = if (added.size == 1) spot.note else "${added.size} spots"
+            val bytes = Spots.toKml(list + added).toByteArray()
             val doc = Kml.parseAny(bytes)
             withContext(Dispatchers.IO) { File(dir, "$spotsId.bin").writeBytes(bytes) }
             val existing = _files.value.any { it.id == spotsId }
             _files.value = if (existing) _files.value.map { if (it.id == spotsId) it.copy(doc = doc, visible = true) else it }
                 else _files.value + KmlFile(spotsId, Spots.FILE_NAME, true, doc)
             saveIndex(); rebuildPins(); fetchHeights()
-            _message.value = "Saved ${spot.name}: $what."
+            _message.value = if (added.size == 1) "Saved ${spot.name}: $what." else "Saved $what to My spots."
         } catch (e: Exception) {
             _message.value = "Couldn't save the spot: ${e.message}"
         }

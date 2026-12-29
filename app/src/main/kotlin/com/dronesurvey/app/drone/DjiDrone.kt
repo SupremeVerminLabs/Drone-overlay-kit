@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -633,6 +634,65 @@ object DjiDrone : DroneSource {
     override fun setCustomUnlock(id: Int, on: Boolean, done: Done) = DjiFlyZones.setCustom(id, on, done)
 
     private fun camera(): Camera? = aircraft?.camera
+
+    /** One DJI call with a completion callback, waited for: null when it went through, else the drone's reason. */
+    private suspend fun djiCall(ms: Long = 15_000, call: (CommonCallbacks.CompletionCallback<DJIError>) -> Unit): String? {
+        val r = kotlinx.coroutines.withTimeoutOrNull(ms) {
+            kotlinx.coroutines.suspendCancellableCoroutine<String> { k ->
+                call(CommonCallbacks.CompletionCallback<DJIError> { e -> if (k.isActive) k.resumeWith(Result.success(e?.description ?: "")) })
+            }
+        }
+        return when (r) { null -> NO_ANSWER; "" -> null; else -> r }
+    }
+
+    @Volatile private var readingPreviews = false
+
+    override fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) {
+        val t = _telemetry.value
+        if (t.flying || t.motorsOn) { done("Land first: the drone shows its photos to the app only on the ground."); return }
+        if (t.recording) { done("Stop recording first."); return }
+        val cam = camera() ?: run { done("No camera connected."); return }
+        val mm = cam.mediaManager ?: run { done("This drone's camera can't show its photos to the app."); return }
+        if (readingPreviews) { done("Already reading the photos."); return }
+        readingPreviews = true
+        val s = session.get()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val flat = cam.isFlatCameraModeSupported
+            var error: String? = null
+            try {
+                error = if (flat) djiCall { cam.enterPlayback(it) } else djiCall { cam.setMode(SettingsDefinitions.CameraMode.MEDIA_DOWNLOAD, it) }
+                if (error == null) {
+                    // the card first, then the Mavic Air 2's own storage; a drone without one just answers with an error
+                    val files = ArrayList<MediaFile>()
+                    val sdError = djiCall(30_000) { mm.refreshFileListOfStorageLocation(SettingsDefinitions.StorageLocation.SDCARD, it) }
+                    if (sdError == null) mm.sdCardFileListSnapshot?.let { files += it }
+                    if (djiCall(10_000) { mm.refreshFileListOfStorageLocation(SettingsDefinitions.StorageLocation.INTERNAL_STORAGE, it) } == null)
+                        mm.internalStorageFileListSnapshot?.let { files += it }
+                    if (files.isEmpty()) error = sdError ?: "The drone listed no photos."
+                    else for (name in names) {
+                        if (s != session.get()) { error = "The link changed while reading the photos."; break }
+                        val f = files.firstOrNull { it.fileName.equals(SurveyRecords.baseName(name), ignoreCase = true) }
+                        val score = if (f == null) null else runCatching {
+                            if (djiCall(20_000) { f.fetchPreview(it) } != null) null
+                            else f.preview?.let { sharpnessOf(it) }.also { f.resetPreview(null) }
+                        }.getOrNull()
+                        main.post { onPreview(name, score) }
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "photo previews", e)
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    val back = if (flat) djiCall { cam.exitPlayback(it) } else djiCall { cam.setMode(SettingsDefinitions.CameraMode.SHOOT_PHOTO, it) }
+                    if (back != null && error == null) error = "Read the photos, but the camera didn't go back to shooting ($back). Check it before flying."
+                }
+                readingPreviews = false
+                val e = error
+                main.post { done(e) }
+            }
+        }
+    }
 
     /** Switches the camera to photo or video, using the newer "flat" modes on drones that have them (Mini 2, Mavic Air 2). */
     private fun ensureMode(cam: Camera, mode: CameraMode, then: Done) {

@@ -435,6 +435,23 @@ H5. **Turns:** photos stop when the drone leaves the line (more than about 13 ft
 H6. **Never flies:** with Photos on, the remote's sticks, pause, Return home and Stop work as usual; landing or recording
     video stops the app's photos.
 
+## After-landing field check (demo first, then one short survey)
+
+F1. **Demo:** set the camera to Photo and the gimbal to Down, take eight photos, then Menu › Tools › Survey records ›
+    Field check. It shows the share of the area two or more sharp photos cover and the spots to reshoot. **Check photos
+    for blur** reads the pretend previews: DEMO_0004 and DEMO_0008 come back as blurred. **Pin reshoot spots** adds them
+    to My spots, so they show on the map and as AR pins.
+F2. **Real drone, after landing (motors off):** open Field check and tap Check photos for blur. Note whether the Mini 2 /
+    Mavic Air 2 lists its photos and sends previews (the camera goes into playback, then back to Photo), how long it
+    takes per photo, and that the camera is back to shooting afterwards. If it says the drone listed no photos or the
+    camera can't show its photos, write the exact message down.
+F3. **Blur:** take one photo while yawing fast or with the gimbal moving; it should be in the "Look blurred" list. A
+    photo of water or plain snow may be listed too: that's expected, look at it yourself.
+F4. **Gaps:** with a guided scan or a mission with a grid area open, skip a line on purpose. The skipped strip should
+    show as a reshoot spot "no photo covers it" or "only one sharp photo covers it", roughly where you skipped it.
+F5. **Never flies:** the check refuses while flying, sends only the playback and photo-mode switches, and copies, changes
+    or deletes nothing on the card.
+
 ## Temporary restrictions and nearby planes (on the ground first, then one short flight)
 
 R1. **Temporary restrictions:** Menu › Flight › Temporary restrictions. It says Unknown, None within a mile, or names a TFR, with
