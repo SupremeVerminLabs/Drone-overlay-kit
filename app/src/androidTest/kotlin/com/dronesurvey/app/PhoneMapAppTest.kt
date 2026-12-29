@@ -55,6 +55,24 @@ class PhoneMapAppTest {
     private fun has(text: String) = compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun idle(ms: Long = 600) { compose.waitForIdle(); Thread.sleep(ms) }
 
+    /** The map on screen now: the activity can be rebuilt during a test (a new MapView, a new style), so it is looked up each time. */
+    private fun currentMap(): org.maplibre.android.maps.MapLibreMap {
+        var v: MapView? = null
+        compose.waitUntil(20_000) { scenario!!.onActivity { v = Mk.findMapView(it.window.decorView) }; v != null }
+        return Mk.mapOf(v!!).also { Mk.loadedStyle(it) }
+    }
+
+    /** Waits for [ok] on the map; if it never comes, fails with the map's layers and the app's phone map log lines. */
+    private fun waitFor(what: String, ok: (org.maplibre.android.maps.MapLibreMap) -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < end) { compose.waitForIdle(); if (ok(currentMap())) return; Thread.sleep(250) }
+        Mk.shot("pm_fail")
+        val map = currentMap()
+        val log = Mk.shell("logcat -d -s DroneSurvey/PhoneMap:*").lines().takeLast(20).joinToString(" | ")
+        throw AssertionError("$what: not after 20 s. Maps ${Mk.app().phoneMaps.maps.value.map { it.id to it.visible }}; " +
+            "layers ${Mk.layers(map).map { it.id }}; sources ${Mk.sourceIds(map)}; log: $log")
+    }
+
     /** A 400 × 300 picture (yellow and blue squares, see-through edge) over about 300 × 225 m centred on [c]. */
     private fun buildMap(c: LatLon): File {
         val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
@@ -83,13 +101,10 @@ class PhoneMapAppTest {
 
     @Test fun phoneMapOpensShowsOnTheMapAndIsRemoved() {
         Mk.seed("""{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","footprint":true,"track":true,"kml":true,"follow":true}}""")
-        val s = ActivityScenario.launch(MainActivity::class.java).also { scenario = it }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(30_000) { Mk.appOrNull()?.source?.value is DemoDrone && Mk.app().telemetry.value.position != null }
         idle()
-        var view: MapView? = null
-        compose.waitUntil(20_000) { s.onActivity { view = Mk.findMapView(it.window.decorView) }; view != null }
-        val map = Mk.mapOf(view!!)
-        Mk.loadedStyle(map)
+        currentMap()
 
         compose.onNodeWithText("Menu").performClick(); idle()
         compose.onNodeWithText("Map layers").performClick(); idle()
@@ -115,12 +130,12 @@ class PhoneMapAppTest {
         Mk.shot("pm2_layers_with_map")
 
         // on the map: over every background, under the first lidar layer
-        compose.waitUntil(10_000) { Mk.layers(map).any { it.id == id } }
-        val order = Mk.layers(map).map { it.id }
+        waitFor("$id on the map") { m -> Mk.layers(m).any { it.id == id } }
+        val order = Mk.layers(currentMap()).map { it.id }
         val at = order.indexOf(id)
         assertTrue("phone map over the backgrounds: $order", MapLayers.bases.all { order.indexOf(it.id) < at })
         assertTrue("phone map under the lidar: $order", order.indexOf(MapLayers.lidar.first().id) > at)
-        assertTrue(Mk.sourceIds(map).contains(id))
+        assertTrue(Mk.sourceIds(currentMap()).contains(id))
 
         compose.onNodeWithContentDescription("Close").performClick(); idle(2500)
         Mk.shot("pm3_map_with_phone_map")
@@ -130,7 +145,7 @@ class PhoneMapAppTest {
         compose.onNodeWithText("Map layers").performClick(); idle()
         compose.onNodeWithTag("pmap-row", useUnmergedTree = true).performScrollTo().performClick(); idle()
         assertEquals(false, Mk.app().phoneMaps.maps.value[0].visible)
-        compose.waitUntil(10_000) { Mk.layers(map).none { it.id == id } }
+        waitFor("$id off the map") { m -> Mk.layers(m).none { it.id == id } }
         compose.onNodeWithTag("pmap-remove", useUnmergedTree = true).performScrollTo().performClick(); idle()
         assertTrue(Mk.app().phoneMaps.maps.value.isEmpty())
         assertTrue(File(Mk.ctx.filesDir, "maps").listFiles().orEmpty().none { it.name.endsWith(".pic") })
