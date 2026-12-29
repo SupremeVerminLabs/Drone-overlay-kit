@@ -98,6 +98,9 @@ fun MapPanel(
     onPointTapped: ((String) -> Unit)? = null,
     /** Overhead pictures from the planner (docs/PHONE_MAP.md), drawn over the background and under everything else; hidden ones are skipped. */
     phoneMaps: List<com.dronesurvey.app.data.PhoneMap> = emptyList(),
+    /** FAA temporary flight restrictions (orange, dashed) and manned aircraft from the online feed (dots with height). Drawing only. */
+    tfrs: List<com.dronesurvey.core.Tfr> = emptyList(),
+    planes: List<com.dronesurvey.core.Plane> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -217,6 +220,8 @@ fun MapPanel(
             }
         }
     }
+    LaunchedEffect(style, tfrs) { style?.let { setData(it, "tfr", tfrGeoJson(tfrs)) } }
+    LaunchedEffect(style, planes) { style?.let { setData(it, "planes", planesGeoJson(planes)) } }
     LaunchedEffect(style, kml, settings.showKml) {
         val st = style ?: return@LaunchedEffect
         setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
@@ -288,6 +293,9 @@ fun MapPanel(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
+private const val TFR_COLOR = "#FF8A00"
+private const val PLANE_COLOR = "#FFE14D"
+
 private fun setData(st: Style, id: String, json: String) { runCatching { st.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) } }
 
 /** A circle of [radiusM] round [c] as a closed GeoJSON ring. */
@@ -300,6 +308,16 @@ private fun feature(geom: JSONObject, props: JSONObject = JSONObject()) = JSONOb
 private fun fc(features: List<JSONObject>) = JSONObject().put("type", "FeatureCollection").put("features", JSONArray(features)).toString()
 private fun point(p: LatLon, props: JSONObject) = fc(listOf(feature(JSONObject().put("type", "Point").put("coordinates", coord(p)), props)))
 private fun line(ps: List<LatLon>) = fc(listOf(feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray(ps.map { coord(it) })))))
+
+private fun tfrGeoJson(tfrs: List<com.dronesurvey.core.Tfr>): String = fc(tfrs.flatMap { t ->
+    t.rings.map { r -> feature(JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(JSONArray(r.map { coord(it) }).put(coord(r.first())))),
+        JSONObject().put("name", "TFR " + t.id)) }
+})
+
+private fun planesGeoJson(planes: List<com.dronesurvey.core.Plane>): String = fc(planes.filter { !it.onGround }.map { p ->
+    feature(JSONObject().put("type", "Point").put("coordinates", coord(p.pos)),
+        JSONObject().put("name", listOfNotNull(p.callsign, p.altFt?.let { "$it ft" }).joinToString(" ")))
+})
 
 private fun footprintGeoJson(f: Footprint, drone: LatLon?): String {
     val ring = JSONArray(f.outline.map { coord(it) }).put(coord(f.outline.first()))
@@ -362,7 +380,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("zones", "kml", "scan", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("tfr", "planes", "zones", "kml", "scan", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     sources.put("zone-sel", JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
@@ -376,6 +394,12 @@ private fun styleJson(): String {
     layers.put(layer("zone-line", "line", "zones", JSONObject().put("line-color", color).put("line-width", 2).put("line-opacity", 0.9), geom("Polygon")))
     layers.put(layer("zone-label", "symbol", "zones", JSONObject().put("text-color", color).put("text-halo-color", "#000000").put("text-halo-width", 1.5), geom("Point"),
         JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 11).put("text-optional", true)))
+    // FAA temporary flight restrictions: orange, dashed, over DJI's zones so they aren't lost under a red zone
+    layers.put(layer("tfr-fill", "fill", "tfr", JSONObject().put("fill-color", TFR_COLOR).put("fill-opacity", 0.14)))
+    layers.put(layer("tfr-line", "line", "tfr", JSONObject().put("line-color", TFR_COLOR).put("line-width", 2.5).put("line-dasharray", JSONArray().put(3).put(1.5))))
+    layers.put(layer("tfr-label", "symbol", "tfr", JSONObject().put("text-color", TFR_COLOR).put("text-halo-color", "#000000").put("text-halo-width", 1.5),
+        layout = JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 11)
+            .put("symbol-placement", "line").put("text-optional", true)))
     // the zone part picked on the map: a thick white outline over its own colour
     layers.put(layer("zone-sel-line", "line", "zone-sel", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4).put("line-dasharray", JSONArray().put(2).put(1)), geom("Polygon")))
     layers.put(layer("kml-fill", "fill", "kml", JSONObject().put("fill-color", color).put("fill-opacity", 0.18), geom("Polygon")))
@@ -460,6 +484,11 @@ private fun styleJson(): String {
     // the phone: a blue dot with a faint accuracy circle (under the home point and the drone)
     layers.put(layer("phone-acc", "fill", "phone", JSONObject().put("fill-color", "#2F80ED").put("fill-opacity", 0.15), eq("kind", "acc")))
     layers.put(layer("phone-dot", "circle", "phone", JSONObject().put("circle-color", "#2F80ED").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), eq("kind", "dot")))
+    // manned aircraft from the online feed, under the home point and the drone
+    layers.put(layer("plane-dot", "circle", "planes", JSONObject().put("circle-color", PLANE_COLOR).put("circle-radius", 6).put("circle-stroke-color", "#000000").put("circle-stroke-width", 2)))
+    layers.put(layer("plane-label", "symbol", "planes", JSONObject().put("text-color", PLANE_COLOR).put("text-halo-color", "#000000").put("text-halo-width", 2),
+        layout = JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
+            .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-allow-overlap", true)))
     layers.put(layer("home", "circle", "home", JSONObject().put("circle-color", MapColors.HOME).put("circle-radius", 10).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
     layers.put(layer("home-label", "symbol", "home", JSONObject().put("text-color", "#FFFFFF"),
         layout = JSONObject().put("text-field", "H").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))

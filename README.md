@@ -22,7 +22,8 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
 - **Switch with DJI Fly mid-flight:** the DJI Fly ⇄ button hands the remote to DJI Fly; come back from Recents and
   DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.
-- **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, and an FAA airspace check (Menu › Flight).
+- **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, an FAA airspace check, FAA temporary flight
+  restrictions on the map, and nearby manned aircraft from a free ADS-B feed (plus AirSense on the Air 2) (Menu › Flight).
   Advice only: none of it blocks or sends anything ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
 - **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports, and a detailed track (five points a second) saved as a CSV for Airdata.
 - **Tap to locate:** press and hold a spot on the live picture to pin it in My spots with its coordinates. The pin's note and the
