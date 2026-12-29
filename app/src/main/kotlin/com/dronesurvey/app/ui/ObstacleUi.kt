@@ -110,7 +110,7 @@ fun ObstacleView3d(model: DroneModel, scan: ObstacleScan?, downM: Double?, nowMs
             val path = Path()
             for (i in 0..48) { val (x, y) = at(i * 7.5, hr(m)); val q = pt(x, y, 0.0); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
             drawPath(path, ringCol.copy(alpha = 0.35f), style = Stroke(1.2f))
-            if (labels) label("${m.toInt()} m", pt(at(135.0, hr(m)).first, at(135.0, hr(m)).second, 0.0), p.secondary, half)
+            if (labels) label(Obstacles.fmt(m), pt(at(135.0, hr(m)).first, at(135.0, hr(m)).second, 0.0), p.secondary, half)
         }
 
         // what is drawn, far first, so near slices cover far ones and the drone sits among them
@@ -195,20 +195,13 @@ fun ObstacleCard(t: Telemetry, nowMs: Long, modifier: Modifier = Modifier, onOpe
     val p = LocalPalette.current
     Box(modifier.size(ObstacleUi.CARD_W, ObstacleUi.CARD_H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.72f))
         .border(1.dp, p.border.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).clickable(onClick = onOpen).testTag("obstacle-card")) {
-        ObstacleView3d(t.model, t.obstacles, t.downTofM, nowMs, Modifier.fillMaxSize().padding(bottom = 16.dp), labels = false)
-        Text(shortLine(t, nowMs), color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp))
+        val lines = Obstacles.cardLines(t.model, t.obstacles, t.downTofM, nowMs)
+        ObstacleView3d(t.model, t.obstacles, t.downTofM, nowMs, Modifier.fillMaxSize().padding(bottom = (13 * lines.size + 4).dp), labels = false)
+        androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 6.dp, end = 4.dp, bottom = 2.dp)) {
+            for (l in lines) CutText(l, color = p.text, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
-}
-
-/** "Front 6.2 · Back 15 · Down 1.4 m" for the card. */
-fun shortLine(t: Telemetry, nowMs: Long): String {
-    val scan = t.obstacles
-    val fresh = scan != null && nowMs - scan.atMs in 0..Obstacles.STALE_MS
-    return Obstacles.sensors(t.model).joinToString(" · ") { s ->
-        val m = if (s.dir == SensorDir.DOWN) t.downTofM else if (fresh) Obstacles.nearest(scan, s)?.second else null
-        "${s.label} ${m?.let { if (it < 10) "%.1f".format(it) else "${it.toInt()}" } ?: "–"}"
-    } + " m"
 }
 
 /** Menu > Flight > Obstacle sensors: the 3D drone large enough to turn, a line per sensor, and the flight screen switch. */
@@ -233,6 +226,6 @@ fun ObstaclePanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         PanelRow(DsIcons.Drone, "Show on the flight screen", "A small 3D drone above the left gauges", Modifier.testTag("obstacle-switch"),
             checked = settings.obstacles3d) { app.settings.update { it.copy(obstacles3d = !it.obstacles3d) } }
         Gap(6.dp)
-        Caption("Each sensor gives the nearest thing in each direction, not its shape or height, so a slice shows how close something is across the sensor's view. Coloured red under 3 m, amber under 8 m. The app only reads: DJI's own braking and avoidance are unchanged.")
+        Caption("Each sensor gives the nearest thing in each direction, not its shape or height, so a slice shows how close something is across the sensor's view. Coloured red under 10 ft, amber under 26 ft. The app only reads: DJI's own braking and avoidance are unchanged.")
     }
 }

@@ -126,7 +126,7 @@ object Obstacles {
         return sensors.map { s ->
             when (s.dir) {
                 SensorDir.DOWN -> when {
-                    downM != null -> "Down: ${fmt(downM)} (time-of-flight, reads ${fmt(s.minM)} to ${fmt(s.maxM)})"
+                    downM != null -> "Down: ${fmt(downM)} (time-of-flight, reads up to ${fmt(s.maxM)})"
                     flying -> "Down: nothing within ${fmt(s.maxM)} (time-of-flight reads to ${fmt(s.maxM)})"
                     else -> "Down: no reading yet"
                 }
@@ -142,7 +142,22 @@ object Obstacles {
         }
     }
 
-    private fun fmt(m: Double) = if (m < 10) "%.1f m".format(m) else "${m.roundToInt()} m"
+    /**
+     * The flight screen card's two short lines: "Front 72 ft · Back 77 ft" and "Down 26 ft" ("–" for no reading or an old one).
+     * Two lines so the longest readings still fit the card's 168 dp.
+     */
+    fun cardLines(model: DroneModel, scan: ObstacleScan?, downM: Double?, nowMs: Long): List<String> {
+        val fresh = scan != null && nowMs - scan.atMs in 0..STALE_MS
+        val sensors = sensors(model)
+        val side = sensors.filter { it.dir != SensorDir.DOWN }.joinToString(" · ") { s ->
+            "${s.label} ${(if (fresh) nearest(scan, s)?.second else null)?.let { fmt(it) } ?: "–"}"
+        }
+        val down = if (sensors.any { it.dir == SensorDir.DOWN }) "Down ${downM?.let { fmt(it) } ?: "–"}" else ""
+        return listOf(side, down).filter { it.isNotEmpty() }
+    }
+
+    /** Feet, like the rest of the app. */
+    fun fmt(m: Double) = Units.ft(m)
 
     /**
      * The demo drone's pretend readings: a tree trunk (1.2 m wide) that drifts across the front view between 4 and 14 m, and a

@@ -53,14 +53,14 @@ class ObstaclesTest {
         val now = 10_000L
         val scan = Obstacles.fromPerception(IntArray(360) { if (it == 12) 4000 else Obstacles.PERCEPTION_NONE_MM }, 1f, now - 100)
         val l = Obstacles.lines(DroneModel.MAVIC_AIR_2, scan, 1.4, true, now)
-        assertEquals("Front: 4.0 m, a little right of the nose", l[0])
-        assertEquals("Back: nothing within 24 m", l[1])
-        assertTrue(l[2].startsWith("Down: 1.4 m"))
+        assertEquals("Front: 13 ft, a little right of the nose", l[0])
+        assertEquals("Back: nothing within 77 ft", l[1])
+        assertTrue(l[2].startsWith("Down: 5 ft"))
         assertTrue(l.last().contains("up, left and right"))
         assertEquals("Front: the last reading is old", Obstacles.lines(DroneModel.MAVIC_AIR_2, scan, null, true, now + 5_000)[0])
         val mini = Obstacles.lines(DroneModel.MINI_2, null, null, true, now)
         assertEquals(2, mini.size)
-        assertTrue(mini[0].startsWith("Down: nothing within 8.0 m"))
+        assertTrue(mini[0].startsWith("Down: nothing within 26 ft"))
         assertTrue(mini[1].contains("no forward, backward or side"))
     }
 
@@ -81,6 +81,14 @@ class ObstaclesTest {
         assertTrue(nose.third > tail.third)
         assertTrue(top.second < 0)
         assertTrue(o.project(1.0, 0.0, 0.0).first > 0)
+    }
+
+    @Test fun cardLinesInFeet() {
+        val now = 10_000L
+        val scan = Obstacles.fromPerception(IntArray(360) { if (it == 0) 22_000 else if (it == 180) 23_500 else Obstacles.PERCEPTION_NONE_MM }, 1f, now)
+        assertEquals(listOf("Front 72 ft · Back 77 ft", "Down 26 ft"), Obstacles.cardLines(DroneModel.MAVIC_AIR_2, scan, 7.9, now))
+        assertEquals(listOf("Front – · Back –", "Down –"), Obstacles.cardLines(DroneModel.MAVIC_AIR_2, scan, null, now + 5_000))
+        assertEquals(listOf("Down 5 ft"), Obstacles.cardLines(DroneModel.MINI_2, null, 1.4, now))
     }
 
     @Test fun sides() {
