@@ -10,7 +10,8 @@ import { buildMissionFile, defaultPlan, newItem, parseMissionFile } from "../src
 import { addTerrainSpots, applyHeights } from "../src/core/heights";
 import { estimate } from "../src/core/estimate";
 import { retargetAims } from "../src/core/targeting";
-import { spacingM } from "../src/core/camera";
+import { overlapAtPct, shutterForSharp, spacingM } from "../src/core/camera";
+import { gridStats } from "../src/ui/compute";
 import { bearingDeg, destination, distanceM, normDeg, toLocal } from "../src/core/geo";
 import type {
   CorridorItem, ElevationFn, FacadeItem, GridItem, InspectionItem, LatLon, OrbitItem, PanoramaItem, Plan, Poi, RawWaypoint, WaypointsItem,
@@ -174,6 +175,31 @@ describe("panorama", () => {
   });
 });
 
+describe("grid over treetops or roofs", () => {
+  const poly = [{ x: -50, y: -50 }, { x: 50, y: -50 }, { x: 50, y: 50 }, { x: -50, y: 50 }].map((q) => destination(destination(O, 90, q.x), 0, q.y));
+  const grid = (extra: Partial<GridItem> = {}): GridItem => ({
+    id: "g", type: "grid", name: "G", aglM: 60, speedMps: 3, gimbalPitchDeg: -90, polygon: poly, frontOverlapPct: 75, sideOverlapPct: 65,
+    angleDeg: 0, marginM: 0, crosshatch: false, treeDensityPct: 0, photoWidthPx: 4000, ...extra,
+  });
+  it("spaces photos for the set overlap on top, so there's more on the ground", () => {
+    const top = spacingM(60, "MAVIC_AIR_2", 75, 65, 0, 20), open = spacingM(40, "MAVIC_AIR_2", 75, 65, 0);
+    expect(top).toEqual(open); // spacing at 60 m over 20 m treetops = spacing at 40 m over open ground
+    const g = gridStats(grid({ canopyM: 20 }), "MAVIC_AIR_2");
+    expect([Math.round(g.front), Math.round(g.side)]).toEqual([75, 65]);
+    expect(g.groundFront).toBeCloseTo(100 - 25 * (40 / 60), 6); // a third more ground under each photo
+    expect(g.groundSide).toBeCloseTo(100 - 35 * (40 / 60), 6);
+    expect(g.photos!).toBeGreaterThan(gridStats(grid(), "MAVIC_AIR_2").photos!);
+    expect(() => generateItem(grid({ canopyM: 57 }), "MAVIC_AIR_2", 0)).toThrow(/less than 5 m/);
+  });
+  it("suggests a shutter that keeps the drone's movement under a pixel", () => {
+    expect(shutterForSharp(2, 3)).toBe(160); // 3 m/s over 2 cm pixels needs 1/150 s
+    expect(shutterForSharp(1, 10)).toBe(1000);
+    expect(shutterForSharp(0.1, 10)).toBeNull();
+    expect(overlapAtPct(25, 100)).toBe(75);
+    expect(overlapAtPct(150, 100)).toBe(0);
+  });
+});
+
 describe("oblique grid", () => {
   const poly = [{ x: -50, y: -50 }, { x: 50, y: -50 }, { x: 50, y: 50 }, { x: -50, y: 50 }].map((q) => destination(destination(O, 90, q.x), 0, q.y));
   const grid = (extra: Partial<GridItem> = {}): GridItem => ({
@@ -308,7 +334,7 @@ describe("mission file round trip", () => {
     const o = newItem("orbit", O, p.drone) as OrbitItem;
     Object.assign(o, { laps: 2, arcDeg: 180, endRadiusM: 45, endAglM: 55, poiId: "poi-1" });
     const g = newItem("grid", destination(O, 270, 150), p.drone) as GridItem;
-    Object.assign(g, { obliqueDeg: 25, obliquePasses: "four" });
+    Object.assign(g, { obliqueDeg: 25, obliquePasses: "four", canopyM: 18 });
     const f = newItem("facade", destination(O, 180, 120), p.drone) as FacadeItem;
     Object.assign(f, { shape: "circle", center: destination(O, 180, 120), radiusM: 6 });
     const w = newItem("waypoints", destination(O, 45, 90), p.drone) as WaypointsItem;
@@ -328,7 +354,7 @@ describe("mission file round trip", () => {
     expect(back.plan.pois?.[0]).toMatchObject({ id: "poi-1", name: "Adit", groundM: 900, heightM: 3 });
     expect(back.plan.items.map((x) => x.type)).toEqual(["corridor", "panorama", "inspection", "orbit", "grid", "facade", "waypoints"]);
     expect(back.plan.items[3]).toMatchObject({ laps: 2, arcDeg: 180, endRadiusM: 45, endAglM: 55, poiId: "poi-1" });
-    expect(back.plan.items[4]).toMatchObject({ obliqueDeg: 25, obliquePasses: "four" });
+    expect(back.plan.items[4]).toMatchObject({ obliqueDeg: 25, obliquePasses: "four", canopyM: 18 });
     expect(back.plan.items[5]).toMatchObject({ shape: "circle", radiusM: 6 });
     expect((back.plan.items[2] as InspectionItem).points[0]).toMatchObject({ poiId: "poi-1", shots: [{ headingDeg: 0 }, { headingDeg: 120, gimbalPitchDeg: -60 }] });
     expect((back.plan.items[6] as WaypointsItem).points[0].poiId).toBe("poi-1");
