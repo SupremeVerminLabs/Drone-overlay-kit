@@ -13,7 +13,6 @@ export function closeupLines(r: Closeup): string[] {
     `${photos} photos in ${r.ringsM.length} ring${r.ringsM.length === 1 ? "" : "s"}, from ${fmtHeight(r.ringsM[0])} down to ${fmtHeight(r.ringsM[r.ringsM.length - 1])} above the structure's ground.`,
     `The structure measures ${fmtHeight(r.structureHeightM)} tall in the model. If that's wrong, don't use this route: draw the outline again.`,
     ...(r.ringsLeftOut ? [`${r.ringsLeftOut} lower ring${r.ringsLeftOut === 1 ? " was" : "s were"} left out: something in the model is in the way there, or the ground is too near.`] : []),
-    ...(r.uncheckedShare > 0 ? [`The model shows nothing near ${Math.max(1, Math.round(r.uncheckedShare * 100))}% of the spots, so nothing there could be checked. Look at those places yourself.`] : []),
     "Wires and thin branches don't show in models made from photos. Look for them before flying.",
   ];
 }

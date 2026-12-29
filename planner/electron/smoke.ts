@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { isNewerThanCurrent } from "../src/core/update";
 import { nativeImage } from "electron";
+import { MODEL, PROMPTS, SIDE } from "../src/core/models/photoHints";
 import { buildJpeg, buildLas } from "../test/modelsFixtures";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,6 +55,21 @@ function smokePhoto(seed: number, lat: number): Uint8Array {
   const out = new Uint8Array(jpeg.length + end - 2);
   out.set(jpeg.subarray(0, 2)); out.set(meta.subarray(2, end), 2); out.set(jpeg.subarray(2), end);
   return out;
+}
+
+/** A tiny ONNX model with the photo hints model's inputs and outputs that always answers one rust box at 70%: it shows the
+ *  runtime loads and answers in the packaged app without fetching the real model. */
+function standInModel(): Buffer {
+  const int = (n: number): Buffer => { const b: number[] = []; for (; n > 127; n = Math.floor(n / 128)) b.push((n % 128) | 128); b.push(n); return Buffer.from(b); };
+  const num = (f: number, n: number) => Buffer.concat([int(f * 8), int(n)]);
+  const msg = (f: number, ...parts: Array<Buffer | string>) => { const body = Buffer.concat(parts.map((p) => Buffer.from(p as string))); return Buffer.concat([int(f * 8 + 2), int(body.length), body]); };
+  const value = (f: number, name: string, type: number, dims: number[]) => msg(f, msg(1, name), msg(2, msg(1, num(1, type), msg(2, ...dims.map((d) => msg(1, num(1, d)))))));
+  const constant = (name: string, dims: number[], data: number[]) => msg(1, msg(2, name), msg(4, "Constant"),
+    msg(5, msg(1, "value"), msg(5, ...dims.map((d) => num(1, d)), num(2, 1), msg(9, Buffer.from(Float32Array.from(data).buffer))), num(20, 4)));
+  const q = PROMPTS.length, rust = PROMPTS.findIndex((p) => p.kind === "rust");
+  const graph = msg(7, constant("logits", [1, 1, q], PROMPTS.map((_, i) => (i === rust ? 0.847 : -9))), constant("pred_boxes", [1, 1, 4], [0.5, 0.4, 0.4, 0.3]), msg(2, "standin"),
+    value(11, "input_ids", 7, [q, 16]), value(11, "pixel_values", 1, [1, 3, SIDE, SIDE]), value(11, "attention_mask", 7, [q, 16]), value(12, "logits", 1, [1, 1, q]), value(12, "pred_boxes", 1, [1, 1, 4]));
+  return Buffer.concat([num(1, 8), graph, msg(8, num(2, 17))]);
 }
 
 export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void> {
@@ -690,6 +706,29 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
         result.closeup = await js<unknown>("({ alerts: window.__alerts, open: document.getElementById('models-dialog').open })");
         await shot("46-closeup-route.png");
       }
+      // Photo hints: the two photos through a stand-in model, one hint ticked, the report saved, the marks on the map.
+      await fs.mkdir(path.join(outDir, "photo-hints"), { recursive: true });
+      await fs.writeFile(path.join(outDir, "photo-hints", `${MODEL.sha256.slice(0, 16)}.onnx`), standInModel());
+      await js("document.getElementById('models-dialog')?.close(), true");
+      win.webContents.reload();
+      await until("!!document.getElementById('btn-models')", 30000);
+      await wait(1000);
+      await js("window.alert = (t) => { window.__alerts = [...(window.__alerts ?? []), t]; }, document.getElementById('btn-models').click(), true");
+      await until("!!document.getElementById('models-hints')");
+      await js("document.getElementById('models-hints').click(), true");
+      await until("!!document.getElementById('hints-pick')");
+      await js("document.getElementById('hints-pick').click(), true");
+      await until("document.querySelectorAll('.hint-box').length === 3", 60000);
+      await js("document.querySelector('.hint-card input')?.click(), true");
+      await shot("43-photo-hints.png");
+      await js("document.getElementById('hints-save')?.click(), true");
+      await until("(window.__alerts ?? []).length > 0");
+      result.photoHints = await js<unknown>("(() => ({ text: (document.getElementById('models-hints')?.innerText ?? '').slice(0, 900), boxes: document.querySelectorAll('.hint-box').length, alerts: window.__alerts ?? [] }))()");
+      await js("document.getElementById('hints-map')?.click(), true");
+      await wait(1500);
+      result.photoHintsTags = await js<number>("[...document.querySelectorAll('.part-tag')].filter((e) => /^P\\d rust\\?$/.test(e.textContent)).length");
+      await shot("44-photo-hints-map.png");
+      result.photoHintsReport = await fs.readFile(path.join(outDir, "models-project", "Photo hints.html"), "utf8").then((t) => ({ items: t.split('class="item"').length - 1, rust: /Possible rust, confidence 70%/.test(t), findings: /not findings/.test(t) }), (e) => String(e));
       result.modelsProjectFile = await fs.stat(path.join(outDir, "models-project", "project.json")).then(() => true, () => false);
       await js("document.getElementById('models-dialog')?.close(), true");
     }
@@ -720,6 +759,8 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   } else if (sb && !sb.error) {
     errors.push("send to phone: no URLs and no reason");
   }
+  const ph = result.photoHints as { boxes?: number } | undefined, pr = result.photoHintsReport as { items?: number; rust?: boolean; findings?: boolean } | undefined;
+  if (ph?.boxes !== 3 || result.photoHintsTags !== 3 || pr?.items !== 1 || !pr.rust || !pr.findings) errors.push(`photo hints: ${JSON.stringify({ ph, tags: result.photoHintsTags, pr })}`);
   if (!/Close-up route added[^]*photos in \d rings/.test(String((result.closeup as { alerts?: string[] } | undefined)?.alerts?.[0]))) errors.push(`close-up route: ${JSON.stringify(result.closeup)}`);
   const mp = result.modelsPhotos as { rows?: number; summary?: string; positions?: boolean } | undefined;
   if (!result.modelsMenu || !result.modelsOpen) errors.push(`File › Models… didn't open the Models window: ${JSON.stringify({ menu: result.modelsMenu, open: result.modelsOpen })}`);

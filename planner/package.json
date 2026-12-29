@@ -1,7 +1,7 @@
 {
   "name": "dronesurvey-planner",
   "productName": "DroneSurvey Planner",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Mission planner for the DroneSurvey drone app. Plans only; never connects to a drone.",
   "author": "SupremeVerminLabs",
   "license": "UNLICENSED",
@@ -21,6 +21,8 @@
     "jszip": "^3.10.2",
     "laz-perf": "^0.0.7",
     "maplibre-gl": "^5.24.2",
+    "onnxruntime-node": "^1.31.1",
+    "onnxruntime-web": "^1.31.1",
     "three": "^0.180.0"
   },
   "build": {
@@ -34,7 +36,12 @@
     "files": [
       "dist/**",
       "dist-electron/**",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "fileAssociations": [
       {

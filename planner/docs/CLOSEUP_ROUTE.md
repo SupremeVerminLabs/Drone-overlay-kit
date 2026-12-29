@@ -17,13 +17,15 @@ File › Models › View › **Close-up route** turns a point model into a route
   drift 16 ft before it cancels, and the drone's GPS and the model's own placement add to that.
 - **What's beside the route:** any model point within 33 ft sideways of a ring and higher than 16 ft below it counts as in the way. The top ring is
   raised over such things; a lower ring is left out, with every ring under it. Over 400 ft, no route is made.
+- **Gaps:** when the model has no points beside any part of the ring, no route is made, because what stands there is unknown.
 - **Slopes:** rings are level. Ground heights (the planner's own source) take the slope out of each spot's height above the ground, so the mission has to use heights
   above the ground, and the route isn't made until those heights are loaded.
 
 ## What it can't know
 
 - Wires, thin branches and anything newer than the photos aren't in the model.
-- Where the model has no points beside the route, nothing was checked. The planner says for what share of the spots that is.
+- Heights are measured from the lowest model points inside the outline. If the outline takes in no ground, the structure looks shorter than it is and trees beside it look
+  lower too. Compare the height the planner says with the real one.
 - A model placed by the photos' GPS can sit several feet off, sideways and in height. Ground control helps.
 
 ## Flying it

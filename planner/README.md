@@ -43,6 +43,8 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   overridden; overrides are saved in the mission file.
 - **Sharp maps:** USGS NAIP aerial photos (about 1 ft per pixel in much of the US) as the default, zoom to 21.
 - **Airspace:** FAA LAANC grid ceilings and national-security no-fly areas from FAA public data, for awareness only.
+- **Photo hints (File > Models):** looks over full-size photos after landing for likely cracks, rust, missing or loose parts,
+  plants on lines and standing water, as hints to review, never findings. Runs on the PC. See [docs/PHOTO_HINTS.md](docs/PHOTO_HINTS.md).
 - **Close-up route (File > Models > View):** a route round one structure in a model, at a generous distance, checked against the
   model's points. See [docs/CLOSEUP_ROUTE.md](docs/CLOSEUP_ROUTE.md).
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.

@@ -971,7 +971,8 @@ const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textCont
   drone: () => store.plan.drone,
   groundFor: async (points) => { await terrain.cache.prefetch(points); return elevFn() ?? (() => null); },
   addCloseup,
-  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; } });
+  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; },
+  showHints: (tags) => { view.setHintTags(tags); if (tags.length) { chooser.hide(); view.fitPoints(tags.map((t) => t.at)); } } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
 

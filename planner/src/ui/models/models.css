@@ -95,3 +95,12 @@ button.danger { color: var(--danger); }
 .models-checkpoints { margin: 6px 0; }
 .models-checkpoints h4 { margin: 0 0 4px; }
 .models-accuracy-table td, .models-accuracy-table th { padding-right: 10px; }
+.redact-thumb { display: block; max-width: 100%; max-height: 60vh; margin: 4px 0; border-radius: 6px; }
+
+
+/* Photo hints: dashed boxes over each photo. */
+.hint-card { margin: 14px 0; max-width: 900px; }
+.hint-pic { position: relative; align-self: flex-start; }
+.hint-pic img { display: block; max-width: 100%; }
+.hint-box { position: absolute; box-sizing: border-box; border: 2px dashed #ffb300; }
+.hint-box span { position: absolute; left: 0; top: 0; background: #ffb300; color: #000; font-weight: 700; font-size: 13px; padding: 0 5px; }

@@ -570,6 +570,26 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
 
+## Clip subtitles (one short video; demo first)
+
+T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+    video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
+T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
+    between the subtitles and the picture (the clip log starts when the app sees the camera recording).
+T3. **Private:** without "Include precise location" the subtitles hold no coordinates; with it, each line has lat, lon.
+
+## Photo hints in the planner (after a flight; nothing is sent to the drone)
+
+PH1. **Download once:** File › Models › Look over photos › Download the model. Turn the internet off, close and reopen the planner:
+    photos can still be picked and looked over.
+PH2. **Known problems:** fly past things you have already checked by eye (rust, a cracked wall, a puddle, a branch on a wire) and things in
+    good order. Note for each photo which known problems got a hint, which didn't, and how many hints were on nothing. Try 33 ft and 66 ft
+    away: small cracks may need the closer one.
+PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner should stay usable, and Stop should end it within a few seconds.
+PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
+PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
+    problems are unchanged and the hints sit in their own section. Print to PDF too.
+
 ## Close-up route from a model (demo, then DJI's simulator, props off; never a real automated flight)
 
 CR1. **Planner:** open a build with a building, Measure › Area round it, Make the route. The height it says should match the building.

@@ -3,6 +3,7 @@
 //  - The structure is what stands up inside an outline the pilot drew on the model; the route goes round its convex hull.
 //  - Every ring is checked against all of the model's points: the top ring goes over anything beside it, and a lower ring is
 //    left out, with every ring under it, when something is in its way.
+//  - No route is made when the model has no points beside part of it: what stands there is unknown.
 //  - Heights inside a ring are level (ground heights take the slope out), so the check holds on a slope.
 import { footprintM } from "./camera";
 import { bearingDeg, deg, distanceM } from "./geo";
@@ -29,8 +30,6 @@ export interface Closeup {
   ringsM: number[];
   /** Lower rings left out because something in the model is in the way or the ground is too near. */
   ringsLeftOut: number;
-  /** Share of spots with no model points near them (0..1): nothing there could be checked. */
-  uncheckedShare: number;
 }
 
 /** Convex hull, counter-clockwise (Andrew's monotone chain). */
@@ -122,6 +121,9 @@ export function closeupRoute(
     }
   }
 
+  const unseen = seen.filter((s) => !s).length;
+  if (unseen) return { error: `The model shows nothing beside ${unseen} of the route's ${ring.length} spots, so a tree or a wall there couldn't be checked. Pick a shorter distance, or build the model from photos that reach further out.` };
+
   // over everything beside it, so there is always one ring to fly
   const above = Math.max(top + d / 2, beside + HEIGHT_ROOM_M), rows = Math.max(1, Math.ceil((top - LOWEST_M) / (fp.heightM * (1 - ROW_OVERLAP)) - 1e-9));
   const planned = [above, ...(top > LOWEST_M ? Array.from({ length: rows + 1 }, (_, i) => top - ((top - LOWEST_M) * i) / rows) : [LOWEST_M])];
@@ -142,7 +144,7 @@ export function closeupRoute(
     lap[lap.length - 1].actions = [];
     return lap;
   });
-  return { points, structureHeightM: top, ringsM, ringsLeftOut: planned.length - ringsM.length, uncheckedShare: seen.filter((s) => !s).length / ring.length };
+  return { points, structureHeightM: top, ringsM, ringsLeftOut: planned.length - ringsM.length };
 }
 
 /** Where ground heights are needed before asking for a route: a box round the outline, out to the ring. */

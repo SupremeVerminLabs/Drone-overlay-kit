@@ -43,7 +43,6 @@ describe("close-up route", () => {
     expect(r.ringsM[0]).toBeCloseTo(19, 1);
     expect(r.ringsM.at(-1)).toBeCloseTo(6, 1);
     expect(r.ringsLeftOut).toBe(0);
-    expect(r.uncheckedShare).toBe(0);
     for (const p of r.points) {
       const q = local(p);
       expect(toBox(q)).toBeGreaterThan(19.9);
@@ -86,8 +85,8 @@ describe("close-up route", () => {
     expect(err(make(scene({ extra: tree(26, 0, 125) })))).toMatch(/400 ft/);
   });
 
-  it("reports how much of the ring the model doesn't cover", () => {
+  it("makes no route where the model shows nothing beside it", () => {
     const s = scene(), kept = Float32Array.from(Array.from({ length: s.length / 3 }, (_, i) => [s[i * 3], s[i * 3 + 1], s[i * 3 + 2]] as P).filter((p) => p[0] < 10).flat());
-    expect(ok(make(kept)).uncheckedShare).toBeGreaterThan(0.2);
+    expect(make(kept)).toEqual({ error: expect.stringMatching(/shows nothing beside \d+ of/) });
   });
 });
