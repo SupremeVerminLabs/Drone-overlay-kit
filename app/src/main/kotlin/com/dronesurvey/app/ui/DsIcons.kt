@@ -17,6 +17,7 @@ object DsIcons {
         .addPath(addPathNodes(d), stroke = SolidColor(Color.White), strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
 
+    val Compass: ImageVector by lazy { icon("compass", "M12 2a10 10 0 1 0 .01 0M16 8l-6 2-2 6 6-2Z") }
     val Battery: ImageVector by lazy { icon("battery", "M2 6h17v12H2zM22 10v4M6 10v4m4-4v4m4-4v4") }
     val Camera: ImageVector by lazy { icon("camera", "M2 7h5l2-3h6l2 3h5v13H2ZM12 10a3.5 3.5 0 1 0 .01 0") }
     val Center: ImageVector by lazy { icon("center", "M12 5a7 7 0 1 0 .01 0M12 2v5m0 10v5M2 12h5m10 0h5M12 11v2") }

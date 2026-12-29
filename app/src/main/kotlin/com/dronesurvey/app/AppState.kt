@@ -117,6 +117,11 @@ class AppState(private val context: Context) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val telemetry = _source.flatMapLatest { it.telemetry }.stateIn(scope, SharingStarted.Eagerly, DjiDrone.telemetry.value)
+    /** What the drone's sensors report about themselves, for the sensor check. Read only. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sensors = _source.flatMapLatest { it.sensors }.stateIn(scope, SharingStarted.Eagerly, com.dronesurvey.core.SensorReadings())
+    /** The last in-air hover check's results on this run of the app (null: none yet). */
+    val hoverResults = MutableStateFlow<List<com.dronesurvey.core.SensorRow>?>(null)
     @OptIn(ExperimentalCoroutinesApi::class)
     val status = _source.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, "")
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -212,7 +217,8 @@ class AppState(private val context: Context) {
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
                 liveFlight.value = recorder.current
                 val f = recorder.current ?: return@collect
-                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap() }
+                // a hover check from before this take-off (or on the demo drone) no longer says anything about this flight
+                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); hoverResults.value = null }
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }
@@ -320,6 +326,7 @@ class AppState(private val context: Context) {
         tracks.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
+        hoverResults.value = null
         if (on) {
             val d = DemoDrone(phoneLocation() ?: DEFAULT_DEMO_CENTER).also { it.start() }
             demo?.stop(); demo = d; _source.value = d
