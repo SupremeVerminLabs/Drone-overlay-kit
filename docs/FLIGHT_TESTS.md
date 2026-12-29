@@ -600,6 +600,19 @@ PH4. **Map:** Show on the map puts each mark where the drone was for that photo.
 PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
     problems are unchanged and the hints sit in their own section. Print to PDF too.
 
+## Battery power (demo first, then one short flight on each drone)
+
+E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
+    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
+E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
+    be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
+E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
+    through DJI's SDK and only the pack voltage is shown.
+E4. **Energy used:** after a flight, the flight log's "Battery power" line against the pack's own drop: Wh used should be close to
+    (start % minus end %) × the pack's Wh (Air 2 about 40 Wh, Mini 2 about 17 Wh).
+E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
+    may be reported differently on that drone.
+
 ## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
 
 S1. **Ground:** Menu › Tools › Full survey mode › Job: type a project and job number. Take two photos from the app: the
