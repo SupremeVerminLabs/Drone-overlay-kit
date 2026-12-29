@@ -1,9 +1,8 @@
 # DroneSurvey Planner 0.9.11
 
-Fixes only.
-
-- **Pile volume in the Flight studio was too big on older lidar.** The volume used the lidar surface with the tree growth allowance added (0.5 m a year since the lidar was flown, on anything over 2 m), so a 5 m pile on 2015 lidar was measured as if it were 10.5 m tall. It now measures the surface the lidar saw. Clearance checks still use the growth allowance.
-- **360 panorama:** a photo that can't be read (for example the card was pulled out while reading) is now skipped instead of leaving the page stuck on "Reading photos…".
-- **360 panorama:** when no photos overlap, the report says so instead of "overlaps agree to NaN°".
-- **360 viewer** frees its graphics when you leave it, so opening many panoramas can't blank the Models point viewer.
-- **Flight studio** stops its line-of-sight search when you close it.
+- **Past flights:** File › Past flights… opens flight tracks saved on the phone (Menu › Flight log › a flight › Save track, a _v2.csv file; copy it to the PC). Each flight is drawn on the map coloured by how strong the radio link really was, with a white dot where you stood. "What DJI reported" lists the stretches where DJI itself warned about the link, with the strongest interference it heard. Opening a track with File › Open goes here too.
+- **Real against the estimate:** Compare in 3D view, then Signal range › Compare past flights. The 3D view grows to take in the flights, draws the real track, works out the signal estimate at each second, and says how far off it was. The map can then colour the flights by the estimate, or by real minus estimate.
+- **Possible interference:** stretches where the real link stayed 20 or more points below the estimate for 3 seconds or longer get a red ring in 3D and a line in the list. They're leads to look into: a wrong ground or tree height, or something between you and the drone, looks the same.
+- **Tune to them** fits the estimate to your flights (a signal offset, the loss through trees, and how much spare signal shows as full bars), leaving the possible interference out. The tab then uses the tuned model; **Save calibration…** keeps it as a file that Open calibration… reads back.
+- The phone needs the app update that records the link figures (pilot position, video bitrate, interference, DJI's link warnings). Older tracks still draw and compare with what they have. Tested on made-up flights only; nothing here has been checked against a real flight yet.
+- How it works: docs/FLIGHT_IMPORT.md.

@@ -343,12 +343,13 @@ export class MapView {
   }
 
   /** Pans and zooms to a few points (a leg or a spot), leaving room for the panels over the map. */
-  fitPoints(points: LatLon[], maxZoom = 18): void {
+  /** [right] adds room on the right, for a panel over the map. */
+  fitPoints(points: LatLon[], maxZoom = 18, right = 120): void {
     if (!points.length) return;
     if (points.length === 1) { this.flyTo(points[0], Math.max(this.map.getZoom(), maxZoom)); return; }
     const bb = bbox(points, 15);
     if (!bb) return;
-    this.map.fitBounds([[bb.west, bb.south], [bb.east, bb.north]], { padding: { top: 120, bottom: 60, left: 80, right: 120 }, maxZoom, duration: 600 });
+    this.map.fitBounds([[bb.west, bb.south], [bb.east, bb.north]], { padding: { top: 120, bottom: 60, left: 80, right }, maxZoom, duration: 600 });
   }
 
   /** "Climb to 164 ft" above the takeoff when the mission starts with a straight climb; null hides it. */

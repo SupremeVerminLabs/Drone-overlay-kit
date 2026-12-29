@@ -59,7 +59,7 @@ button.danger { color: var(--danger); }
 .models-marks path.drop { stroke: #65f4d5; stroke-dasharray: 6 4; }
 .models-marks .dot { fill: #ffd27a; stroke: #111418; stroke-width: 1.5; }
 .models-measure { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
-.models-measure button.on { border-color: var(--accent); color: var(--accent); }
+.models-measure button.on, .models-checkpoints button.on { border-color: var(--accent); color: var(--accent); }
 .models-measure-result p { margin: 3px 0; }
 .models-measuring .models-canvas { cursor: crosshair; }
 .models-measure { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 4px; }
@@ -85,3 +85,9 @@ button.danger { color: var(--danger); }
 .change-split .models-quality-table th { white-space: normal; width: 34%; }
 .change-legend { display: flex; gap: 14px; align-items: center; margin: 0 0 6px; font-size: 13px; }
 .change-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.models-markers { margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
+.models-markers summary { cursor: pointer; font-weight: 600; }
+.models-code { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.models-checkpoints { margin: 6px 0; }
+.models-checkpoints h4 { margin: 0 0 4px; }
+.models-accuracy-table td, .models-accuracy-table th { padding-right: 10px; }
