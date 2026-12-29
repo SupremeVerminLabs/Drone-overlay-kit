@@ -120,4 +120,41 @@ class SyntheticViewTest {
         assertTrue(f.notes.any { it.text.startsWith("Line: no ground height under part of it") })
         assertTrue(f.paths.none { it.kind == SynthKind.WIRE_TOP })
     }
+
+    @Test fun theKeepOutBubbleIsDrawnAndTheDroneInsideItIsADanger() {
+        // a 115 kV line 200 m north: bubble 25 m either side, top 20 + 15 m above the ground
+        val a = Geo.fromEastNorth(here, -300.0, 200.0); val b = Geo.fromEastNorth(here, 300.0, 200.0)
+        val line = MissionPowerLine("osm:way/9", "Power line (115 kV)", listOf(a, b), 20.0, "osm-default", null, null, emptyList())
+        assertEquals(25.0, line.bubbleWidthM, 0.0)
+        val f = SyntheticView.frame(input({ 100.0 }, lines = listOf(line)))
+        assertTrue(f.paths.any { it.kind == SynthKind.BUBBLE_TOP })
+        assertTrue(f.paths.any { it.kind == SynthKind.BUBBLE_BOTTOM })
+        assertTrue(f.notes.none { it.text.startsWith("Inside the keep-out bubble") })
+        assertTrue(f.labels.single().sub!!.contains("keep out ±82 ft"))
+        // the same line 10 m north of the drone: the drone (50 m up) is under the bubble's top (35 m)? no: above it
+        val c = Geo.fromEastNorth(here, -300.0, 10.0); val d = Geo.fromEastNorth(here, 300.0, 10.0)
+        val near = line.copy(points = listOf(c, d))
+        val g = SyntheticView.frame(input({ 100.0 }, lines = listOf(near)))
+        assertTrue(g.notes.none { it.text.startsWith("Inside the keep-out bubble") })
+        // a taller line (top 45 m, bubble top 60 m): the drone at 50 m is inside
+        val tall = near.copy(topAglM = 45.0)
+        val h = SyntheticView.frame(input({ 100.0 }, lines = listOf(tall)))
+        assertTrue(h.notes.toString(), h.notes.any { it.level == SynthLevel.DANGER && it.text.startsWith("Inside the keep-out bubble of Power line (115 kV)") })
+    }
+
+    @Test fun unknownGroundUnderTheBubbleCountsAsInsideAndIsNotDrawn() {
+        val c = Geo.fromEastNorth(here, -300.0, 10.0); val d = Geo.fromEastNorth(here, 300.0, 10.0)
+        val line = MissionPowerLine("osm:way/9", "Line", listOf(c, d), 20.0, "osm-default", null, null, emptyList(), voltageKv = 12.0)
+        val f = SyntheticView.frame(input({ null }, lines = listOf(line)))
+        assertTrue(f.paths.none { it.kind == SynthKind.BUBBLE_TOP || it.kind == SynthKind.BUBBLE_BOTTOM })
+        assertTrue(f.notes.toString(), f.notes.any { it.text.startsWith("Inside the keep-out bubble of Line") })
+    }
+
+    @Test fun offsetKeepsItsDistance() {
+        val pts = listOf(0.0 to 0.0, 100.0 to 0.0, 100.0 to 100.0)
+        val o = SyntheticView.offset(pts, 10.0)
+        assertEquals(0.0, o[0].first, 1e-9); assertEquals(10.0, o[0].second, 1e-9)
+        assertEquals(90.0, o[1].first, 1e-6); assertEquals(10.0, o[1].second, 1e-6)
+        assertEquals(90.0, o[2].first, 1e-9); assertEquals(100.0, o[2].second, 1e-9)
+    }
 }

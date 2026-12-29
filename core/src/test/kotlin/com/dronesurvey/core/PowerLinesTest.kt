@@ -75,4 +75,48 @@ class PowerLinesTest {
         val c = PowerLineCrossing(LatLon(38.905, -120.8), 0, 1, 800.0, 825.0, null, PowerLinePlan.UNDER, 815.0, 5.0, true)
         assertEquals(SurfaceTone.UNKNOWN, PowerLineReview.crossingLine(l, c).tone)
     }
+
+    @Test fun bubbleWidthsFollowTheVoltageTable() {
+        assertEquals(12.5, PowerLineBubble.halfWidthM(12.0), 0.0)
+        assertEquals(21.0, PowerLineBubble.halfWidthM(69.0), 0.0)
+        assertEquals(25.0, PowerLineBubble.halfWidthM(115.0), 0.0)
+        assertEquals(32.0, PowerLineBubble.halfWidthM(230.0), 0.0)
+        assertEquals(38.0, PowerLineBubble.halfWidthM(345.0), 0.0)
+        assertEquals(42.0, PowerLineBubble.halfWidthM(500.0), 0.0)
+        assertEquals(32.0, PowerLineBubble.halfWidthM(null, "Power line"), 0.0)
+        assertEquals(12.0, PowerLineBubble.halfWidthM(null, "Chair lift"), 0.0)
+        assertEquals(115.0, PowerLineBubble.kvFromName("Power line (115 kV)")!!, 0.0)
+        assertNull(PowerLineBubble.kvFromName("Power line"))
+    }
+
+    @Test fun readsTheBubbleAndLidarHintAndKeepsThemOnWriteBack() {
+        val extra = ""","powerLines":[
+            {"id":"osm:way/1","name":"Power line","voltageKv":230,"bubbleHalfWidthM":33.5,
+             "pts":[{"lat":38.901,"lon":-120.845},{"lat":38.901,"lon":-120.835}],"topAglM":28.0,"topSource":"tower",
+             "crossings":[{"lat":38.901,"lon":-120.84,"fromIndex":0,"toIndex":1,"groundM":812.0,"topMslM":840.0,"plan":"over",
+               "droneMslM":860.0,"clearanceM":20.0,"ok":true,"bubbleTopMslM":855.0,"bubbleBottomMslM":812.0,
+               "lidarWire":{"lowestAglM":9.4,"highestAglM":27.0,"points":31,"source":"USGS 3DEP lidar point cloud, CA_NoCAL_2018","year":2018}}]},
+            {"id":"osm:way/2","name":"Power line (115 kV)","bubbleHalfWidthM":"wide","voltageKv":-3,
+             "pts":[{"lat":38.903,"lon":-120.845},{"lat":38.903,"lon":-120.835}],
+             "crossings":[{"lat":38.903,"lon":-120.84,"plan":"warn","lidarWire":"junk","bubbleTopMslM":"x"}]}
+        ]"""
+        val m = MissionFormat.parse(mission(extra))
+        val a = m.powerLines[0]
+        assertEquals(230.0, a.voltageKv!!, 0.0); assertEquals(33.5, a.bubbleWidthM, 0.0)
+        val c = a.crossings.single()
+        assertEquals(855.0, c.bubbleTopMslM!!, 0.0); assertEquals(812.0, c.bubbleBottomMslM!!, 0.0)
+        assertEquals(LidarWireHint(9.4, 27.0, 31, "USGS 3DEP lidar point cloud, CA_NoCAL_2018", 2018), c.lidarWire)
+        // damaged fields: dropped, and the width falls back to the name's voltage
+        val b = m.powerLines[1]
+        assertNull(b.voltageKv); assertNull(b.bubbleHalfWidthM); assertEquals(25.0, b.bubbleWidthM, 0.0)
+        assertNull(b.crossings.single().lidarWire); assertNull(b.crossings.single().bubbleTopMslM)
+        assertEquals(m.powerLines, MissionFormat.parse(MissionFormat.write(m)).powerLines)
+        val r = PowerLineReview.lines(m)
+        val bubble = r.first { it.text.startsWith("Keep-out bubble, Power line:") }
+        assertTrue(bubble.text, bubble.text.contains("110 ft either side, from the ground up to 141 ft above the ground"))
+        val hint = r.first { it.text.startsWith("Lidar wire points") }
+        assertTrue(hint.text, hint.text.startsWith("Lidar wire points (CA_NoCAL_2018, 2018): lowest 31 ft, highest 89 ft above the ground. Hint only"))
+        assertEquals(SurfaceTone.UNKNOWN, hint.tone)
+        assertEquals(PowerLineReview.LIMITS_TEXT, r.last().text)
+    }
 }

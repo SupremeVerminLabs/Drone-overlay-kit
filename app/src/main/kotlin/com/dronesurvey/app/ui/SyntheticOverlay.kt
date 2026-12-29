@@ -45,6 +45,7 @@ private val UNKNOWN = Color(0xFFFFB74D)
 private val WIRE = Color(0xFFFF7043)
 private val ROUTE = Color(0xFF70F2DF)
 private val HOME = Color(0xFF66BB6A)
+private val BUBBLE = Color(0xFFE040FB)
 
 /**
  * The synthetic view (docs/SYNTHETIC_VIEW.md): the ground, power lines, route and home drawn from map data in the camera's
@@ -114,6 +115,9 @@ fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int
                     }
                     SynthKind.WIRE_BOTTOM -> drawPath(path, WIRE, style = Stroke(2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 7f * density))))
                     SynthKind.TOWER -> drawPath(path, WIRE.copy(alpha = 0.8f), style = Stroke(1.8f * density))
+                    // the keep-out bubble round a power line: dashed magenta edges, distinct from the orange wires
+                    SynthKind.BUBBLE_TOP -> drawPath(path, BUBBLE, style = Stroke(2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f * density, 8f * density))))
+                    SynthKind.BUBBLE_BOTTOM -> drawPath(path, BUBBLE.copy(alpha = 0.6f), style = Stroke(1.5f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * density, 6f * density))))
                 }
             }
             val nc = drawContext.canvas.nativeCanvas

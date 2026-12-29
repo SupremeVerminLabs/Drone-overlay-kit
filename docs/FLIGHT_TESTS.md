@@ -63,6 +63,9 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 12. Fly toward rising ground at a safe height: the "Ground ... below the drone" note should come before it's close.
 13. With a mission that crosses a power line open, hover where you can see the line: the drawn wire should sit on the real
     one, and the review's Power lines lines should match what the planner showed.
+14. Same mission, from well outside the line: the dashed magenta keep-out edges should sit either side of the real line at
+    about the review's "Keep-out bubble" width. Don't fly into the bubble to test the red note; check it in demo mode
+    instead (open the mission, pick a demo takeoff beside the line).
 
 ## Switching between DJI Fly and DroneSurvey
 
