@@ -30,6 +30,7 @@ import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
 import { HeightsCard } from "./ui/heightsCard";
 import { PowerLinesCard } from "./ui/powerLinesCard";
+import { WireHints } from "./ui/wireHints";
 import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
 import { overrideNote } from "./ui/compute";
 import { pickTestPattern } from "./ui/testPatternPick";
@@ -121,12 +122,15 @@ const airspace = new Airspace(() => {
 
 // Above-obstacles mode: USGS lidar heights above ground around the plan (only loads in that mode).
 const surfaceLoader = new SurfaceLoader((loadedNew) => scheduleCompute(loadedNew ? 0 : 50, false));
+// Lidar wire points near power line crossings, read only when the pilot asks (Power lines card). Display only.
+const wireHints = new WireHints(() => scheduleCompute(0, false));
 /** What compute needs from the lidar loader. */
 function surfaceInfo(): SurfaceLoaderInfo {
   return {
     model: surfaceLoader.model, status: surfaceLoader.status, message: surfaceLoader.message,
     fallback: surfaceLoader.eptStatus, fallbackText: surfaceLoader.eptText(),
     isFresh: (pts) => surfaceLoader.isFresh(pts, store.plan.settings.surfaceBufferM),
+    wireHint: (id, at) => wireHints.found(id, at),
   };
 }
 
@@ -364,6 +368,8 @@ function locate(c: Check): void {
 }
 checksPanel.onLocate = locate;
 powerLinesCard.onLocate = (p) => { view.fitPoints([p]); view.renderFocus([p]); };
+powerLinesCard.wireHints = wireHints;
+powerLinesCard.onLookWires = () => wireHints.look(computed.powerLines ?? [], knownObstacles(), elevFn());
 checksPanel.onReview = () => void save("mission");
 
 /** The dashed proposal on the profile while a batch edit is previewed (nothing is applied). */
@@ -1097,7 +1103,7 @@ scheduleCompute(0, true);
         structures:()=>{
           // Like the route check: loaded obstacles with the pilot's heights, then outlines; draws only near the plan.
           const loaded=withMeasured(obstacles.enabled?obstacles.obstacles:[],store.plan.measured);
-          return toStructures(loaded,footprints,p=>toLocal(home,p),pSample);
+          return toStructures(loaded,footprints,p=>toLocal(home,p),pSample,store.plan.settings.obstacleClearanceM??15);
         },
         structureStatus:()=>outlineText+(obstacles.enabled?"":" The known obstacle check is off, so power lines and towers aren't drawn."),
         setHeight:(st,h)=>{

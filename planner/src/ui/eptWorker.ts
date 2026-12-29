@@ -56,11 +56,11 @@ const readNode: ReadNode = async (url, emit: (p: EptPoint) => void) => {
   }
 };
 
-self.onmessage = async (e: MessageEvent<{ route: LatLon[]; marginM: number }>) => {
+self.onmessage = async (e: MessageEvent<{ route: LatLon[]; marginM: number; wires?: boolean; separate?: boolean }>) => {
   try {
     await lazReady;
     const grid = await readEptCorridor(e.data.route, e.data.marginM, async (url) => (await get(url)).json(), readNode,
-      (nodes) => self.postMessage({ nodes }));
+      (nodes) => self.postMessage({ nodes }), { wires: !!e.data.wires, separate: !!e.data.separate });
     self.postMessage({ grid: eptToJson(grid) });
   } catch (err) {
     self.postMessage({ failed: String((err as Error)?.message ?? err) });
