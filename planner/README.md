@@ -147,6 +147,14 @@ Astra pack 08 part 4 (W01-W19); plan and deviations in docs/WOODLANDS.md.
 - **View (W05-W07):** the planner's own WebGL point viewer (up to 4 million points spread through the file; LAZ is
   decoded with laz-perf): orbit, pan, zoom, reset, overhead; photo colours or height colours; point size; height clip;
   coverage (where the model is supported) with the unsupported areas shown in red on request. Gaps are never filled.
+- **Measure (View step):** Distance (straight, level and height difference), Height, Area (from above, with the
+  perimeter) and Pile volume, by clicking points on the model; clicks snap to the shown point nearest the mouse on the
+  surface you see. Volume sums the model's top surface above a base plane through the corners you click around the
+  pile, says how much fell below the base, and leaves areas with no points out (it says how much). Lengths are in feet
+  and metres, volumes in cubic yards and m³; a local-scale model gets model units only. How far to trust the numbers
+  follows the scale: approximate (photo GPS) lengths are usually within a few percent and volumes can be 10% or more
+  off; surveyed control is needed for numbers you'd bill on. The Flight studio has the same four tools on its lidar
+  terrain, trees and buildings, for planning only.
 - **Ground (W08-W11, W17):** a bare-earth GeoTIFF (the existing ground model reader) or a lidar LAS/LAZ whose
   ground-classified returns are used (an unclassified file is refused as ground). Each ground cell says whether it is
   observed, of unknown support (finished grids), or missing. Overlays stay off until you check features in both and
