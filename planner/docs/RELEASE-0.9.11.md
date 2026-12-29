@@ -1,8 +1,8 @@
 # DroneSurvey Planner 0.9.11
 
-- **Look for likely problems in photos** (File › Models): after landing, pick full-size photos from the drone's card and get hints of cracks, rust, missing or loose parts, plants on lines and standing water. Each hint is a box with a confidence figure.
-- **Hints, not findings:** the program is often wrong and misses things. You tick the ones worth keeping, and a photo without hints hasn't been cleared.
-- **On the map:** photos with hints are marked at their GPS position, which is where the drone was.
-- **In the inspection report:** add the ticked hints to the report shared from the phone app, in their own "Hints to review" section, or save them as a report of their own.
-- Runs on your PC and works offline after a one-time 155 MB download (OWLv2 by Google, free, Apache 2.0). Photos never leave the PC. A 12 MP photo takes about half a minute.
-- The installer is about 20 to 30 MB bigger, for the program that runs the model.
+- **Past flights:** File › Past flights… opens flight tracks saved on the phone (Menu › Flight log › a flight › Save track, a _v2.csv file; copy it to the PC). Each flight is drawn on the map coloured by how strong the radio link really was, with a white dot where you stood. "What DJI reported" lists the stretches where DJI itself warned about the link, with the strongest interference it heard. Opening a track with File › Open goes here too.
+- **Real against the estimate:** Compare in 3D view, then Signal range › Compare past flights. The 3D view grows to take in the flights, draws the real track, works out the signal estimate at each second, and says how far off it was. The map can then colour the flights by the estimate, or by real minus estimate.
+- **Possible interference:** stretches where the real link stayed 20 or more points below the estimate for 3 seconds or longer get a red ring in 3D and a line in the list. They're leads to look into: a wrong ground or tree height, or something between you and the drone, looks the same.
+- **Tune to them** fits the estimate to your flights (a signal offset, the loss through trees, and how much spare signal shows as full bars), leaving the possible interference out. The tab then uses the tuned model; **Save calibration…** keeps it as a file that Open calibration… reads back.
+- The phone needs the app update that records the link figures (pilot position, video bitrate, interference, DJI's link warnings). Older tracks still draw and compare with what they have. Tested on made-up flights only; nothing here has been checked against a real flight yet.
+- How it works: docs/FLIGHT_IMPORT.md.
