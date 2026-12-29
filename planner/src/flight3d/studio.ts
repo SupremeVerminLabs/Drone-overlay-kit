@@ -7,7 +7,7 @@ import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
 import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
-import { inside, structureGap, type Structure } from "./structures";
+import { inside, notOnWires, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 import {
@@ -100,7 +100,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <hr><div id="path3"></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
-  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
+  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
   <div id="tree3" hidden></div>
   <div id="sight3"><small>LINE OF SIGHT</small><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
@@ -254,7 +254,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const built = o.structures?.() ?? [];
     const roofs = built.filter((s) => s.shape === "polygon").map((s) => s.pts);
     // Roofs read as tall points in the lidar: a "tree" inside a building outline is the building.
-    found = findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter((t) => !roofs.some((r) => inside(t, r)));
+    // Wires and towers read as tall points too: a "tree" in a power line's corridor or at a tower is the line itself
+    // (drawing only; the surface heights and route checks still use all of the lidar).
+    found = notOnWires(findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter((t) => !roofs.some((r) => inside(t, r))), built);
     world.raise(built);
     text("builtstat", o.structureStatus?.() ?? "");
     hud();
@@ -981,6 +983,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   } else el("layerrow").hidden = true;
   field("built").onchange = () => {
     world.built.visible = field("built").checked;
+    world.bubbles.visible = field("built").checked;
     world.dirty = true;
   };
   field("trees").onchange = () => {

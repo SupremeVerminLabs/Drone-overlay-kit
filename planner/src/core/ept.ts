@@ -45,6 +45,23 @@ export interface EptGrid {
   incomplete: boolean;
   /** Plain words about what went wrong, or "". */
   error: string;
+  /**
+   * Only when asked for (opts.wires): points classed as wires (ASPRS 13 wire guard, 14 wire conductor) inside the
+   * blocks, as [x, y, z, source index] in Web Mercator metres and metres above sea level. Display only (wireHint).
+   */
+  wires?: Array<[number, number, number, number]>;
+}
+
+/** ASPRS classes for wires: 13 wire guard (shield), 14 wire conductor (phase). */
+export const WIRE_CLASSES: ReadonlySet<number> = new Set([13, 14]);
+/** The most wire points one read keeps. */
+export const MAX_WIRE_POINTS = 50_000;
+
+export interface EptReadOptions {
+  /** Also collect classified wire points (grid.wires). */
+  wires?: boolean;
+  /** Treat the route as separate points (windows around each), not a path joining them. */
+  separate?: boolean;
 }
 
 export const eptSourceId = (workunit: string) => `ept:${workunit}`;
@@ -71,8 +88,9 @@ interface Survey { workunit: string; collect_end: number | null; vert_crs: strin
 
 /** Reads the highest usable lidar return per 2 m cell along a corridor marginM either side of the route. Never throws. */
 export async function readEptCorridor(route: LatLon[], marginM: number, readJson: ReadJson, readNode: ReadNode,
-  progress?: (nodes: number) => void): Promise<EptGrid> {
+  progress?: (nodes: number) => void, opts: EptReadOptions = {}): Promise<EptGrid> {
   const grid: EptGrid = { size: 2, cells: new Map(), sources: [], blocks: [], incomplete: false, error: "" };
+  if (opts.wires) grid.wires = [];
   const fail = (why: string) => { grid.incomplete = true; grid.error ||= why; return grid; };
   const bb = bbox(route, marginM + 4);
   if (!bb) return grid;
@@ -82,8 +100,9 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
   const reach = Math.ceil((marginM + 4) / 2); // cells either side
   const blocks = new Map<string, [number, number]>();
   const pts = route.length === 1 ? [route[0], route[0]] : route;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
+  // Separate windows: each point is its own zero-length leg, so nothing between them is read.
+  const legs: Array<[LatLon, LatLon]> = opts.separate ? route.map((p) => [p, p]) : pts.slice(1).map((b, i) => [pts[i], b]);
+  for (const [a, b] of legs) {
     const n = Math.max(1, Math.ceil(distanceM(a, b) / 5));
     for (let j = 0; j <= n; j++) {
       const q = lerp(a, b, j / n), m = mercator(q.lat, q.lon);
@@ -154,6 +173,7 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
               if (p.withheld || p.classification === 7 || p.classification === 18 || !Number.isFinite(p.z)) return;
               const i = Math.floor(p.x / grid.size), j = Math.floor(p.y / grid.size);
               if (!blocks.has(key(blockOf(i), blockOf(j)))) return;
+              if (grid.wires && WIRE_CLASSES.has(p.classification) && grid.wires.length < MAX_WIRE_POINTS) grid.wires.push([p.x, p.y, p.z, srcIndex]);
               const k = key(i, j);
               const c = grid.cells.get(k);
               if (!c || c[0] < p.z) grid.cells.set(k, [p.z, srcIndex]);
@@ -173,3 +193,56 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
 export interface EptGridJson { size: number; cells: Array<[string, [number, number]]>; sources: EptSource[]; blocks: string[]; incomplete: boolean; error: string }
 export const eptToJson = (g: EptGrid): EptGridJson => ({ ...g, cells: [...g.cells] });
 export const eptFromJson = (g: EptGridJson): EptGrid => ({ ...g, cells: new Map(g.cells) });
+
+const unMercator = (x: number, y: number): LatLon => ({ lat: (Math.atan(Math.sinh(y / R)) * 180) / Math.PI, lon: (x / R) * 180 / Math.PI });
+
+/** What the classified wire points say near one crossing, or why there's nothing to say. Display only. */
+export type WireHintResult =
+  | { kind: "found"; lowestAglM: number; highestAglM: number; points: number; source: string; year: number | null }
+  | { kind: "none"; reason: string };
+
+/** Wire points this far either way along the line from the crossing count. */
+export const WIRE_HINT_ALONG_M = 40;
+
+/**
+ * The lowest and highest classified wire point within halfWidthM of the line and WIRE_HINT_ALONG_M of the crossing,
+ * above the ground under each point. A planning hint only: it never fills in a wire height or counts as clear.
+ */
+export function wireHint(grid: EptGrid, at: LatLon, line: LatLon[], halfWidthM: number, ground: (p: LatLon) => number | null): WireHintResult {
+  if (grid.incomplete) return { kind: "none", reason: `The lidar point cloud couldn't be read in full${grid.error ? ` (${grid.error})` : ""}, so nothing is shown.` };
+  if (!grid.wires) return { kind: "none", reason: "Wire points weren't looked for." };
+  if (!grid.sources.length) return { kind: "none", reason: "No USGS lidar point cloud covers this crossing." };
+  const kx = (Math.PI / 180) * 6371008.8 * Math.cos((at.lat * Math.PI) / 180), ky = (Math.PI / 180) * 6371008.8;
+  const xy = (p: LatLon) => ({ x: (p.lon - at.lon) * kx, y: (p.lat - at.lat) * ky });
+  const segs = line.map(xy);
+  const distLine = (q: { x: number; y: number }) => {
+    let d = Infinity;
+    for (let k = 0; k + 1 < segs.length; k++) {
+      const a = segs[k], b = segs[k + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      d = Math.min(d, Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t));
+    }
+    return d;
+  };
+  let lo: { agl: number; src: number } | null = null, hi = -Infinity, n = 0, noGround = 0, near = 0;
+  for (const [x, y, z, src] of grid.wires) {
+    const p = unMercator(x, y);
+    const q = xy(p);
+    if (Math.hypot(q.x, q.y) > Math.hypot(WIRE_HINT_ALONG_M, halfWidthM) || distLine(q) > halfWidthM) continue;
+    near++;
+    const g = ground(p);
+    if (g == null || !Number.isFinite(g)) { noGround++; continue; }
+    const agl = z - g;
+    n++;
+    if (!lo || agl < lo.agl) lo = { agl, src };
+    if (agl > hi) hi = agl;
+  }
+  if (!lo) {
+    if (near > 0) return { kind: "none", reason: "Wire points were found, but the ground height under them isn't known." };
+    return grid.wires.length
+      ? { kind: "none", reason: "The lidar has wire points nearby, but none within the bubble at this crossing." }
+      : { kind: "none", reason: "No wire points are classified in the lidar here (many USGS surveys don't classify wires)." };
+  }
+  const s = grid.sources[lo.src];
+  return { kind: "found", lowestAglM: lo.agl, highestAglM: hi, points: n, source: s?.label ?? "USGS 3DEP lidar point cloud", year: s?.year ?? null };
+}

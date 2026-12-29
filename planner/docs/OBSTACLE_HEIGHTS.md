@@ -130,6 +130,11 @@ can raise the line's top used for flying over it (`src/core/powerLines.ts`, docs
 lowest wire: going under a line needs the pilot's own measurement, and under a line the lidar stretch is held only to
 the ground floor, with a caution to look at trees there by eye (the lidar sees the wires themselves).
 
+Since 0.11: each line also has a keep-out bubble (`src/core/powerLineBubble.ts`) that the route check holds. On request,
+the point-cloud reader (`readEptCorridor` with `wires`) collects points classified as wires (ASPRS 13, 14) in 50 m
+windows around each crossing for the card's lidar wire hint (`wireHint`); that's display only. The 3D view no longer
+draws lidar "trees" inside a line's wire corridor or at towers (`notOnWires`); the surface heights are unchanged.
+
 ## What it can't see
 
 Lidar was flown years ago and is sampled every 2 m. **Thin wires, bare dead snags, and anything built or grown since
