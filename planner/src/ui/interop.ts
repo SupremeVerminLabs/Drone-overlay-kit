@@ -188,11 +188,11 @@ async function showWpmlPreview(deps: ExportDeps, c: Computed): Promise<void> {
   });
 }
 
-const EXT: Record<AnyFileKind, string> = { mission: ".dsmission", kml: ".kml", kmz: ".kmz", csv: ".csv", zip: ".zip" };
-const MIME: Record<AnyFileKind, string> = { mission: "application/json", kml: "application/vnd.google-earth.kml+xml", kmz: "application/vnd.google-earth.kmz", csv: "text/csv", zip: "application/zip" };
+const EXT: Record<AnyFileKind, string> = { mission: ".dsmission", kml: ".kml", kmz: ".kmz", csv: ".csv", zip: ".zip", json: ".json" };
+const MIME: Record<AnyFileKind, string> = { mission: "application/json", kml: "application/vnd.google-earth.kml+xml", kmz: "application/vnd.google-earth.kmz", csv: "text/csv", zip: "application/zip", json: "application/json" };
 
 /** Save dialog in the app, download in a plain browser. Returns the saved name, or null when cancelled. */
-async function writeAny(name: string, kind: AnyFileKind, data: Uint8Array): Promise<string | null> {
+export async function writeAny(name: string, kind: AnyFileKind, data: Uint8Array): Promise<string | null> {
   if (window.planner) return window.planner.saveFile(name, kind, data);
   const file = name.toLowerCase().endsWith(EXT[kind]) ? name : `${name}${EXT[kind]}`;
   const url = URL.createObjectURL(new Blob([data as BlobPart], { type: MIME[kind] }));

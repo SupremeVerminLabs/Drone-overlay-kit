@@ -21,7 +21,7 @@ export interface SendStartResult {
 
 export type FileKind = "mission" | "kml" | "kmz";
 /** Every kind the Windows dialogs know, including the interchange formats (Litchi CSV). */
-export type AnyFileKind = FileKind | "csv" | "zip";
+export type AnyFileKind = FileKind | "csv" | "zip" | "json";
 
 export interface OpenedFile { name: string; data: Uint8Array }
 

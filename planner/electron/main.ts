@@ -15,8 +15,9 @@ const FILTERS = {
   mission: { name: "DroneSurvey mission", extensions: ["dsmission"] },
   kml: { name: "KML", extensions: ["kml"] },
   kmz: { name: "KMZ", extensions: ["kmz"] },
-  csv: { name: "Litchi CSV", extensions: ["csv"] },
+  csv: { name: "CSV (Litchi mission or flight track)", extensions: ["csv"] },
   zip: { name: "Zip archive", extensions: ["zip"] },
+  json: { name: "Signal settings", extensions: ["json"] },
 } as const;
 type Kind = keyof typeof FILTERS;
 const MAX_OPEN_BYTES = 60 * 1024 * 1024;

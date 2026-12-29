@@ -23,6 +23,8 @@ import { withMeasured } from "./core/measured";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
+import { FlightsPanel } from "./ui/flights";
+import { looksLikeFlightLog } from "./core/flights/log";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
@@ -714,6 +716,11 @@ function addImported(result: ImportResult, fileName: string): void {
 
 async function handleOpened(file: OpenedFile, importOnly = false): Promise<void> {
   try {
+    // a flight track saved on the phone is a CSV too, but not a mission: it goes to Past flights
+    if (file.name.toLowerCase().endsWith(".csv")) {
+      const text = new TextDecoder().decode(file.data);
+      if (looksLikeFlightLog(text)) { await flights.add(file.name, text); return; }
+    }
     const opened = readInteropFile(file) ?? await readOpened(file);
     if (opened.kind === "mission") {
       if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
@@ -928,6 +935,15 @@ $("btn-ground").addEventListener("click", () => void loadGroundModel());
 const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion() });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
+
+// File › Past flights…: phone flight tracks against the signal estimate (docs/FLIGHT_IMPORT.md).
+const flights = new FlightsPanel({
+  view, host: $("map-wrap"), toast,
+  pickCsv: () => (window.planner ? window.planner.openFile(["csv"]) : pickImportFile()),
+  open3d: () => $("btn-flight3d").click(),
+});
+(window as unknown as { __plannerFlights: FlightsPanel }).__plannerFlights = flights;
+$("btn-flights").addEventListener("click", () => (flights.visible ? flights.close() : flights.open()));
 
 // ------------------------------------------------------------------ keyboard
 
