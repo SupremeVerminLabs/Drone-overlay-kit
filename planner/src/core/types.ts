@@ -221,7 +221,10 @@ export interface MissionSettings {
    * id: fly "over" or "under" it, or "warn" (only the warning, as without a plan). topAglM / bottomAglM are the pilot's
    * own measurements above the ground at the crossing, metres; flying under needs bottomAglM.
    */
-  powerLinePlans?: Record<string, { mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number }>;
+  powerLinePlans?: Record<string, {
+    mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number;
+    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; bypass?: { confirmedAt: string };
+  }>;
   /** Flying under a line: how far below its lowest wire, metres. Missing = 5. */
   powerLineUnderMarginM?: number;
   /** Flying under a line: the least height above the ground along the stretch, metres. Missing = 5. */
