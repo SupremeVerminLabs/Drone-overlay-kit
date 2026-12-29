@@ -468,6 +468,7 @@ fun SafetyPanel(modifier: Modifier, firstTime: Boolean, onOk: () -> Unit) {
 val SAFETY_NOTES = listOf(
     "This is a new, untested app. Fly the first flights low, slow and close, with the DJI Fly app installed as a backup.",
     "You fly with the remote's sticks, as usual. The app only adds takeoff, landing and return home, each behind a hold-to-confirm.",
+    "Automated moves (automated sticks, on-screen sticks, second phone moves, fly-through lines) don't stop for obstacles: DJI documents obstacle braking under app control only for the Phantom 4. Keep the path clear yourself.",
     "Return home and the remote's pause button always work. If anything looks wrong in this app, pause with the remote and fly back with the sticks.",
     "DJI's fly-zone limits (geofencing) stay on and the app shows DJI's zones and warnings. It unlocks a zone only when you ask, signed in to your own DJI account, for zones DJI lets pilots unlock.",
     "Keep the drone where you can see it, under 400 ft, and away from people and airports. In the US, recreational flights need the TRUST certificate and FAA rules apply.",
