@@ -33,6 +33,12 @@ object SurveyMode {
     /** "P-007". Three digits until 999, then as many as it needs. */
     fun label(n: Int): String = "P-" + String.format(Locale.US, "%03d", n)
 
+    /** The menu row's note, so a tag left on or the next number shows without opening the panel: "#roof · P-014 next". */
+    fun menuNote(job: SurveyJob, sticky: List<String>, records: List<SurveyRecord>): String? {
+        val parts = sticky.map { "#$it" } + listOfNotNull(if (job.isEmpty) null else label(nextNumber(records, job.project)) + " next")
+        return parts.joinToString(" · ").ifEmpty { null }
+    }
+
     /** The number for the next photo of [project]: one above the highest already given in it (gaps are left alone). */
     fun nextNumber(records: List<SurveyRecord>, project: String): Int =
         (records.filter { sameProject(it.job?.project ?: "", project) }.mapNotNull { it.photoNumber }.maxOrNull() ?: 0) + 1
