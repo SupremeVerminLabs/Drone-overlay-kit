@@ -33,6 +33,11 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   solid; power line wires don't count. It looks for a spot within 150 m of launch, on open ground, that sees more of the
   flight, marks it with a green post, and Look from there shows the view from it. The read-out under the drone says when
   it is hidden and by what. A guide for picking where to stand, not a replacement for watching the drone.
+- **Signal range (3D view, Signal range tab):** estimates the radio link's spare signal from where you stand, along the
+  flight line (green, amber, red) and on a level sheet at a height you pick. Free space scaled to DJI's published range,
+  knife-edge diffraction over the ground, buildings and towers, foliage loss for trees, and a rough noise rise near
+  cell and radio towers, power lines and built-up areas (wifi stand-in). Save estimate / Open calibration use the files
+  in docs/SIGNAL_MODEL.md. An estimate until flights calibrate it.
 - **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
   drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
   overridden; overrides are saved in the mission file.
