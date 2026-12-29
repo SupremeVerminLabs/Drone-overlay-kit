@@ -98,6 +98,8 @@ class ScanFeatures(
     /** Why the camera can't take distance photos as set (a Timed shot or burst mode), or null. */
     var cameraBlock: () -> String? = { null }
     private var trigger = PhotoTrigger()
+    /** The line (an index into HandMapping.lines) the drone was last seen on, for moving on past its end. */
+    private var flownLine = -1
     private val _note = MutableStateFlow<String?>(null)
     /** A short note for the flying screen from photos by distance (a missed photo, a camera mode to change). */
     val note: StateFlow<String?> = _note
@@ -313,8 +315,10 @@ class ScanFeatures(
     private fun distanceTick(s: ScanSession, t: Telemetry) {
         val gap = minIntervalS()
         val g = HandMapping.guide(s, t, gap) ?: return
+        if (g.onLine) flownLine = g.line
+        // only a line the drone has been on moves on by itself: one picked with Next line from beyond its end stays
         if (g.pastEnd) {
-            HandMapping.otherLineStart(s, forward = true)?.let { n -> edit { it.copy(target = n.index) } }
+            if (flownLine == g.line) HandMapping.otherLineStart(s, forward = true)?.let { n -> edit { it.copy(target = n.index) } }
             return
         }
         val pos = t.position ?: return

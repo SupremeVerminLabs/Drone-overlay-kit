@@ -84,7 +84,8 @@ class HandMapDemoTest : DemoAppTestBase() {
         check(textOf("handmap-title").startsWith("Line 2 /")) { "the guide didn't move on past the end: ${textOf("handmap-title")}" }
         Ds.shot("handmap_3_next_line")
 
-        compose.onNode(hasContentDescription("Next line")).performClick(); compose.waitForIdle()
+        // a line picked with Next line stays picked, even with the drone beyond its end (it hasn't flown that line)
+        compose.onNode(hasContentDescription("Next line")).performClick(); compose.waitForIdle(); Thread.sleep(1500)
         check(textOf("handmap-title").startsWith("Line 3 /")) { "Next line didn't move the guide: ${textOf("handmap-title")}" }
         compose.onNode(hasContentDescription("Stop the app's photos")).performClick(); compose.waitForIdle()
         check(!app.scan.autoPhotos.value) { "Photos off didn't stop the app's photos" }
