@@ -573,10 +573,10 @@ M5. **Never flies:** measuring only reads the picture and the drone's state.
 
 ## Guide to a spot and repeat a photo (demo first, then one short flight)
 
-Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Guide › pick it. The card on the flying screen says
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Find again › pick it. The card on the flying screen says
     how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
 Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
-Q3. **Repeat:** take a photo, fly 30 m away, Guide › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+Q3. **Repeat:** take a photo, fly 30 m away, Find again › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
     "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
 Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
     repeat; without one it shows a camera icon.
@@ -585,6 +585,8 @@ Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X)
 Q6. **Lost link:** while guiding, switch the remote off (drone on the ground or hovering close by, its own signal-loss
     setting in charge). Within a second or two the card turns grey and says "link lost, no fresh drone position", never
     "in place"; it goes back to the live line when the remote is back.
+Q7. **Another take-off spot:** repeat a photo from a flight that took off somewhere else. With the ground heights downloaded for
+    both spots the card's climb should match; without them it says "height unsure" and never "in place". Note which.
 
 ## Ground control points and the nav calculator (on the ground)
 
