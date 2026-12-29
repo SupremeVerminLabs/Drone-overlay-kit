@@ -589,3 +589,11 @@ P2. **Mine form:** turn on Mine opening, pick the opening, condition, hazards, s
 P3. **PDF:** after a field check (so previews are saved), Survey PDF › Make PDF and open it on a PC. Check the cover plan
     puts the photo spots where they were, the index rows match the drone's file names, the previews sit on the right
     sheets, and the site page shows the mine form. Letter and A4 both print without anything cut off.
+
+## Night colours and in-app flight tests
+
+N1. **Night colours:** Full survey mode › Tools › Night colours. Every panel turns red on black; warnings stay readable. Check
+    at dusk that nothing white is left that dazzles (the video and map pictures themselves aren't tinted). Bright-sun colours
+    win when both are on.
+N2. **Flight tests in the app:** Full survey mode › Tools › Flight tests lists this file's sections. Answer a few checks with
+    a note, close the app, reopen: the answers are still there. Share results gives a Markdown file with failures first.

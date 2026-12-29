@@ -146,7 +146,8 @@ fun FlyScreen(app: AppState) {
     val settings by app.settings.settings.collectAsState()
     // Lines 1.2 times the font size (Material's default body style keeps a fixed 24 sp line, far too tall for 10-13 sp labels,
     // which cut letters off in fixed-height bars at large phone font sizes; U03). Sizes still follow the phone's font scale.
-    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day,
+    val night by app.surveyMode.night.collectAsState()
+    CompositionLocalProvider(LocalPalette provides palette(settings.brightSun, night),
         LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { FlyScreenBody(app) }
 }
 
@@ -154,9 +155,13 @@ fun FlyScreen(app: AppState) {
 @Composable
 fun WithPalette(app: AppState, content: @Composable () -> Unit) {
     val settings by app.settings.settings.collectAsState()
-    CompositionLocalProvider(LocalPalette provides if (settings.brightSun) Palette.BrightSun else Palette.Day,
+    val night by app.surveyMode.night.collectAsState()
+    CompositionLocalProvider(LocalPalette provides palette(settings.brightSun, night),
         LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { content() }
 }
+
+/** Bright-sun colours win over night colours (the two are for opposite light). */
+private fun palette(brightSun: Boolean, night: Boolean) = when { brightSun -> Palette.BrightSun; night -> Palette.Night; else -> Palette.Day }
 
 @Composable
 private fun FlyScreenBody(app: AppState) {
@@ -1236,7 +1241,7 @@ private fun FlyScreenBody(app: AppState) {
                         if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
                         sheet = when (tool) {
                             SurveyTool.MEASURE -> Sheet.MEASURE
-                            SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF -> Sheet.FULL_SURVEY
+                            SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS -> Sheet.FULL_SURVEY
                             SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
                             SurveyTool.INSPECT -> Sheet.INSPECT
                             SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING

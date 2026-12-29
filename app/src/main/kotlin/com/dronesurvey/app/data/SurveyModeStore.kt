@@ -38,6 +38,11 @@ class SurveyModeStore(context: Context) {
     /** What the guide card on the flying screen points to (a spot or a photo to repeat); null when off. Not kept across restarts. */
     val guide = MutableStateFlow<com.dronesurvey.core.GuideTarget?>(null)
 
+    private val _night = MutableStateFlow(prefs.getBoolean("night", false))
+    /** Night colours: red on black for the whole app (Full survey mode › Tools). Kept across restarts. */
+    val night: StateFlow<Boolean> = _night
+    fun setNight(on: Boolean) { _night.value = on; prefs.edit().putBoolean("night", on).apply() }
+
     fun update(f: (SurveyModeState) -> SurveyModeState) {
         val n = f(_s.value).let { it.copy(job = it.job.cleaned(), stickyTags = it.stickyTags.filter { t -> t in it.tags }) }
         _s.value = n

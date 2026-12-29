@@ -262,6 +262,35 @@ class FullSurveyAppTest : DemoAppTestBase() {
         assertNoProblems("Sites and PDF")
     }
 
+    @Test fun night_colours_and_in_app_flight_tests() {
+        clean()
+        File(ctx.filesDir, "survey/flight_tests.json").delete()
+        val s = launch()
+        val app = Ds.app()
+        check(app.flightTests.sections.size >= 10) { "flight tests in the app: ${app.flightTests.sections.size} sections" }
+        button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-night").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("night colours on") { app.surveyMode.night.value }
+        Ds.shot("fs_17_night_tools")
+        compose.onNodeWithTag("fs-tool-tests").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("flight tests page") { tagShown("fs-page-tests") && textOf("ft-summary").startsWith("0 of") }
+        Ds.shot("fs_18_flight_tests")
+        compose.onNodeWithTag("ft-section-0").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("ft-0-note").performScrollTo().performTextInput("Air 2, firmware 01.02")
+        hideKeyboard(s)
+        compose.onNodeWithTag("ft-0-pass").performScrollTo().performClick(); compose.waitForIdle()
+        waitFor("answer saved") { app.flightTests.answers.value.values.any { it.result == com.dronesurvey.core.CheckResult.PASS && it.note.contains("firmware") } }
+        checkNoTextCutVertically("flight tests section")
+        Ds.shot("fs_19_flight_test_check")
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle()
+        waitFor("summary counts it") { textOf("ft-summary").startsWith("1 of") }
+        val report = com.dronesurvey.core.FlightTests.report(app.flightTests.sections, app.flightTests.answers.value, "test", null, System.currentTimeMillis())
+        check(report.contains("1 pass")) { report }
+        assertNoProblems("Night and flight tests")
+    }
+
     private fun tapPhoto(x: Float, y: Float) {
         compose.onNodeWithTag("measure-photo").performTouchInput { click(Offset(width * x, height * y)) }
         compose.waitForIdle()

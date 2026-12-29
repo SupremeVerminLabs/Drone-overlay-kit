@@ -41,10 +41,10 @@ import com.dronesurvey.core.format
 /** The survey tools Full survey mode's Tools tab opens; the flying screen opens each one's own panel. */
 enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE,
     /** Pages inside Full survey mode itself. */
-    GCP, NAV, SITES, PDF }
+    GCP, NAV, SITES, PDF, TESTS }
 
 /** Tools that open as a page inside the Full survey mode panel. */
-private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF)
+private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS)
 
 /** The Full survey mode panel's tabs, in order. */
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
@@ -65,10 +65,14 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
     androidx.activity.compose.BackHandler(enabled = page != null) { page = null }
     val pageNow = page
     if (pageNow != null) {
-        val title = when (pageNow) { SurveyTool.GCP -> "Ground control points"; SurveyTool.SITES -> "Sites"; SurveyTool.PDF -> "Survey PDF"; else -> "Nav calculator" }
+        val title = when (pageNow) {
+            SurveyTool.GCP -> "Ground control points"; SurveyTool.SITES -> "Sites"; SurveyTool.PDF -> "Survey PDF"; SurveyTool.TESTS -> "Flight tests"
+            else -> "Nav calculator"
+        }
         CenterPanel(title, { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
             when (pageNow) {
                 SurveyTool.GCP -> GcpPage(app, toast); SurveyTool.SITES -> SitesPage(app, toast); SurveyTool.PDF -> PdfPage(app, toast)
+                SurveyTool.TESTS -> FlightTestsPage(app, toast)
                 else -> NavPage(app, toast)
             }
         }
@@ -128,6 +132,11 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) ->
         PanelRow(null, title, sub, Modifier.testTag("fs-tool-${tool.name.lowercase()}")) { onOpen(tool) }
         Gap(6.dp)
     }
+    val night by app.surveyMode.night.collectAsState()
+    PanelRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", Modifier.testTag("fs-night"), checked = night) { app.surveyMode.setNight(!night) }
+    Gap(6.dp)
+    PanelRow(DsIcons.Checklist, "Flight tests", "Tick off FLIGHT_TESTS.md's checks, share the results", Modifier.testTag("fs-tool-tests")) { onOpen(SurveyTool.TESTS) }
+    Gap(6.dp)
     Text("Tap to locate: press and hold a spot on the live picture to pin it in My spots.", color = LocalPalette.current.secondary, fontSize = 12.sp)
 }
 
