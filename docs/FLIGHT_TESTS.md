@@ -555,3 +555,13 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
     typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
+
+## Live stream (on the ground first, then one short flight; needs mobile data or Wi-Fi on the phone)
+
+L1. **Address:** Menu › Tools › Live stream. Paste a YouTube (or own server) rtmp:// address with the stream key; the field is
+    dotted and "Sends to" hides all but the key's last 4 characters. Start stays grey for a non-rtmp address.
+L2. **Start:** with the drone connected and video on screen, Start streaming. The panel says "Live to …" with kbps and fps
+    within a few seconds, and the stream shows on the service (note the delay). Note what DJI code comes back if it fails.
+L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
+L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
+    stream stopped. Stop streaming ends it on the service too.

@@ -647,6 +647,56 @@ object DjiDrone : DroneSource {
 
     @Volatile private var readingPreviews = false
 
+    // ---------------- live stream (DJI's LiveStreamManager: RTMP out from the phone, the drone isn't told anything) ----------------
+
+    private val _liveStream = MutableStateFlow(com.dronesurvey.core.LiveStreamState())
+    override val liveStream: StateFlow<com.dronesurvey.core.LiveStreamState> = _liveStream
+    @Volatile private var streamWatch: kotlinx.coroutines.Job? = null
+
+    override fun startLiveStream(url: String, done: Done) {
+        if (!linked() || !hasLiveVideo) { done("Connect the drone first: the stream sends its live video."); return }
+        val lsm = runCatching { DJISDKManager.getInstance().liveStreamManager }.getOrNull() ?: run { done("This SDK has no live streaming."); return }
+        val shown = com.dronesurvey.core.LiveStream.shown(url)
+        // startStream blocks while it connects to the server
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val result = runCatching {
+                if (lsm.isStreaming) lsm.stopStream()
+                lsm.setAudioMuted(true)   // the phone's microphone stays out of it
+                lsm.setLiveUrl(url.trim())
+                lsm.startStream()
+            }
+            val code = result.getOrNull()
+            val error = when {
+                result.isFailure -> "Live streaming couldn't start (${result.exceptionOrNull()?.javaClass?.simpleName})."
+                code != 0 -> "The stream didn't start (DJI code $code). Check the address and stream key, and the phone's internet."
+                else -> null
+            }
+            _liveStream.value = if (error == null) com.dronesurvey.core.LiveStreamState(streaming = true, to = shown)
+                else com.dronesurvey.core.LiveStreamState(problem = error)
+            if (error == null) watchStream(lsm, shown)
+            main.post { done(error) }
+        }
+    }
+
+    private fun watchStream(lsm: dji.sdk.sdkmanager.LiveStreamManager, shown: String) {
+        streamWatch?.cancel()
+        streamWatch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                val on = runCatching { lsm.isStreaming }.getOrDefault(false)
+                if (!on) { _liveStream.value = com.dronesurvey.core.LiveStreamState(problem = "The stream stopped (the server or the phone's internet dropped it)."); return@launch }
+                _liveStream.value = com.dronesurvey.core.LiveStreamState(true, shown,
+                    runCatching { lsm.liveVideoBitRate.toDouble() }.getOrNull(), runCatching { lsm.liveVideoFps.toDouble() }.getOrNull())
+            }
+        }
+    }
+
+    override fun stopLiveStream() {
+        streamWatch?.cancel(); streamWatch = null
+        runCatching { DJISDKManager.getInstance().liveStreamManager?.stopStream() }.onFailure { Log.w(TAG, "stopStream", it) }
+        _liveStream.value = com.dronesurvey.core.LiveStreamState()
+    }
+
     override fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) {
         val t = _telemetry.value
         if (t.flying || t.motorsOn) { done("Land first: the drone shows its photos to the app only on the ground."); return }
