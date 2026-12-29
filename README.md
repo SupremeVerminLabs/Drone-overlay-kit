@@ -25,6 +25,9 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Tap to locate:** press and hold a spot on the live picture to pin it in My spots with its coordinates. The pin's note and the
   message say how far off it is likely to be (from GPS, compass, tilt and height errors); it follows USGS ground heights where
   they're loaded, and otherwise assumes level ground and says so. Reads the drone's state only; nothing is sent to the drone.
+- **Photos by distance (hand-flown mapping):** on a "Scan an area" mission's route, the camera button on the route bar
+  switches to flying the lines by hand while the app takes one photo every few feet and shows the line to follow, which way
+  to steer and how fast to fly. The app only asks the camera for single photos; it never moves the drone.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

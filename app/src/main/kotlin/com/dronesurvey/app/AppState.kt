@@ -83,7 +83,8 @@ class AppState(private val context: Context) {
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() },
         // fly-through lines: guided scans only (a planner mission's waypoints can ask for actions on arrival), and only when switched on
-        linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false },
+        linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
+            scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
         shoot = { i -> linePhoto(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
@@ -110,6 +111,16 @@ class AppState(private val context: Context) {
     val companionClient = com.dronesurvey.app.companion.CompanionClient()
 
     init {
+        // photos by distance (core/HandMapping.kt): the scan asks for single photos; the pilot flies
+        scan.shooter = { done -> _source.value.shootPhoto(done) }
+        scan.onAutoPhoto = { recordCapture(com.dronesurvey.core.CaptureKind.PHOTO) }
+        scan.minIntervalS = { _source.value.camera.value.let { com.dronesurvey.core.CameraProfiles.minIntervalSec(it.model, it.values).toDouble() } }
+        scan.cameraBlock = {
+            when (_source.value.camera.value[com.dronesurvey.core.CamKey.PHOTO_MODE]) {
+                null, "PHOTO_SINGLE", "PHOTO_HIGH_RESOLUTION" -> null
+                else -> "Set the camera to Single photo first (Camera settings › Photo): photos by distance take one photo at a time."
+            }
+        }
         missions.log = { line -> sticks.record(line) }
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)

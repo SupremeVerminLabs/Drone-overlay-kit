@@ -6,7 +6,9 @@ import android.util.Log
 import com.dronesurvey.app.data.Elevation
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.Geo
+import com.dronesurvey.core.HandMapping
 import com.dronesurvey.core.LatLon
+import com.dronesurvey.core.PhotoTrigger
 import com.dronesurvey.core.ScanCapture
 import com.dronesurvey.core.ScanFormat
 import com.dronesurvey.core.ScanGuide
@@ -82,6 +84,24 @@ class ScanFeatures(
     val receipt: StateFlow<ScanReceipt?> = _receipt
     private val _past = MutableStateFlow<List<ScanSummary>>(emptyList())
     val past: StateFlow<List<ScanSummary>> = _past
+
+    private val _autoPhotos = MutableStateFlow(false)
+    /** Photos by distance: true while the app takes the photos along the line. Off at every start; the pilot turns it on. */
+    val autoPhotos: StateFlow<Boolean> = _autoPhotos
+
+    /** Asks the drone for one photo (set by AppState); the answer is null when it went through, else why not. */
+    var shooter: ((done: (String?) -> Unit) -> Unit)? = null
+    /** Logs a distance photo in the survey log, as the shutter button does. */
+    var onAutoPhoto: () -> Unit = {}
+    /** The camera's shortest gap between photos, seconds (CameraProfiles.minIntervalSec), for the drone connected. */
+    var minIntervalS: () -> Double = { 2.0 }
+    /** Why the camera can't take distance photos as set (a Timed shot or burst mode), or null. */
+    var cameraBlock: () -> String? = { null }
+    private var trigger = PhotoTrigger()
+    private val _note = MutableStateFlow<String?>(null)
+    /** A short note for the flying screen from photos by distance (a missed photo, a camera mode to change). */
+    val note: StateFlow<String?> = _note
+    fun clearNote() { _note.value = null }
 
     private var previewJob: Job? = null
     /** The home point the active scan's heights were last measured from. */
@@ -188,7 +208,7 @@ class ScanFeatures(
         val plan = _preview.value?.takeIf { it.spots.isNotEmpty() } ?: run { _message.value = "Draw an area first."; return false }
         val now = System.currentTimeMillis()
         val s = ScanSession(SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date(now)), now, plan)
-        rebasedHome = null
+        rebasedHome = null; _autoPhotos.value = false; trigger = PhotoTrigger()
         _session.value = s; _guiding.value = true
         save(s)
         return true
@@ -229,10 +249,32 @@ class ScanFeatures(
     fun skip() = edit { it.skip() }
     fun back() = edit { it.back() }
 
+    /** Photos by distance: guide the next line (or the one before) from its first spot not done. Nothing is sent to the drone. */
+    fun otherLine(forward: Boolean) = edit { s -> HandMapping.otherLineStart(s, forward)?.let { s.copy(target = it.index) } ?: s }
+
+    /**
+     * Switches the running route between spot by spot and photos by distance (a grid of lines only). Kept in the scan file,
+     * so a restart comes back the same way; auto photos are always off after a switch.
+     */
+    fun setByDistance(on: Boolean) {
+        val s = _session.value ?: return
+        if (on && !HandMapping.gridLike(s.plan)) { _note.value = "Photos by distance need a grid of lines, like a Scan an area mission."; return }
+        _autoPhotos.value = false; trigger = PhotoTrigger()
+        val capture = if (on) ScanCapture.DISTANCE else ScanCapture.PHOTOS
+        edit { if (it.plan.settings.capture == capture) it else it.copy(plan = it.plan.copy(settings = it.plan.settings.copy(capture = capture))) }
+    }
+
+    fun setAutoPhotos(on: Boolean) {
+        val s = _session.value
+        if (on && s?.plan?.settings?.capture != ScanCapture.DISTANCE) return
+        if (on) cameraBlock()?.let { _note.value = it; return }
+        _autoPhotos.value = on; trigger = PhotoTrigger()
+    }
+
     /** Called after the drone confirmed a photo. Returns the spot number it counted for (1-based), or null. */
     fun photoTaken(t: Telemetry, assumedPitchDeg: Double?): Int? {
         val s = _session.value ?: return null
-        if (s.plan.settings.capture != ScanCapture.PHOTOS) return null
+        if (s.plan.settings.capture == ScanCapture.VIDEO) return null
         val pos = t.position?.takeIf { it.valid } ?: return null
         val m = ScanGuide.match(s.plan, s.done.keys, t, preferred = s.targetSpot?.index, assumedPitchDeg = assumedPitchDeg)
         val shot = ScanShot(System.currentTimeMillis(), pos, t.heightM, t.gimbalYawDeg ?: t.aircraftYawDeg, t.gimbalPitchDeg ?: assumedPitchDeg, m?.index)
@@ -257,9 +299,41 @@ class ScanFeatures(
         }
         // video: spots count when the drone passes through them while recording
         val s = _session.value ?: return
+        if (s.plan.settings.capture == ScanCapture.DISTANCE) { distanceTick(s, t); return }
         if (s.plan.settings.capture == ScanCapture.VIDEO && t.connected && t.flying && t.recording) {
             val m = ScanGuide.match(s.plan, s.done.keys, t, preferred = s.targetSpot?.index, posM = 3.0, heightM = 3.0, assumedPitchDeg = assumedPitchDeg)
             if (m != null) edit { it.markDone(m.index, System.currentTimeMillis()) }
+        }
+    }
+
+    /**
+     * Photos by distance: past the end of a line the guide moves to the next; on the line, with auto photos on and the drone
+     * flying, a photo is asked for each time the drone has gone the spacing and the camera's gap is over.
+     */
+    private fun distanceTick(s: ScanSession, t: Telemetry) {
+        val gap = minIntervalS()
+        val g = HandMapping.guide(s, t, gap) ?: return
+        if (g.pastEnd) {
+            HandMapping.otherLineStart(s, forward = true)?.let { n -> edit { it.copy(target = n.index) } }
+            return
+        }
+        val pos = t.position ?: return
+        val shoot = shooter ?: return
+        if (!_autoPhotos.value || !t.connected || !t.flying || t.recording || t.shootingTimed || !g.onLine) return
+        val now = System.currentTimeMillis()
+        if (!trigger.due(pos, now, g.spacingM, gap)) return
+        trigger = trigger.fired(now)
+        shoot { e ->
+            scope.launch {
+                val at = telemetry.value
+                trigger = trigger.answered(e == null, at.position)
+                if (e != null) { _note.value = "Photo missed: $e"; return@launch }
+                onAutoPhoto()
+                val cur = _session.value ?: return@launch
+                val p = at.position?.takeIf { it.valid } ?: return@launch
+                val m = HandMapping.matchOnLine(cur, g.line, at, posM = g.spacingM * 0.6 + 1.5)
+                edit { it.withShot(ScanShot(System.currentTimeMillis(), p, at.heightM, at.gimbalYawDeg ?: at.aircraftYawDeg, at.gimbalPitchDeg ?: assumedPitchDeg, m?.index)) }
+            }
         }
     }
 
@@ -302,7 +376,7 @@ class ScanFeatures(
     /** Ends the scan: it's kept with the past scans for exporting, and the map is cleared for the next one. */
     fun end() {
         val s = _session.value ?: return
-        _session.value = null; _guiding.value = false; rebasedHome = null
+        _session.value = null; _guiding.value = false; rebasedHome = null; _autoPhotos.value = false
         val text = ScanFormat.write(s)
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { File(dir, s.id + ".scan").writeText(text); activeFile.delete() } }
