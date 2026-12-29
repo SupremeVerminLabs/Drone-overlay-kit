@@ -107,7 +107,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, INSPECT, INSPECT_MARK, POWER, FULL_SURVEY, MEASURE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -458,7 +458,10 @@ private fun FlyScreenBody(app: AppState) {
         if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
-    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
+    // the sensor check's faults (compass, IMU, gimbal, DJI's diagnostics): warnings only, each can be accepted
+    val sensorReadings by app.sensors.collectAsState()
+    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings +
+        com.dronesurvey.core.SensorCheck.warnings(sensorReadings, t)
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
     val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
@@ -1254,7 +1257,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         powerOn = settings.powerTab, onPower = { sheet = Sheet.POWER },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
@@ -1264,9 +1267,10 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC })
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS })
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.GAMEPAD -> GamepadPanel(panel, onClose = { sheet = Sheet.NONE })

@@ -67,7 +67,8 @@ class InspectionAppTest : DemoAppTestBase() {
         val first = app.inspections.notes.value.first()
         check(first.spot != null) { "the box's middle wasn't placed on the ground: $first" }
         check(first.note == "Cracked tile by the vent" && first.box.usable && first.demo) { "saved note: $first" }
-        check(File(app.inspections.photoFile(first.id).path).length() > 5_000) { "still not saved" }
+        // the note is listed at once; its still is written to disk a moment later, off the main thread
+        waitFor("still saved") { File(app.inspections.photoFile(first.id).path).length() > 5_000 }
         waitFor("pinned to My spots") { app.kml.spots().size == spotsBefore + 1 }
         check(app.kml.spots().last().note.startsWith("Problem 1: Cracked tile")) { "pin note: ${app.kml.spots().last().note}" }
 
