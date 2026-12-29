@@ -30,7 +30,7 @@ export interface EptPoint { x: number; y: number; z: number; classification: num
 export type ReadNode = (url: string, emit: (p: EptPoint) => void) => Promise<void>;
 export type ReadJson = (url: string) => Promise<unknown>;
 
-export interface EptSource { id: string; workunit: string; label: string; year: number | null }
+export interface EptSource { id: string; workunit: string; label: string; year: number | null; /** "YYYY-MM" the survey ended, when known. */ date?: string | null }
 
 /** Highest usable return per cell. Plain object fields so it survives postMessage and IndexedDB. */
 export interface EptGrid {
@@ -50,7 +50,28 @@ export interface EptGrid {
    * blocks, as [x, y, z, source index] in Web Mercator metres and metres above sea level. Display only (wireHint).
    */
   wires?: Array<[number, number, number, number]>;
+  /** Only when asked for (opts.canopy): raw per-cell heights for a canopy height model (flight3d/trees.ts canopyFrom). */
+  canopy?: CanopyRaw;
 }
+
+/**
+ * Per 2 m cell, keyed by canopyKey(i, j): the highest vegetation return (ASPRS 3/4/5), the highest unclassified return
+ * (0/1, used only for surveys that never class vegetation) and the lowest ground return (2). `vegSources`: indexes of
+ * the surveys that class vegetation at all (many USGS surveys only class ground).
+ */
+export interface CanopyRaw {
+  veg: Map<number, [number, number]>;
+  other: Map<number, [number, number]>;
+  ground: Map<number, number>;
+  vegSources: number[];
+}
+export const VEG_CLASSES: ReadonlySet<number> = new Set([3, 4, 5]);
+/** One number per cell (cell indexes stay well under 2^25 in Web Mercator at 2 m). */
+export const canopyKey = (i: number, j: number) => i * 67_108_864 + (j + 33_554_432);
+export const canopyCell = (k: number): [number, number] => {
+  const i = Math.floor(k / 67_108_864);
+  return [i, k - i * 67_108_864 - 33_554_432];
+};
 
 /** ASPRS classes for wires: 13 wire guard (shield), 14 wire conductor (phase). */
 export const WIRE_CLASSES: ReadonlySet<number> = new Set([13, 14]);
@@ -62,6 +83,8 @@ export interface EptReadOptions {
   wires?: boolean;
   /** Treat the route as separate points (windows around each), not a path joining them. */
   separate?: boolean;
+  /** Also keep the per-cell vegetation, unclassified and ground returns (grid.canopy) for measured trees. */
+  canopy?: boolean;
 }
 
 export const eptSourceId = (workunit: string) => `ept:${workunit}`;
@@ -91,6 +114,8 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
   progress?: (nodes: number) => void, opts: EptReadOptions = {}): Promise<EptGrid> {
   const grid: EptGrid = { size: 2, cells: new Map(), sources: [], blocks: [], incomplete: false, error: "" };
   if (opts.wires) grid.wires = [];
+  const raw: CanopyRaw | null = opts.canopy ? { veg: new Map(), other: new Map(), ground: new Map(), vegSources: [] } : null;
+  const vegSeen = new Set<number>();
   const fail = (why: string) => { grid.incomplete = true; grid.error ||= why; return grid; };
   const bb = bbox(route, marginM + 4);
   if (!bb) return grid;
@@ -151,7 +176,8 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
       return false;
     };
     const srcIndex = grid.sources.length;
-    const source: EptSource = { id: eptSourceId(survey.workunit), workunit: survey.workunit, label: `USGS 3DEP lidar point cloud, ${survey.workunit}`, year };
+    const date = survey.collect_end ? new Date(survey.collect_end).toISOString().slice(0, 7) : null;
+    const source: EptSource = { id: eptSourceId(survey.workunit), workunit: survey.workunit, label: `USGS 3DEP lidar point cloud, ${survey.workunit}`, year, date };
     // EPT is additive: interior nodes hold points too, so keep every node that touches the corridor, at every depth.
     const pages = new Set(["0-0-0-0"]), nodes = new Set<string>();
     try {
@@ -174,6 +200,15 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
               const i = Math.floor(p.x / grid.size), j = Math.floor(p.y / grid.size);
               if (!blocks.has(key(blockOf(i), blockOf(j)))) return;
               if (grid.wires && WIRE_CLASSES.has(p.classification) && grid.wires.length < MAX_WIRE_POINTS) grid.wires.push([p.x, p.y, p.z, srcIndex]);
+              if (raw) {
+                const ck = canopyKey(i, j), c = p.classification;
+                if (c === 2) { const g = raw.ground.get(ck); if (g == null || p.z < g) raw.ground.set(ck, p.z); }
+                else if (VEG_CLASSES.has(c) || c <= 1) {
+                  const m = c <= 1 ? raw.other : raw.veg, t = m.get(ck);
+                  if (c > 1) vegSeen.add(srcIndex);
+                  if (!t || t[0] < p.z) m.set(ck, [p.z, srcIndex]);
+                }
+              }
               const k = key(i, j);
               const c = grid.cells.get(k);
               if (!c || c[0] < p.z) grid.cells.set(k, [p.z, srcIndex]);
@@ -186,6 +221,7 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
     } catch (e) { fail(`A lidar point cloud couldn't be read (${(e as Error).message}).`); }
     grid.sources.push(source); // always, so cell source indexes stay aligned
   }
+  if (raw) { raw.vegSources = [...vegSeen]; grid.canopy = raw; }
   return grid;
 }
 
@@ -194,7 +230,7 @@ export interface EptGridJson { size: number; cells: Array<[string, [number, numb
 export const eptToJson = (g: EptGrid): EptGridJson => ({ ...g, cells: [...g.cells] });
 export const eptFromJson = (g: EptGridJson): EptGrid => ({ ...g, cells: new Map(g.cells) });
 
-const unMercator = (x: number, y: number): LatLon => ({ lat: (Math.atan(Math.sinh(y / R)) * 180) / Math.PI, lon: (x / R) * 180 / Math.PI });
+export const unMercator = (x: number, y: number): LatLon => ({ lat: (Math.atan(Math.sinh(y / R)) * 180) / Math.PI, lon: (x / R) * 180 / Math.PI });
 
 /** What the classified wire points say near one crossing, or why there's nothing to say. Display only. */
 export type WireHintResult =

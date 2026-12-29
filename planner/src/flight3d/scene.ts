@@ -249,7 +249,7 @@ export class World {
     this.dirty = true;
     return { coverage: Math.floor((100 * known.filter(Boolean).length) / known.length) };
   }
-  /** Each tree as a trunk and a cone crown at its height; the pilot's own trees get a white trunk. */
+  /** Each tree as a trunk and a cone crown at its height. Trunks: white the pilot's, brown measured, tan lidar tops, grey guessed. */
   plant(trees: Tree[]) {
     clear(this.canopy);
     this.trees = trees;
@@ -262,6 +262,8 @@ export class World {
     const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial(), trees.length);
     const m = new T.Matrix4(),
       brown = new T.Color(0x6b4a2f),
+      tan = new T.Color(0xc8a46e),
+      grey = new T.Color(0x9aa3ab),
       white = new T.Color(0xf2f2f2);
     trees.forEach((t, i) => {
       const z = -t.y,
@@ -271,7 +273,7 @@ export class World {
       crowns.setMatrixAt(i, m);
       m.makeScale(Math.max(0.3, t.crownM * 0.12), trunkH, Math.max(0.3, t.crownM * 0.12)).setPosition(t.x, t.ground, z);
       trunks.setMatrixAt(i, m);
-      trunks.setColorAt(i, t.mine ? white : brown);
+      trunks.setColorAt(i, t.mine ? white : t.kind === "measured" ? brown : t.kind === "lidarObject" ? tan : grey);
       crowns.setColorAt(i, new T.Color(TREE_COLORS.none));
     });
     this.crowns = crowns;

@@ -6,6 +6,7 @@ import { create } from "laz-perf/lib/worker";
 import wasm from "laz-perf/lib/worker/laz-perf.wasm?url&inline";
 import { EPT_HOSTS, eptToJson, readEptCorridor, type EptPoint, type ReadNode } from "../core/ept";
 import type { LatLon } from "../core/types";
+import { canopyFrom } from "../flight3d/trees";
 
 const MAX_NODE_BYTES = 32_000_000;
 
@@ -56,12 +57,15 @@ const readNode: ReadNode = async (url, emit: (p: EptPoint) => void) => {
   }
 };
 
-self.onmessage = async (e: MessageEvent<{ route: LatLon[]; marginM: number; wires?: boolean; separate?: boolean }>) => {
+self.onmessage = async (e: MessageEvent<{ route: LatLon[]; marginM: number; wires?: boolean; separate?: boolean; canopy?: boolean }>) => {
   try {
     await lazReady;
     const grid = await readEptCorridor(e.data.route, e.data.marginM, async (url) => (await get(url)).json(), readNode,
-      (nodes) => self.postMessage({ nodes }), { wires: !!e.data.wires, separate: !!e.data.separate });
-    self.postMessage({ grid: eptToJson(grid) });
+      (nodes) => self.postMessage({ nodes }), { wires: !!e.data.wires, separate: !!e.data.separate, canopy: !!e.data.canopy });
+    // The canopy model is worked out here, off the page; only it (not the raw returns) goes back.
+    const canopy = grid.canopy && !grid.incomplete ? canopyFrom(grid.canopy, grid.size) : undefined;
+    delete grid.canopy;
+    self.postMessage({ grid: eptToJson(grid), canopy });
   } catch (err) {
     self.postMessage({ failed: String((err as Error)?.message ?? err) });
   }
