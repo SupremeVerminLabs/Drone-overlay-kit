@@ -631,3 +631,26 @@ CR4. **Simulator (Air 2, then Mini 2):** near the planned takeoff, fly the first
 CR5. **Simulator stopped mid-leg:** the run ends and locks.
 CR6. **By hand, outdoors:** with the switch still on, One leg is refused in the air. Follow the guided route by hand on the top ring only, and note
      how far the building really is at four spots (rangefinder or map) against the distance picked.
+
+## Sensor check (demo first, then on the ground, then one hover; Mavic Air 2 first, then Mini 2)
+
+C1. **Demo:** Menu › Flight › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
+    Start walks through "turn it level", "nose down", "Compass calibrated". Check the gimbal says Moves normally; turn on
+    Try a gimbal fault and check again: Stuck or blocked, and the banner shows the gimbal warning with Accept.
+C2. **Readings (ground, each drone):** note what Compass, IMU, Downward sensor and Gimbal say with the drone on open ground,
+    then next to a car. Compass should go from OK to Check or Problem near the car. Note any row that stays Unknown: that
+    reading isn't reaching the app through SDK 4.18 on that drone (the Mini 2 may never report the gimbal's angle).
+C3. **DJI's messages:** if DJI Fly shows a warning (gimbal, compass, IMU), note whether the same text appears under DJI: in
+    the sensor check. Whether these drones send DJI's diagnostics to apps is unconfirmed.
+C4. **Compass calibration:** away from metal, Calibrate compass › Start. Note whether the drone accepts it, whether the screen
+    follows DJI's horizontal and vertical stages, and whether DJI Fly afterwards agrees the compass is fine.
+C5. **IMU and gimbal calibration:** on flat ground, gimbal cover off, each in turn. Note whether the drone accepts it, the
+    sides the IMU asks for, and the percentage shown. The SDK documents these calls, but not for these two drones.
+C6. **Gimbal check:** on the ground, camera pointing at something with detail. It should say Moves normally. Then hold a
+    finger lightly against the camera during the check (gently: don't force it) and note whether it says it strains or is
+    stuck. Note how long the check takes.
+C7. **Hover check:** at 15 ft or higher in calm air, Start hover check, let go of the sticks for 10 s, then fly straight forward
+    for 5 s. Holding position, Holding height, Steady and Flies where it points should read OK. Repeat once in a breeze and
+    note what changes. Compare the downward sensor height with the barometer low over flat ground.
+C8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a few times: the horizon should lean, and the trim
+    should read back. Set it back to where it was.
