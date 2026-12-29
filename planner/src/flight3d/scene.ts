@@ -91,6 +91,7 @@ export class World {
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.maxPolarAngle = Math.PI * 0.485;
     this.orbit.minDistance = 12;
+    this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
     this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
@@ -113,6 +114,14 @@ export class World {
     const span = box.getSize(new T.Vector3());
     this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6);
     this.reset();
+  }
+  /** Moves the overview camera and its orbit centre by the drone's move (local metres east, north, up). */
+  follow(dx: number, dy: number, dh: number) {
+    const d = new T.Vector3(dx, dh, -dy);
+    this.camera.position.add(d);
+    this.orbit.target.add(d);
+    this.orbit.update();
+    this.dirty = true;
   }
   reset() {
     this.orbit.target.copy(this.origin);
@@ -296,18 +305,6 @@ export class World {
     this.built.children.forEach((o) => ((o as T.Mesh).material = this.looks[classes[o.userData.idx as number] ?? "none"]));
     this.dirty = true;
   }
-  /** The structure under the mouse (index into structures), or null. */
-  pickBuilt(e: MouseEvent): number | null {
-    if (!this.built.visible || !this.built.children.length) return null;
-    const b = this.renderer.domElement.getBoundingClientRect(),
-      ray = new T.Raycaster();
-    ray.setFromCamera(
-      new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height),
-      this.camera,
-    );
-    const hit = ray.intersectObjects(this.built.children)[0];
-    return hit ? (hit.object.userData.idx as number) : null;
-  }
   /** Colours the crowns, one entry per planted tree. */
   shade(classes: Clearance[]) {
     if (!this.crowns) return;
@@ -347,23 +344,32 @@ export class World {
       this.camera,
     );
     if (add && this.terrain) {
-      const hit = ray.intersectObject(this.terrain)[0];
+      // The first thing under the mouse: ground, a tree or a building.
+      const hit = ray.intersectObjects([this.terrain, ...(this.canopy.visible ? this.canopy.children : []), ...(this.built.visible ? this.built.children : [])])[0];
       return hit ? { x: hit.point.x, y: -hit.point.z } : null;
     }
     if (add) return null;
     const hit = ray.intersectObjects(this.dots)[0];
     return hit ? this.dots.indexOf(hit.object as T.Mesh) : null;
   }
-  /** The tree under the mouse (index into trees), or null. */
-  pickTree(e: MouseEvent): number | null {
-    if (!this.crowns || !this.canopy.visible) return null;
+  /** The nearest thing under the mouse: a pin, a tree, a building or line, or the ground (with its spot). */
+  hit(e: MouseEvent): { pin: number } | { tree: number } | { built: number } | { ground: { x: number; y: number } } | null {
     const b = this.renderer.domElement.getBoundingClientRect(),
       ray = new T.Raycaster();
     ray.setFromCamera(
       new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height),
       this.camera,
     );
-    return ray.intersectObject(this.crowns)[0]?.instanceId ?? null;
+    const targets: T.Object3D[] = [...this.dots];
+    if (this.crowns && this.canopy.visible) targets.push(this.crowns);
+    if (this.built.visible) targets.push(...this.built.children);
+    if (this.terrain) targets.push(this.terrain);
+    const h = ray.intersectObjects(targets, false)[0];
+    if (!h) return null;
+    if (this.dots.includes(h.object as T.Mesh)) return { pin: this.dots.indexOf(h.object as T.Mesh) };
+    if (h.object === this.crowns && h.instanceId != null) return { tree: h.instanceId };
+    if (h.object.userData.idx != null) return { built: h.object.userData.idx as number };
+    return { ground: { x: h.point.x, y: -h.point.z } };
   }
   render(p: Pose, fpv: boolean) {
     const w = this.root.clientWidth,
