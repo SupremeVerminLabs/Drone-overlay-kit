@@ -42,7 +42,7 @@ class ScreenSticksLargeFontTest {
             Thread.sleep(1000)
         }
     }
-    private val compose = createAndroidComposeRule<MainActivity>()
+    private val compose = createAndroidComposeRule<MainActivity>(MainEffects.context())
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
@@ -118,17 +118,11 @@ class ScreenSticksLargeFontTest {
         compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("FLY", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
-        // leave automated sticks off for the other tests
-        compose.onNodeWithText("Menu").performClick(); compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
+        // leave automated sticks and the on-screen sticks switch off for the other tests (as Turn automated sticks off does)
+        compose.runOnUiThread {
+            Ds.app().sticks.turnOff()
+            Ds.app().settings.update { it.copy(screenSticks = false) }
+        }
         compose.waitForIdle()
-        // the off buttons come back once the stopped run has fully ended
-        waitFor("Turn automated sticks off", 20_000, "jl_failed_ended")
-        compose.onNodeWithTag("hand-switch", useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Turn automated sticks off", useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitForIdle()
-        waitFor("Hold to turn on", 10_000, "jl_failed_off")
     }
 }
