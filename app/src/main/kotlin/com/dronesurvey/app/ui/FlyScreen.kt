@@ -38,6 +38,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -105,7 +106,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, INSPECT, INSPECT_MARK }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, LIVE, INSPECT, INSPECT_MARK, POWER }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -285,6 +286,8 @@ private fun FlyScreenBody(app: AppState) {
     }
     // spoken field notes: one recorder for the screen, so a note keeps recording if the screen redraws under the finger
     val voiceRec = remember { VoiceNoteRecorder(app, scope, toast) }
+    // the screen closing mid-note (for example the activity is rebuilt) must not leave the microphone recording forever
+    DisposableEffect(voiceRec) { onDispose { voiceRec.finish(keep = false) } }
     val voicePlaying by app.voiceNotes.playing.collectAsState()
     // second phone: a pin, a path request, a join or a lost link shows as a notice
     LaunchedEffect(companionView.noteSeq) { companionView.note?.let { toast(it); app.companion.clearNote() } }
@@ -427,6 +430,7 @@ private fun FlyScreenBody(app: AppState) {
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
+    val liveState by source.liveStream.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
     val airNow = airTick.let { System.currentTimeMillis() }
@@ -434,7 +438,9 @@ private fun FlyScreenBody(app: AppState) {
     // temporary restrictions and planes go in the banner too: warnings only, they never touch the controls
     val airWarnings = listOfNotNull(
         TfrCheck.warning(tfrSaved, t.position, airNow),
-        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow) else null,
+        // the feed is asked while a real drone flies (AppState), so only then is a missing answer "unknown" rather than "not asked";
+        // the first answer can take 15 s after take-off, so not in the first 30 s (it would flash on every take-off)
+        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow, checking = t.flying && !settings.demo && t.flightTimeSec >= 30) else null,
         Traffic.airSenseWarning(t.airSense, airNow),
         if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
     val windAloft by app.windAloft.collectAsState()
@@ -1189,8 +1195,10 @@ private fun FlyScreenBody(app: AppState) {
                         onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null,
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
+                        powerOn = settings.powerTab, onPower = { sheet = Sheet.POWER },
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen,
+                        onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
@@ -1200,7 +1208,9 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.POWER -> PowerPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),
                         onMark = {
                             // the drone's state is taken with the picture, so the box is placed from where the camera was looking then
@@ -1286,6 +1296,7 @@ private fun FlyScreenBody(app: AppState) {
                             onFlyZones = { sheet = Sheet.ZONES }, onClose = { zoneSel = null; sheet = Sheet.NONE })
                     }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
+                        onOffline = { sheet = Sheet.OFFLINE },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
                         canMarkDrone = shown.stateFresh && t.connected && t.position?.valid == true, canMarkCentre = t.connected && footprint?.center != null,

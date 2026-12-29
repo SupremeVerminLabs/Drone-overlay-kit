@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import android.Manifest
@@ -45,7 +47,7 @@ class MissionDemoTest {
         }
         override fun after() = clean()
     }
-    private val compose = createAndroidComposeRule<MainActivity>()
+    private val compose = createAndroidComposeRule<MainActivity>(MainEffects.context())
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.CAMERA)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
@@ -130,6 +132,12 @@ class MissionDemoTest {
 
     @Test fun sampleMissionShowsItsWarningsAndStartsAsAGuidedRoute() {
         Thread.sleep(6000)
+        // the on-the-ground Missions home below: put the demo drone down here rather than rely on an earlier test having done it
+        Ds.withSim { sim ->
+            Ds.field(sim, "phase").set(sim, com.dronesurvey.core.DemoSim.Phase.GROUND)
+            Ds.field(sim, "height").set(sim, 0.0)
+        }
+        compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
         // pack 07: Missions on the top bar (Menu › Tools › Open mission leads to the same sheet)
         compose.onNodeWithTag("top-missions").performClick(); idle()
         compose.onNodeWithTag("mission-panel").assertExists()

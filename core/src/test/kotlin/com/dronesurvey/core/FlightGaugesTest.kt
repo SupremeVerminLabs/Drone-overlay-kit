@@ -34,6 +34,10 @@ class FlightGaugesTest {
         assertNull("nothing on the ground", HomeBatteryGauge.of(flying().copy(flying = false)))
     }
 
+    @Test fun homeBatteryNeverGreenOnANaNReading() {
+        assertNull(HomeBatteryGauge.of(flying(h = Double.NaN)))
+    }
+
     @Test fun aboveGroundUsesTheLidarGroundAndMarks400ft() {
         val a = AboveGroundGauge.of(flying(h = 72.0), 0.0, homeGroundM = 160.0, groundBelowM = 150.0)!!
         assertEquals(82.0, a.meters, 1e-9); assertTrue(a.terrainKnown); assertFalse(a.over400)

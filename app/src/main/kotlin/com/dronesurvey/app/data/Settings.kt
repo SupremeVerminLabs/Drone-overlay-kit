@@ -55,8 +55,12 @@ data class AppSettings(
     val screenSticks: Boolean = false,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
     val remoteIdListen: Boolean = false,
+    /** Live stream: the RTMP address the pilot typed last (it holds their stream key, so it stays on the phone). */
+    val liveUrl: String = "",
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
     val hudOff: Set<String> = emptySet(),
+    /** Menu > Flight > Battery power shows live watts and the graph: off until the pilot turns it on. */
+    val powerTab: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -95,7 +99,9 @@ class SettingsStore(context: Context) {
             flyThroughLines = o.optBoolean("lines", false),
             screenSticks = o.optBoolean("screenSticks", false),
             remoteIdListen = o.optBoolean("remoteId", false),
+            liveUrl = o.optString("liveUrl", ""),
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
+            powerTab = o.optBoolean("powerTab", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -105,8 +111,8 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("remoteId", s.remoteIdListen)
-        .put("hudOff", org.json.JSONArray(s.hudOff.sorted()))
+        .put("screenSticks", s.screenSticks).put("remoteId", s.remoteIdListen).put("liveUrl", s.liveUrl)
+        .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab)
 }
 
 /** The synthetic view's three strengths over the video, percent. */

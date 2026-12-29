@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 class VoiceNotesAppTest : DemoAppTestBase() {
     private class FakeMic : VoiceCapture {
         var started = 0
-        override fun start(file: File): Boolean {
+        override fun start(file: File, onFail: () -> Unit): Boolean {
             started++
             file.writeBytes(VoiceNotes.wavHeader(48_000) + ByteArray(48_000))   // 1.5 s of silence
             return true
@@ -125,5 +125,37 @@ class VoiceNotesAppTest : DemoAppTestBase() {
         checkNoTextCutVertically("voice notes list")
         Ds.shot("voice_4_list")
         assertNoProblems("VoiceNotesAppTest")
+    }
+
+    /** A phone whose storage can't be written: the note ends at once while Note is still held, nothing is pinned, no file is left. */
+    @Test fun voice_note_that_cannot_be_written_is_not_pinned() {
+        launch()
+        val app = Ds.app()
+        app.voiceNotes.capture = {
+            object : VoiceCapture {
+                override fun start(file: File, onFail: () -> Unit): Boolean { file.writeBytes(VoiceNotes.wavHeader(0)); onFail(); return true }
+                override fun stop(): Long = -1
+            }
+        }
+        app.voiceNotes.needsMicPermission = false
+        waitFor("fresh position") { app.telemetry.value.let { it.stateFresh && it.position?.valid == true } }
+        waitFor("Note button shown") { tagShown("voice-note") }
+        val before = voiceSpots().size
+        val files = app.voiceNotes.dir.listFiles()?.size ?: 0
+        compose.mainClock.autoAdvance = false
+        try {
+            tag("voice-note").performTouchInput { down(center) }
+            var t = 0L
+            while (t < VoiceNotes.ARM_MS + 1_000) { compose.mainClock.advanceTimeBy(100); t += 100 }
+            check(!tagShown("voice-note-recording")) { "the button still shows recording after the write failed" }
+            compose.onRoot().performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(100)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        Thread.sleep(1_000)
+        check(voiceSpots().size == before) { "a note that couldn't be written was pinned" }
+        check((app.voiceNotes.dir.listFiles()?.size ?: 0) == files) { "the broken audio file was left behind" }
     }
 }

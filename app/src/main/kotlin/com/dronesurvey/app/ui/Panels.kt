@@ -164,10 +164,14 @@ fun MenuPanel(
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
+    /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
+    onLiveStream: () -> Unit = {}, liveOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
+    /** Battery power (opt-in): live watts and a graph of the flight. */
+    powerOn: Boolean = false, onPower: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -192,6 +196,7 @@ fun MenuPanel(
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(
@@ -207,6 +212,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
         MenuCategory.APP -> listOf(
@@ -312,6 +318,8 @@ fun LayersPanel(
                         Gap(6.dp)
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
+                    // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Going offline", offlineStatus ?: "Save map tiles and USGS ground heights for the area the map shows, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -396,6 +404,8 @@ fun KmlPanel(
     canMarkPhone: Boolean = false, onMarkPhone: () -> Unit = {},
     /** My spots that are voice notes (newest first), the audio file playing now, and play or stop for one. */
     voiceNotes: List<com.dronesurvey.core.Spot> = emptyList(), playing: String? = null, onPlay: (String) -> Unit = {},
+    /** Going offline, offered beside the import: saves ground heights for the pins and the area. */
+    onOffline: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     CenterPanel("KML / KMZ files", onClose, modifier, footer = {
@@ -449,6 +459,11 @@ fun KmlPanel(
             }
             Gap(6.dp)
         }
+        // Going offline saves the area the map shows (not only the pins), so it says so, under the files it serves
+        if (onOffline != null) {
+            Gap(4.dp)
+            PanelRow(DsIcons.Down, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+        }
     }
 }
 
@@ -471,6 +486,7 @@ fun SafetyPanel(modifier: Modifier, firstTime: Boolean, onOk: () -> Unit) {
 val SAFETY_NOTES = listOf(
     "This is a new, untested app. Fly the first flights low, slow and close, with the DJI Fly app installed as a backup.",
     "You fly with the remote's sticks, as usual. The app only adds takeoff, landing and return home, each behind a hold-to-confirm.",
+    "Automated moves (automated sticks, on-screen sticks, second phone moves, fly-through lines) don't stop for obstacles: DJI documents obstacle braking under app control only for the Phantom 4. Keep the path clear yourself.",
     "Return home and the remote's pause button always work. If anything looks wrong in this app, pause with the remote and fly back with the sticks.",
     "DJI's fly-zone limits (geofencing) stay on and the app shows DJI's zones and warnings. It unlocks a zone only when you ask, signed in to your own DJI account, for zones DJI lets pilots unlock.",
     "Keep the drone where you can see it, under 400 ft, and away from people and airports. In the US, recreational flights need the TRUST certificate and FAA rules apply.",

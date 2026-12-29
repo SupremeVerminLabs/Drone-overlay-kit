@@ -23,11 +23,14 @@ import { withMeasured } from "./core/measured";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
+import { FlightsPanel } from "./ui/flights";
+import { looksLikeFlightLog } from "./core/flights/log";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
 import { HeightsCard } from "./ui/heightsCard";
 import { PowerLinesCard } from "./ui/powerLinesCard";
+import { WireHints } from "./ui/wireHints";
 import { SaveReview, reviewModel, type OpenedOriginal } from "./ui/saveReview";
 import { overrideNote } from "./ui/compute";
 import { pickTestPattern } from "./ui/testPatternPick";
@@ -119,12 +122,15 @@ const airspace = new Airspace(() => {
 
 // Above-obstacles mode: USGS lidar heights above ground around the plan (only loads in that mode).
 const surfaceLoader = new SurfaceLoader((loadedNew) => scheduleCompute(loadedNew ? 0 : 50, false));
+// Lidar wire points near power line crossings, read only when the pilot asks (Power lines card). Display only.
+const wireHints = new WireHints(() => scheduleCompute(0, false));
 /** What compute needs from the lidar loader. */
 function surfaceInfo(): SurfaceLoaderInfo {
   return {
     model: surfaceLoader.model, status: surfaceLoader.status, message: surfaceLoader.message,
     fallback: surfaceLoader.eptStatus, fallbackText: surfaceLoader.eptText(),
     isFresh: (pts) => surfaceLoader.isFresh(pts, store.plan.settings.surfaceBufferM),
+    wireHint: (id, at) => wireHints.found(id, at),
   };
 }
 
@@ -362,6 +368,8 @@ function locate(c: Check): void {
 }
 checksPanel.onLocate = locate;
 powerLinesCard.onLocate = (p) => { view.fitPoints([p]); view.renderFocus([p]); };
+powerLinesCard.wireHints = wireHints;
+powerLinesCard.onLookWires = () => wireHints.look(computed.powerLines ?? [], knownObstacles(), elevFn());
 checksPanel.onReview = () => void save("mission");
 
 /** The dashed proposal on the profile while a batch edit is previewed (nothing is applied). */
@@ -716,6 +724,11 @@ function addImported(result: ImportResult, fileName: string): void {
 
 async function handleOpened(file: OpenedFile, importOnly = false): Promise<void> {
   try {
+    // a flight track saved on the phone is a CSV too, but not a mission: it goes to Past flights
+    if (file.name.toLowerCase().endsWith(".csv")) {
+      const text = new TextDecoder().decode(file.data);
+      if (looksLikeFlightLog(text)) { await flights.add(file.name, text); return; }
+    }
     const opened = readInteropFile(file) ?? await readOpened(file);
     if (opened.kind === "mission") {
       if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
@@ -946,9 +959,21 @@ $("btn-ground").addEventListener("click", () => void loadGroundModel());
 $("btn-ground-download").addEventListener("click", downloadGroundModel);
 
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
-const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea });
+const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea,
+  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; },
+  showHints: (tags) => { view.setHintTags(tags); if (tags.length) { chooser.hide(); view.fitPoints(tags.map((t) => t.at)); } } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
+
+// File › Past flights…: phone flight tracks against the signal estimate (docs/FLIGHT_IMPORT.md).
+const flights = new FlightsPanel({
+  // in the map area, not map-wrap, so it never covers the Height profile below the map
+  view, host: $("map-area"), toast,
+  pickCsv: () => (window.planner ? window.planner.openFile(["csv"]) : pickImportFile()),
+  open3d: () => $("btn-flight3d").click(),
+});
+(window as unknown as { __plannerFlights: FlightsPanel }).__plannerFlights = flights;
+$("btn-flights").addEventListener("click", () => (flights.visible ? flights.close() : flights.open()));
 
 // ------------------------------------------------------------------ keyboard
 
@@ -1028,15 +1053,19 @@ scheduleCompute(0, true);
       const {toStructures}=await import("./flight3d/structures");
       const {loadBuildings}=await import("./ui/buildings");
       const {compilePath,poseAt}=await import("./flight3d/path");
+      const {canopyNear}=await import("./flight3d/trees");
+      const {mercator,unMercator}=await import("./core/ept");
       runCompute();
       const plan=store.plan;
       // Trees set in the 3D view change the plan while it's open; anything else means "reopen before adding".
       const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined,measured:undefined});
       const snapshot=shape(plan);
       const center=view.map.getCenter();
-      const home=plan.takeoff??{lat:center.lat,lon:center.lng};
+      // With no takeoff, a past flight being looked at (File › Past flights) centres the view where its pilot stood.
+      const pilotAt=flights.visible?flights.all[0]?.pilot:undefined;
+      const home=plan.takeoff??pilotAt??{lat:center.lat,lon:center.lng};
       const label=home.lat.toFixed(5)+", "+home.lon.toFixed(5);
-      if(!plan.takeoff&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
+      if(!plan.takeoff&&!pilotAt&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
       const growth=surfaceOptions(plan.settings).growthMPerYear??0;
       const year=new Date().getFullYear();
       const elev=elevFn()??(()=>null);
@@ -1044,7 +1073,8 @@ scheduleCompute(0, true);
       // Its own lidar loader: tree heights load in the 3D view whatever the plan's height mode, without touching
       // the mission's heights or status. Only locations are sent (src/core/lidar.ts).
       let studio:{reload():void}|undefined;
-      const treeLidar=new SurfaceLoader(()=>studio?.reload());
+      // canopy: also reads the USGS point clouds round the plan for measured trees (vegetation class, survey date).
+      const treeLidar=new SurfaceLoader(()=>studio?.reload(),{canopy:true});
       const basePts=computed.route.map(p=>({lat:p.lat,lon:p.lon}));
       // Building outlines from OpenStreetMap, once per area (heights come from the lidar, or the map's tags).
       let footprints:import("./core/osmObstacles").Footprint[]=[],outlineKey="",outlineText="Loading building outlines from OpenStreetMap…";
@@ -1078,7 +1108,7 @@ scheduleCompute(0, true);
         structures:()=>{
           // Like the route check: loaded obstacles with the pilot's heights, then outlines; draws only near the plan.
           const loaded=withMeasured(obstacles.enabled?obstacles.obstacles:[],store.plan.measured);
-          return toStructures(loaded,footprints,p=>toLocal(home,p),pSample);
+          return toStructures(loaded,footprints,p=>toLocal(home,p),pSample,store.plan.settings.obstacleClearanceM??15);
         },
         structureStatus:()=>outlineText+(obstacles.enabled?"":" The known obstacle check is off, so power lines and towers aren't drawn."),
         setHeight:(st,h)=>{
@@ -1097,16 +1127,42 @@ scheduleCompute(0, true);
         },
         removeTree:id=>store.change(p=>{p.trees=(p.trees??[]).filter(o=>o.id!==id);if(!p.trees.length)delete p.trees},"panel"),
         source:id=>treeLidar.model.sources.get(id),
-        treeStatus:()=>({
+        cloudTrees:()=>{
+          const c=treeLidar.canopy,origin=elev(home);
+          if(!c||origin==null)return {trees:[],height:()=>NaN};
+          const trees=c.tops.flatMap(t=>{
+            const p=unMercator((t.i+0.5)*c.size,(t.j+0.5)*c.size),g=elev(p);
+            if(g==null)return [];
+            const src=treeLidar.canopySources[t.src];
+            // Same growth allowance as the height map; the height is drawn on the 3D view's own ground.
+            const growthM=src?.year!=null?growth*Math.max(0,year-src.year):0;
+            const ground=g-origin,heightM=t.heightM+growthM;
+            return [{...toLocal(home,p),ground,top:ground+heightM,heightM,crownM:t.crownM,src:src?.id??null,growthM,fill:t.fill,
+              kind:t.veg?"measured" as const:"lidarObject" as const,date:src?.date??(src?.year!=null?String(src.year):null)}];
+          });
+          return {trees,height:t=>{
+            const m=(q=>mercator(q.lat,q.lon))(fromLocal(home,t));
+            return canopyNear(c,Math.floor(m.x/c.size),Math.floor(m.y/c.size),t.crownM);
+          }};
+        },
+        treeStatus:()=>[({
           idle:"",loading:"Loading USGS lidar tree heights…",ready:"Heights from USGS 3DEP lidar.",
           partial:"Some lidar tiles didn't load: those trees are missing. Press Refresh ground to try again.",
           none:"No USGS lidar covers this area (US only), so no trees are drawn. Click the ground to add trees you measured.",
           offline:(treeLidar.message||"Lidar couldn't be reached.")+" Click the ground to add trees you measured.",
           tooBig:treeLidar.message+" Trees are drawn only where lidar loaded.",
-        })[treeLidar.status],
+        })[treeLidar.status],({
+          idle:"",loading:`Reading USGS lidar point clouds for measured trees… ${treeLidar.eptNodes} tiles read.`,
+          ready:treeLidar.canopy?.tops.length?"":"The lidar point clouds here show no trees 3 m or taller.",
+          none:"No USGS lidar point cloud covers this area, so every tree here is a guess.",
+          failed:"The lidar point clouds didn't load in full, so no trees are marked measured"+(treeLidar.eptMessage?` (${treeLidar.eptMessage.replace(/\.$/,"")}).`:"."),
+        })[treeLidar.eptStatus]].filter(Boolean).join(" "),
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
         onClose:()=>treeLidar.request([],undefined,false),
+        flights:()=>flights.all,
+        toLocal:p=>toLocal(home,p),
+        onCompared:(ss,spots)=>flights.setComparison(ss,spots),
         apply:(path,_pins,speed)=>{
           if(snapshot!==shape(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
           const id=crypto.randomUUID();

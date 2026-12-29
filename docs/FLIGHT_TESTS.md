@@ -399,10 +399,24 @@ M7. **Never covers the flight controls:** while Models is open on the ground, Re
 
 ## Airdata track (demo first, then one short flight)
 
-A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save track saves a file ending _v2.csv.
 A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
 A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
+## Link signal in the track (one short flight out to 300 m and back, Mavic Air 2 first, then Mini 2)
+
+The track now carries the radio link's own figures for the PC planner's flight import (docs/FLIGHT_IMPORT.md). Which of them
+these drones send through DJI's SDK is unknown until this flight.
+
+S1. **Pilot position:** phone location on. After landing, Save track and open the CSV: pilot_latitude / pilot_longitude are
+    filled and sit where you stood.
+S2. **Video bitrate:** videoBitrate(Mbps) has numbers and falls as the drone gets farther away.
+S3. **Band and channel:** linkBand and linkChannel are filled. They are read once when the drone connects, so a channel change
+    in the air is not seen; note whether DJI Fly showed a change.
+S4. **Interference and warnings:** interference(dBm), interferenceFreq(MHz) and noiseFloor(dBm) have numbers (note whether the
+    dBm figures look like real dBm, roughly -110 to -60); fly once near a busy Wi-Fi spot and note whether linkWarnings shows
+    STRONG_..._INTERFERENCE.
 
 ## Tap to locate (demo first, then one hover over ground you can walk to)
 
@@ -551,3 +565,57 @@ D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn'
 D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Past flights on the PC (after the link signal flight, S1-S4)
+
+P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
+    dot where you stood. Opening the same file with File › Open goes to Past flights, not into the mission.
+P2. **Against the estimate:** Compare in 3D view, Signal range › Compare past flights. Note the "typically within" figure,
+    and whether the coloured track looks like what DJI Fly showed (bars dropping where you expected).
+P3. **Tune:** Tune to them, then fly the same place again another day and compare that flight with the tuned model: the
+    typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
+P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
+    and whether DJI's own warning shows in "What DJI reported".
+
+## Clip subtitles (one short video; demo first)
+
+T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+    video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
+T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
+    between the subtitles and the picture (the clip log starts when the app sees the camera recording).
+T3. **Private:** without "Include precise location" the subtitles hold no coordinates; with it, each line has lat, lon.
+
+## Live stream (on the ground first, then one short flight; needs mobile data or Wi-Fi on the phone)
+
+L1. **Address:** Menu › Tools › Live stream. Paste a YouTube (or own server) rtmp:// address with the stream key; the field is
+    dotted and "Sends to" hides all but the key's last 4 characters. Start stays grey for a non-rtmp address.
+L2. **Start:** with the drone connected and video on screen, Start streaming. The panel says "Live to …" with kbps and fps
+    within a few seconds, and the stream shows on the service (note the delay). Note what DJI code comes back if it fails.
+L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
+L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
+    stream stopped. Stop streaming ends it on the service too.
+
+## Photo hints in the planner (after a flight; nothing is sent to the drone)
+
+PH1. **Download once:** File › Models › Look over photos › Download the model. Turn the internet off, close and reopen the planner:
+    photos can still be picked and looked over.
+PH2. **Known problems:** fly past things you have already checked by eye (rust, a cracked wall, a puddle, a branch on a wire) and things in
+    good order. Note for each photo which known problems got a hint, which didn't, and how many hints were on nothing. Try 33 ft and 66 ft
+    away: small cracks may need the closer one.
+PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner should stay usable, and Stop should end it within a few seconds.
+PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
+PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
+    problems are unchanged and the hints sit in their own section. Print to PDF too.
+
+## Battery power (demo first, then one short flight on each drone)
+
+E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
+    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
+E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
+    be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
+E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
+    through DJI's SDK and only the pack voltage is shown.
+E4. **Energy used:** after a flight, the flight log's "Battery power" line against the pack's own drop: Wh used should be close to
+    (start % minus end %) × the pack's Wh (Air 2 about 40 Wh, Mini 2 about 17 Wh).
+E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
+    may be reported differently on that drone.

@@ -205,13 +205,26 @@ class DemoSim(
         return -Geo.deg(kotlin.math.atan(tanTilt * cos(rel))) to Geo.deg(kotlin.math.atan(tanTilt * sin(rel)))
     }
 
+    /**
+     * Pretend battery power, so the power tab can be tried: about 30 W hovering (near a Mini 2's 17 Wh pack lasting 30 min),
+     * more going fast, climbing or in wind, 3 W on the ground. Made-up figures, not measured on any drone.
+     */
+    private fun demoWatts(): Double {
+        if (!flying) return 3.0
+        val v = hypot(velN, velE)
+        return 30.0 + 0.12 * v * v + 6.0 * (-velD).coerceAtLeast(0.0) + 0.3 * windMs * windMs
+    }
+
     fun telemetry(): Telemetry = Telemetry(
         connected = true, stateFresh = !linkLost, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
         aircraftYawDeg = yaw, aircraftPitchDeg = lean()?.first, aircraftRollDeg = lean()?.second, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
         gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(),
         // a pretend two-cell pack (7.0 V empty to 8.4 V full), so the Airdata track's battery columns can be tried
-        batteryVoltageMv = (7000 + battery * 14).toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,
+        batteryVoltageMv = (7000 + battery * 14).toInt(), batteryCurrentMa = -(demoWatts() / ((7000 + battery * 14) / 1000) * 1000).toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,
         uplinkPct = linkPct.coerceIn(0, 100), downlinkPct = (linkPct - 5).coerceIn(0, 100), flightMode = "Demo: ${phase.label}",
+        // pretend OcuSync figures so the flight track's link columns can be tried; not a radio model
+        link = LinkInfo(videoMbps = (24.0 - Geo.distanceM(home, pos) / 60.0).coerceIn(4.0, 24.0) * linkPct / 90.0, band = "2.4 GHz", channel = 3,
+            interferenceDbm = -91, interferenceMhz = 2442.5, noiseFloorDbm = -97.0, warnings = if (linkPct < 50) listOf("WEAK_SIGNAL") else emptyList()),
         goingHome = phase.name.startsWith("RTH"), landing = phase == Phase.LANDING || phase == Phase.TOUCHDOWN || phase == Phase.RTH_LAND,
         landingConfirmationNeeded = phase == Phase.WAIT_CONFIRM, cameraMode = cameraMode, recording = recording,
         recordingSec = recordingTime.toInt(), flightTimeSec = flightTime.toInt(),

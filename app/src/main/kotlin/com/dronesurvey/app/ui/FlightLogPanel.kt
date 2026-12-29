@@ -59,8 +59,9 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DsButton("Save GPX", null, Modifier.weight(1f), style = BtnStyle.QUIET, enabled = f.track.isNotEmpty(), width = null) { export("$stamp.gpx", FlightLogFormat.gpx(f)) }
                 DsButton("Save KML", null, Modifier.weight(1f), style = BtnStyle.QUIET, enabled = f.track.isNotEmpty(), width = null) { export("$stamp.kml", FlightLogFormat.kml(f)) }
-                // the detailed track (five points a second, battery and signal) in Litchi's log layout, which Airdata's upload page takes
-                DsButton("Save for Airdata", null, Modifier.weight(1f).testTag("flight-airdata"), style = BtnStyle.QUIET, width = null) {
+                // the detailed track (five points a second, battery and signal) in Litchi's log layout: Airdata's upload page
+                // takes it, and the PC planner's Flights import reads its link columns (docs/FLIGHT_IMPORT.md)
+                DsButton("Save track", null, Modifier.weight(1f).testTag("flight-airdata"), style = BtnStyle.QUIET, width = null) {
                     scope.launch {
                         val csv = runCatching { app.tracks.forFlight(f.startMs, f.endMs) }.getOrNull()
                         if (csv == null) onMessage("No detailed track was recorded for this flight.") else export(csv.first, csv.second)
@@ -105,6 +106,7 @@ private fun FlightFacts(f: Flight) {
         "Take-off place: ${f.takeoff?.let { "%.5f, %.5f".format(Locale.US, it.lat, it.lon) } ?: "not seen"}",
         "Battery: ${f.startBatteryPct?.let { "$it%" } ?: NONE} to ${f.endBatteryPct?.let { "$it%" } ?: NONE}",
         "Battery number: ${f.batterySerial ?: NONE}",
+        "Battery power: " + (com.dronesurvey.core.PowerSummary.of(f)?.let { "%.2f Wh used, %d W average, %d W peak".format(Locale.US, it.energyWh, it.avgW.toInt(), it.peakW.toInt()) } ?: NONE),
     )
     for (l in lines) Text(l, color = p.text, fontSize = 13.sp)
     if (f.notes.isNotEmpty()) {

@@ -44,7 +44,8 @@ class AcceptWarningsAppTest : DemoAppTestBase() {
 
         // a checklist row the pilot accepts reads Accepted
         menu("menu-checklist"); waitFor("checklist-panel")
-        val acceptable = listOf("weather", "airspace", "battery", "tfr", "traffic").firstOrNull { shown("check-accept-$it") }
+        // battery first: the demo drone holds it at 15%, while a web answer (weather, airspace...) can land mid-test and turn the row OK
+        val acceptable = listOf("battery", "weather", "airspace", "tfr", "traffic").firstOrNull { shown("check-accept-$it") }
         check(acceptable != null) { "no checklist row offered Accept" }
         if (acceptable != null) {
             compose.onNodeWithTag("check-accept-$acceptable").performScrollTo().performClick(); compose.waitForIdle()

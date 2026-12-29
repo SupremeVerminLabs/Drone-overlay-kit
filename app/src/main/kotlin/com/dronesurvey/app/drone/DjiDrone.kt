@@ -470,6 +470,9 @@ object DjiDrone : DroneSource {
         ac.airLink?.let { link ->
             runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(uplinkPct = q) } } }
             runCatching { link.setDownlinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(downlinkPct = q) } } }
+            // OcuSync's own figures for the flight track (signal against the planner's estimate). Listen-only, plus one read of
+            // band and channel now; nothing is set. Nothing else in the app sets these callbacks.
+            runCatching { if (link.isOcuSyncLinkSupported) link.ocuSyncLink?.let { o -> bindOcuSync(s, o) } }.onFailure { Log.w(TAG, "OcuSync link", it) }
         }
         bindCamera(s, ac.camera, model)
         ac.camera?.setSystemStateCallback { st ->
@@ -489,6 +492,35 @@ object DjiDrone : DroneSource {
                 if (f != null && s == session.get()) _mediaFiles.tryEmit(DroneMediaFile(f.fileName ?: "", f.index, SurveyRecords.fileKind(f.mediaType?.name)))
             })
         }.onFailure { Log.w(TAG, "media file callback", it) }
+    }
+
+    private fun bindOcuSync(s: Int, o: dji.sdk.airlink.OcuSyncLink) {
+        fun link(f: (com.dronesurvey.core.LinkInfo) -> com.dronesurvey.core.LinkInfo) =
+            _telemetry.update { if (s != session.get()) it else it.copy(link = f(it.link ?: com.dronesurvey.core.LinkInfo())) }
+        o.setVideoDataRateCallback { mbps -> link { it.copy(videoMbps = mbps.toDouble().takeIf { v -> v.isFinite() && v >= 0 }) } }
+        o.setChannelInterferenceCallback { list ->
+            val (top, mhz, floor) = com.dronesurvey.core.LinkInfo.interference(
+                list.orEmpty().map { Triple(it.frequencyFrom.toDouble(), it.frequencyTo.toDouble(), it.rssi.toInt()) })
+            link { it.copy(interferenceDbm = top, interferenceMhz = mhz, noiseFloorDbm = floor) }
+        }
+        o.setWarningMessagesCallback { w -> link { it.copy(warnings = w.orEmpty().map { m -> m.name }) } }
+        o.getFrequencyBand(object : CommonCallbacks.CompletionCallbackWith<dji.common.airlink.OcuSyncFrequencyBand> {
+            override fun onSuccess(b: dji.common.airlink.OcuSyncFrequencyBand?) = link { it.copy(band = bandName(b)) }
+            override fun onFailure(e: DJIError?) { Log.i(TAG, "link band not available: ${e?.description}") }
+        })
+        o.getChannelNumber(object : CommonCallbacks.CompletionCallbackWith<Int> {
+            override fun onSuccess(c: Int?) = link { it.copy(channel = c) }
+            override fun onFailure(e: DJIError?) { Log.i(TAG, "link channel not available: ${e?.description}") }
+        })
+    }
+
+    private fun bandName(b: dji.common.airlink.OcuSyncFrequencyBand?): String? = when (b) {
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_2_DOT_4_GHZ -> "2.4 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_5_DOT_8_GHZ -> "5.8 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_5_DOT_7_GHZ -> "5.7 GHz"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_DUAL -> "Dual"
+        dji.common.airlink.OcuSyncFrequencyBand.FREQUENCY_BAND_840M_1_DOT_4_GHZ -> "840 MHz / 1.4 GHz"
+        else -> null
     }
 
     /** DJI's smart return-home state, read from the flight controller's state (nothing is sent). */
@@ -646,6 +678,56 @@ object DjiDrone : DroneSource {
     }
 
     @Volatile private var readingPreviews = false
+
+    // ---------------- live stream (DJI's LiveStreamManager: RTMP out from the phone, the drone isn't told anything) ----------------
+
+    private val _liveStream = MutableStateFlow(com.dronesurvey.core.LiveStreamState())
+    override val liveStream: StateFlow<com.dronesurvey.core.LiveStreamState> = _liveStream
+    @Volatile private var streamWatch: kotlinx.coroutines.Job? = null
+
+    override fun startLiveStream(url: String, done: Done) {
+        if (!linked() || !hasLiveVideo) { done("Connect the drone first: the stream sends its live video."); return }
+        val lsm = runCatching { DJISDKManager.getInstance().liveStreamManager }.getOrNull() ?: run { done("This SDK has no live streaming."); return }
+        val shown = com.dronesurvey.core.LiveStream.shown(url)
+        // startStream blocks while it connects to the server
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val result = runCatching {
+                if (lsm.isStreaming) lsm.stopStream()
+                lsm.setAudioMuted(true)   // the phone's microphone stays out of it
+                lsm.setLiveUrl(url.trim())
+                lsm.startStream()
+            }
+            val code = result.getOrNull()
+            val error = when {
+                result.isFailure -> "Live streaming couldn't start (${result.exceptionOrNull()?.javaClass?.simpleName})."
+                code != 0 -> "The stream didn't start (DJI code $code). Check the address and stream key, and the phone's internet."
+                else -> null
+            }
+            _liveStream.value = if (error == null) com.dronesurvey.core.LiveStreamState(streaming = true, to = shown)
+                else com.dronesurvey.core.LiveStreamState(problem = error)
+            if (error == null) watchStream(lsm, shown)
+            main.post { done(error) }
+        }
+    }
+
+    private fun watchStream(lsm: dji.sdk.sdkmanager.LiveStreamManager, shown: String) {
+        streamWatch?.cancel()
+        streamWatch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                val on = runCatching { lsm.isStreaming }.getOrDefault(false)
+                if (!on) { _liveStream.value = com.dronesurvey.core.LiveStreamState(problem = "The stream stopped (the server or the phone's internet dropped it)."); return@launch }
+                _liveStream.value = com.dronesurvey.core.LiveStreamState(true, shown,
+                    runCatching { lsm.liveVideoBitRate.toDouble() }.getOrNull(), runCatching { lsm.liveVideoFps.toDouble() }.getOrNull())
+            }
+        }
+    }
+
+    override fun stopLiveStream() {
+        streamWatch?.cancel(); streamWatch = null
+        runCatching { DJISDKManager.getInstance().liveStreamManager?.stopStream() }.onFailure { Log.w(TAG, "stopStream", it) }
+        _liveStream.value = com.dronesurvey.core.LiveStreamState()
+    }
 
     override fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) {
         val t = _telemetry.value
