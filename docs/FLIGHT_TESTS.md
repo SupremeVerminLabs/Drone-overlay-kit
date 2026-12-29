@@ -531,3 +531,16 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+
+## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
+
+S1. **Ground:** Menu › Tools › Full survey mode › Job: type a project and job number. Take two photos from the app: the
+    message after each starts P-001, then P-002, and Survey records shows the numbers and the job in each photo's details.
+S2. **Tags:** Tags tab, light two tags, take a photo and a short video: both records carry the tags; turn the tags off and the
+    next photo has none. Search Survey records with "tag:" and the tag name.
+S3. **Timed shot:** with a project set, a Timed shot series in flight: every photo the drone reports gets the next number in
+    order with no repeats. Note any gap or repeat with the drone file names.
+S4. **Places:** Places tab › MGRS. Tap to locate a spot you can walk to; compare the MGRS in the message with a GPS app or
+    a paper map's grid. Repeat with UTM. Exports (CSV, KML, GeoJSON) still have decimal degrees.
+S5. **Exports:** CSV from Survey records has photo_number, project, job_number, surveyor, organisation and tags columns at
+    the end; a spreadsheet opens it with the older columns where they were.

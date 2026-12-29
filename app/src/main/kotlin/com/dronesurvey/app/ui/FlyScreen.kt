@@ -105,7 +105,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK, FULL_SURVEY }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -254,6 +254,8 @@ private fun FlyScreenBody(app: AppState) {
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
+    // Survey records opened from Full survey mode's Field check row starts on the field check
+    var surveyCheckFirst by remember { mutableStateOf(false) }
     // inspection notes: the still frozen for marking, and whether one is being taken
     var freeze by remember { mutableStateOf<Freeze?>(null) }
     var grabbing by remember { mutableStateOf(false) }
@@ -1176,7 +1178,7 @@ private fun FlyScreenBody(app: AppState) {
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,
-                        onSurvey = { sheet = Sheet.SURVEY }, surveyCount = surveyRecords.count { it.kind == com.dronesurvey.core.CaptureKind.PHOTO } + surveyClips.size,
+                        onSurvey = { surveyCheckFirst = false; sheet = Sheet.SURVEY }, surveyCount = surveyRecords.count { it.kind == com.dronesurvey.core.CaptureKind.PHOTO } + surveyClips.size,
                         onSurveyLogging = { sheet = Sheet.SURVEY_LOGGING },
                         surveyLoggingNote = (if (settings.surveySave) "Saving on" else "Saving off") + " · strip " + if (settings.surveyStrip) "on" else "off",
                         offlineStatus = offlineStatus, onAirports = { sheet = Sheet.AIRPORTS },
@@ -1187,6 +1189,7 @@ private fun FlyScreenBody(app: AppState) {
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
+                        onFullSurvey = { sheet = Sheet.FULL_SURVEY },
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
@@ -1219,7 +1222,17 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
-                    Sheet.SURVEY -> SurveyPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { sheet = Sheet.NONE })
+                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, onOpen = { tool ->
+                        surveyCheckFirst = tool == SurveyTool.FIELD_CHECK
+                        sheet = when (tool) {
+                            SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
+                            SurveyTool.INSPECT -> Sheet.INSPECT
+                            SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
+                            SurveyTool.VOICE -> Sheet.KML
+                            SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
+                        }
+                    }, onClose = { sheet = Sheet.NONE })
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
                         onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { sheet = Sheet.NONE })

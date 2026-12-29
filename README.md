@@ -45,6 +45,11 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Photos by distance (hand-flown mapping):** on a "Scan an area" mission's route, the camera button on the route bar
   switches to flying the lines by hand while the app takes one photo every few feet and shows the line to follow, which way
   to steer and how fast to fly. The app only asks the camera for single photos; it never moves the drone.
+- **Full survey mode:** Menu › Tools › Full survey mode gathers every survey tool in one place (from the owner's
+  FieldSurveyCamera app). Its Job tab saves a project, job number, surveyor and organisation with each capture and numbers
+  photos P-001, P-002... per project; its Tags tab sticks field tags (roof, crack, your own) on the next photos and videos;
+  its Places tab writes places as decimal, DMS, DDM, UTM, MGRS / USNG or Maidenhead. Survey records searches by number,
+  tag or file name ("tag:roof P-012"), and the CSV, KML and GeoJSON exports carry the number, job and tags.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

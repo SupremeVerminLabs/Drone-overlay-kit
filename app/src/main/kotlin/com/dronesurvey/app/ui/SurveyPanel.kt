@@ -107,11 +107,13 @@ private data class PendingSave(val scope: SurveyLog.Scope, val format: SurveyLog
  * one copy. Everything here only reads the phone's own log; nothing is sent to the drone.
  */
 @Composable
-fun SurveyPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
+fun SurveyPanel(modifier: Modifier, app: AppState, startOnCheck: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val records by app.survey.records.collectAsState()
     val clips by app.survey.clips.clips.collectAsState()
-    var view by remember { mutableStateOf<SurveyView>(SurveyView.List) }
+    val mode = app.surveyMode.state.collectAsState().value.coordMode
+    var query by remember { mutableStateOf("") }
+    var view by remember { mutableStateOf<SurveyView>(if (startOnCheck) SurveyView.Check else SurveyView.List) }
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<PendingSave?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -156,7 +158,11 @@ fun SurveyPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
 
     Box(modifier.testTag("survey-panel")) {
         when (val v = view) {
-            SurveyView.List -> RecordsList(items, onOpen = { item ->
+            SurveyView.List -> RecordsList(
+                if (query.isBlank()) items else items.filter { it is RecordItem && com.dronesurvey.core.SurveyMode.matches(it.r, query) },
+                // the search shows once any record has a number or tags, so plain logging looks as before
+                search = if (records.any { it.photoNumber != null || it.tags.isNotEmpty() } || query.isNotEmpty()) query else null, onSearch = { query = it },
+                onOpen = { item ->
                 view = when (item) { is RecordItem -> SurveyView.Record(item.r.id); is ClipItem -> SurveyView.Clip(item.c.id) }
             }, onExportAll = { view = SurveyView.Export(SurveyLog.Scope.All, "ALL RECORDS", SurveyView.List) },
                 onFieldCheck = { view = SurveyView.Check }, onClose = onClose)
@@ -164,7 +170,7 @@ fun SurveyPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             is SurveyView.Record -> {
                 val r = records.firstOrNull { it.id == v.id }
                 if (r == null) LaunchedEffect(v) { view = SurveyView.List }
-                else RecordDetail(r, nameOf(r.id), onBack = ::back,
+                else RecordDetail(r, nameOf(r.id), onBack = ::back, place = { if (mode == com.dronesurvey.core.CoordMode.DECIMAL) null else app.surveyMode.coords(it) },
                     onExport = { view = SurveyView.Export(SurveyLog.Scope.Record(r.id), nameOf(r.id).uppercase(Locale.US), v) })
             }
             is SurveyView.Clip -> {
@@ -234,7 +240,7 @@ private fun PanelTag(text: String) {
 // ---------------------------------------------------------------- the list (frame 20)
 
 @Composable
-private fun RecordsList(items: List<ListItem>, onOpen: (ListItem) -> Unit, onExportAll: () -> Unit, onFieldCheck: () -> Unit, onClose: () -> Unit) {
+private fun RecordsList(items: List<ListItem>, search: String?, onSearch: (String) -> Unit, onOpen: (ListItem) -> Unit, onExportAll: () -> Unit, onFieldCheck: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     CenterPanel("Survey records", onClose, Modifier, footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,7 +255,12 @@ private fun RecordsList(items: List<ListItem>, onOpen: (ListItem) -> Unit, onExp
         Text("Photos and videos stay on the drone's card; these records say where each was taken and which way the camera pointed.",
             color = p.secondary, fontSize = 12.sp)
         Gap(8.dp)
-        if (items.isEmpty()) Text("Nothing logged yet. Take a photo or record a video and it shows here.", color = p.text, fontSize = 13.sp)
+        if (search != null) {
+            androidx.compose.material3.OutlinedTextField(search, { onSearch(it.take(60)) }, Modifier.fillMaxWidth().testTag("survey-search"), singleLine = true,
+                label = { Text("Search: P-012, tag:roof, a file name") })
+            Gap(6.dp)
+        }
+        if (items.isEmpty()) Text(if (!search.isNullOrBlank()) "No photo fits that search." else "Nothing logged yet. Take a photo or record a video and it shows here.", color = p.text, fontSize = 13.sp)
         for (item in items.take(SHOWN)) {
             ListRow(item, onClick = { onOpen(item) })
             Gap(6.dp)
@@ -266,7 +277,9 @@ private fun ListRow(item: ListItem, onClick: () -> Unit) {
         is RecordItem -> {
             icon = if (item.r.kind == CaptureKind.PHOTO) DsIcons.Camera else DsIcons.Video
             title = itemName(item)
-            sub = listOfNotNull(localTime(item.r.epochMs), settingLabel(item.r.cameraSetting, item.r.kind == CaptureKind.PHOTO), if (item.r.demo) "demo" else null).joinToString(" · ")
+            sub = listOfNotNull(item.r.photoNumber?.let { com.dronesurvey.core.SurveyMode.label(it) }, localTime(item.r.epochMs),
+                settingLabel(item.r.cameraSetting, item.r.kind == CaptureKind.PHOTO), item.r.tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" },
+                if (item.r.demo) "demo" else null).joinToString(" · ")
         }
         is ClipItem -> {
             icon = DsIcons.Video
@@ -330,13 +343,13 @@ private fun TwoButtons(left: String, leftTag: String, onLeft: () -> Unit, right:
 
 /** A photo (or video start/stop) record as it was saved: frozen; later movement or ground lookups don't change it (frames 18, 30). */
 @Composable
-private fun RecordDetail(r: SurveyRecord, name: String, onBack: () -> Unit, onExport: () -> Unit) {
+private fun RecordDetail(r: SurveyRecord, name: String, onBack: () -> Unit, onExport: () -> Unit, place: (com.dronesurvey.core.LatLon) -> String? = { null }) {
     val p = LocalPalette.current
     val partial = r.position == null || r.gimbalPitchSource != "reported" || r.cameraHeadingDeg == null
     CenterPanel(name, onBack, Modifier.testTag("survey-record-detail"), footer = { TwoButtons("Back", "survey-record-back", onBack, "Export", "survey-record-export", onExport) }) {
         PanelTag((if (partial) "PARTIAL" else name.uppercase(Locale.US)) + " / LOCAL" + if (r.demo) " / DEMO" else "")
         InfoRow(DsIcons.Time, "Capture received", localTime(r.epochMs, TIME_MS), p.accent)
-        InfoRow(DsIcons.Gps, "Position", r.position?.let { SurveyStripValues.latLon(it) } ?: "Missing", if (r.position == null) p.caution else p.text, tag = "survey-record-position")
+        InfoRow(DsIcons.Gps, "Position", r.position?.let { place(it) ?: SurveyStripValues.latLon(it) } ?: "Missing", if (r.position == null) p.caution else p.text, tag = "survey-record-position")
         Gap(4.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val approx = r.gimbalPitchSource == "commanded"
@@ -353,6 +366,10 @@ private fun RecordDetail(r: SurveyRecord, name: String, onBack: () -> Unit, onEx
         InfoRow(null, "Camera", listOfNotNull(settingLabel(r.cameraSetting, r.kind == CaptureKind.PHOTO), r.droneModel.ifEmpty { null }).joinToString(" · ").ifEmpty { "—" })
         InfoRow(null, "Zoom", zoom(r.zoomFactor), if (r.zoomFactor == null) p.caution else p.text, tag = "survey-record-zoom")
         InfoRow(null, "Drone file", r.droneFiles.joinToString(", ").ifEmpty { "No file name from the drone" })
+        // Full survey mode's lines, when the record has them
+        r.photoNumber?.let { InfoRow(null, "Photo number", com.dronesurvey.core.SurveyMode.label(it), p.accent, tag = "survey-record-number") }
+        r.job?.let { InfoRow(null, "Survey", it.summary()) }
+        if (r.tags.isNotEmpty()) InfoRow(null, "Tags", r.tags.joinToString(" ") { "#$it" }, tag = "survey-record-tags")
         if (r.gimbalPitchSource == "commanded") Text("Tilt is the last one asked for; the gimbal didn't report its own.", color = p.caution, fontSize = 12.sp)
         if (r.position == null) Text("No map pin was created for this capture.", color = p.secondary, fontSize = 12.sp)
     }

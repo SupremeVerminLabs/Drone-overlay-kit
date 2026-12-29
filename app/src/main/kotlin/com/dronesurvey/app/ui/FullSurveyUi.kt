@@ -1,0 +1,185 @@
+package com.dronesurvey.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.AppState
+import com.dronesurvey.core.CoordFormat
+import com.dronesurvey.core.CoordMode
+import com.dronesurvey.core.SurveyMode
+import com.dronesurvey.core.format
+
+/** The survey tools Full survey mode's Tools tab opens; the flying screen opens each one's own panel. */
+enum class SurveyTool { RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, BY_DISTANCE }
+
+/** The Full survey mode panel's tabs, in order. */
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places") }
+
+/**
+ * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
+ * (project, job number, surveyor, organisation, with photo numbers P-001 and on), sticky field tags for the next captures
+ * and the way places are written (decimal, DMS, DDM, UTM, MGRS / USNG, Maidenhead). Everything here is the phone's own
+ * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
+ */
+@Composable
+fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val s by app.surveyMode.state.collectAsState()
+    var tab by remember { mutableStateOf(start) }
+    CenterPanel("Full survey mode", onClose, modifier.testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (t in FullSurveyTab.entries) {
+                val on = tab == t
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                    .selectable(selected = on, role = Role.Tab) { tab = t }.testTag("fs-tab-${t.name.lowercase()}").padding(4.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+                }
+            }
+        }
+        Gap(10.dp)
+        when (tab) {
+            FullSurveyTab.TOOLS -> ToolsTab(app, onOpen)
+            FullSurveyTab.JOB -> JobTab(app)
+            FullSurveyTab.TAGS -> TagsTab(app)
+            FullSurveyTab.PLACES -> PlacesTab(app)
+        }
+    }
+}
+
+@Composable
+private fun ToolsTab(app: AppState, onOpen: (SurveyTool) -> Unit) {
+    val s by app.surveyMode.state.collectAsState()
+    val records by app.survey.records.collectAsState()
+    val inspect by app.inspections.notes.collectAsState()
+    val photos = records.count { it.kind == com.dronesurvey.core.CaptureKind.PHOTO }
+    val line = listOfNotNull(s.job.summary().ifBlank { null }, s.stickyTags.takeIf { it.isNotEmpty() }?.joinToString(", ") { "#$it" })
+        .joinToString(" · ").ifBlank { "No job or tags set: photos are logged as usual." }
+    Text(line, color = LocalPalette.current.secondary, fontSize = 12.sp, modifier = Modifier.testTag("fs-summary"))
+    Gap(8.dp)
+    for ((tool, title, sub) in listOf(
+        Triple(SurveyTool.RECORDS, "Survey records", if (photos == 0) "Where each photo was taken; search by number or tag" else "$photos photos · search by number or tag"),
+        Triple(SurveyTool.FIELD_CHECK, "Field check", "After landing: blur and coverage gaps"),
+        Triple(SurveyTool.INSPECT, "Inspection notes", if (inspect.isEmpty()) "Box problems on a still, share a report" else "${inspect.size} marked · report"),
+        Triple(SurveyTool.LOGGING, "Survey logging", "What is saved for each photo and clip"),
+        Triple(SurveyTool.VOICE, "Voice notes", "Hold Note on the flying screen; play them in KML / KMZ files"),
+        Triple(SurveyTool.BY_DISTANCE, "Photos by distance", "Fly a scan's lines by hand: the camera button on its route bar"),
+    )) {
+        PanelRow(null, title, sub, Modifier.testTag("fs-tool-${tool.name.lowercase()}")) { onOpen(tool) }
+        Gap(6.dp)
+    }
+    Text("Tap to locate: press and hold a spot on the live picture to pin it in My spots.", color = LocalPalette.current.secondary, fontSize = 12.sp)
+}
+
+@Composable
+private fun JobTab(app: AppState) {
+    val p = LocalPalette.current
+    val s by app.surveyMode.state.collectAsState()
+    val records by app.survey.records.collectAsState()
+    // typed text is kept here and saved tidied, so trailing spaces don't vanish while typing
+    var project by remember { mutableStateOf(s.job.project) }
+    var job by remember { mutableStateOf(s.job.jobNumber) }
+    var surveyor by remember { mutableStateOf(s.job.surveyor) }
+    var org by remember { mutableStateOf(s.job.organisation) }
+    fun save() = app.surveyMode.setJob(com.dronesurvey.core.SurveyJob(project, job, surveyor, org))
+    Text(if (s.job.isEmpty) "Fill in a project and each new photo is numbered P-001, P-002... and carries these lines into the survey records and exports."
+        else "Next photo: " + SurveyMode.label(SurveyMode.nextNumber(records, s.job.project)) + " in " + s.job.project.ifBlank { "this job" },
+        color = if (s.job.isEmpty) p.secondary else p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("fs-next-number"))
+    Gap(6.dp)
+    for ((label, value, set) in listOf<Triple<String, String, (String) -> Unit>>(
+        Triple("Project", project, { v: String -> project = v }), Triple("Job number", job, { v: String -> job = v }),
+        Triple("Surveyor", surveyor, { v: String -> surveyor = v }), Triple("Organisation", org, { v: String -> org = v }),
+    )) {
+        OutlinedTextField(value, { set(it.take(com.dronesurvey.core.SurveyJob.MAX)); save() }, Modifier.fillMaxWidth().testTag("fs-job-" + label.lowercase().replace(' ', '-')),
+            singleLine = true, label = { Text(label) })
+        Gap(4.dp)
+    }
+    Text("Numbers count up per project and are never reused. Videos and clips get the lines but no number.", color = p.secondary, fontSize = 12.sp)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagsTab(app: AppState) {
+    val p = LocalPalette.current
+    val s by app.surveyMode.state.collectAsState()
+    val records by app.survey.records.collectAsState()
+    val used = remember(records) { SurveyMode.tagCounts(records).toMap() }
+    var typed by remember { mutableStateOf("") }
+    var removing by remember { mutableStateOf(false) }
+    Text(if (s.stickyTags.isEmpty()) "Tap a tag to stick it on: every photo and video taken while it's lit carries it."
+        else "On for the next captures: " + s.stickyTags.joinToString(", ") { "#$it" },
+        color = if (s.stickyTags.isEmpty()) p.secondary else p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("fs-sticky"))
+    Gap(8.dp)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (t in s.tags) {
+            val on = t in s.stickyTags
+            val n = used[t]
+            Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                .border(1.dp, if (removing) p.caution else p.border, RoundedCornerShape(22.dp))
+                .clickable { if (removing) app.surveyMode.removeTag(t) else app.surveyMode.toggleSticky(t) }
+                .semantics { contentDescription = (if (removing) "Remove tag " else if (on) "Tag on: " else "Tag off: ") + t }
+                .testTag("fs-tag-$t").padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Text("#$t" + (n?.let { " · $it" } ?: ""), color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+    Gap(8.dp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(typed, { typed = it.take(SurveyMode.TAG_MAX) }, Modifier.weight(1f).testTag("fs-tag-new"), singleLine = true, label = { Text("New tag") })
+        DsButton("Add", DsIcons.Plus, Modifier.testTag("fs-tag-add"), enabled = SurveyMode.normTag(typed) != null, width = null) {
+            if (app.surveyMode.addTag(typed)) typed = ""
+        }
+    }
+    Gap(6.dp)
+    Text(if (removing) "Tap a tag to remove it from the chips (photos keep theirs). Tap here when done." else "Remove tags…",
+        color = if (removing) p.caution else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clickable { removing = !removing }.padding(vertical = 8.dp).testTag("fs-tag-remove"))
+}
+
+@Composable
+private fun PlacesTab(app: AppState) {
+    val p = LocalPalette.current
+    val s by app.surveyMode.state.collectAsState()
+    val t by app.telemetry.collectAsState()
+    val phone by app.phoneGps.fix.collectAsState()
+    val here = t.position?.takeIf { it.valid } ?: phone?.position
+    Text("How places are written in the survey records, tap to locate and inspection notes. Exports keep decimal degrees.",
+        color = p.secondary, fontSize = 12.sp)
+    Gap(6.dp)
+    for (m in CoordMode.entries) {
+        PanelRow(null, m.label, here?.let { CoordFormat.format(m, it) } ?: "Example: " + CoordFormat.format(m, 38.9071, -120.8388),
+            Modifier.testTag("fs-coord-${m.id}"), checked = s.coordMode == m) { app.surveyMode.setCoordMode(m) }
+        Gap(6.dp)
+    }
+    Text("UTM and MGRS use WGS84 standard zones (no Norway or Svalbard exceptions) and fall back to decimal beyond 84° N and 80° S.",
+        color = p.secondary, fontSize = 12.sp)
+}

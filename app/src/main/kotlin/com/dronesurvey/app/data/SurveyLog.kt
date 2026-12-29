@@ -81,6 +81,10 @@ class SurveyLog(private val context: Context) {
     /** The ground values the map uses for its footprint, kept up to date by the flying screen. */
     @Volatile var ground: SurveyGround = SurveyGround()
 
+    /** Adds Full survey mode's survey info, photo number and tags to each new record ([SurveyModeStore.stamp]). */
+    // shortcut: a photo taken in the first moment after start, before the saved log is read, can repeat a number; read first if that matters
+    @Volatile var stamp: (SurveyRecord, List<SurveyRecord>) -> SurveyRecord = { r, _ -> r }
+
     /** Test hook for the emulator tests only: every survey write fails as if the phone's storage were full. */
     @Volatile var failWritesForTest = false
 
@@ -146,9 +150,9 @@ class SurveyLog(private val context: Context) {
 
     /** Saves a record for a capture that just happened, and returns it (for the line shown on screen). */
     fun capture(kind: CaptureKind, t: Telemetry, demo: Boolean, cameraSetting: String?, zoomFactor: Double?): SurveyRecord {
-        val r = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
+        val built = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
             zoomFactor = zoomFactor)
-        synchronized(lock) { all += r; publish() }
+        val r = synchronized(lock) { stamp(built, all).also { all += it; publish() } }
         persist()
         return r
     }
@@ -166,9 +170,9 @@ class SurveyLog(private val context: Context) {
                 SurveyRecords.FileMatch.NewIntervalPhoto -> {
                     // survey saving off: no new records
                     if (!saving) return
-                    all += SurveyRecords.withFile(
+                    all += SurveyRecords.withFile(stamp(
                         SurveyRecords.build(UUID.randomUUID().toString(), now, CaptureKind.PHOTO, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
-                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL), zoomFactor = zoomFactor), f.name, f.index)
+                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL), zoomFactor = zoomFactor), all), f.name, f.index)
                 }
                 SurveyRecords.FileMatch.Ignore -> return
             }
