@@ -83,6 +83,7 @@ private sealed interface SurveyView {
     data class Clip(val id: String, val cursorMs: Long = 0) : SurveyView
     data class Sample(val clipId: String, val offsetMs: Long, val cursorMs: Long) : SurveyView
     data class Export(val scope: SurveyLog.Scope, val label: String, val back: SurveyView) : SurveyView
+    data object Check : SurveyView
 }
 
 private sealed interface ListItem { val epochMs: Long }
@@ -146,7 +147,7 @@ fun SurveyPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     fun back() {
         view = when (val v = view) {
             SurveyView.List -> { onClose(); SurveyView.List }
-            is SurveyView.Record, is SurveyView.Clip -> SurveyView.List
+            is SurveyView.Record, is SurveyView.Clip, SurveyView.Check -> SurveyView.List
             is SurveyView.Sample -> SurveyView.Clip(v.clipId, v.cursorMs)
             is SurveyView.Export -> v.back
         }
@@ -157,7 +158,9 @@ fun SurveyPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         when (val v = view) {
             SurveyView.List -> RecordsList(items, onOpen = { item ->
                 view = when (item) { is RecordItem -> SurveyView.Record(item.r.id); is ClipItem -> SurveyView.Clip(item.c.id) }
-            }, onExportAll = { view = SurveyView.Export(SurveyLog.Scope.All, "ALL RECORDS", SurveyView.List) }, onClose = onClose)
+            }, onExportAll = { view = SurveyView.Export(SurveyLog.Scope.All, "ALL RECORDS", SurveyView.List) },
+                onFieldCheck = { view = SurveyView.Check }, onClose = onClose)
+            SurveyView.Check -> FieldCheckView(app, records, ::nameOf, onBack = ::back, toast = toast)
             is SurveyView.Record -> {
                 val r = records.firstOrNull { it.id == v.id }
                 if (r == null) LaunchedEffect(v) { view = SurveyView.List }
@@ -231,11 +234,16 @@ private fun PanelTag(text: String) {
 // ---------------------------------------------------------------- the list (frame 20)
 
 @Composable
-private fun RecordsList(items: List<ListItem>, onOpen: (ListItem) -> Unit, onExportAll: () -> Unit, onClose: () -> Unit) {
+private fun RecordsList(items: List<ListItem>, onOpen: (ListItem) -> Unit, onExportAll: () -> Unit, onFieldCheck: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     CenterPanel("Survey records", onClose, Modifier, footer = {
-        DsButton("Export…", DsIcons.File, Modifier.fillMaxWidth().testTag("survey-export-all"), style = BtnStyle.ACCENT, enabled = items.isNotEmpty(),
-            width = null, onClick = onExportAll)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // after landing: blur and coverage gaps in today's photos (FieldCheckUi.kt)
+            DsButton("Field check", DsIcons.Survey, Modifier.weight(1f).testTag("field-check-open"), style = BtnStyle.QUIET,
+                enabled = items.any { it is RecordItem && it.r.kind == CaptureKind.PHOTO }, width = null, onClick = onFieldCheck)
+            DsButton("Export…", DsIcons.File, Modifier.weight(1f).testTag("survey-export-all"), style = BtnStyle.ACCENT, enabled = items.isNotEmpty(),
+                width = null, onClick = onExportAll)
+        }
     }) {
         PanelTag("ON THIS PHONE")
         Text("Photos and videos stay on the drone's card; these records say where each was taken and which way the camera pointed.",

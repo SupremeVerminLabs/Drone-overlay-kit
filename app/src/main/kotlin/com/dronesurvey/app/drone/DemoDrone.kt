@@ -42,6 +42,9 @@ import kotlinx.coroutines.launch
  * A pretend drone for demo mode. It circles by itself and answers the flight buttons (takeoff, landing with the confirm,
  * return home, the stop buttons), so the whole flow can be practised on the ground. Sends nothing to any aircraft.
  */
+private const val DEMO_W = 240
+private const val DEMO_H = 135
+
 class DemoDrone(private val center: LatLon) : DroneSource {
     private val sim = DemoSim(center)
     private val lock = Any()
@@ -191,6 +194,29 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         val n = synchronized(lock) { ++fileIndex }
         scope.launch { delay(400); _mediaFiles.tryEmit(DroneMediaFile(String.format(java.util.Locale.US, "DEMO_%04d.%s", n, ext), n, kind)) }
     }
+    /**
+     * Pretend previews for the field check: a busy, sharp texture for most photos and a smooth blur for every fourth demo
+     * file (DEMO_0004, DEMO_0008...), so the blur list shows something. Scored the same way as a real preview.
+     */
+    override fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) {
+        scope.launch {
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            for (name in names) {
+                val n = Regex("""DEMO_(\d+)""").find(name)?.groupValues?.get(1)?.toIntOrNull()
+                val score = n?.let { com.dronesurvey.core.Sharpness.score(demoPreview(it), DEMO_W, DEMO_H) }
+                delay(120)
+                main.post { onPreview(name, score) }
+            }
+            main.post { done(null) }
+        }
+    }
+
+    private fun demoPreview(n: Int): IntArray {
+        val rnd = java.util.Random(n.toLong())
+        return if (n % 4 == 0) IntArray(DEMO_W * DEMO_H) { i -> 60 + (i % DEMO_W) * 120 / DEMO_W + (i / DEMO_W) * 40 / DEMO_H }
+        else IntArray(DEMO_W * DEMO_H) { rnd.nextInt(256) }
+    }
+
     override fun setCameraMode(mode: CameraMode, done: Done) {
         val was = _camera.value[CamKey.ZOOM]
         publish { sim.cameraMode = mode }; _camera.value = CameraBook.withMode(_camera.value, mode); demoZoomReport(was); done(null)
