@@ -587,3 +587,15 @@ L2. **Start:** with the drone connected and video on screen, Start streaming. Th
 L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
 L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
     stream stopped. Stop streaming ends it on the service too.
+
+## Photo hints in the planner (after a flight; nothing is sent to the drone)
+
+PH1. **Download once:** File › Models › Look over photos › Download the model. Turn the internet off, close and reopen the planner:
+    photos can still be picked and looked over.
+PH2. **Known problems:** fly past things you have already checked by eye (rust, a cracked wall, a puddle, a branch on a wire) and things in
+    good order. Note for each photo which known problems got a hint, which didn't, and how many hints were on nothing. Try 33 ft and 66 ft
+    away: small cracks may need the closer one.
+PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner should stay usable, and Stop should end it within a few seconds.
+PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
+PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
+    problems are unchanged and the hints sit in their own section. Print to PDF too.
