@@ -7,3 +7,6 @@ Fixes only.
 - **360 panorama:** when no photos overlap, the report says so instead of "overlaps agree to NaN°".
 - **360 viewer** frees its graphics when you leave it, so opening many panoramas can't blank the Models point viewer.
 - **Flight studio** stops its line-of-sight search when you close it.
+- **Past flights panel** no longer covers the map's zoom and compass buttons (they move left while it's open), the Map layers menu opens over it, and it no longer covers the Height profile.
+- **Rolling shutter:** photos with no camera name now need a measured readout too, instead of OpenDroneMap guessing 30 ms. The tick box says when correction is ticked but off for this build. A camera outside the planner's copy of OpenDroneMap's list is now described that way.
+- **Quick look picture:** the dark red "not stitched" colour is only on the picture, not the margins round it.

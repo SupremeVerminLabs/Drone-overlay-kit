@@ -960,7 +960,8 @@ $("btn-models").addEventListener("click", () => models.open());
 
 // File › Past flights…: phone flight tracks against the signal estimate (docs/FLIGHT_IMPORT.md).
 const flights = new FlightsPanel({
-  view, host: $("map-wrap"), toast,
+  // in the map area, not map-wrap, so it never covers the Height profile below the map
+  view, host: $("map-area"), toast,
   pickCsv: () => (window.planner ? window.planner.openFile(["csv"]) : pickImportFile()),
   open3d: () => $("btn-flight3d").click(),
 });
