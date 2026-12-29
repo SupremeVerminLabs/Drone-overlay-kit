@@ -68,3 +68,4 @@ Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Li
 - Field Atlas (source in `lab/`): a terrain analysis tool for spotting old sites. Open it from the planner with File > Field Atlas.
 - `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).
 - `tools/gcp/` finds printed ground markers in survey photos and writes the `gcp_list.txt` for Models' surveyed scale ([tools/gcp/README.md](tools/gcp/README.md)).
+- `tools/video/` turns a survey video pass into mapping photos with their positions ([tools/video/README.md](tools/video/README.md)).
