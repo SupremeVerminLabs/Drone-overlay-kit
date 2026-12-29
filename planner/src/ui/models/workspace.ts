@@ -591,13 +591,13 @@ export class ModelsWorkspace {
     const b = this.project!.build, plan = shutterPlan(b, this.cameras());
     const on = h("input", { type: "checkbox", id: "models-rolling-shutter", checked: b.rollingShutter });
     on.addEventListener("change", () => { b.rollingShutter = on.checked; void this.save(); this.render(); });
-    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "from list" });
+    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "OpenDroneMap's list" });
     ms.addEventListener("change", () => { const v = Number(ms.value); b.readoutMs = ms.value && v > 0 ? v : null; void this.save(); this.render(); });
     return h("div", { class: "models-shutter", id: "models-shutter" },
-      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
+      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, b.rollingShutter && !plan.on ? " (on, but off for this build until a measured readout is entered)" : " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
       b.rollingShutter ? h("label", { class: "models-field" }, "Measured readout (ms), optional", ms) : null,
       ...plan.lines.map((t) => h("p", { class: plan.needsValue ? "models-note-line" : "models-small", id: plan.needsValue ? "models-shutter-unmeasured" : undefined }, t)),
-      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's RSCalibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
+      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's rolling shutter calibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
   }
 
   private async startBuild(): Promise<void> {
