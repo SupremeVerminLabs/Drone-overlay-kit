@@ -2,6 +2,8 @@ package com.dronesurvey.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,7 @@ import com.dronesurvey.core.CheckState
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightWeather
 import com.dronesurvey.core.Preflight
+import com.dronesurvey.core.RemoteId
 import com.dronesurvey.core.Sun
 import com.dronesurvey.core.SunCall
 import com.dronesurvey.core.Telemetry
@@ -283,6 +286,43 @@ fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         }
         Gap(6.dp)
         Line("${Traffic.ATTRIBUTION}. Looked up every 15 s in flight and while this screen is open. Only the drone's place is sent. Advice only: you fly, and you give way to manned aircraft.", p.secondary, 12)
+    }
+}
+
+/** Other drones heard through their Remote ID. Off until the pilot starts it here; Android asks for Nearby devices and Location first. */
+@Composable
+fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    val settings by app.settings.settings.collectAsState()
+    val drones by app.remoteId.drones.collectAsState()
+    val listening by app.remoteId.listening.collectAsState()
+    val problem by app.remoteId.problem.collectAsState()
+    val t by app.telemetry.collectAsState()
+    var refused by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        refused = !r.values.all { it }
+        if (!refused) app.settings.update { it.copy(remoteIdListen = true) }
+    }
+    val on = settings.remoteIdListen
+    val now = nowMs()
+    CenterPanel("Other drones", onClose, modifier.testTag("remote-id-panel"), footer = {
+        DsButton(if (on) "Stop listening" else "Listen for Remote ID", null, Modifier.fillMaxWidth().testTag("remote-id-switch"),
+            style = if (on) BtnStyle.QUIET else BtnStyle.ACCENT, width = null) {
+            when {
+                on -> app.settings.update { it.copy(remoteIdListen = false) }
+                app.remoteId.allowed() -> app.settings.update { it.copy(remoteIdListen = true) }
+                else -> { MainActivity.ownScreenOpen = true; ask.launch(app.remoteId.permissions()) }   // Android's prompt is not a switch to DJI Fly
+            }
+        }
+    }) {
+        val own = if (t.connected && t.stateFresh) t.position else app.checkPlace()
+        RemoteId.lines(drones, own, if (t.connected) t.heightM else null, on && listening, now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
+        if (on) problem?.let { Line(it, p.caution) }
+        if (refused) Line("Android didn't allow it. You can allow Nearby devices and Location for this app in Android's settings.", p.caution)
+        if (settings.demo && on) Line("Demo mode adds a pretend drone circling to the north-east.", p.secondary, 12)
+        Gap(6.dp)
+        Line("Hears other drones' Remote ID over Bluetooth and Wi-Fi and shows them on the map in pink, with a line to their pilot. " +
+            "Listening only: your own drone's Remote ID is not changed. Drones without Remote ID don't show, so none heard doesn't mean none there.", p.secondary, 12)
     }
 }
 
