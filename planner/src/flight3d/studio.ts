@@ -9,6 +9,7 @@ import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
 import { inside, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
+import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 interface Options {
   label: string;
   drone: DroneKind;
@@ -60,7 +61,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
   Drag to orbit, right-drag to pan, scroll to zoom toward the mouse. The view follows the drone as you fly. Click a tree, building, line or tower for its height. Double-click to add a pin there at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
-  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲ Not near the line</span></div>
+  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲ Not near the line</span></div>
   </div>
   <aside><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
   <div id="adjust3"></div>
@@ -73,6 +74,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
   <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
   <div id="tree3" hidden></div>
+  <div id="sight3"><small>LINE OF SIGHT</small><p id="sightstat3"></p><p id="spot3"></p>
+  <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
+  <p class="hint3">Counts the ground, trees (crowns as solid), buildings and towers drawn here, with your heights where you set them. Power line wires are too thin to hide the drone, so they aren't counted. Eyes ${EYE_M} m above the ground.</p></div>
   <div id="measure3"><small>MEASURE</small><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
   <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
   <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></div>
@@ -148,6 +152,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       `E ${pose.x.toFixed(1)}　N ${pose.y.toFixed(1)} m　·　${margin == null ? "No height data" : (pose.h - margin).toFixed(1) + " m over " + (sample.top != null ? "surface" : "ground")}`,
     );
     el("coords").style.color = margin != null && pose.h <= margin ? "#ff8875" : "#bdd2df";
+    const eye = eyeAt();
+    const by = eye && grid ? blocked(grid, eye, pose) : null;
+    if (by) el("coords").append(`　·　Hidden from you by ${BY[by]}`);
     text(
       "read",
       `${pose.h.toFixed(1)} m ↑　${Math.round(pose.yaw) % 360}° HDG　${Math.round(pose.pitch)}° TILT`,
@@ -226,11 +233,81 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   /** The found trees with the pilot's own on top, coloured against the current line. */
   function replant() {
     world.plant(withMine(found, o.myTrees?.() ?? []));
+    regrid();
     shadeTrees();
+  }
+  // ---- Line of sight from where the pilot stands (launch unless they look from the suggested spot) ----
+  const SEARCH_M = 150;
+  const BY: Record<Blocker, string> = { hill: "the ground", tree: "trees", building: "buildings", tower: "towers" };
+  let grid: SightGrid | null = null,
+    stand = { x: 0, y: 0 },
+    spot: Spot | null = null,
+    searching = 0;
+  /** One height grid over the terrain box and the search area round launch, from the ground, trees and structures. */
+  function regrid() {
+    const b = world.extent(),
+      box = { x0: Math.min(b.x0, -SEARCH_M - 10), y0: Math.min(b.y0, -SEARCH_M - 10), x1: Math.max(b.x1, SEARCH_M + 10), y1: Math.max(b.y1, SEARCH_M + 10) };
+    grid = sightGrid(o.sample, box, Math.max(2, (box.x1 - box.x0) / 400), world.trees, world.structures);
+  }
+  function eyeAt() {
+    const g = grid && groundAt(grid, stand.x, stand.y);
+    return g == null ? null : { ...stand, h: g + EYE_M };
+  }
+  function sight() {
+    clearTimeout(searching);
+    const eye = eyeAt(),
+      path = line();
+    const atLaunch = !stand.x && !stand.y,
+      from = atLaunch ? "launch" : "the suggested spot";
+    el("spothome").hidden = atLaunch;
+    el("spotgo").hidden = true;
+    text("spot", "");
+    if (!grid || !path.length) {
+      world.drawSight([], null, null);
+      return text("sightstat", "");
+    }
+    if (!eye) {
+      world.drawSight([], null, null);
+      return text("sightstat", `No ground height where you stand yet, so line of sight from ${from} can't be worked out.`);
+    }
+    const lengthM = along(path, 1e9).at(-1)?.d ?? 0;
+    const v = viewFrom(grid, eye, along(path, Math.max(5, lengthM / 600)));
+    const pct = Math.round(v.share * 100);
+    if (!v.hidden.length) text("sightstat", `From ${from} you can see the whole flight.`);
+    else {
+      const longest = v.hidden.reduce((a, b) => (b.to - b.from > a.to - a.from ? b : a));
+      const kinds = [...new Set(v.hidden.map((h) => BY[h.by]))].join(" and ");
+      text("sightstat", `From ${from}, ${pct}% of the flight is in view. It goes out of sight in ${v.hidden.length} place${v.hidden.length === 1 ? "" : "s"}, behind ${kinds}; the longest is ${Math.round(longest.to - longest.from)} m. Shaded pink on the line.`);
+    }
+    world.drawSight(v.hidden.map((h) => h.pts), eye, spot && (spot.x !== stand.x || spot.y !== stand.y) ? { x: spot.x, y: spot.y, h: spot.ground + EYE_M } : null);
+    // Looking for a better spot takes a moment, so wait until the line stops changing.
+    searching = window.setTimeout(() => {
+      if (!grid) return;
+      // Search on a coarser line, then give both figures on the same fine line as the summary above.
+      const fine = along(path, Math.max(5, lengthM / 600)),
+        share = (x: number, y: number) => viewFrom(grid!, { x, y, h: (groundAt(grid!, x, y) ?? 0) + EYE_M }, fine).share;
+      const found = bestSpot(grid, { x: 0, y: 0 }, along(path, Math.max(10, lengthM / 150)), SEARCH_M, 10);
+      const launch = share(0, 0);
+      if (found) found.share = share(found.x, found.y);
+      spot = found && found.share > launch + 0.02 ? found : null;
+      if (!spot) {
+        text("spot", v.hidden.length ? `Nowhere within ${SEARCH_M} m of launch sees more of it.` : "");
+      } else {
+        const where = o.at ? ` (${o.at(spot.x, spot.y).lat.toFixed(5)}, ${o.at(spot.x, spot.y).lon.toFixed(5)})` : "";
+        const here = spot.x === stand.x && spot.y === stand.y;
+        const pctAt = `${Math.round(spot.share * 100)}% of the flight`;
+        text("spot", here
+          ? `You're looking from the spot ${direction(spot.x, spot.y)} of launch${where}, which sees ${pctAt} (${Math.round(launch * 100)}% from launch). Check you can stand there and keep the drone in view.`
+          : `A better spot ${direction(spot.x, spot.y)} of launch${where} sees ${pctAt}, against ${Math.round(launch * 100)}% from launch. It has a green post. Check you can stand there and keep the drone in view.`);
+        el("spotgo").hidden = here;
+      }
+      world.drawSight(v.hidden.map((h) => h.pts), eye, spot && (spot.x !== stand.x || spot.y !== stand.y) ? { x: spot.x, y: spot.y, h: spot.ground + EYE_M } : null);
+    }, 400);
   }
   const gapOf = (t: Tree) => pathGap(t, pins.length ? curve : o.base, o.reachM ?? 10);
   const line = () => (pins.length ? curve : o.base);
   function shadeTrees() {
+    sight();
     world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
@@ -567,6 +644,16 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       fit();
     },
     refresh,
+    spotgo: () => {
+      if (spot) stand = { x: spot.x, y: spot.y };
+      sight();
+      hud();
+    },
+    spothome: () => {
+      stand = { x: 0, y: 0 };
+      sight();
+      hud();
+    },
     help: () => {
       el("guide").hidden = !el("guide").hidden;
     },

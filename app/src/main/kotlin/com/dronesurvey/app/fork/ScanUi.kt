@@ -522,6 +522,68 @@ private fun Square(icon: ImageVector, description: String, iconModifier: Modifie
     }
 }
 
+/**
+ * Photos by distance (core/HandMapping.kt): the line being flown, how far off it the drone is and which way to steer, the
+ * speed that keeps a photo every few feet, and the switch for the app's photos. The pilot flies; [onAuto] only lets the app
+ * ask the camera for single photos while the drone is on the line. Next line moves the guide only.
+ */
+@Composable
+fun HandMapCard(
+    modifier: Modifier, session: ScanSession, guide: com.dronesurvey.core.LineGuide?, auto: Boolean,
+    onAuto: (Boolean) -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val done = session.targetSpot == null
+    val on = guide?.onLine == true
+    val warn = guide != null && (guide.tooFast || !guide.heightOk)
+    val edge = when { done -> p.accent; guide == null -> p.secondary; warn -> p.caution; on -> p.accent; else -> ScanColors.target }
+    Row(modifier.testTag("handmap-card").clip(RoundedCornerShape(9.dp)).background(p.base.copy(alpha = 0.94f)).border(if (on) 2.5.dp else 1.5.dp, edge, RoundedCornerShape(9.dp))
+        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            val rel = guide?.relBearingDeg
+            when {
+                done -> Icon(DsIcons.Check, null, Modifier.size(26.dp), tint = p.accent)
+                guide == null -> Icon(DsIcons.Info, "Waiting for position", Modifier.size(24.dp), tint = p.text)
+                rel != null -> Icon(DsIcons.Drone, null, Modifier.size(26.dp).rotate(rel.toFloat()), tint = edge)
+                else -> Icon(ForkIcons.Spot, null, Modifier.size(24.dp), tint = edge)
+            }
+        }
+        Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
+            val title = when {
+                done -> "All ${session.total} spots done"
+                guide == null -> "Photos by distance"
+                else -> "Line ${guide.number}/${guide.lines} · ${Units.distance(guide.leftM)} left"
+            }
+            com.dronesurvey.app.ui.CutText(title, color = if (on || done) p.accent else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-title"))
+            com.dronesurvey.app.ui.CutText(lineHints(guide), color = if (warn) p.caution else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-hint"))
+        }
+        val bg = if (auto) p.accent else p.raised
+        Box(Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).clickable(enabled = !done) { onAuto(!auto) }
+            .semantics { contentDescription = if (auto) "Stop the app's photos" else "Let the app take the photos" }.testTag("handmap-auto"),
+            contentAlignment = Alignment.Center) {
+            Text(if (auto) "Photos on" else "Photos off", color = if (auto) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        // Next line wraps round to the first line not done, so one button is enough on a phone
+        Square(DsIcons.Right, "Next line", Modifier, onNextLine)
+        Square(DsIcons.Close, "Back to spot by spot", Modifier, onSpots)
+    }
+}
+
+/** The second line of the hand-mapping card, short enough for a phone: onto the line first, then height, then speed. */
+private fun lineHints(g: com.dronesurvey.core.LineGuide?): String {
+    if (g == null) return "Waiting for position"
+    val c = g.climbM
+    return when {
+        g.alongM < -g.spacingM -> "To the start · ${Units.distance(-g.alongM)}"
+        !g.onLine -> (if (g.crossM > 0) "← " else "→ ") + "${ftv(kotlin.math.abs(g.crossM))} ft to the line"
+        !g.heightOk && c != null -> (if (c > 0) "↑ " else "↓ ") + "${ftv(kotlin.math.abs(c))} ft to line height"
+        g.tooFast -> "Slow to ${Units.mph(g.maxSpeedMs)}"
+        else -> "On line · under ${Units.mph(g.maxSpeedMs)}"
+    }
+}
+
 /** Frame 34: a small chip while a landing prompt has the screen, so the scan's state stays visible without competing. */
 @Composable
 fun ScanPausedChip(modifier: Modifier, session: ScanSession) {

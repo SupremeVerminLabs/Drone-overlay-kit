@@ -28,6 +28,11 @@ built for the DJI Mavic Air 2 and Mini 2. **It only plans: it never connects to 
   lidar, else the map's height tag or floor count), power lines and towers (the known obstacles) are drawn the same way,
   coloured and clickable, with their height's source; a height set by hand on any of them is saved in the plan and
   used by the route check.
+- **Line of sight (3D view):** shades pink the parts of the flight line you couldn't see from launch (eyes 1.5 m up)
+  because of the ground, trees, buildings or towers drawn in the 3D view, with your hand-set heights. Crowns count as
+  solid; power line wires don't count. It looks for a spot within 150 m of launch, on open ground, that sees more of the
+  flight, marks it with a green post, and Look from there shows the view from it. The read-out under the drone says when
+  it is hidden and by what. A guide for picking where to stand, not a replacement for watching the drone.
 - **Known obstacles:** power lines, towers and tall buildings from the FAA Digital Obstacle File and OpenStreetMap,
   drawn on the map and checked against the route and its heights. Each conflict can be fixed ("Raise shape") or
   overridden; overrides are saved in the mission file.

@@ -38,6 +38,8 @@ enum class ScanPattern(val label: String) {
 enum class ScanCapture(val label: String) {
     PHOTOS("Photos: stop at each spot"),
     VIDEO("Video: fly through the spots"),
+    /** Hand-flown mapping: the pilot flies the lines and the app takes a photo every few metres (core/HandMapping.kt). */
+    DISTANCE("Photos by distance: fly the lines, the app shoots"),
 }
 
 /** What the pilot sets. Heights in metres; overlaps as fractions (0.80 = 80 %). */
