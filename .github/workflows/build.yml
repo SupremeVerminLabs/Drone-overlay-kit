@@ -1,6 +1,8 @@
 name: Build APK
 
-# Runs the :core unit tests, then builds the debug APK. On main it is published to the rolling "latest" release.
+# Runs the :core unit tests, then builds the debug APK. A pull request needs only that to merge; the emulator tests run on
+# it only when it touches flight control (see the gate job). On main the full emulator suite runs, and the APK is published
+# to the rolling "latest" release and the in-app update only once that suite has passed on that commit.
 # Secret (optional): DJI_API_KEY, the app key from developer.dji.com for package com.supremeverminlabs.dronesurvey.
 # Without it the APK still builds and demo mode works, but the app can't connect to a drone.
 on:
@@ -34,28 +36,37 @@ jobs:
     timeout-minutes: 3
     outputs:
       run: ${{ steps.pr.outputs.run }}
+      emulator: ${{ steps.pr.outputs.emulator }}
     steps:
       - id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Flight control: automated sticks, on-screen sticks, STOP and the stick guard, second-phone moves, the drone layer,
+          # guided routes, their emulator tests, and the build itself. A change here keeps the full emulator suite on its PR.
+          FLIGHT: '^(app/src/main/kotlin/com/dronesurvey/app/(drone|companion)/|app/src/main/kotlin/com/dronesurvey/app/fork/(AutoSticks|ScreenSticks)|app/src/main/kotlin/com/dronesurvey/app/ui/mission/(MissionState|RouteUi)\.kt|core/src/main/kotlin/com/dronesurvey/core/(AutoSticks|CoPilot|Companion|ScreenSticks|StickAuthority|LegSupervisor)\.kt|app/src/androidTest/kotlin/com/dronesurvey/app/(AutoSticks|ScreenSticks|Companion)DemoTest\.kt|\.github/workflows/build\.yml|(app/|core/)?build\.gradle\.kts|settings\.gradle\.kts|gradle/)'
         run: |
           RUN=true
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             N=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq length || echo 0)
             if [ "$N" != 0 ]; then RUN=false; echo "Open pull request for $GITHUB_REF_NAME: its own run tests this push"; fi
           fi
-          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          # main, the nightly and a hand-started run always get the full emulator suite; other branches only for flight control
+          EMU=true
+          if [ "$GITHUB_REF" != refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            # if the file list can't be read, or is cut at GitHub's 300, the full suite runs
+            if FILES=$(gh api "repos/$GITHUB_REPOSITORY/compare/${BASE_SHA:-main}...$HEAD_SHA" --jq '.files[].filename'); then
+              if [ "$(printf '%s\n' "$FILES" | grep -c .)" -lt 300 ] && ! printf '%s\n' "$FILES" | grep -qE "$FLIGHT"; then EMU=false; fi
+            fi
+          fi
+          echo "Emulator tests on this run: $EMU"
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"; echo "emulator=$EMU" >> "$GITHUB_OUTPUT"
 
   build:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
-    concurrency:
-      # runs that publish (main, not the nightly) wait for each other; everything else replaces its own older run
-      group: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && 'publish-latest' || format('ci-{0}-{1}', github.event_name, github.ref) }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    permissions:
-      contents: write
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -123,48 +134,14 @@ jobs:
           "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -A2 "com.dji.sdk.API_KEY" | grep -q 'android:value' && echo "DJI key meta-data present"
           "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep -q 'extractNativeLibs.*=true\|extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff' && echo "extractNativeLibs=true" || echo "::warning::could not confirm extractNativeLibs"
 
-      - name: Publish rolling 'latest' release
+      # handed to the publish job, which runs only once the emulator suite has passed on this commit
+      - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HAVE_KEY: ${{ secrets.DJI_API_KEY != '' }}
-        run: |
-          set -euo pipefail
-          CODE=$((GITHUB_RUN_NUMBER + 1))
-          APK=$(ls dist/*-debug.apk | head -1)
-          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" --title "DroneSurvey build $CODE" --notes "Rolling build from main"
-          # keep the tag on the commit this APK was built from, so the release page shows the right date and commit
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-          # one APK upload per build: DroneSurvey-latest.apk is replaced in place, and the build number is in the release title
-          # and notes. Older DroneSurvey-build-N.apk assets already on the release are left as they are.
-          cp "$APK" dist/DroneSurvey-latest.apk
-          gh release upload latest dist/DroneSurvey-latest.apk --clobber
-          KEYNOTE=$([ "$HAVE_KEY" = "true" ] && echo "DJI app key included." || echo "NO DJI app key yet: demo mode only, can't connect to a drone.")
-          # a normal (not pre-release) release marked Latest, so GitHub shows it on the repo's front page under Releases
-          gh release edit latest --prerelease=false --latest --title "DroneSurvey build $CODE" \
-            --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone (under Assets below); it is build $CODE."
-
-      # Public releases repo for the in-app updater and Obtainium: one release per build (tag build-N) with DroneSurvey.apk
-      # and SHA256SUMS, no source code. Needs the RELEASES_TOKEN secret (fine-grained, Contents read/write on that repo only);
-      # without it this step only says so.
-      - name: Publish to the public releases repo
-        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          RELEASES_REPO: SupremeVerminLabs/DroneSurvey-releases
-        run: |
-          set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then echo "No RELEASES_TOKEN secret: skipping the public releases repo"; exit 0; fi
-          CODE=$((GITHUB_RUN_NUMBER + 1))
-          mkdir -p pub; cp "$(ls dist/*-debug.apk | head -1)" pub/DroneSurvey.apk
-          (cd pub && sha256sum DroneSurvey.apk > SHA256SUMS)
-          if gh release view "build-$CODE" -R "$RELEASES_REPO" >/dev/null 2>&1; then
-            gh release upload "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS --clobber -R "$RELEASES_REPO"
-          else
-            gh release create "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS -R "$RELEASES_REPO" --latest \
-              --title "DroneSurvey build $CODE" --notes "DroneSurvey build $CODE. Install DroneSurvey.apk, or use Check for updates in the app's About panel."
-          fi
-          echo "Published build $CODE to $RELEASES_REPO"
+        with:
+          name: apk
+          path: dist/*-debug.apk
+          if-no-files-found: error
+          retention-days: 1
 
       # The APK lives on the 'latest' release, so it is not also kept as an artifact (private repos share a small artifact quota).
       # Artifacts are only kept when something failed, for one day: the screenshots are also printed into the log.
@@ -186,14 +163,15 @@ jobs:
   emulator-shard:
     name: emulator-shard (${{ matrix.shard }})
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # A newer push replaces this shard's run for an older one. On main, the newest commit's run replaces older ones still
-    # going: every merge was already tested on its pull request, and the newest main (which holds them all) is always tested.
+    # A newer push replaces this shard's run for an older one. On main the run in progress finishes (so something always
+    # reaches publishing even when merges come fast), and only the newest waiting commit runs next; skipped ones are
+    # covered by it, since it holds them.
     concurrency:
       group: ${{ format('emu-{0}-{1}-{2}', github.event_name, github.ref, matrix.shard) }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     strategy:
       # the other shards keep going, so one failing or flaky shard can be re-run on its own
       fail-fast: false
@@ -279,7 +257,7 @@ jobs:
   # demo-screenshots artifact, as before.
   emulator-demo:
     needs: [gate, emulator-shard]
-    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -295,3 +273,63 @@ jobs:
         run: |
           echo "Shards: ${{ needs.emulator-shard.result }}"
           [ "${{ needs.emulator-shard.result }}" = success ]
+
+  # The in-app update: only a main commit whose build and full emulator suite both passed is published.
+  publish:
+    needs: [build, emulator-demo]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' && needs.build.result == 'success' && needs.emulator-demo.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # one publish at a time, in commit order
+    concurrency:
+      group: publish-latest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - name: Publish rolling 'latest' release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAVE_KEY: ${{ secrets.DJI_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          CODE=$((GITHUB_RUN_NUMBER + 1))
+          APK=$(ls dist/*-debug.apk | head -1)
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target "$GITHUB_SHA" --title "DroneSurvey build $CODE" --notes "Rolling build from main"
+          # keep the tag on the commit this APK was built from, so the release page shows the right date and commit
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          # one APK upload per build: DroneSurvey-latest.apk is replaced in place, and the build number is in the release title
+          # and notes. Older DroneSurvey-build-N.apk assets already on the release are left as they are.
+          cp "$APK" dist/DroneSurvey-latest.apk
+          gh release upload latest dist/DroneSurvey-latest.apk --clobber
+          KEYNOTE=$([ "$HAVE_KEY" = "true" ] && echo "DJI app key included." || echo "NO DJI app key yet: demo mode only, can't connect to a drone.")
+          # a normal (not pre-release) release marked Latest, so GitHub shows it on the repo's front page under Releases
+          gh release edit latest --prerelease=false --latest --title "DroneSurvey build $CODE" \
+            --notes "Debug build $CODE of $GITHUB_SHA. $KEYNOTE Install DroneSurvey-latest.apk on the phone (under Assets below); it is build $CODE."
+
+      # Public releases repo for the in-app updater and Obtainium: one release per build (tag build-N) with DroneSurvey.apk
+      # and SHA256SUMS, no source code. Needs the RELEASES_TOKEN secret (fine-grained, Contents read/write on that repo only);
+      # without it this step only says so.
+      - name: Publish to the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: SupremeVerminLabs/DroneSurvey-releases
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "No RELEASES_TOKEN secret: skipping the public releases repo"; exit 0; fi
+          CODE=$((GITHUB_RUN_NUMBER + 1))
+          mkdir -p pub; cp "$(ls dist/*-debug.apk | head -1)" pub/DroneSurvey.apk
+          (cd pub && sha256sum DroneSurvey.apk > SHA256SUMS)
+          if gh release view "build-$CODE" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            gh release upload "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS --clobber -R "$RELEASES_REPO"
+          else
+            gh release create "build-$CODE" pub/DroneSurvey.apk pub/SHA256SUMS -R "$RELEASES_REPO" --latest \
+              --title "DroneSurvey build $CODE" --notes "DroneSurvey build $CODE. Install DroneSurvey.apk, or use Check for updates in the app's About panel."
+          fi
+          echo "Published build $CODE to $RELEASES_REPO"
