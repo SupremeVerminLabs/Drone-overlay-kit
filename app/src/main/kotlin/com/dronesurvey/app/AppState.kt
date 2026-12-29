@@ -79,6 +79,8 @@ class AppState(private val context: Context) {
     val fieldMissions = com.dronesurvey.app.fork.FieldMissionFeatures(context, scope, telemetry, elevation, pilotAt, missions)
     /** Models: review copies (.dsreview) made on the PC, opened to look at only. Nothing here talks to the drone. */
     val reviews = com.dronesurvey.app.data.ReviewCopies(context, scope)
+    /** Phone maps (.dsmap): the planner's overhead pictures, kept for offline use and drawn on the map. Looking only. */
+    val phoneMaps = com.dronesurvey.app.data.PhoneMaps(context)
     /** Automated sticks: off at every start; a lockout is kept across restarts. Every move needs the pilot to arm and start it. */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() },

@@ -15,6 +15,7 @@ import { coverageCell, coverageGrid, thinCloud, zNear, type Coverage, type Point
 import { alignment, groundInFrame, groundPoints, groundSupport, VERTICAL_TEXT, type Alignment, type GroundGrid, type GroundSource, type ModelFrame, type SupportStats } from "../../core/models/ground";
 import { readGlb, writePointsGlb } from "../../core/models/glb";
 import { readReviewPackage, writeReviewPackage, REVIEW_MAX_POINTS } from "../../core/models/reviewPackage";
+import { PHONE_MAP_MAX_SIDE, readOrthophoto, readPhoneMap, writePhoneMap } from "../../core/models/phoneMap";
 import { productKind, provenanceJson, type ProductRecord } from "../../core/models/provenance";
 import { GroundModel, readGeoTiff } from "../../core/geotiff";
 import { loadCloud } from "./loadCloud";
@@ -665,6 +666,7 @@ export class ModelsWorkspace {
     const rev = this.cloudRevision != null ? this.project?.revisions.find((r) => r.n === this.cloudRevision) : null;
     const files = rev ? rev.files.filter((f) => productKind(f)) : [];
     const fileBoxes = files.map((f) => ({ f, cb: h("input", { type: "checkbox", checked: true }) }));
+    const ortho = rev?.files.find((f) => /odm_orthophoto\.tif$/i.test(f)) ?? null;
     pane.append(h("div", { class: "models-cards" },
       h("div", { class: "models-card" }, h("h4", {}, "Picture"), h("p", {}, "A PNG of the view as it is now. No location, notes or file names are added; landmarks in the picture can still show where it is."), title,
         this.cmd("Save picture…", "models-save-png", () => void this.savePicture(title.value.trim()), !this.viewer, "")),
@@ -676,7 +678,10 @@ export class ModelsWorkspace {
       h("div", { class: "models-card" }, h("h4", {}, "Phone review copy"), h("p", {}, `A small .dsreview file for the DroneSurvey app (copy it over USB, then open it from the app's ground tools). Up to ${REVIEW_MAX_POINTS.toLocaleString("en-US")} points; raw photos and full point data stay here. No findings or notes are included.`),
         h("label", { class: "models-check" }, withGround, " Include the ground grid", this.align?.swipe ? "" : " (not aligned: shown on its own on the phone)"),
         h("label", { class: "models-check" }, withLoc, " Include the location (anyone with the file can see where this is)"),
-        this.cmd("Save review copy…", "models-save-review", () => void this.saveReview(withGround.checked, withLoc.checked), false, ""))));
+        this.cmd("Save review copy…", "models-save-review", () => void this.saveReview(withGround.checked, withLoc.checked), false, "")),
+      h("div", { class: "models-card" }, h("h4", {}, "Phone map"), h("p", {}, `The overhead picture as a .dsmap file for the DroneSurvey app: it shows on the phone's map under the drone and your position, with no signal needed. Up to ${PHONE_MAP_MAX_SIDE} pixels across. Copy it over USB or cloud storage, then open it from Map layers › Background. Anyone with the file can see where this is.`),
+        ortho ? null : h("p", { class: "models-small" }, "Build with the overhead picture output, then open that version, to make one."),
+        this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, ""))));
   }
 
   private groundGridOk(): GroundGrid | null {
@@ -706,7 +711,7 @@ export class ModelsWorkspace {
     });
   }
 
-  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview", data: Uint8Array): Promise<void> {
+  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<void> {
     const r = await this.api!.saveFile(name, kind, data);
     if (!r) return;
     const want = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -745,6 +750,28 @@ export class ModelsWorkspace {
       });
       await readReviewPackage(out.bytes); // reopen and validate before writing
       await this.saveChecked(this.project?.name ?? "model", "dsreview", out.bytes);
+    });
+  }
+
+  private async savePhoneMap(rev: number, file: string): Promise<void> {
+    await this.withBusy("Making the phone map…", async () => {
+      const f = await this.api!.readResult(`rev-${rev}/${file}`);
+      if ("error" in f) { window.alert(f.error); return; }
+      let ortho;
+      try { ortho = await readOrthophoto(f.data); } catch (e) { window.alert((e as Error).message); return; }
+      const cv = new OffscreenCanvas(ortho.width, ortho.height);
+      cv.getContext("2d")!.putImageData(new ImageData(ortho.rgba as Uint8ClampedArray<ArrayBuffer>, ortho.width, ortho.height), 0, 0);
+      const blob = await cv.convertToBlob({ type: "image/webp", quality: 0.85 });
+      if (blob.type !== "image/webp") { window.alert("This computer couldn't make a WebP picture for the phone."); return; }
+      const p = this.project;
+      const out = await writePhoneMap({
+        name: p?.name ?? "Overhead picture", createdBy: `DroneSurvey Planner ${this.host.version}`, createdAt: new Date().toISOString(),
+        source: `Overhead picture from ${p ? summarize(p.photos).included : "the"} drone photos (OpenDroneMap)`,
+        date: p?.photos.find((x) => x.meta.takenAt)?.meta.takenAt?.slice(0, 10) ?? null,
+        ortho, webp: new Uint8Array(await blob.arrayBuffer()),
+      });
+      await readPhoneMap(out); // reopen and check before writing
+      await this.saveChecked(p?.name ?? "map", "dsmap", out);
     });
   }
 

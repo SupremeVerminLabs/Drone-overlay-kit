@@ -157,6 +157,8 @@ Astra pack 08 part 4 (W01-W19); plan and deviations in docs/WOODLANDS.md.
   (recentred, no names or map data), the processor's analysis files copied with a provenance.json (how each was made,
   reference, scale, checkpoint result or "unknown", limits, credits), and the phone review copy (.dsreview,
   docs/REVIEW_PACKAGE.md) thinned to 2,000,000 points, with the ground grid and the location only if you tick them.
+  **Phone map** (.dsmap, docs/PHONE_MAP.md): the overhead picture shrunk to 4096 pixels, shown on the phone's map with
+  no signal (Map layers › Background › Open phone map).
   Every saved file is read back and its SHA-256 compared before the planner says it's saved.
 
 ## Install

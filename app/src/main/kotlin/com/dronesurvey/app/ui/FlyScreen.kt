@@ -199,6 +199,9 @@ private fun FlyScreenBody(app: AppState) {
     /** A leg or a fly-through line may move: Stop leg joins the flight column (pack 07 frame 41). */
     val legStopShown = sticksView.stopShown && (sticksView.motion is com.dronesurvey.core.Motion.Leg || sticksView.motion is com.dronesurvey.core.Motion.Line)
     val kmlMessage by app.kml.message.collectAsState()
+    val phoneMaps by app.phoneMaps.maps.collectAsState()
+    val phoneMapMessage by app.phoneMaps.message.collectAsState()
+    val phoneMapFocus by app.phoneMaps.focus.collectAsState()
     // second phone (docs/COMPANION.md): who is watching, who has the camera, a suggested path waiting
     val companionView by app.companion.view.collectAsState()
     val handoff by source.handoff.collectAsState()
@@ -230,6 +233,11 @@ private fun FlyScreenBody(app: AppState) {
     // the airport whose details are open (its id)
     var airportSel by remember { mutableStateOf<String?>(null) }
     var mapFocus by remember { mutableStateOf<Pair<Long, LatLon>?>(null) }
+    // a phone map just opened, or Show pressed on one: the big map goes there
+    LaunchedEffect(phoneMapFocus) {
+        val f = phoneMapFocus ?: return@LaunchedEffect
+        app.settings.update { it.copy(map = it.map.copy(follow = false)) }; mapMain = true; mapFocus = f; app.phoneMaps.focusDone()
+    }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -267,6 +275,7 @@ private fun FlyScreenBody(app: AppState) {
         app.recordCapture(kind)?.let { r -> toast(com.dronesurvey.core.SurveyRecords.shortLine(r)) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
+    val phoneMapPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.phoneMaps.import(uri) }
     val missionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.missions.openFile(uri) }
     // Scan from planner (docs/MISSION_TRANSFER.md): the in-app scanner sheet (one code, a series, or the Wi-Fi link). It is a
     // ground-only screen: it doesn't open while the drone reports flying, and closes if it takes off. It stays inside this
@@ -587,7 +596,7 @@ private fun FlyScreenBody(app: AppState) {
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
                     zones = zv.zones, onZoneTapped = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
-                    selectedZone = zoneSel, focus = mapFocus,
+                    selectedZone = zoneSel, focus = mapFocus, phoneMaps = phoneMaps,
                     phone = phoneFix?.position, phoneAccuracyM = phoneFix?.accuracyM,
                     onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") },
                     airports = if (settings.arAirports) airportsNear else emptyList(),
@@ -1091,7 +1100,11 @@ private fun FlyScreenBody(app: AppState) {
                         onSample = { source.sampleZoneWarning() },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
-                        offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
+                        offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES },
+                        phoneMaps = phoneMaps, phoneMapMessage = phoneMapMessage,
+                        onOpenMap = { app.phoneMaps.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; phoneMapPicker.launch(arrayOf("*/*")) },
+                        onMapVisible = { id, on -> app.phoneMaps.setVisible(id, on) }, onShowMap = { id -> app.phoneMaps.show(id); sheet = Sheet.NONE },
+                        onRemoveMap = { id -> app.phoneMaps.remove(id) }) { sheet = Sheet.NONE }
                     Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
                         view = view, onView = { v -> pickView(v) }, synthOpacity = settings.syntheticOpacity, onSynthOpacity = cycleSynthOpacity,
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
