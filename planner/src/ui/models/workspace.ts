@@ -12,6 +12,7 @@ import { btn, h } from "../dom";
 import { mToFt } from "../units";
 import { cameraPositions, flagPhotos, intakeBlockers, intakeWarnings, isIncluded, summarize, togglePhoto } from "../../core/models/intake";
 import { opticsKey, opticsLabel } from "../../core/models/photoMeta";
+import { cameraKey, shutterPlan } from "../../core/models/rollingShutter";
 import { checkControl, checkpointResiduals, controlFileForProcessor, effectiveScale, HEIGHT_REF_TEXT, parseControlFile, processorOptions, SCALE_TEXT, type ControlFile, type HeightRef, type Quality, type ScaleMode } from "../../core/models/scale";
 import { capabilityCheck, checkProcessorUrl, NO_PROCESSOR_STEPS, type JobStatus, type ProcessorInfo } from "../../core/models/processor";
 import { newProject, parseProject, revisionProducts, type ModelsProject } from "../../core/models/project";
@@ -360,6 +361,7 @@ export class ModelsWorkspace {
       out("surface", "Top-surface heights", "treetops and roofs, as a grid"),
       out("groundEstimate", "Photo ground estimate", "only ground the cameras saw; not bare earth under trees"),
       h("label", { class: "models-field" }, "Detail", q),
+      this.shutterBox(),
       this.cmd("Next: build", "models-next-build", () => this.go("build"), this.scaleProblems().length > 0));
   }
 
@@ -474,13 +476,32 @@ export class ModelsWorkspace {
     });
   }
 
+  /** Camera of each included photo (make and model, lower case), for rolling shutter readouts. */
+  private cameras(): string[] {
+    return (this.project?.photos ?? []).filter(isIncluded).map((x) => cameraKey(x.meta.make, x.meta.model));
+  }
+
+  /** Rolling shutter correction: on by default, with OpenDroneMap's readout or one the pilot measured. */
+  private shutterBox(): HTMLElement {
+    const b = this.project!.build, plan = shutterPlan(b, this.cameras());
+    const on = h("input", { type: "checkbox", id: "models-rolling-shutter", checked: b.rollingShutter });
+    on.addEventListener("change", () => { b.rollingShutter = on.checked; void this.save(); this.render(); });
+    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "from list" });
+    ms.addEventListener("change", () => { const v = Number(ms.value); b.readoutMs = ms.value && v > 0 ? v : null; void this.save(); this.render(); });
+    return h("div", { class: "models-shutter", id: "models-shutter" },
+      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
+      b.rollingShutter ? h("label", { class: "models-field" }, "Measured readout (ms), optional", ms) : null,
+      ...plan.lines.map((t) => h("p", { class: plan.needsValue ? "models-note-line" : "models-small", id: plan.needsValue ? "models-shutter-unmeasured" : undefined }, t)),
+      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's RSCalibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
+  }
+
   private async startBuild(): Promise<void> {
     const p = this.project!;
     const indexes = p.photos.filter(isIncluded).map((x) => x.index);
     if (await this.api!.photoCount() < p.photos.length) { window.alert("The photos need picking again (the planner was restarted): use Photos › Pick photos again."); return; }
     const control = p.build.scale === "surveyed" && this.control ? controlFileForProcessor(this.control, new Set(p.build.checks)) : null;
     await this.save();
-    const r = await this.api!.startBuild(p.processorUrl, p.name, processorOptions(p.build), indexes, control);
+    const r = await this.api!.startBuild(p.processorUrl, p.name, processorOptions(p.build, this.cameras()), indexes, control);
     if (r.error) window.alert(r.error);
   }
 
@@ -920,7 +941,7 @@ export class ModelsWorkspace {
         ...(this.ground ? [{ name: this.ground.source.name, acquisition: (this.ground.source.kind === "grid" ? "terrain grid" : "lidar") as "terrain grid" | "lidar", date: this.ground.source.date, credit: "" }] : [])],
       checkpoints: /RMS/.test(r) ? { status: "measured", rmseM: Number(/([\d.]+) m RMS/.exec(r)?.[1] ?? NaN), count: p.build.checks.length, note: r } : { status: "unknown", note: r || "No checkpoints were kept out." },
       alignment: this.align ? `${this.align.horizontal}; heights ${this.align.vertical}` : "no ground source",
-      operations: ["OpenDroneMap build on a local processor", `options: ${processorOptions(p.build).map((o) => `${o.name}=${o.value}`).join(", ")}`],
+      operations: ["OpenDroneMap build on a local processor", `options: ${processorOptions(p.build, this.cameras()).map((o) => `${o.name}=${o.value}`).join(", ")}`],
     });
     await this.withBusy("Copying files…", async () => {
       const out = await this.api!.exportAnalysis(rev, files, sidecar);
