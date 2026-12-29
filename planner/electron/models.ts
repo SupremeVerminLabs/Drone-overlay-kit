@@ -34,6 +34,7 @@ const SAVE_KINDS = {
   png: { name: "Picture", ext: "png" },
   glb: { name: "3D model (glTF binary)", ext: "glb" },
   dsreview: { name: "DroneSurvey review copy", ext: "dsreview" },
+  dsmap: { name: "DroneSurvey phone map", ext: "dsmap" },
 } as const;
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

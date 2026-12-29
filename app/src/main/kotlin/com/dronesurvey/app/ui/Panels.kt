@@ -259,6 +259,9 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
 fun LayersPanel(
     modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> Unit,
     offlineStatus: String? = null, onOffline: (() -> Unit)? = null, onViewZones: (() -> Unit)? = null,
+    /** Phone maps from the planner (docs/PHONE_MAP.md); [onOpenMap] null hides the section. */
+    phoneMaps: List<com.dronesurvey.app.data.PhoneMap> = emptyList(), phoneMapMessage: String? = null, onOpenMap: (() -> Unit)? = null,
+    onMapVisible: (String, Boolean) -> Unit = { _, _ -> }, onShowMap: (String) -> Unit = {}, onRemoveMap: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -276,9 +279,34 @@ fun LayersPanel(
         }
         Gap(10.dp)
         when (tab) {
-            0 -> for (b in MapLayers.bases) {
-                PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
-                Gap(6.dp)
+            0 -> {
+                for (b in MapLayers.bases) {
+                    PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
+                    Gap(6.dp)
+                }
+                if (onOpenMap != null) {
+                    Gap(4.dp)
+                    Caption("Phone maps from the planner · work offline")
+                    Gap(4.dp)
+                    phoneMapMessage?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("pmap-message")); Gap(6.dp) }
+                    for (m in phoneMaps) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
+                            .toggleable(m.visible, role = Role.Switch) { onMapVisible(m.id, !m.visible) }.padding(start = 10.dp).testTag("pmap-row"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DsSwitch(m.visible, onChange = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(m.info.name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(listOfNotNull(m.info.date, m.info.box.sizeText()).joinToString(" · "), color = p.secondary, fontSize = 11.sp, maxLines = 1)
+                            }
+                            Text("Show", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onShowMap(m.id) }.padding(10.dp).testTag("pmap-show"))
+                            Text("Remove", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onRemoveMap(m.id) }.padding(10.dp).testTag("pmap-remove"))
+                        }
+                        Gap(6.dp)
+                    }
+                    PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
+                }
             }
             1 -> {
                 Caption("USGS 3DEP · US only · needs signal")

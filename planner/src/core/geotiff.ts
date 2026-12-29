@@ -47,9 +47,9 @@ const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 
 
 interface Entry { type: number; count: number; at: number }
 
-const damaged = () => new GeoTiffError("This GeoTIFF looks damaged: it ends before all of its data.");
+export const damaged = () => new GeoTiffError("This GeoTIFF looks damaged: it ends before all of its data.");
 
-class Tiff {
+export class Tiff {
   readonly dv: DataView;
   readonly le: boolean;
   readonly tags = new Map<number, Entry>();
@@ -115,7 +115,7 @@ class Tiff {
   }
 }
 
-const T = {
+export const T = {
   width: 256, height: 257, bits: 258, compression: 259, stripOffsets: 273, samples: 277, rowsPerStrip: 278,
   stripCounts: 279, planar: 284, predictor: 317, tileW: 322, tileH: 323, tileOffsets: 324, tileCounts: 325,
   sampleFormat: 339, pixelScale: 33550, tiepoint: 33922, transform: 34264, geoKeys: 34735, geoDoubles: 34736,
@@ -126,7 +126,7 @@ const T = {
 
 const K = { modelType: 1024, rasterType: 1025, geographic: 2048, projected: 3072, linearUnits: 3076, verticalUnits: 4099 };
 
-function geoKeys(t: Tiff): Map<number, number> {
+export function geoKeys(t: Tiff): Map<number, number> {
   const dir = t.nums(T.geoKeys);
   if (!dir || dir.length < 4) throw new GeoTiffError("This TIFF has no map position (it isn't a GeoTIFF), so the planner can't tell where it is.");
   const keys = new Map<number, number>();
@@ -177,6 +177,54 @@ function verticalScale(keys: Map<number, number>): number {
   if (u === 9002) return 0.3048;
   if (u === 9003) return 1200 / 3937;
   throw new GeoTiffError("This ground model's heights are in a unit the planner doesn't know. Save the heights in metres or feet.");
+}
+
+/** Map position of the top-left corner of pixel (0, 0), and the step per column and per row (rows usually go south: dy < 0). */
+export function pixelGrid(t: Tiff, keys: Map<number, number>): { x0: number; y0: number; dx: number; dy: number } {
+  let x0: number, y0: number, dx: number, dy: number;
+  const tr = t.nums(T.transform);
+  if (tr && tr.length >= 16) {
+    if (Math.abs(tr[1]) > 1e-12 || Math.abs(tr[4]) > 1e-12) throw new GeoTiffError("This GeoTIFF is rotated, which the planner can't read. Save it north-up and try again.");
+    dx = tr[0]; x0 = tr[3]; dy = tr[5]; y0 = tr[7];
+  } else {
+    const scale = t.nums(T.pixelScale), tie = t.nums(T.tiepoint);
+    if (!scale || scale.length < 2 || !tie || tie.length < 6) throw new GeoTiffError("This GeoTIFF has no pixel size or position, so the planner can't place it.");
+    dx = scale[0]; dy = -scale[1];
+    x0 = tie[3] - tie[0] * dx; y0 = tie[4] - tie[1] * dy;
+  }
+  if (!(Number.isFinite(dx) && Number.isFinite(dy) && dx !== 0 && dy !== 0 && Number.isFinite(x0) && Number.isFinite(y0))) {
+    throw new GeoTiffError("This GeoTIFF's pixel size or position is damaged.");
+  }
+  // A "point" raster gives pixel centres: move to the corner.
+  if (keys.get(K.rasterType) === 2) { x0 -= dx / 2; y0 -= dy / 2; }
+  return { x0, y0, dx, dy };
+}
+
+export interface Block { off: number; cnt: number; x: number; y: number; w: number; h: number }
+
+/** The image's blocks (strips or tiles) with where each sits; [bytesPerPixel] sizes a strip that has no byte count. */
+export function blockList(t: Tiff, width: number, height: number, bytesPerPixel: number): Block[] {
+  const blocks: Block[] = [];
+  const tileW = t.num(T.tileW), tileH = t.num(T.tileH);
+  if (tileW && tileH) {
+    const offs = t.nums(T.tileOffsets), cnts = t.nums(T.tileCounts);
+    const across = Math.ceil(width / tileW), down = Math.ceil(height / tileH);
+    if (!offs || !cnts || offs.length < across * down || cnts.length < across * down) throw new GeoTiffError("This GeoTIFF's tile list is damaged.");
+    for (let ty = 0; ty < down; ty++) for (let tx = 0; tx < across; tx++) {
+      const k = ty * across + tx;
+      blocks.push({ off: offs[k], cnt: cnts[k], x: tx * tileW, y: ty * tileH, w: tileW, h: tileH });
+    }
+  } else {
+    const offs = t.nums(T.stripOffsets), cnts = t.nums(T.stripCounts);
+    const rps = Math.min(height, t.num(T.rowsPerStrip, height) ?? height);
+    const n = Math.ceil(height / rps);
+    if (!offs || offs.length < n) throw new GeoTiffError("This GeoTIFF's strip list is damaged.");
+    for (let k = 0; k < n; k++) {
+      const h = Math.min(rps, height - k * rps);
+      blocks.push({ off: offs[k], cnt: cnts?.[k] ?? width * h * bytesPerPixel, x: 0, y: k * rps, w: width, h });
+    }
+  }
+  return blocks;
 }
 
 // ------------------------------------------------------------------------------------------------- LZW
@@ -267,50 +315,14 @@ export async function readGeoTiff(bytes: Uint8Array, inflate: Inflate = streamIn
   const crs = crsFromKeys(keys);
   const vscale = verticalScale(keys);
 
-  // Map position of pixel corners, then of pixel (0, 0)'s centre.
-  let x0: number, y0: number, dx: number, dy: number;
-  const tr = t.nums(T.transform);
-  if (tr && tr.length >= 16) {
-    if (Math.abs(tr[1]) > 1e-12 || Math.abs(tr[4]) > 1e-12) throw new GeoTiffError("This GeoTIFF is rotated, which the planner can't read. Save it north-up and try again.");
-    dx = tr[0]; x0 = tr[3]; dy = tr[5]; y0 = tr[7];
-  } else {
-    const scale = t.nums(T.pixelScale), tie = t.nums(T.tiepoint);
-    if (!scale || scale.length < 2 || !tie || tie.length < 6) throw new GeoTiffError("This GeoTIFF has no pixel size or position, so the planner can't place it.");
-    dx = scale[0]; dy = -scale[1];
-    x0 = tie[3] - tie[0] * dx; y0 = tie[4] - tie[1] * dy;
-  }
-  if (!(Number.isFinite(dx) && Number.isFinite(dy) && dx !== 0 && dy !== 0 && Number.isFinite(x0) && Number.isFinite(y0))) {
-    throw new GeoTiffError("This GeoTIFF's pixel size or position is damaged.");
-  }
-  const pointRaster = keys.get(K.rasterType) === 2;
-  const originX = pointRaster ? x0 : x0 + dx / 2;
-  const originY = pointRaster ? y0 : y0 + dy / 2;
+  const { x0, y0, dx, dy } = pixelGrid(t, keys);
+  const originX = x0 + dx / 2;
+  const originY = y0 + dy / 2;
 
   const noDataText = t.ascii(T.noData)?.replace(/\0/g, "").trim();
   const noData = noDataText ? Number(noDataText) : NaN;
 
-  // Blocks: strips or tiles.
-  interface Block { off: number; cnt: number; x: number; y: number; w: number; h: number }
-  const blocks: Block[] = [];
-  const tileW = t.num(T.tileW), tileH = t.num(T.tileH);
-  if (tileW && tileH) {
-    const offs = t.nums(T.tileOffsets), cnts = t.nums(T.tileCounts);
-    const across = Math.ceil(width / tileW), down = Math.ceil(height / tileH);
-    if (!offs || !cnts || offs.length < across * down || cnts.length < across * down) throw new GeoTiffError("This GeoTIFF's tile list is damaged.");
-    for (let ty = 0; ty < down; ty++) for (let tx = 0; tx < across; tx++) {
-      const k = ty * across + tx;
-      blocks.push({ off: offs[k], cnt: cnts[k], x: tx * tileW, y: ty * tileH, w: tileW, h: tileH });
-    }
-  } else {
-    const offs = t.nums(T.stripOffsets), cnts = t.nums(T.stripCounts);
-    const rps = Math.min(height, t.num(T.rowsPerStrip, height) ?? height);
-    const n = Math.ceil(height / rps);
-    if (!offs || offs.length < n) throw new GeoTiffError("This GeoTIFF's strip list is damaged.");
-    for (let k = 0; k < n; k++) {
-      const h = Math.min(rps, height - k * rps);
-      blocks.push({ off: offs[k], cnt: cnts?.[k] ?? width * h * bps, x: 0, y: k * rps, w: width, h });
-    }
-  }
+  const blocks = blockList(t, width, height, bps);
 
   const data = new Float32Array(width * height).fill(NaN);
   for (const b of blocks) {
