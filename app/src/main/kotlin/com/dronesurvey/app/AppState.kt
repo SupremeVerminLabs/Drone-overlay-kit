@@ -64,6 +64,8 @@ class AppState(private val context: Context) {
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
     val trafficWanted = MutableStateFlow(0)
     val flightLog = com.dronesurvey.app.data.FlightLog(context)
+    /** The latest wind reading from the drone's lean while hovering ([com.dronesurvey.core.WindAloft]); null until it has hovered still. */
+    val windAloft = MutableStateFlow<com.dronesurvey.core.WindReading?>(null)
     /** Each flight's detailed track (five points a second), saved from the flight log as a CSV for Airdata. On the phone only. */
     val tracks = com.dronesurvey.app.data.FlightTracks(context)
     private val recorder = com.dronesurvey.core.FlightRecorder()
@@ -160,6 +162,11 @@ class AppState(private val context: Context) {
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }
+        }
+        // wind at the drone, from how far it leans while hovering (advice only; the last reading is kept after landing)
+        scope.launch {
+            val est = com.dronesurvey.core.WindAloft.Estimator()
+            telemetry.collect { t -> est.feed(t, System.currentTimeMillis())?.let { windAloft.value = it } }
         }
         // weather and airspace for the next take-off: looked up on the ground only, and again when old or the place changed
         scope.launch {

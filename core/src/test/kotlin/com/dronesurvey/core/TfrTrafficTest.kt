@@ -116,7 +116,7 @@ class TfrTrafficTest {
 
     @Test fun checklistRowsForTfrAndPlanes() {
         val w = WeatherCall(Verdict.UNKNOWN, emptyList())
-        val items = Preflight.items(Telemetry(), emptySet(), w, "Unknown.", "No temporary flight restriction published within a mile.", "No low planes seen within 5 miles.")
+        val items = Preflight.items(Telemetry(), emptySet(), w, "Unknown.", tfr = "No temporary flight restriction published within a mile.", traffic = "No low planes seen within 5 miles.")
             .associate { it.key to it.state }
         assertEquals(CheckState.OK, items["tfr"])
         assertEquals(CheckState.LOOK, items["traffic"])
