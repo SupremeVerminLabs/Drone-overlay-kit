@@ -532,15 +532,39 @@ G4. **Footprint:** camera straight down at 60 m, the card's size against two mar
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
 
+## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
+
+D1. **Switch:** Menu › Flight › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
+    asks for Nearby devices and Location; after a no, the screen says how to allow it in Android's settings.
+D2. **Another drone:** with a friend's Remote ID drone (or a broadcast module) powered on nearby, it is listed with its ID,
+    distance and direction, Bluetooth or Wi-Fi, and its pilot's place. Pink dot on the map, dashed line to the pilot. Note which
+    of Bluetooth and Wi-Fi it was heard by, and from how far away it is still heard.
+D3. **Your own drone:** the Air 2 (and the Mini 2, if it broadcasts) either isn't heard or is listed as "Probably yours" and gives
+    no warning. Note which.
+D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m a danger one; Accept hides it until another drone
+    shows up. Advice only: nothing is sent to either drone.
+D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
+
+## Past flights on the PC (after the link signal flight, S1-S4)
+
+P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
+    dot where you stood. Opening the same file with File › Open goes to Past flights, not into the mission.
+P2. **Against the estimate:** Compare in 3D view, Signal range › Compare past flights. Note the "typically within" figure,
+    and whether the coloured track looks like what DJI Fly showed (bars dropping where you expected).
+P3. **Tune:** Tune to them, then fly the same place again another day and compare that flight with the tuned model: the
+    typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
+P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
+    and whether DJI's own warning shows in "What DJI reported".
+
 ## Battery power (demo first, then one short flight on each drone)
 
-P1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
+E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
     volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
-P2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
+E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
     be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
-P3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
+E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
     through DJI's SDK and only the pack voltage is shown.
-P4. **Energy used:** after a flight, the flight log's "Battery power" line against the pack's own drop: Wh used should be close to
+E4. **Energy used:** after a flight, the flight log's "Battery power" line against the pack's own drop: Wh used should be close to
     (start % minus end %) × the pack's Wh (Air 2 about 40 Wh, Mini 2 about 17 Wh).
-P5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
+E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
     may be reported differently on that drone.
