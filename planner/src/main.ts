@@ -1029,9 +1029,11 @@ scheduleCompute(0, true);
       const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined,measured:undefined});
       const snapshot=shape(plan);
       const center=view.map.getCenter();
-      const home=plan.takeoff??{lat:center.lat,lon:center.lng};
+      // With no takeoff, a past flight being looked at (File › Past flights) centres the view where its pilot stood.
+      const pilotAt=flights.visible?flights.all[0]?.pilot:undefined;
+      const home=plan.takeoff??pilotAt??{lat:center.lat,lon:center.lng};
       const label=home.lat.toFixed(5)+", "+home.lon.toFixed(5);
-      if(!plan.takeoff&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
+      if(!plan.takeoff&&!pilotAt&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
       const growth=surfaceOptions(plan.settings).growthMPerYear??0;
       const year=new Date().getFullYear();
       const elev=elevFn()??(()=>null);
@@ -1102,6 +1104,9 @@ scheduleCompute(0, true);
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
         onClose:()=>treeLidar.request([],undefined,false),
+        flights:()=>flights.all,
+        toLocal:p=>toLocal(home,p),
+        onCompared:(ss,spots)=>flights.setComparison(ss,spots),
         apply:(path,_pins,speed)=>{
           if(snapshot!==shape(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
           const id=crypto.randomUUID();

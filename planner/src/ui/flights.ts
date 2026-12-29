@@ -147,7 +147,7 @@ export class FlightsPanel {
     box.append(h("p", { class: "note" }, "Stretches where the real link stayed 20 or more points below the estimate for 3 seconds or longer. Look for Wi-Fi, cell towers, power lines or radio masts nearby. A wrong ground or tree height, or something between you and the drone, looks the same."));
     const ul = h("ul", { class: "fl-list" });
     for (const s of this.spots.slice(0, 12)) {
-      const dji = [s.strongestInterferenceDbm != null ? `DJI heard ${s.strongestInterferenceDbm} dBm${s.interferenceMhz != null ? ` at ${Math.round(s.interferenceMhz)} MHz` : ""}` : null,
+      const dji = [s.strongestInterferenceDbm != null && s.strongestInterferenceDbm > -85 ? `DJI heard ${s.strongestInterferenceDbm} dBm${s.interferenceMhz != null ? ` at ${Math.round(s.interferenceMhz)} MHz` : ""}` : null,
         s.warnings.length ? `DJI warned: ${s.warnings.map(warn).join(", ")}` : null].filter(Boolean).join(". ");
       ul.append(h("li", {},
         h("div", { class: "fl-name" }, h("b", {}, `${Math.round(s.worstDrop)} points below the estimate`), btn("Show", () => this.d.view.flyTo(s.at, 17), "quiet")),

@@ -50,6 +50,8 @@ export function qualityFromMargin(marginDb: number, fullDb = DEFAULT_FULL_DB): n
 export const DROP_POINTS = 20;
 /** ... for at least this long. */
 export const MIN_STRETCH_MS = 3000;
+/** Above this share of the samples in possible interference stretches, none are left out of tuning. */
+export const MAX_LEFT_OUT = 0.3;
 /** Fewer samples than this are too few to tune on. */
 export const MIN_SAMPLES = 30;
 
@@ -118,18 +120,34 @@ function spotOf(run: Sample[]): Spot {
 /**
  * Tunes [tune] (a few of the estimate's knobs) so the estimate matches past flights: least squares with a soft limit on
  * big errors, a pull back toward the starting values so one odd flight can't run away with them, and each knob kept inside
- * its range. Possible interference stretches are found with the starting values and left out, so they aren't tuned away.
+ * its range. Two passes: a first fit on everything (so a model that's off everywhere isn't taken for interference), then
+ * the possible interference stretches under that fit are left out and it is fitted again, so they aren't tuned away.
  */
 export function calibrate(flights: FlightLog[], est: Estimator, start: Knobs, tune: KnobInfo[], stepMs = 1000): Calibration {
-  const base = samples(flights, est, start, stepMs);
-  const spots = interferenceSpots(base);
+  const all = samples(flights, est, start, stepMs).filter((s) => s.estimate != null);
+  const before = fit(all);
+  if (all.length < MIN_SAMPLES || !tune.length) return { knobs: { ...start }, before, after: before, moved: [], leftOut: 0 };
+  const first = fitKnobs(all, est, start, start, tune);
+  const spots = interferenceSpots(rescore(all, est, first));
   const inSpot = (s: Sample) => spots.some((x) => x.flight === s.flight && s.p.t >= x.startMs && s.p.t <= x.endMs);
-  const use = base.filter((s) => s.estimate != null && !inSpot(s));
-  const before = fit(use);
-  if (use.length < MIN_SAMPLES || !tune.length) return { knobs: { ...start }, before, after: before, moved: [], leftOut: base.length - use.length };
+  // when most of the flight sits far below, the model is off there rather than the radio being jammed: keep it all
+  const kept = all.filter((s) => !inSpot(s)), use = kept.length >= all.length * (1 - MAX_LEFT_OUT) ? kept : all;
+  const knobs = use.length >= MIN_SAMPLES ? fitKnobs(use, est, first, start, tune) : first;
+  const after = fit(rescore(use, est, knobs));
+  const moved = tune.filter((t) => Math.abs(knobs[t.name] - (start[t.name] ?? t.min)) > 0.02 * (t.max - t.min))
+    .map((t) => ({ name: t.name, label: t.label, unit: t.unit, from: start[t.name], to: knobs[t.name] }));
+  return { knobs, before: fit(use), after, moved, leftOut: all.length - use.length };
+}
 
-  const toKnobs = (u: number[]) => { const k = { ...start }; tune.forEach((t, i) => { k[t.name] = t.min + clamp01(u[i]) * (t.max - t.min); }); return k; };
-  const u0 = tune.map((t) => clamp01(((start[t.name] ?? t.min) - t.min) / (t.max - t.min)));
+function rescore(ss: Sample[], est: Estimator, k: Knobs): Sample[] {
+  return ss.map((s) => ({ ...s, estimate: clampQ(est(k, s.pilot, s.p)) }));
+}
+
+/** Nelder-Mead from [from], pulled toward [home] (the user's starting values). */
+function fitKnobs(use: Sample[], est: Estimator, from: Knobs, home: Knobs, tune: KnobInfo[]): Knobs {
+  const toKnobs = (u: number[]) => { const k = { ...home }; tune.forEach((t, i) => { k[t.name] = t.min + clamp01(u[i]) * (t.max - t.min); }); return k; };
+  const unit = (k: Knobs) => tune.map((t) => clamp01(((k[t.name] ?? t.min) - t.min) / (t.max - t.min)));
+  const u0 = unit(home);
   const cost = (u: number[]) => {
     const k = toKnobs(u);
     let c = 0, n = 0;
@@ -142,12 +160,7 @@ export function calibrate(flights: FlightLog[], est: Estimator, start: Knobs, tu
     // pull toward the start: moving one knob across its whole range costs as much as a 5-point error everywhere
     return c / n + 25 * u.reduce((a, x, i) => a + (clamp01(x) - u0[i]) ** 2, 0);
   };
-  const u = nelderMead(cost, u0, 0.15, 200 * tune.length);
-  const knobs = toKnobs(u);
-  const after = fit(use.map((s) => ({ ...s, estimate: clampQ(est(knobs, s.pilot, s.p)) })));
-  const moved = tune.filter((t) => Math.abs(knobs[t.name] - (start[t.name] ?? t.min)) > 0.02 * (t.max - t.min))
-    .map((t) => ({ name: t.name, label: t.label, unit: t.unit, from: start[t.name], to: knobs[t.name] }));
-  return { knobs, before, after, moved, leftOut: base.length - use.length };
+  return toKnobs(nelderMead(cost, unit(from), 0.15, 200 * tune.length));
 }
 
 /** The file the signal range tab loads its starting values from. */
