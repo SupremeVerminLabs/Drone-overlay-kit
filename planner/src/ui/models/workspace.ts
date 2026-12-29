@@ -21,6 +21,7 @@ import { GroundModel, readGeoTiff } from "../../core/geotiff";
 import { loadCloud } from "./loadCloud";
 import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
+import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
 type Step = "start" | "photos" | "scale" | "build" | "view" | "ground" | "export";
 const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["export", "6 Export"]];
@@ -62,6 +63,8 @@ export class ModelsWorkspace {
   private canvas: HTMLCanvasElement | null = null;
   private showUnsupported = false;
   private photoBlockers: string[] = [];
+  /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
+  private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
 
   constructor(private host: ModelsHost) {
     window.planner?.models?.onJobStatus((s) => this.onStatus(s));
@@ -103,6 +106,8 @@ export class ModelsWorkspace {
     })));
     const pane = h("section", { class: "models-pane", id: `models-${this.step}` });
     if (this.busy) pane.append(h("p", { class: "models-busy", id: "models-busy", role: "status" }, this.busy));
+    // Measuring belongs to the View step; other steps' views don't take or show measuring clicks.
+    if (this.viewer && this.step !== "view") { this.viewer.onPick = undefined; this.viewer.marks = null; }
     ({ start: () => this.renderStart(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), export: () => this.renderExport(pane) })[this.step]();
     this.body.replaceChildren(pane);
   }
@@ -174,6 +179,8 @@ export class ModelsWorkspace {
   }
 
   private resetModel(): void {
+    this.measure = { tool: null, pts: [], done: false };
+    if (this.viewer) this.viewer.marks = null;
     this.cloud = null; this.coverage = null; this.frame = null; this.ground = null; this.confirmed = false; this.align = null; this.cloudRevision = null;
     this.viewer?.setModel(null); this.viewer?.setGround(null); this.viewer?.setMask(null);
   }
@@ -461,7 +468,9 @@ export class ModelsWorkspace {
     const vertical: VerticalRef = scale === "surveyed" && b && b.heightRef !== "unknown" ? b.heightRef : c.crs?.vertical ?? "unknown";
     this.frame = { scale, crs: c.crs, origin: c.origin, vertical };
     this.ground = null; this.confirmed = false; this.align = null;
+    this.measure = { tool: null, pts: [], done: false };
     this.ensureViewer();
+    if (this.viewer) this.viewer.marks = null;
     this.viewer?.setModel(this.modelLayer(), this.localBounds());
     this.viewer?.setGround(null);
     this.viewer?.setMask(this.coverageMask());
@@ -526,6 +535,7 @@ export class ModelsWorkspace {
       h("p", { id: "models-cloud-facts" }, `${c.count.toLocaleString("en-US")} points shown${c.inFile > c.count ? ` of ${c.inFile.toLocaleString("en-US")} in the file (spread evenly)` : ""}.`),
       h("p", {}, scale === "local" ? "Local scale: shape only. No feet, acres or distances." : `About ${fmtM(lb.maxX - lb.minX, scale)} by ${fmtM(lb.maxY - lb.minY, scale)}, ${fmtM(lb.maxZ - lb.minZ, scale)} from lowest to highest point.`),
       h("p", { class: "models-small" }, `Map reference: ${c.crs?.label ?? "none in the file"} · heights: ${VERTICAL_TEXT[this.frame!.vertical]}`),
+      v ? this.measurePanel(v) : null,
       this.coverage ? h("p", { id: "models-coverage" }, `Supported: ${Math.round(this.coverage.share * 100)}% of the area (${this.coverage.rule}). Gaps are shown as gaps; nothing is filled in.`) : null,
       this.residualLine(),
       h("label", { class: "models-field" }, "Colour", colour),
@@ -534,6 +544,70 @@ export class ModelsWorkspace {
       h("label", { class: "models-check" }, mask, " Show where the model has no support (red)"),
       h("div", { class: "models-row" }, btn("Reset view", () => v?.reset(), "small"), btn("Overhead", () => v?.topView(), "small")),
       h("p", { class: "models-small" }, "Drag to turn, right-drag or Shift+drag to move, wheel to zoom."))));
+  }
+
+  /** Measure: distance, height, area and pile volume, by clicking points on the model. */
+  private measurePanel(v: PointViewer): HTMLElement {
+    const box = h("div", { class: "models-measure", id: "models-measure" });
+    const scale = this.frame!.scale, units = scale === "local" ? "model" : "real";
+    const c = this.cloud!, lb = this.localBounds();
+    const spacing = Math.sqrt(((lb.maxX - lb.minX) * (lb.maxY - lb.minY)) / Math.max(1, c.count));
+    const TOOLS: Array<[Tool, string, string]> = [
+      ["distance", "Distance", "Click two points on the model."],
+      ["height", "Height", "Click the top, then the bottom (or the other way round)."],
+      ["area", "Area", "Click the corners of the area, then press Finish."],
+      ["volume", "Pile volume", "Click around the pile where it meets the ground, then press Finish. Use the Overhead view for this."],
+    ];
+    const hint = h("p", { class: "models-small", id: "models-measure-hint" });
+    const result = h("div", { class: "models-measure-result", id: "models-measure-result", role: "status" });
+    const finish = btn("Finish", () => { this.measure.done = true; show(); }, "small");
+    finish.id = "models-measure-finish";
+    const undo = btn("Undo point", () => { this.measure.pts.pop(); this.measure.done = false; show(); }, "small");
+    const clear = btn("Clear", () => { this.measure.pts = []; this.measure.done = false; show(); }, "small");
+    const toolBtns = TOOLS.map(([t, label]) => {
+      const b = btn(label, () => { this.measure = { tool: this.measure.tool === t ? null : t, pts: [], done: false }; show(); }, "small");
+      b.dataset.tool = t;
+      return b;
+    });
+    const accuracy = scale === "local"
+      ? "This model has no real scale, so these are in the model's own units, not feet."
+      : scale === "approximate"
+        ? "Scaled from the photos' GPS: lengths are usually within a few percent. Volumes grow with the cube of any scale error, so they can be 10% or more off. Build with ground control (Surveyed scale) for numbers you'll pay or bill on."
+        : "Scaled with your ground control points: lengths are about as good as your control (often within a few inches across the site), and a well-photographed pile's volume usually within a few percent.";
+    const show = () => {
+      const m = this.measure, two = m.tool === "distance" || m.tool === "height";
+      if (two && m.pts.length >= 2) m.done = true;
+      toolBtns.forEach((b) => b.classList.toggle("on", b.dataset.tool === m.tool));
+      box.closest(".models-split")?.classList.toggle("models-measuring", !!m.tool);
+      finish.hidden = two || !m.tool;
+      finish.disabled = m.done || m.pts.length < 3;
+      undo.disabled = clear.disabled = !m.pts.length;
+      hint.textContent = m.tool ? TOOLS.find(([t]) => t === m.tool)![2] + " Clicks snap to the nearest shown point." : "Pick a tool, then click on the model.";
+      let lines: string[] = [];
+      if (m.tool && m.done) {
+        let surf;
+        if (m.tool === "volume") {
+          const [lo, hi] = v.clipRange();
+          surf = pointSurface(c.xyz, c.count, outlineBox(m.pts, 2 * spacing), lo, hi);
+        }
+        lines = measureLines(m.tool, m.pts, units, surf);
+        if (lines.length) lines.push(`Points here are about ${spacing < 0.3 ? `${(spacing * 39.37).toFixed(1)} in` : `${(spacing * 3.28084).toFixed(1)} ft`} apart, so each click can be off by about that.`, accuracy);
+      } else if (m.tool && m.pts.length) lines = [`${m.pts.length} point${m.pts.length === 1 ? "" : "s"} so far.`];
+      result.replaceChildren(...lines.map((t, i) => h("p", { class: i >= lines.length - 2 && m.done ? "models-small" : "" }, t)));
+      const label = m.done ? lines[0]?.split(": ")[1]?.replace(/\.$/, "") : undefined;
+      v.marks = m.pts.length ? { pts: m.pts, closed: m.done && (m.tool === "area" || m.tool === "volume"), vertical: m.tool === "height", label } : null;
+      v.draw();
+    };
+    v.onPick = (p) => {
+      const m = this.measure;
+      if (!m.tool) return;
+      if (m.done) { m.pts = []; m.done = false; } // a click after a finished measurement starts a new one
+      m.pts.push(p);
+      show();
+    };
+    box.append(h("h4", {}, "Measure"), h("div", { class: "models-row" }, ...toolBtns), hint, result, h("div", { class: "models-row" }, finish, undo, clear));
+    requestAnimationFrame(show);
+    return box;
   }
 
   private residualLine(): HTMLElement | null {

@@ -11,6 +11,9 @@ export interface Layer {
   count: number;
 }
 
+/** A measurement drawn over the model: its points, whether it closes into an outline, and a drop line for height. */
+export interface Marks { pts: Array<{ x: number; y: number; z: number }>; closed: boolean; vertical: boolean; label?: string }
+
 export type ViewMode = "model" | "ground" | "swipe" | "side";
 
 export interface ViewOptions {
@@ -78,6 +81,13 @@ export class PointViewer {
   private gl: WebGLRenderingContext;
   private prog: WebGLProgram;
   private model: Buf | null = null;
+  /** The model's points on this side too, for picking. */
+  private modelPts: Layer | null = null;
+  private svg: SVGSVGElement | null = null;
+  /** A measurement to draw on top, in the model view only. */
+  marks: Marks | null = null;
+  /** A click (not a drag) on a model point, in the model view. */
+  onPick?: (p: { x: number; y: number; z: number }) => void;
   private ground: Buf | null = null;
   private mask: Buf | null = null;
   private bounds = { minX: -10, minY: -10, minZ: 0, maxX: 10, maxY: 10, maxZ: 10 };
@@ -123,6 +133,7 @@ export class PointViewer {
   setModel(l: Layer | null, bounds?: ViewerBounds): void {
     this.model = this.drop(this.model);
     this.model = this.upload(l);
+    this.modelPts = l && l.count ? l : null;
     if (bounds) { this.bounds = { ...bounds }; this.reset(); }
     this.draw();
   }
@@ -147,9 +158,101 @@ export class PointViewer {
   get camera(): { yaw: number; pitch: number; dist: number; target: number[]; top: boolean } { return { yaw: this.yaw, pitch: this.pitch, dist: this.dist, target: [...this.target], top: this.top }; }
   set camera(c) { Object.assign(this, { yaw: c.yaw, pitch: c.pitch, dist: c.dist, target: [...c.target], top: c.top }); this.draw(); }
 
-  private matrix(aspect: number): Mat {
+  /**
+   * The shown model point under the mouse: of the points within a few pixels of it, the one nearest the mouse among
+   * those on the surface closest to the camera (so points behind what you see can't be picked, and a slope in front
+   * doesn't pull the pick toward the camera). Points hidden by the height clip can't be picked. Model view only.
+   */
+  pickAt(clientX: number, clientY: number, radiusPx = 7): { x: number; y: number; z: number } | null {
+    const l = this.modelPts, c = this.canvas;
+    if (!l || this.opts.mode !== "model") return null;
+    const r = c.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const m = this.matrix(r.width / r.height), [lo, hi] = this.clipRange(), eye = this.eye();
+    const px = clientX - r.left, py = clientY - r.top, r2 = radiusPx * radiusPx, xyz = l.xyz;
+    const near: Array<[number, number, number]> = []; // index, screen distance², distance from the eye
+    let nearest = Infinity;
+    for (let i = 0; i < l.count; i++) {
+      const x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
+      if (z < lo || z > hi) continue;
+      const s = this.toScreen(m, { x, y, z }, r.width, r.height);
+      if (!s) continue;
+      const d2 = (s[0] - px) ** 2 + (s[1] - py) ** 2;
+      if (d2 > r2) continue;
+      const e = Math.hypot(x - eye[0], y - eye[1], z - eye[2]);
+      near.push([i, d2, e]);
+      if (e < nearest) nearest = e;
+    }
+    // The front surface: within 1.5% of the nearest point's distance from the eye.
+    let best = -1, bestD = Infinity;
+    for (const [i, d2, e] of near) if (e <= nearest * 1.015 && d2 < bestD) { bestD = d2; best = i; }
+    return best < 0 ? null : { x: xyz[best * 3], y: xyz[best * 3 + 1], z: xyz[best * 3 + 2] };
+  }
+
+  private eye(): number[] {
     const t = this.target, cp = Math.cos(this.pitch);
-    const eye = [t[0] + this.dist * cp * Math.cos(this.yaw), t[1] + this.dist * cp * Math.sin(this.yaw), t[2] + this.dist * Math.sin(this.pitch)];
+    return [t[0] + this.dist * cp * Math.cos(this.yaw), t[1] + this.dist * cp * Math.sin(this.yaw), t[2] + this.dist * Math.sin(this.pitch)];
+  }
+
+  /** Where a model position is on the canvas, in CSS pixels, or null when it's behind the camera. */
+  private toScreen(m: Mat, p: { x: number; y: number; z: number }, w: number, h: number): [number, number] | null {
+    const cw = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+    if (cw <= 0) return null;
+    return [((m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]) / cw + 1) * 0.5 * w, (1 - (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / cw) * 0.5 * h];
+  }
+
+  /** The height clip as model heights. */
+  clipRange(): [number, number] {
+    const b = this.bounds;
+    return [b.minZ + (b.maxZ - b.minZ) * this.opts.clipLow - 1e-3, this.opts.clipHigh >= 1 ? 1e9 : b.minZ + (b.maxZ - b.minZ) * this.opts.clipHigh + 1e-3];
+  }
+
+  /** Lines and dots of the measurement, on an SVG layer over the canvas. */
+  private drawMarks(): void {
+    const box = this.canvas.parentElement;
+    if (!box) return;
+    const ns = "http://www.w3.org/2000/svg";
+    if (!this.svg) {
+      this.svg = document.createElementNS(ns, "svg");
+      this.svg.setAttribute("class", "models-marks");
+      this.svg.setAttribute("aria-hidden", "true");
+    }
+    if (this.svg.parentElement !== box) box.append(this.svg);
+    this.svg.replaceChildren();
+    const mk = this.marks, w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (!mk || !mk.pts.length || this.opts.mode !== "model" || !w || !h) return;
+    const m = this.matrix(w / h), at = (p: { x: number; y: number; z: number }) => this.toScreen(m, p, w, h);
+    const el = (tag: string, a: Record<string, string | number>) => {
+      const e = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+      this.svg!.append(e);
+    };
+    const pts = mk.pts.map(at);
+    const path = (list: Array<[number, number] | null>, close: boolean, cls: string) => {
+      if (list.some((q) => !q) || list.length < 2) return;
+      el("path", { d: "M" + list.map((q) => q!.join(" ")).join(" L") + (close ? " Z" : ""), class: cls });
+    };
+    path(pts, mk.closed, mk.closed ? "area" : "line");
+    if (mk.vertical && mk.pts.length === 2) {
+      const [a, b] = mk.pts[0].z >= mk.pts[1].z ? mk.pts : [mk.pts[1], mk.pts[0]];
+      path([at(a), at({ x: a.x, y: a.y, z: b.z })], false, "drop");
+    }
+    for (const q of pts) if (q) el("circle", { cx: q[0], cy: q[1], r: 4.5, class: "dot" });
+    const shown = pts.filter((q): q is [number, number] => !!q);
+    if (mk.label && shown.length) {
+      // The answer beside the shape: at the middle of a line, the centre of an outline.
+      const ax = shown.reduce((s, q) => s + q[0], 0) / shown.length, ay = shown.reduce((s, q) => s + q[1], 0) / shown.length;
+      const t = document.createElementNS(ns, "text");
+      t.setAttribute("x", String(Math.min(w - 8, Math.max(8, ax + 10))));
+      t.setAttribute("y", String(Math.min(h - 8, Math.max(18, ay - 10))));
+      t.setAttribute("class", "label");
+      t.textContent = mk.label;
+      this.svg.append(t);
+    }
+  }
+
+  private matrix(aspect: number): Mat {
+    const t = this.target, eye = this.eye();
     const view = lookAt(eye, t, this.top ? [0, 1, 0] : [0, 0, 1]);
     const proj = this.top ? ortho(this.dist * aspect, this.dist, 0.1, this.dist * 4) : perspective(Math.PI / 4, aspect, Math.max(0.05, this.dist / 1000), this.dist * 20);
     return mul(proj, view);
@@ -172,7 +275,7 @@ export class PointViewer {
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.prog);
     const b = this.bounds, zr = [b.minZ, b.maxZ];
-    const clip = [b.minZ + (b.maxZ - b.minZ) * this.opts.clipLow - 1e-3, this.opts.clipHigh >= 1 ? 1e9 : b.minZ + (b.maxZ - b.minZ) * this.opts.clipHigh + 1e-3];
+    const clip = this.clipRange();
     const u = (n: string) => gl.getUniformLocation(this.prog, n);
     gl.uniform1f(u("size"), this.opts.size * dpr);
     gl.uniform2f(u("zr"), zr[0], zr[1]);
@@ -207,16 +310,20 @@ export class PointViewer {
       gl.scissor(sx, 0, w - sx, h); gl.clear(gl.DEPTH_BUFFER_BIT); drawBuf(this.ground, false, this.opts.groundZOffset, false);
       gl.disable(gl.SCISSOR_TEST);
     }
+    this.drawMarks();
     this.onChange?.();
   }
 
   private bindInput(): void {
     const c = this.canvas;
     let drag: { x: number; y: number; pan: boolean; split: boolean } | null = null;
+    // A press that ends where it started (a click, not a drag) picks a point.
+    let down: { x: number; y: number; button: number } | null = null;
     c.addEventListener("pointerdown", (e) => {
       const r = c.getBoundingClientRect();
       const onSplit = this.opts.mode === "swipe" && Math.abs(e.clientX - r.left - r.width * this.opts.split) < 24;
       drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, split: onSplit };
+      down = { x: e.clientX, y: e.clientY, button: e.button };
       c.setPointerCapture(e.pointerId);
     });
     c.addEventListener("pointermove", (e) => {
@@ -237,8 +344,14 @@ export class PointViewer {
       }
       this.draw();
     });
-    const end = () => { drag = null; };
-    c.addEventListener("pointerup", end);
+    const end = () => { drag = null; down = null; };
+    c.addEventListener("pointerup", (e) => {
+      const d = down;
+      end();
+      if (!d || d.button !== 0 || !this.onPick || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+      const p = this.pickAt(e.clientX, e.clientY);
+      if (p) this.onPick(p);
+    });
     c.addEventListener("pointercancel", end);
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("wheel", (e) => { e.preventDefault(); this.dist = Math.max(0.5, this.dist * Math.exp(e.deltaY * 0.0012)); this.draw(); }, { passive: false });
