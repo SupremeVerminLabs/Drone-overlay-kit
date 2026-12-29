@@ -51,6 +51,8 @@ data class AppSettings(
     val crashReports: Boolean = false,
     /** Automated sticks may fly a whole scan line at a steady speed with photos on the way (LineSupervisor). Off until tried in DJI's simulator. */
     val flyThroughLines: Boolean = false,
+    /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
+    val hudOff: Set<String> = emptySet(),
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -87,6 +89,7 @@ class SettingsStore(context: Context) {
             syntheticOpacity = o.optInt("synthOpacity", 70).takeIf { it in SYNTH_OPACITY } ?: 70,
             crashReports = o.optBoolean("crashReports", false),
             flyThroughLines = o.optBoolean("lines", false),
+            hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
         )
     }.getOrDefault(AppSettings())
 
@@ -96,6 +99,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
+        .put("hudOff", org.json.JSONArray(s.hudOff.sorted()))
 }
 
 /** The synthetic view's three strengths over the video, percent. */

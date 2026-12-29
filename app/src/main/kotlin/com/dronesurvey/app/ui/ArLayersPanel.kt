@@ -25,6 +25,11 @@ import com.dronesurvey.core.NearbyAirport
 import com.dronesurvey.core.Units
 import java.util.Locale
 
+private val HUD_ICONS = mapOf(
+    com.dronesurvey.core.HudGauge.HOME_BATTERY to DsIcons.Battery, com.dronesurvey.core.HudGauge.ABOVE_GROUND to DsIcons.Terrain,
+    com.dronesurvey.core.HudGauge.FOOTPRINT to DsIcons.Camera, com.dronesurvey.core.HudGauge.WIND to DsIcons.Wind,
+    com.dronesurvey.core.HudGauge.OVERLAP to DsIcons.Survey,
+)
 private val COMPASS = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 private fun compass(deg: Double): String = COMPASS[(((deg % 360) + 360) % 360 / 45.0 + 0.5).toInt() % 8]
 private fun bearingText(deg: Double) = String.format(Locale.US, "%03.0f° %s", deg, compass(deg))
@@ -38,6 +43,7 @@ fun ArLayersPanel(
     modifier: Modifier, kmlOn: Boolean, airportsOn: Boolean, zonesOn: Boolean, dataset: AirportDataset?, nearbyCount: Int,
     view: VideoView = VideoView.STANDARD, onView: (VideoView) -> Unit = {}, synthOpacity: Int = 70, onSynthOpacity: () -> Unit = {},
     onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
+    hudOff: Set<String> = emptySet(), onToggleHud: (com.dronesurvey.core.HudGauge) -> Unit = {},
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
@@ -70,6 +76,14 @@ fun ArLayersPanel(
         Gap(6.dp)
         PanelRow(DsIcons.Airport, "Nearby airports", if (nearbyCount == 0) "None in range" else "$nearbyCount in range",
             modifier = Modifier.testTag("ar-airport-list"), onClick = onAirportList)
+        // the flight gauges: each shows only in flight and when it has something to show; all are the phone's estimates
+        Gap(12.dp)
+        Caption("Flight gauges · estimates only · DJI's own warnings and return home are unchanged")
+        for (g in com.dronesurvey.core.HudGauge.entries) {
+            Gap(6.dp)
+            PanelRow(HUD_ICONS.getValue(g), g.label, g.detail, modifier = Modifier.testTag("hud-switch-${g.name.lowercase()}"),
+                checked = g.name !in hudOff, onClick = { onToggleHud(g) })
+        }
     }
 }
 

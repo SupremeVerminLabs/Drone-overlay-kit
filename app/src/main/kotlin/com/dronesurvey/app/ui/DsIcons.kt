@@ -65,4 +65,5 @@ object DsIcons {
     val Hand: ImageVector by lazy { icon("hand", "M6 12V6A1.8 1.8 0 1 1 9.6 6V11V4A1.8 1.8 0 1 1 13.2 4V11V5.5A1.8 1.8 0 1 1 16.8 5.5V12V8A1.8 1.8 0 1 1 20.4 8V15Q20 22 14 22H11Q8 22 5 17L2 13Q2 9 6 12Z") }
     val Terrain: ImageVector by lazy { icon("terrain", "M2 19L9 6L13 13L16 8L22 19ZM7 10L9 12L11 10") }
     val Survey: ImageVector by lazy { icon("survey", "M3 8V3H8M16 3H21V8M21 16V21H16M8 21H3V16M5 15L10 10L13 13L16 10L19 13") }
+    val Wind: ImageVector by lazy { icon("wind", "M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8") }
 }
