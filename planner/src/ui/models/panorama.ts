@@ -81,7 +81,7 @@ export class PanoramaPane {
     let skipped = 0;
     for (let i = 0; i < picked.names.length; i++) {
       this.status(`Reading photos… ${i + 1} of ${picked.names.length}`);
-      const bytes = await api.readPhoto!(i);
+      const bytes = await api.readPhoto!(i).catch(() => null);
       if (!bytes) { skipped++; continue; }
       const m = readPhotoMeta(bytes);
       metas.push({ yaw: m.gimbalYawDeg, pitch: m.gimbalPitchDeg, f35: m.focal35Mm });
@@ -107,11 +107,14 @@ export class PanoramaPane {
         const worstTurn = Math.max(...m.turnsDeg), gainSpread = Math.round((Math.max(...m.gains) / Math.min(...m.gains) - 1) * 100);
         const lines = [
           `${p.photos.length - m.unreadable} photos stitched into a ${m.w} × ${m.h} picture.`,
-          `Lining up: the drone's camera angles were up to ${worstTurn.toFixed(1)}° off, which would show as doubled edges. After lining up, overlaps agree to ${m.missDeg.median.toFixed(2)}° typically and ${m.missDeg.worst.toFixed(2)}° at worst.`,
+          Number.isFinite(m.missDeg.median)
+            ? `Lining up: the drone's camera angles were up to ${worstTurn.toFixed(1)}° off, which would show as doubled edges. After lining up, overlaps agree to ${m.missDeg.median.toFixed(2)}° typically and ${m.missDeg.worst.toFixed(2)}° at worst.`
+            : "Lining up: no overlap between photos could be compared, so the photos are placed from the drone's camera angles alone. Look for doubled edges.",
           `Brightness evened out between photos (they differed by up to ${gainSpread}%).`,
         ];
         const warn: string[] = [];
         if (m.filled > 0.005) warn.push(`${Math.round(m.filled * 100)}% of the picture (mostly the sky overhead) wasn't in any photo and is filled in with plain sky colour, not photographed.`);
+        if (m.pairsTotal === 0) warn.push("No photos overlap each other. Were they all taken from one spot, turning round? Photos from different spots can't make a 360 picture.");
         if (m.pairsUsed < m.pairsTotal) warn.push(`${m.pairsTotal - m.pairsUsed} of ${m.pairsTotal} overlapping pairs couldn't be compared (too thin an overlap, or plain sky, water or a blank field there); those photos rest on their other neighbours and the drone's angles.`);
         if (m.missDeg.worst > 1) warn.push("At least one overlap still disagrees by over a degree: look for a soft doubled edge there, most likely on things close below the drone. The drone drifting between photos, or something moving, causes it.");
         if (m.unreadable) warn.push(`${m.unreadable} photo${m.unreadable === 1 ? "" : "s"} couldn't be opened and ${m.unreadable === 1 ? "was" : "were"} left out.`);

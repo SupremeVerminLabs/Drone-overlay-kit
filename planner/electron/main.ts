@@ -89,9 +89,10 @@ ipcMain.handle("planner:open-photos", async (_e, title: unknown) => {
 });
 ipcMain.handle("planner:read-photo", async (_e, n: unknown) => {
   if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= pickedPhotos.length) return null;
-  const st = await fs.stat(pickedPhotos[n]);
-  if (st.size > MAX_PHOTO_BYTES) return null;
-  return new Uint8Array(await fs.readFile(pickedPhotos[n]));
+  // a card pulled out or a file gone counts as a skipped photo, not a stuck pane
+  const st = await fs.stat(pickedPhotos[n]).catch(() => null);
+  if (!st || st.size > MAX_PHOTO_BYTES) return null;
+  return fs.readFile(pickedPhotos[n]).then((b) => new Uint8Array(b), () => null);
 });
 
 ipcMain.handle("planner:save", async (_e, defaultName: string, kind: Kind, data: Uint8Array) => {
