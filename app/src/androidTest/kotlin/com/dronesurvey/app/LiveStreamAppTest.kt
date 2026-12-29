@@ -1,8 +1,11 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,9 +27,11 @@ class LiveStreamAppTest : DemoAppTestBase() {
         Ds.shot("live_1_empty")
 
         compose.onNodeWithTag("live-url").performTextInput("rtmp://a.rtmp.youtube.com/live2/SAMPLE-KEY-1234")
-        compose.waitForIdle()
+        compose.onNodeWithTag("live-url").performImeAction()   // Done puts the keyboard away
+        compose.waitForIdle(); Thread.sleep(800)
         check(has("Sends to rtmp://a.rtmp.youtube.com/live2/••••1234")) { "the stream key wasn't hidden" }
-        check(!has("SAMPLE-KEY", substring = true)) { "the stream key shows on screen" }
+        // the field itself holds the address (drawn dotted); no other text may show the key
+        check(compose.onAllNodes(hasText("SAMPLE-KEY", substring = true) and !hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the stream key shows on screen" }
         Ds.shot("live_2_address")
 
         compose.onNodeWithTag("live-start").performClick()
