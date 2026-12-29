@@ -24,7 +24,7 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.
 - **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, and an FAA airspace check (Menu › Flight).
   Advice only: none of it blocks or sends anything ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
-- **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports.
+- **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports, and a detailed track (five points a second) saved as a CSV for Airdata.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18

@@ -412,10 +412,30 @@ object DjiDrone : DroneSource {
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
         DjiSticks.attach(ac, s)
-        ac.battery?.setStateCallback { b -> _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent,
-            // DJI gives 0 for figures a battery doesn't report, so 0 is "not reported"
-            batteryCycles = b.numberOfDischarges.takeIf { v -> v > 0 }, batteryLifePct = b.lifetimeRemaining.takeIf { v -> v > 0 },
-            batteryCapacityMah = b.fullChargeCapacity.takeIf { v -> v > 0 }) } }
+        // the Airdata track also wants pack voltage, current and temperature (with the battery state) and cell voltages (only on
+        // request: asked at most every 5 s, and not again on this link once the drone refuses; unconfirmed on the Mini 2 and Air 2)
+        val bat = ac.battery
+        var cellsAskedMs = 0L
+        var cellsRefused = false
+        bat?.setStateCallback { b ->
+            _telemetry.update { if (s != session.get()) it else it.copy(batteryPct = b.chargeRemainingInPercent,
+                // DJI gives 0 for figures a battery doesn't report, so 0 is "not reported"
+                batteryCycles = b.numberOfDischarges.takeIf { v -> v > 0 }, batteryLifePct = b.lifetimeRemaining.takeIf { v -> v > 0 },
+                batteryCapacityMah = b.fullChargeCapacity.takeIf { v -> v > 0 },
+                batteryVoltageMv = b.voltage.takeIf { v -> v > 0 }, batteryCurrentMa = b.current,
+                batteryTempC = b.temperature.toDouble().takeIf { t -> t.isFinite() }) }
+            val now = SystemClock.elapsedRealtime()
+            if (!cellsRefused && now - cellsAskedMs >= 5_000) {
+                cellsAskedMs = now
+                bat.getCellVoltages(object : CommonCallbacks.CompletionCallbackWith<Array<Int?>> {
+                    override fun onSuccess(v: Array<Int?>?) {
+                        val cells = v?.filterNotNull()?.filter { it > 0 }?.takeIf { it.isNotEmpty() } ?: return
+                        _telemetry.update { if (s != session.get()) it else it.copy(batteryCellsMv = cells) }
+                    }
+                    override fun onFailure(e: DJIError?) { cellsRefused = true; Log.i(TAG, "cell voltages not available: ${e?.description}") }
+                })
+            }
+        }
         runCatching {
             ac.battery?.getSerialNumber(object : CommonCallbacks.CompletionCallbackWith<String> {
                 override fun onSuccess(serial: String?) = _telemetry.update { if (s != session.get()) it else it.copy(batterySerial = serial?.takeIf { v -> v.isNotBlank() }) }

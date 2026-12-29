@@ -53,6 +53,8 @@ class AppState(private val context: Context) {
             com.dronesurvey.core.AirspaceCheck.OUTSIDE_US else body
     }
     val flightLog = com.dronesurvey.app.data.FlightLog(context)
+    /** Each flight's detailed track (five points a second), saved from the flight log as a CSV for Airdata. On the phone only. */
+    val tracks = com.dronesurvey.app.data.FlightTracks(context)
     private val recorder = com.dronesurvey.core.FlightRecorder()
     /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
     val ticks = MutableStateFlow<Set<String>>(emptySet())
@@ -138,6 +140,10 @@ class AppState(private val context: Context) {
                 delay(if (checkPlace() == null) 5_000 else 60_000)
             }
         }
+        // the Airdata track: watches the telemetry five times a second (never commands the drone)
+        scope.launch {
+            while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
+        }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
         // the drone's file name for each capture, matched to its survey record
         scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor()) } }
@@ -179,6 +185,7 @@ class AppState(private val context: Context) {
         recorder.stop()?.let { flightLog.save(it) }
         // a clip being logged belongs to the drone shown until now
         survey.clips.sourceChanged()
+        tracks.sourceChanged()
         settings.update { it.copy(demo = on) }
         _track.value = emptyList()
         if (on) {

@@ -39,6 +39,11 @@ data class WeatherCall(val verdict: Verdict, val reasons: List<String>) {
 object FlightWeather {
     const val WIND_LIMIT_MS = 10.5
     const val WIND_CAUTION_MS = WIND_LIMIT_MS * 0.7
+    /** DJI gives the Mavic Air 2 29 to 38 km/h; its lower end (8.0 m/s) is used, below the Mini 2's 10.7 m/s. */
+    const val AIR_2_WIND_LIMIT_MS = 8.0
+
+    /** The drone's wind limit: the Air 2's lower figure for it, [WIND_LIMIT_MS] for the Mini 2 and anything else. */
+    fun windLimitMs(model: DroneModel): Double = if (model == DroneModel.MAVIC_AIR_2) AIR_2_WIND_LIMIT_MS else WIND_LIMIT_MS
     const val MAX_AGE_MS = 60 * 60_000L
     const val MAX_MOVE_M = 10_000.0
     private const val THREE_MILES_M = 4828.0
@@ -70,10 +75,11 @@ object FlightWeather {
         val no = ArrayList<String>(); val care = ArrayList<String>()
 
         val high = listOfNotNull(w.windLowMs, w.wind80Ms, w.wind120Ms).maxOrNull()
+        val limit = windLimitMs(model)
         for ((name, v) in listOf("Wind" to high, "Gusts" to w.gustMs)) when {
             v == null -> {}
-            v > WIND_LIMIT_MS -> no += "$name ${Units.mph(v)}, over the drone's ${Units.mph(WIND_LIMIT_MS)} limit."
-            v >= WIND_CAUTION_MS -> care += "$name ${Units.mph(v)}, close to the drone's ${Units.mph(WIND_LIMIT_MS)} limit."
+            v > limit -> no += "$name ${Units.mph(v)}, over the drone's ${Units.mph(limit)} limit."
+            v >= limit * 0.7 -> care += "$name ${Units.mph(v)}, close to the drone's ${Units.mph(limit)} limit."
         }
         val code = w.code ?: 0
         // WMO weather codes: 45 and 48 are fog, 51 and up are drizzle, rain, snow and storms
