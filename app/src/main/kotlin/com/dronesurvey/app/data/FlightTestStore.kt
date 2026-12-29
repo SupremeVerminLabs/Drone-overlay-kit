@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -39,13 +40,17 @@ class FlightTestStore(private val context: Context) {
         val n = if (a == null) _answers.value - key else _answers.value + (key to a)
         _answers.value = n
         io.launch {
-            runCatching {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.path + ".tmp"); tmp.writeText(FlightTests.answersToJson(n))
-                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-            }.onFailure { Log.w(TAG, "save", it) }
+            // one save at a time, each writing the newest answers, so a slow older save never lands last or loses the file
+            saving.withLock {
+                runCatching {
+                    file.parentFile?.mkdirs()
+                    val tmp = File(file.path + ".tmp"); tmp.writeText(FlightTests.answersToJson(_answers.value))
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }.onFailure { Log.w(TAG, "save", it) }
+            }
         }
     }
+    private val saving = kotlinx.coroutines.sync.Mutex()
 
     /** The report as a file in the share folder and Android's share sheet for it. */
     suspend fun shareIntent(drone: String?): Intent {
