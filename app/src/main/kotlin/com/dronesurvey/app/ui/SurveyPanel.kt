@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -257,7 +258,7 @@ private fun RecordsList(items: List<ListItem>, search: String?, onSearch: (Strin
         Gap(8.dp)
         if (search != null) {
             androidx.compose.material3.OutlinedTextField(search, { onSearch(it.take(60)) }, Modifier.fillMaxWidth().testTag("survey-search"), singleLine = true,
-                label = { Text("Search: P-012, tag:roof, a file name") })
+                label = { Text("Search: P-012, a tag like roof, a file name") })
             Gap(6.dp)
         }
         if (items.isEmpty()) Text(if (!search.isNullOrBlank()) "No photo fits that search." else "Nothing logged yet. Take a photo or record a video and it shows here.", color = p.text, fontSize = 13.sp)
@@ -319,8 +320,10 @@ private fun InfoRow(icon: ImageVector?, label: String, value: String, color: Col
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = p.secondary)
-        Text(label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
+        // the label is measured first (capped), so a long value wraps on the right instead of squeezing the label
+        Text(label, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(max = 150.dp))
+        Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f).let { if (tag != null) it.testTag(tag) else it })
     }
 }
 

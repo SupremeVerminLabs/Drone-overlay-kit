@@ -226,6 +226,7 @@ private fun FlyScreenBody(app: AppState) {
     val phoneFix by app.phoneGps.fix.collectAsState()
     val zv by app.flyZones.collectAsState()
     val surveyRecords by app.survey.records.collectAsState()
+    val surveyModeState by app.surveyMode.state.collectAsState()
     val surveyClips by app.survey.clips.clips.collectAsState()
     val inspectNotes by app.inspections.notes.collectAsState()
     val liveClip by app.survey.clips.current.collectAsState()
@@ -256,6 +257,10 @@ private fun FlyScreenBody(app: AppState) {
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     // Survey records opened from Full survey mode's Field check row starts on the field check
     var surveyCheckFirst by remember { mutableStateOf(false) }
+    // a tool opened from Full survey mode closes back to it; opened from the menu, it closes to the flying screen
+    var fromHub by remember { mutableStateOf(false) }
+    fun closeHubTool() { sheet = if (fromHub) Sheet.FULL_SURVEY else Sheet.NONE; fromHub = false }
+    LaunchedEffect(sheet) { if (sheet == Sheet.NONE || sheet == Sheet.MENU) fromHub = false }
     // inspection notes: the still frozen for marking, and whether one is being taken
     var freeze by remember { mutableStateOf<Freeze?>(null) }
     var grabbing by remember { mutableStateOf(false) }
@@ -1211,6 +1216,7 @@ private fun FlyScreenBody(app: AppState) {
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         onFullSurvey = { sheet = Sheet.FULL_SURVEY },
+                        fullSurveyNote = surveyModeState.let { com.dronesurvey.core.SurveyMode.menuNote(it.job, it.stickyTags, surveyRecords) },
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
@@ -1221,7 +1227,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
-                        onMark = { freezeNow { f -> freeze = f; sheet = Sheet.INSPECT_MARK } }, onClose = { sheet = Sheet.NONE }, toast = toast)
+                        onMark = { freezeNow { f -> freeze = f; sheet = Sheet.INSPECT_MARK } }, onClose = { closeHubTool() }, toast = toast)
                     Sheet.INSPECT_MARK -> {
                         val f = freeze
                         if (f == null) LaunchedEffect(Unit) { sheet = Sheet.INSPECT }
@@ -1230,9 +1236,10 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
-                    Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { sheet = Sheet.NONE })
-                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, onOpen = { tool ->
+                    Sheet.SURVEY -> SurveyPanel(panel, app, startOnCheck = surveyCheckFirst, onClose = { closeHubTool() })
+                    Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, grabbing = grabbing, onOpen = { tool ->
                         surveyCheckFirst = tool == SurveyTool.FIELD_CHECK
+                        fromHub = true
                         if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze = f; sheet = Sheet.MEASURE }; return@FullSurveyPanel }
                         sheet = when (tool) {
                             SurveyTool.MEASURE -> Sheet.MEASURE
@@ -1251,7 +1258,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.SURVEY_LOGGING -> SurveyLoggingPanel(panel, settings.surveySave, settings.surveyStrip,
                         onSaving = { v -> app.settings.update { it.copy(surveySave = v) } },
-                        onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { sheet = Sheet.NONE })
+                        onStrip = { v -> app.settings.update { it.copy(surveyStrip = v) } }, onClose = { closeHubTool() })
                     Sheet.ZONES -> FlyZonesPanel(panel, zv, t.position ?: t.home ?: zv.loadedAt, t.connected,
                         onUnlock = { z -> unlockError = null; unlockBusy = false; unlockZone = z },
                         onSignIn = {
@@ -1309,7 +1316,7 @@ private fun FlyScreenBody(app: AppState) {
                             onFlyZones = { sheet = Sheet.ZONES }, onClose = { zoneSel = null; sheet = Sheet.NONE })
                     }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
-                        onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
+                        onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); closeHubTool() },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
                         canMarkDrone = shown.stateFresh && t.connected && t.position?.valid == true, canMarkCentre = t.connected && footprint?.center != null,
                         onMarkDrone = { t.position?.let { pos -> app.kml.addSpot(pos, "drone position" + (t.heightM?.let { h -> ", " + Units.ft(h) + " up" } ?: "") + if (settings.demo) " (demo)" else "") } },
@@ -1377,7 +1384,7 @@ private fun FlyScreenBody(app: AppState) {
                         onReviewLeg = { mui.legResult = null; sheet = Sheet.LEG },
                         onFlyByHand = { app.missions.chooseFlyToFirst(); mui.settledSeen = false; sheet = Sheet.NONE },
                         onOverride = { app.missions.overrideTakeoff() },
-                        onClose = { app.missions.clearMessage(); sheet = Sheet.NONE },
+                        onClose = { app.missions.clearMessage(); closeHubTool() },
                         onScan = {
                             app.missions.clearMessage()
                             // the camera permission is asked at scan time, and only on the ground
