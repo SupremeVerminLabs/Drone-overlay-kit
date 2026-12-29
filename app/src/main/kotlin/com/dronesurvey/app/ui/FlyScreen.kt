@@ -1027,10 +1027,12 @@ private fun FlyScreenBody(app: AppState) {
                 val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
                 val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
-                GaugeColumn(FlightGaugesUi.LEFT, settings.hudOff, gaugeValues, gaugeBottom - leftTop,
-                    Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).testTag("hud-left"))
-                GaugeColumn(FlightGaugesUi.RIGHT, settings.hudOff, gaugeValues, gaugeBottom - rightTop,
-                    Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).testTag("hud-right"))
+                // the voice note button sits at the middle of the centre's right edge: the right column stops above it
+                val noteShown = (t.connected && !sticksUp) || voiceRec.recording
+                val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - leftTop, rightBottom - rightTop)
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).testTag("hud-left"))
+                GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).testTag("hud-right"))
             }
 
             // ---- the toast lane (frame 07): routine messages, no button, above the reticle; never over a panel, warning list or hold ----

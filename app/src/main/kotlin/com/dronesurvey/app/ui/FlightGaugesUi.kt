@@ -72,10 +72,20 @@ object FlightGaugesUi {
     fun fit(room: Dp): Int = if (room < H) 0 else ((room - H) / (H + GAP)).toInt() + 1
 }
 
-/** One column of gauges: the ones turned on that have something to show, as many as fit in [room]. */
+/**
+ * Which gauges go in each column: the ones turned on that have something to show, as many as fit. Right-side cards that don't
+ * fit on the right (the voice note button can take its lower half) move to the bottom of the left column when it has room.
+ */
+fun splitGauges(off: Set<String>, v: GaugeValues, leftRoom: Dp, rightRoom: Dp): Pair<List<HudGauge>, List<HudGauge>> {
+    fun on(l: List<HudGauge>) = l.filter { it.name !in off && v.has(it) }
+    val right = on(FlightGaugesUi.RIGHT)
+    val rightFit = right.take(FlightGaugesUi.fit(rightRoom))
+    return (on(FlightGaugesUi.LEFT) + right.drop(rightFit.size)).take(FlightGaugesUi.fit(leftRoom)) to rightFit
+}
+
+/** One column of gauges, top to bottom. */
 @Composable
-fun GaugeColumn(gauges: List<HudGauge>, off: Set<String>, v: GaugeValues, room: Dp, modifier: Modifier = Modifier) {
-    val shown = gauges.filter { it.name !in off && v.has(it) }.take(FlightGaugesUi.fit(room))
+fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier) {
     if (shown.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
         for (g in shown) when (g) {

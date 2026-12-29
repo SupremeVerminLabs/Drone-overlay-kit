@@ -37,7 +37,8 @@ class HudGaugesAppTest : DemoAppTestBase() {
         val win = window(s)
         val cards = HudGauge.entries.filter { tagged(gauge(it)).isNotEmpty() }.mapNotNull { target(it.label, compose.onNodeWithTag(gauge(it), useUnmergedTree = true)) }
         val others = listOfNotNull(target("battery", battery()), target("Land button", button("Land")), target("Return home button", button("Return home")),
-            target("Tilt up key", desc("Tilt camera up")), target("Level key", desc("Level the camera")))
+            target("Tilt up key", desc("Tilt camera up")), target("Level key", desc("Level the camera"))) +
+            (if (tagged("voice-note").isNotEmpty()) listOfNotNull(target("Voice note button", compose.onNodeWithTag("voice-note", useUnmergedTree = true))) else emptyList())
         checkInsideAndUnclipped(cards, win, "gauges")
         checkNoOverlap(cards + others, "gauges")
 
