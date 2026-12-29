@@ -57,9 +57,9 @@ class HandMapDemoTest : DemoAppTestBase() {
         // on the first line: the card says so, and nothing is shot until the pilot turns photos on
         val first = lines[0]
         putDrone(first[0].position)
-        runCatching { compose.waitUntil(6_000) { textOf("handmap-title").startsWith("Line 1 /") && textOf("handmap-hint").startsWith("On the line") } }
-        check(textOf("handmap-title").startsWith("Line 1 / ${lines.size}")) { "title: ${textOf("handmap-title")}" }
-        check(textOf("handmap-hint").startsWith("On the line")) { "hint: ${textOf("handmap-hint")}" }
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-title").startsWith("Line 1/") && textOf("handmap-hint").startsWith("On line") } }
+        check(textOf("handmap-title").startsWith("Line 1/${lines.size}")) { "title: ${textOf("handmap-title")}" }
+        check(textOf("handmap-hint").startsWith("On line")) { "hint: ${textOf("handmap-hint")}" }
         compose.waitForIdle(); Thread.sleep(2500)
         check(app.scan.session.value?.shots.isNullOrEmpty()) { "photos were taken before Photos on" }
         Ds.shot("handmap_1_on_the_line")
@@ -80,13 +80,13 @@ class HandMapDemoTest : DemoAppTestBase() {
         val end = first.last().position
         val brg = Geo.rad(Geo.bearingDeg(first.first().position, end))
         putDrone(Geo.fromEastNorth(end, 15 * kotlin.math.sin(brg), 15 * kotlin.math.cos(brg)))
-        runCatching { compose.waitUntil(6_000) { textOf("handmap-title").startsWith("Line 2 /") } }
-        check(textOf("handmap-title").startsWith("Line 2 /")) { "the guide didn't move on past the end: ${textOf("handmap-title")}" }
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-title").startsWith("Line 2/") } }
+        check(textOf("handmap-title").startsWith("Line 2/")) { "the guide didn't move on past the end: ${textOf("handmap-title")}" }
         Ds.shot("handmap_3_next_line")
 
         // a line picked with Next line stays picked, even with the drone beyond its end (it hasn't flown that line)
         compose.onNode(hasContentDescription("Next line")).performClick(); compose.waitForIdle(); Thread.sleep(1500)
-        check(textOf("handmap-title").startsWith("Line 3 /")) { "Next line didn't move the guide: ${textOf("handmap-title")}" }
+        check(textOf("handmap-title").startsWith("Line 3/")) { "Next line didn't move the guide: ${textOf("handmap-title")}" }
         compose.onNode(hasContentDescription("Stop the app's photos")).performClick(); compose.waitForIdle()
         check(!app.scan.autoPhotos.value) { "Photos off didn't stop the app's photos" }
         compose.onNode(hasContentDescription("Back to spot by spot")).performClick()
