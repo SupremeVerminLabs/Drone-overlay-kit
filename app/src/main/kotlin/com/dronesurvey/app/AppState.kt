@@ -72,6 +72,8 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Game controller buttons (core/Gamepad.kt), from MainActivity to the flying screen, which runs them like its own buttons. */
+    val gamepad = kotlinx.coroutines.flow.MutableSharedFlow<com.dronesurvey.core.PadAction>(extraBufferCapacity = 8)
     /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
     val remoteId = com.dronesurvey.app.data.RemoteIdScanner(context)
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
@@ -151,6 +153,7 @@ class AppState(private val context: Context) {
         // fly-through lines: guided scans only (a planner mission's waypoints can ask for actions on arrival), and only when switched on
         linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
             scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
+        simLegsAllowed = { settings.settings.value.simLegs },
         shoot = { i -> linePhoto(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
