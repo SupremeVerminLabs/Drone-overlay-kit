@@ -47,6 +47,8 @@ data class AppSettings(
     val cleanExplained: Boolean = false,
     /** Synthetic view: how strongly the drawn ground covers the video, percent (40, 70 or 100 = full, for fog). */
     val syntheticOpacity: Int = 70,
+    /** Automated sticks may fly a whole scan line at a steady speed with photos on the way (LineSupervisor). Off until tried in DJI's simulator. */
+    val flyThroughLines: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -81,6 +83,7 @@ class SettingsStore(context: Context) {
             surveySave = o.optBoolean("surveySave", true), surveyStrip = o.optBoolean("surveyStrip", false),
             cleanExplained = o.optBoolean("cleanExplained", false),
             syntheticOpacity = o.optInt("synthOpacity", 70).takeIf { it in SYNTH_OPACITY } ?: 70,
+            flyThroughLines = o.optBoolean("lines", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -89,7 +92,7 @@ class SettingsStore(context: Context) {
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
-        .put("synthOpacity", s.syntheticOpacity)
+        .put("synthOpacity", s.syntheticOpacity).put("lines", s.flyThroughLines)
 }
 
 /** The synthetic view's three strengths over the video, percent. */
