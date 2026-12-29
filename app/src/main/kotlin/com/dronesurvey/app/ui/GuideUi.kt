@@ -69,8 +69,13 @@ fun GuideTab(app: AppState) {
     val spots = remember(files) { app.kml.spots() }
     val target0 = target
     if (target0 != null) {
-        val r = here?.let { Guide.read(target0, it, t.heightM, t.gimbalYawDeg ?: t.aircraftYawDeg, t.gimbalPitchDeg) }
-        Text(r?.let { Guide.line(target0, it) } ?: "Guiding to ${target0.name}; no position yet.", color = p.accent, fontSize = 13.sp,
+        // the drone's live reading; without one, distance from the phone only (never "in place": the phone isn't the camera)
+        val now = when {
+            Guide.live(target0, t) != null || t.connected -> Guide.cardLine(target0, t)
+            phone != null -> target0.copy(recordId = null).let { flat -> Guide.read(flat, phone!!.position, null, null, null)?.let { "From the phone: " + Guide.line(flat, it) } }
+            else -> null
+        }
+        Text(now ?: "Guiding to ${target0.name}; no position yet.", color = p.accent, fontSize = 13.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("fs-guide-now"))
         Gap(4.dp)
         DsButton("Stop guiding", DsIcons.Close, Modifier.testTag("fs-guide-stop"), style = BtnStyle.QUIET, width = null) { app.surveyMode.guide.value = null }
@@ -118,7 +123,8 @@ fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val target by app.surveyMode.guide.collectAsState()
     val g = target ?: return
-    val r = t.position?.takeIf { it.valid }?.let { Guide.read(g, it, t.heightM, t.gimbalYawDeg ?: t.aircraftYawDeg, t.gimbalPitchDeg) }
+    // only a live reading counts: after a lost link the last position stays in telemetry and must not read as in place
+    val r = Guide.live(g, t)
     val img = rememberPreview(g.takeIf { it.repeat })
     val inPlace = r?.inPlace == true
     Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f))
@@ -127,7 +133,7 @@ fun GuideCard(app: AppState, t: Telemetry, modifier: Modifier = Modifier) {
         if (img != null) Image(img, "The old photo", Modifier.width(72.dp).heightIn(max = 40.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Fit)
         else Icon(if (g.repeat) DsIcons.Camera else DsIcons.Pin, null, Modifier.size(18.dp), tint = if (inPlace) p.accent else p.text)
         Column(Modifier.weight(1f, fill = false)) {
-            CutText(r?.let { Guide.line(g, it) } ?: "${g.name}: no drone position", color = if (inPlace) p.accent else p.text, fontSize = 13.sp,
+            CutText(Guide.cardLine(g, t), color = if (inPlace) p.accent else if (r == null) p.secondary else p.text, fontSize = 13.sp,
                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("guide-line"))
         }
         Box(Modifier.size(44.dp).clickable { app.surveyMode.guide.value = null }.semantics { contentDescription = "Stop guiding" }, contentAlignment = Alignment.Center) {

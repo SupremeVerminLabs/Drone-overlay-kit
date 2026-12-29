@@ -582,6 +582,10 @@ Q4. **Old picture:** after a field check has read the previews on the ground, th
     repeat; without one it shows a camera icon.
 Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X) hides it.
 
+Q6. **Lost link:** while guiding, switch the remote off (drone on the ground or hovering close by, its own signal-loss
+    setting in charge). Within a second or two the card turns grey and says "link lost, no fresh drone position", never
+    "in place"; it goes back to the live line when the remote is back.
+
 ## Ground control points and the nav calculator (on the ground)
 
 C1. **Averaging:** lay a printed marker, Full survey mode › Tools › Ground control points, stand on its centre and Start.
