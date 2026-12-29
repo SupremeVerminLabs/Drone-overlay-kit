@@ -69,6 +69,8 @@ sealed interface CommandState {
 fun HoldPanel(
     check: ActionCheck, live: ActionCheck, gate: HoldGate, eligibilityKey: Any, state: CommandState, demo: Boolean,
     modifier: Modifier, onFire: () -> Unit, onCancel: () -> Unit,
+    /** The go / no-go weather line, on take-off only. Shown, never used: it doesn't touch the hold bar. */
+    weather: com.dronesurvey.core.WeatherCall? = null,
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -102,7 +104,10 @@ fun HoldPanel(
             }
         }) {
         if (state is CommandState.Failed) Text("The drone said no: ${state.error}", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (weather != null) Text(weather.line, color = verdictColor(p, weather.verdict), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-weather"))
         for (part in pageParts(check.confirmText)) Text(part, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+        // after the safety text, so long reasons never push that to a second page
+        weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -138,6 +143,8 @@ fun MenuPanel(
     /** Demo only: the demo drone's low battery, to try the return home countdown. */
     onDemoLowBattery: (() -> Unit)? = null,
     onCompanion: () -> Unit = {}, companionNote: String? = null,
+    onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
+    crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -169,12 +176,18 @@ fun MenuPanel(
             if (demo && onDemoLowBattery != null) MenuItem(DsIcons.Battery, "Try low battery", "Demo drone, while flying", tag = "menu-demo-low-battery", onClick = onDemoLowBattery) else null,
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
+            MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
+            MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
+            MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
+            MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
         )
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
             // what is already saved (or downloading) sits right next to Going offline
             MenuItem(DsIcons.Down, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
+            MenuItem(DsIcons.Warn, "Send crash reports", "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
+            MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
         )
     }
     PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,
