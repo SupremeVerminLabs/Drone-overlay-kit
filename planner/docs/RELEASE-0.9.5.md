@@ -1,5 +1,6 @@
 # DroneSurvey Planner 0.9.5
 
-- **Model quality check:** after a model build, File › Models › Build › Results shows a plain verdict for the version in use (Good, Usable with care or Poor) and what it is good enough for, read from OpenDroneMap's own report. It covers ground detail per pixel, how many photos were used, how well the photos line up, how far the cameras sit from their GPS tags, and the error at your ground markers when you used them. Older versions have the same check under a Quality line. The View step repeats the one-line verdict.
-- The limits are rules of thumb for small DJI drones, explained in docs/MODEL_QUALITY.md. Marker errors always look better than real accuracy: checkpoints kept out of the build remain the honest test.
-- Nothing here has flown or been checked against a real build yet.
+- **Line of sight with trees and buildings:** the 3D view (Flight studio) now shades pink every part of the flight line you couldn't see from launch, counting the ground, the 3D trees, buildings and towers, and any heights you set by hand. Power line wires are too thin to hide the drone, so they don't count. The panel says how much of the flight is in view and what hides the rest.
+- **A better place to stand:** it looks within 150 m of launch for open ground that sees more of the flight, marks it with a green post and gives its coordinates. Look from there shows the view from it; Back to launch returns. Check you can stand there.
+- While the drone flies the line in the 3D view, the read-out under it says when it would be hidden from you and by what.
+- Nothing here has flown. Crowns count as solid, so a bare winter tree may hide less than shown.
