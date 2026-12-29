@@ -5,4 +5,4 @@
 - **On the map:** photos with hints are marked at their GPS position, which is where the drone was.
 - **In the inspection report:** add the ticked hints to the report shared from the phone app, in their own "Hints to review" section, or save them as a report of their own.
 - Runs on your PC and works offline after a one-time 155 MB download (OWLv2 by Google, free, Apache 2.0). Photos never leave the PC. A 12 MP photo takes about half a minute.
-- The installer is bigger, for the program that runs the model.
+- The installer is about 22 MB bigger, for the program that runs the model.

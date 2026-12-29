@@ -31,5 +31,6 @@ puddles got at least one hint, and so did 5 of 11 ordinary pictures of pylons, b
 picture; whether each box was on the right thing was only looked at by eye. Brick house fronts drew the most false hints. In an earlier run a plain
 crack across a wall got none. No drone photos and no known set of real defects have been tried, so there is no accuracy figure to quote.
 
-On GitHub's 4-core machines a square took 3 to 7 seconds, so a 12 MP photo takes roughly 20 to 40 seconds.
+On GitHub's 4-core machines a square took 3 to 7 seconds, so a 12 MP photo takes roughly 20 to 40 seconds. The packaged Windows app was run once there with
+the real model: it downloaded it, looked at two photos in 76 seconds and gave 10 hints.
 It uses the processor only, not the graphics card.
