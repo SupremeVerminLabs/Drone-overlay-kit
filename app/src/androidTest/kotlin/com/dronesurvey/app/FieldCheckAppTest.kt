@@ -56,6 +56,8 @@ class FieldCheckAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("field-check-open").performClick(); compose.waitForIdle()
         waitFor("Field check opens") { tagShown("field-check") }
         check(textOf("field-check-covered").contains("covered by two or more sharp photos")) { "no coverage line: '${textOf("field-check-covered")}'" }
+        if (tagShown("field-check-spot-0")) compose.onNodeWithTag("field-check-spot-0").performScrollTo()
+        compose.waitForIdle()
         Ds.shot("fieldcheck_1_open")
 
         compose.onNodeWithTag("field-check-blur").performClick()
@@ -64,11 +66,12 @@ class FieldCheckAppTest : DemoAppTestBase() {
         val blurred = textOf("field-check-blurred")
         check(blurred.contains("Photo 004") && blurred.contains("Photo 008") && !blurred.contains("Photo 001")) { "blurred list: '$blurred'" }
         check(tagShown("field-check-spot-0")) { "no reshoot spot once two photos are blurred" }
+        compose.onNodeWithTag("field-check-blurred").performScrollTo(); compose.waitForIdle()
         Ds.shot("fieldcheck_2_blur")
         check(!has("Reading", substring = true)) { "still reading after the last preview" }
 
         val spotsBefore = app.kml.spots().size
-        compose.onNodeWithTag("field-check-pin").performScrollTo().performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("field-check-pin").performClick(); compose.waitForIdle()
         waitFor("reshoot spots added to My spots") { app.kml.spots().size > spotsBefore }
         check(app.kml.spots().drop(spotsBefore).all { it.note.startsWith("Reshoot") && it.note.endsWith("(demo)") }) { "pinned notes: ${app.kml.spots().drop(spotsBefore).map { it.note }}" }
         checkNoTextCutVertically("field check")

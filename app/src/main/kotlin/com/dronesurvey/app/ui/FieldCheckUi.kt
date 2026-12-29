@@ -105,8 +105,7 @@ internal fun FieldCheckView(app: AppState, records: List<SurveyRecord>, nameOf: 
         Text(when {
             result.coveredPct == null -> "No area to check: no planned area is open and no photo has a footprint."
             result.planned -> "Checked against ${planned?.second} (${size(result.areaM2)})."
-            else -> "No planned area is open, so this looks for holes inside the outline round today's photos (${size(result.areaM2)}). " +
-                "Open the mission or scan to check its edges too."
+            else -> "No mission or scan open, so this checks for holes inside today's photos (${size(result.areaM2)}), not missed edges."
         }, color = p.secondary, fontSize = 12.sp)
         result.coveredPct?.let { pct ->
             Gap(6.dp)
