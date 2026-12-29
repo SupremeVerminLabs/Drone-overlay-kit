@@ -11,7 +11,8 @@ import { fromUtm, GRS80, WGS84, type Ellipsoid } from "../utm";
 
 export type ScaleMode = "local" | "approximate" | "surveyed";
 export type HeightRef = "ellipsoid" | "navd88" | "unknown";
-export type Quality = "low" | "medium" | "high";
+/** "preview" is a quick look: an overhead picture straight from the sparse model, to check coverage in minutes. */
+export type Quality = "preview" | "low" | "medium" | "high";
 
 export interface Outputs {
   /** Textured 3D mesh. */
@@ -227,6 +228,15 @@ export function effectiveScale(s: BuildSettings, withGps: number, hasControl: bo
 
 /** OpenDroneMap processing options ([{ name, value }], as NodeODM's /task/new/init takes them). */
 export function processorOptions(s: BuildSettings): Array<{ name: string; value: string | boolean }> {
+  // OpenDroneMap's fast-orthophoto skips the dense cloud and mesh and drapes the photos over the sparse model.
+  if (s.quality === "preview") return [
+    { name: "fast-orthophoto", value: true },
+    { name: "feature-quality", value: "low" },
+    { name: "skip-3dmodel", value: true },
+    { name: "skip-orthophoto", value: false },
+    { name: "dsm", value: false },
+    { name: "dtm", value: false },
+  ];
   const q = s.quality === "low" ? "low" : s.quality === "high" ? "high" : "medium";
   return [
     { name: "pc-quality", value: q },
