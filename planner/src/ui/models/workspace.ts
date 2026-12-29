@@ -12,6 +12,7 @@ import { btn, h } from "../dom";
 import { mToFt } from "../units";
 import { cameraPositions, flagPhotos, intakeBlockers, intakeWarnings, isIncluded, summarize, togglePhoto } from "../../core/models/intake";
 import { opticsKey, opticsLabel } from "../../core/models/photoMeta";
+import { cameraKey, shutterPlan } from "../../core/models/rollingShutter";
 import { checkControl, controlFileForProcessor, effectiveScale, HEIGHT_REF_TEXT, parseControlFile, processorOptions, SCALE_TEXT, type ControlFile, type HeightRef, type Quality, type ScaleMode } from "../../core/models/scale";
 import { capabilityCheck, checkProcessorUrl, NO_PROCESSOR_STEPS, type JobStatus, type ProcessorInfo } from "../../core/models/processor";
 import { newProject, parseProject, revisionProducts, type ModelsProject } from "../../core/models/project";
@@ -29,9 +30,10 @@ import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
 import { PanoramaPane } from "./panorama";
 import { ChangePane } from "./change";
+import { coveredText, RedactPane, REDACT_LIMITS, Redactor } from "./redact";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
-type Step = "start" | "pano" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
+type Step = "start" | "pano" | "redact" | "photos" | "scale" | "build" | "view" | "ground" | "change" | "export";
 const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["change", "6 Change"], ["export", "7 Export"]];
 const ACTIVE_STATES = ["uploading", "queued", "running", "downloading", "installing"];
 
@@ -79,11 +81,16 @@ export class ModelsWorkspace {
   private canvas: HTMLCanvasElement | null = null;
   private showUnsupported = false;
   private photoBlockers: string[] = [];
+  /** The overhead picture shown under a version in Build › Results. */
+  private overhead: { n: number; url: string; w: number; h: number; full: boolean } | null = null;
   /** Quality verdict per revision, read from OpenDroneMap's report; "loading" while it is being read. */
   private quality = new Map<number, QualityReport | { error: string } | "loading">();
   /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
   private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
   private pano = new PanoramaPane(() => this.render(), () => this.go("start"));
+  private redact = new RedactPane(() => this.render(), () => this.go("start"));
+  /** Blur faces and plates in the phone map's overhead picture (off unless ticked, for each save). */
+  private blurMap = false;
   private change = new ChangePane({
     open: () => this.cloud ? { cloud: this.cloud, label: this.cloudLabel, revision: this.cloudRevision, surveyed: this.frame?.scale === "surveyed" } : null,
     versions: () => (this.project?.revisions ?? []).filter((r) => r.pointCloud).map((r) => ({ n: r.n, when: r.createdAt.slice(0, 10) })),
@@ -135,7 +142,7 @@ export class ModelsWorkspace {
   private render(): void {
     if (!this.dlg) return;
     document.getElementById("models-project")!.textContent = this.project ? `${this.project.name}${this.folder ? ` · folder ${this.folder}` : ""}` : this.cloud ? this.cloudLabel : "";
-    this.nav.replaceChildren(...(this.step === "start" || this.step === "pano" ? [] : STEPS.map(([s, label]) => {
+    this.nav.replaceChildren(...(this.step === "start" || this.step === "pano" || this.step === "redact" ? [] : STEPS.map(([s, label]) => {
       const b = btn(label, () => this.go(s), s === this.step ? "models-step on" : "models-step");
       b.dataset.step = s;
       if (!this.project && ["photos", "scale", "build"].includes(s)) b.disabled = true;
@@ -145,7 +152,7 @@ export class ModelsWorkspace {
     if (this.busy) pane.append(h("p", { class: "models-busy", id: "models-busy", role: "status" }, this.busy));
     // Measuring belongs to the View step; other steps' views don't take or show measuring clicks.
     if (this.viewer && this.step !== "view") { this.viewer.onPick = undefined; this.viewer.marks = null; }
-    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), change: () => this.change.render(pane), export: () => this.renderExport(pane) })[this.step]();
+    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), redact: () => this.redact.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), change: () => this.change.render(pane), export: () => this.renderExport(pane) })[this.step]();
     this.body.replaceChildren(pane);
   }
 
@@ -181,6 +188,8 @@ export class ModelsWorkspace {
           this.cmd("Open project…", "models-open", () => void this.openProject(), !this.api)),
         h("div", { class: "models-card" }, h("h4", {}, "Stitch a 360 panorama"), h("p", {}, "Join the photos of a panorama spot into one 360 picture you can look around in and save. Runs on this PC; no processor needed."),
           this.cmd("Stitch a 360 panorama…", "models-pano", () => this.go("pano"))),
+        h("div", { class: "models-card" }, h("h4", {}, "Blur faces and number plates"), h("p", {}, "Make blurred copies of drone photos before you share them. Runs on this PC; the originals stay as they are."),
+          this.cmd("Blur faces and number plates…", "models-redact", () => this.go("redact"))),
         h("div", { class: "models-card" }, h("h4", {}, "Look at a point cloud"), h("p", {}, "Open a LAS, LAZ or PLY file to turn it around and compare it with ground data. Nothing is built."),
           h("div", { class: "models-row" }, this.cmd("Open point cloud…", "models-open-cloud", () => void this.openCloudFile(), !this.api),
             this.cmd("Download USGS lidar…", "models-download-cloud", () => this.downloadCloud(), !this.api, "")))),
@@ -223,6 +232,7 @@ export class ModelsWorkspace {
     if (this.viewer) this.viewer.marks = null;
     this.cloud = null; this.coverage = null; this.frame = null; this.ground = null; this.confirmed = false; this.align = null; this.cloudRevision = null;
     this.quality.clear();
+    if (this.overhead) { URL.revokeObjectURL(this.overhead.url); this.overhead = null; }
     this.viewer?.setModel(null); this.viewer?.setGround(null); this.viewer?.setMask(null);
   }
 
@@ -359,15 +369,20 @@ export class ModelsWorkspace {
       cb.addEventListener("change", () => { o[k] = cb.checked; void this.save(); });
       return h("label", { class: "models-check" }, cb, ` ${label}`, h("span", { class: "models-small" }, ` ${note}`));
     };
-    const q = h("select", { id: "models-quality" }, ...(["low", "medium", "high"] as Quality[]).map((v) => h("option", { value: v, selected: b.quality === v }, { low: "Low (fastest)", medium: "Medium", high: "High (slow, needs lots of memory)" }[v])));
-    q.addEventListener("change", () => { b.quality = q.value as Quality; void this.save(); });
+    const q = h("select", { id: "models-quality" }, ...(["preview", "low", "medium", "high"] as Quality[]).map((v) => h("option", { value: v, selected: b.quality === v }, { preview: "Quick look (overhead picture only, fastest)", low: "Low (fast)", medium: "Medium", high: "High (slow, needs lots of memory)" }[v])));
+    q.addEventListener("change", () => { b.quality = q.value as Quality; void this.save(); this.render(); });
+    const quick = b.quality === "preview";
     pane.append(h("h3", {}, "Outputs"),
-      h("label", { class: "models-check" }, h("input", { type: "checkbox", checked: true, disabled: true }), " Point cloud (always)"),
-      out("mesh", "Textured 3D mesh", "for turning and sharing"),
-      out("orthophoto", "Overhead picture", "stitched from the photos"),
-      out("surface", "Top-surface heights", "treetops and roofs, as a grid"),
-      out("groundEstimate", "Photo ground estimate", "only ground the cameras saw; not bare earth under trees"),
       h("label", { class: "models-field" }, "Detail", q),
+      quick
+        ? h("p", { class: "models-note-line", id: "models-quick-note" }, "Quick look builds only a rough overhead picture and a thin point cloud, often in a few minutes, so you can check for gaps and blur before a full build or before leaving the site. Don't measure on it: heights and shapes are rough. Build again with Low or higher for the model.")
+        : h("div", {},
+          h("label", { class: "models-check" }, h("input", { type: "checkbox", checked: true, disabled: true }), " Point cloud (always)"),
+          out("mesh", "Textured 3D mesh", "for turning and sharing"),
+          out("orthophoto", "Overhead picture", "stitched from the photos"),
+          out("surface", "Top-surface heights", "treetops and roofs, as a grid"),
+          out("groundEstimate", "Photo ground estimate", "only ground the cameras saw; not bare earth under trees")),
+      ...(quick ? [] : [this.shutterBox()]),
       this.cmd("Next: build", "models-next-build", () => this.go("build"), this.scaleProblems().length > 0));
   }
 
@@ -455,7 +470,7 @@ export class ModelsWorkspace {
     }
     const problems = [...intakeBlockers(s), ...this.scaleProblems(), ...blockers];
     const running = !!this.status && ACTIVE_STATES.includes(this.status.state);
-    pane.append(h("p", {}, `${s.included} photos · scale: ${effectiveScale(p.build, s.withGps, !!this.control)} · outputs: point cloud${p.build.outputs.mesh ? ", mesh" : ""}${p.build.outputs.orthophoto ? ", overhead picture" : ""}${p.build.outputs.surface ? ", top surface" : ""}${p.build.outputs.groundEstimate ? ", photo ground estimate" : ""}`));
+    pane.append(h("p", {}, `${s.included} photos · scale: ${effectiveScale(p.build, s.withGps, !!this.control)} · ${p.build.quality === "preview" ? "quick look: rough overhead picture and thin point cloud" : `outputs: point cloud${p.build.outputs.mesh ? ", mesh" : ""}${p.build.outputs.orthophoto ? ", overhead picture" : ""}${p.build.outputs.surface ? ", top surface" : ""}${p.build.outputs.groundEstimate ? ", photo ground estimate" : ""}`}`));
     for (const x of [...intakeBlockers(s), ...this.scaleProblems()]) pane.append(h("p", { class: "models-warn" }, x));
     pane.append(h("div", { class: "models-row" },
       this.cmd("Start build", "models-start", () => void this.startBuild(), !this.info || problems.length > 0 || running),
@@ -471,7 +486,15 @@ export class ModelsWorkspace {
     for (const r of [...p.revisions].reverse()) {
       pane.append(h("div", { class: "models-rev" }, h("b", {}, `Version ${r.n}${p.active === r.n ? " (in use)" : ""}`),
         ` · ${r.createdAt.slice(0, 16).replace("T", " ")} · ${r.points.toLocaleString("en-US")} points · ${revisionProducts(r.files).join(", ")} `,
-        btn("Open in viewer", () => void this.openRevision(r.n), "small")));
+        btn("Open in viewer", () => void this.openRevision(r.n), "small"),
+        ...(() => {
+          const ortho = r.files.find((f) => /odm_orthophoto\.tif$/i.test(f));
+          if (!ortho) return [];
+          const b = btn(this.overhead?.n === r.n ? "Hide overhead picture" : "Overhead picture", () => void this.toggleOverhead(r.n, ortho), "small");
+          b.id = `models-overhead-${r.n}`;
+          return [" ", b];
+        })()));
+      if (this.overhead?.n === r.n) pane.append(this.overheadBox(this.overhead));
       if (p.active === r.n) pane.append(this.qualityBox(r.n), ...[this.accuracyBox(r.n)].filter((x): x is HTMLElement => !!x));
       else {
         const q = this.qualityFor(r.n);
@@ -479,6 +502,29 @@ export class ModelsWorkspace {
         pane.append(more);
       }
     }
+  }
+
+  /** The overhead picture of a version, shrunk to at most 4096 pixels across, to check coverage by eye. */
+  private async toggleOverhead(n: number, file: string): Promise<void> {
+    if (this.overhead?.n === n) { URL.revokeObjectURL(this.overhead.url); this.overhead = null; this.render(); return; }
+    await this.withBusy("Opening the overhead picture…", async () => {
+      const f = await this.api!.readResult(`rev-${n}/${file}`);
+      if ("error" in f) throw new Error(f.error);
+      const o = await readOrthophoto(f.data);
+      const cv = new OffscreenCanvas(o.width, o.height);
+      cv.getContext("2d")!.putImageData(new ImageData(o.rgba as Uint8ClampedArray<ArrayBuffer>, o.width, o.height), 0, 0);
+      if (this.overhead) URL.revokeObjectURL(this.overhead.url);
+      this.overhead = { n, url: URL.createObjectURL(await cv.convertToBlob({ type: "image/png" })), w: o.width, h: o.height, full: false };
+    });
+  }
+
+  private overheadBox(o: NonNullable<typeof this.overhead>): HTMLElement {
+    const img = h("img", { src: o.url, id: "models-overhead-img", class: o.full ? "models-overhead-full" : "", alt: `Overhead picture of version ${o.n}, north up` });
+    const size = btn(o.full ? "Fit to the window" : "Full size", () => { o.full = !o.full; this.render(); }, "small");
+    size.id = "models-overhead-size";
+    return h("div", { class: "models-overhead", id: "models-overhead" },
+      h("div", { class: "models-row" }, size, h("span", { class: "models-small" }, `${o.w} x ${o.h} pixels, north up. Dark red: nothing stitched there. A hole inside the flown area is a gap to fly again; smeared or doubled patches are usually blur or too little overlap.`)),
+      h("div", { class: "models-overhead-scroll" }, img));
   }
 
   /** The verdict for a revision, starting the read of its report the first time it is asked for. */
@@ -529,13 +575,32 @@ export class ModelsWorkspace {
     });
   }
 
+  /** Camera of each included photo (make and model, lower case), for rolling shutter readouts. */
+  private cameras(): string[] {
+    return (this.project?.photos ?? []).filter(isIncluded).map((x) => cameraKey(x.meta.make, x.meta.model));
+  }
+
+  /** Rolling shutter correction: on by default, with OpenDroneMap's readout or one the pilot measured. */
+  private shutterBox(): HTMLElement {
+    const b = this.project!.build, plan = shutterPlan(b, this.cameras());
+    const on = h("input", { type: "checkbox", id: "models-rolling-shutter", checked: b.rollingShutter });
+    on.addEventListener("change", () => { b.rollingShutter = on.checked; void this.save(); this.render(); });
+    const ms = h("input", { type: "number", id: "models-readout", min: 1, max: 200, step: 0.5, value: b.readoutMs ?? "", placeholder: "OpenDroneMap's list" });
+    ms.addEventListener("change", () => { const v = Number(ms.value); b.readoutMs = ms.value && v > 0 ? v : null; void this.save(); this.render(); });
+    return h("div", { class: "models-shutter", id: "models-shutter" },
+      h("label", { class: "models-check" }, on, " Correct rolling shutter", h("span", { class: "models-small" }, b.rollingShutter && !plan.on ? " (on, but off for this build until a measured readout is entered)" : " for photos taken while moving (each photo is read out line by line, so it skews slightly)")),
+      b.rollingShutter ? h("label", { class: "models-field" }, "Measured readout (ms), optional", ms) : null,
+      ...plan.lines.map((t) => h("p", { class: plan.needsValue ? "models-note-line" : "models-small", id: plan.needsValue ? "models-shutter-unmeasured" : undefined }, t)),
+      b.rollingShutter ? h("p", { class: "models-small" }, "Only enter a readout you measured (OpenDroneMap's rolling shutter calibration guide shows how, with a phone screen and the drone's camera); it applies to every photo in the build.") : null);
+  }
+
   private async startBuild(): Promise<void> {
     const p = this.project!;
     const indexes = p.photos.filter(isIncluded).map((x) => x.index);
     if (await this.api!.photoCount() < p.photos.length) { window.alert("The photos need picking again (the planner was restarted): use Photos › Pick photos again."); return; }
     const control = p.build.scale === "surveyed" && this.control ? controlFileForProcessor(this.control, new Set(p.build.checks)) : null;
     await this.save();
-    const r = await this.api!.startBuild(p.processorUrl, p.name, processorOptions(p.build), indexes, control);
+    const r = await this.api!.startBuild(p.processorUrl, p.name, processorOptions(p.build, this.cameras()), indexes, control);
     if (r.error) window.alert(r.error);
   }
 
@@ -984,6 +1049,12 @@ export class ModelsWorkspace {
         this.cmd("Save review copy…", "models-save-review", () => void this.saveReview(withGround.checked, withLoc.checked), false, "")),
       h("div", { class: "models-card" }, h("h4", {}, "Phone map"), h("p", {}, `The overhead picture as a .dsmap file for the DroneSurvey app: it shows on the phone's map under the drone and your position, with no signal needed. Up to ${PHONE_MAP_MAX_SIDE} pixels across. Copy it over USB or cloud storage, then open it from Map layers › Background. Anyone with the file can see where this is.`),
         ortho ? null : h("p", { class: "models-small" }, "Build with the overhead picture output, then open that version, to make one."),
+        ortho ? (() => {
+          const cb = h("input", { type: "checkbox", id: "models-map-blur", checked: this.blurMap });
+          cb.addEventListener("change", () => { this.blurMap = cb.checked; });
+          return h("div", {}, h("label", { class: "models-check" }, cb, " Blur faces and number plates first"),
+            h("p", { class: "models-small", id: "models-map-blur-note" }, "Off unless ticked. It can miss some, and from straight above it finds few: look over the map before you share it."));
+        })() : null,
         this.cmd("Save phone map…", "models-save-map", () => void this.savePhoneMap(rev!.n, ortho!), !ortho, ""))));
   }
 
@@ -1032,7 +1103,7 @@ export class ModelsWorkspace {
         ...(this.ground ? [{ name: this.ground.source.name, acquisition: (this.ground.source.kind === "grid" ? "terrain grid" : "lidar") as "terrain grid" | "lidar", date: this.ground.source.date, credit: "" }] : [])],
       checkpoints: typeof r === "object" && r?.rmseZ != null ? { status: "measured", rmseM: r.rmseZ, count: r.nZ, note: r.headline } : { status: "unknown", note: typeof r === "string" ? r : r?.headline ?? (p.build.checks.length ? "Checkpoints not measured on this version." : "No checkpoints were kept out.") },
       alignment: this.align ? `${this.align.horizontal}; heights ${this.align.vertical}` : "no ground source",
-      operations: ["OpenDroneMap build on a local processor", `options: ${processorOptions(p.build).map((o) => `${o.name}=${o.value}`).join(", ")}`],
+      operations: ["OpenDroneMap build on a local processor", `options: ${processorOptions(p.build, this.cameras()).map((o) => `${o.name}=${o.value}`).join(", ")}`],
     });
     await this.withBusy("Copying files…", async () => {
       const out = await this.api!.exportAnalysis(rev, files, sidecar);
@@ -1062,6 +1133,13 @@ export class ModelsWorkspace {
       if ("error" in f) { window.alert(f.error); return; }
       let ortho;
       try { ortho = await readOrthophoto(f.data); } catch (e) { window.alert((e as Error).message); return; }
+      if (this.blurMap) {
+        const el = document.getElementById("models-busy");
+        if (el) el.textContent = "Looking for faces and number plates in the overhead picture…";
+        const r = await Redactor.get().picture(ortho.rgba, ortho.width, ortho.height);
+        ortho = { ...ortho, rgba: r.rgba };
+        window.alert(`Covered in the overhead picture: ${coveredText(r.boxes)}. ${REDACT_LIMITS}`);
+      }
       const cv = new OffscreenCanvas(ortho.width, ortho.height);
       cv.getContext("2d")!.putImageData(new ImageData(ortho.rgba as Uint8ClampedArray<ArrayBuffer>, ortho.width, ortho.height), 0, 0);
       const blob = await cv.convertToBlob({ type: "image/webp", quality: 0.85 });
