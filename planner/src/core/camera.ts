@@ -85,6 +85,23 @@ export function effectiveOverlap(frontPct: number, sidePct: number, treeDensityP
   return { front: clampPct(raise(frontPct, DENSE_FRONT_PCT)), side: clampPct(raise(sidePct, DENSE_SIDE_PCT)) };
 }
 
+/** Overlap (percent) of two photos `spacing` apart whose footprint on some surface is `footprint` long. */
+export function overlapAtPct(spacing: number, footprint: number): number {
+  return footprint > 0 ? Math.max(0, Math.min(100, (1 - spacing / footprint) * 100)) : 0;
+}
+
+const SHUTTERS = [60, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 4000];
+
+/**
+ * Slowest standard shutter speed (as 1/N s) that keeps motion blur under one pixel: the drone may move one GSD while
+ * the shutter is open. null when even 1/4000 s isn't enough. Wind and gimbal shake add blur this doesn't count.
+ */
+export function shutterForSharp(gsdCm: number, speedMps: number): number | null {
+  if (!(speedMps > 0)) return SHUTTERS[0];
+  const need = speedMps / (gsdCm / 100); // 1/s
+  return SHUTTERS.find((n) => n >= need) ?? null;
+}
+
 /**
  * Distance between photos along a flight line, and between flight lines, for a straight-down grid.
  * The drone flies with the photo's short side forward, so photo spacing uses the footprint height
@@ -96,8 +113,10 @@ export function spacingM(
   frontPct: number,
   sidePct: number,
   treeDensityPct: number,
+  surfaceM = 0,
 ): { photoSpacingM: number; lineSpacingM: number } {
-  const fp = footprintM(aglM, drone);
+  // Photos overlap least on whatever stands closest to the camera, so the spacing is set there (see canopyM).
+  const fp = footprintM(Math.max(1, aglM - Math.max(0, surfaceM)), drone);
   const o = effectiveOverlap(frontPct, sidePct, treeDensityPct);
   return { photoSpacingM: fp.heightM * (1 - o.front / 100), lineSpacingM: fp.widthM * (1 - o.side / 100) };
 }
