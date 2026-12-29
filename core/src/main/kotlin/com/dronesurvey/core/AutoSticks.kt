@@ -152,6 +152,8 @@ sealed class Motion(val label: String) {
     class Nudge(val spec: LegSpec, val from: String) : Motion("${spec.spotLabel} (asked by $from)") { override val leg get() = spec }
     /** A fly-through photo line (default off, demo only, core/LineSupervisor.kt). */
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
+    /** The pilot flies with two on-screen sticks (default off, demo and DJI simulator only, core/ScreenSticks.kt). */
+    object Hand : Motion("On-screen sticks")
 }
 
 /** Everything the guard looks at on each tick. Every age is measured by the controller from receipt times, never guessed. */
@@ -186,6 +188,8 @@ data class StickInput(
      * add a refusal: it never lifts any other check.
      */
     val routeBlock: String? = null,
+    /** The on-screen sticks' positions; only read while [Motion.Hand] is tracking. */
+    val screen: StickPositions = StickPositions.CENTRE,
 )
 
 /** What the controller should do after a tick. */
@@ -232,6 +236,8 @@ class AutoStickGuard(
     private var weakSince = 0L
     private var weakWhileActive = false
     private val progress = LegSupervisor.Progress()
+    /** When the on-screen sticks were last off centre. */
+    private var handMovedAt = 0L
 
     val active: Boolean get() = auth == Authority.WARN || auth.motionCapable
     /** True while the app may have, or may soon have, virtual sticks on: STOP must stay on screen. */
@@ -287,7 +293,7 @@ class AutoStickGuard(
     /** The pilot's start hold, bound to this exact motion: begins the 5-second warning. Nothing is sent during it. */
     fun start(m: Motion, nowMs: Long, i: StickInput): String? {
         startBlock(m, i)?.let { return it }
-        motion = m; legStep = null; requested = null; filtered = null
+        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L
         epoch++
         event(AuthEvent.startHoldValid, nowMs)
         return null
@@ -424,6 +430,7 @@ class AutoStickGuard(
                         (if (missed.isEmpty()) "" else " Missed spots ${missed.joinToString { "${it + 1}" }} stay on the plan.")
                 }
                 is Motion.Nudge -> { event(AuthEvent.stop, nowMs); note = "${m.spec.spotLabel} done. The next move needs its own hold." }
+                Motion.Hand -> { event(AuthEvent.stop, nowMs); note = "On-screen sticks ended after ${ScreenSticks.IDLE_MS / 1000} s untouched. Arm again to fly them." }
                 null -> event(AuthEvent.stop, nowMs)
             }
             else -> {}
@@ -455,6 +462,11 @@ class AutoStickGuard(
                     s.fault != null -> revoke(s.fault, nowMs)
                     s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
                 }
+            }
+            Motion.Hand -> {
+                if (i.screen.maxAbs > 0.0) handMovedAt = nowMs
+                requested = ScreenSticks.command(i.screen)
+                if (nowMs - maxOf(stateSince, handMovedAt) >= ScreenSticks.IDLE_MS) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
             }
             null -> revoke("No motion to run.", nowMs)
         }
@@ -600,6 +612,7 @@ class AutoStickGuard(
             else -> LineSupervisor.review(m.spec, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
         }
         is Motion.Nudge -> if (i.real && !i.t.simulatorActive) "Second phone moves only fly the demo drone or DJI's simulator in this build." else CoPilot.review(m.spec, i.t).firstOrNull()
+        Motion.Hand -> if (i.real && !i.t.simulatorActive) "On-screen sticks only fly the demo drone or DJI's simulator in this build." else null
     }
 
     /** Seconds left in the warning, rounded up, or null outside it. */
@@ -623,6 +636,8 @@ class AutoStickGuard(
             else StickCommand(forwardMs = LineSupervisor.MIN_SPEED_MS)
         } else null
         is Motion.Nudge -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) CoPilot.firstCommand(m.spec, lastT.aircraftYawDeg) else null
+        // nothing moves until a finger moves a stick
+        Motion.Hand -> null
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {

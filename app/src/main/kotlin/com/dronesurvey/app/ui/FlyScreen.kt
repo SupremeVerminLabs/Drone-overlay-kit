@@ -97,6 +97,7 @@ import com.dronesurvey.core.Severity
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Warning
+import com.dronesurvey.core.WarningAcks
 import com.dronesurvey.core.TfrCheck
 import com.dronesurvey.core.Traffic
 import kotlinx.coroutines.delay
@@ -199,7 +200,11 @@ private fun FlyScreenBody(app: AppState) {
     val missionProgress by app.missions.progress.collectAsState()
     val missionLibrary by app.missions.library.entries.collectAsState()
     val missionStartIndex by app.missions.startIndex.collectAsState()
-    val lowBattery by app.lowBattery.collectAsState()
+    val lowBatteryNow by app.lowBattery.collectAsState()
+    // the pilot can hide the drone's low-battery panel; it shows again when the drone moves from countdown to returning
+    var lowBatteryHidden by remember { mutableStateOf<com.dronesurvey.core.LowBatteryAlert.Kind?>(null) }
+    LaunchedEffect(lowBatteryNow == null) { if (lowBatteryNow == null) lowBatteryHidden = null }
+    val lowBattery = lowBatteryNow?.takeIf { it.kind != lowBatteryHidden }
     val fieldSelected by app.fieldMissions.selected.collectAsState()
     /** A leg or a fly-through line may move: Stop leg joins the flight column (pack 07 frame 41). */
     val legStopShown = sticksView.stopShown && (sticksView.motion is com.dronesurvey.core.Motion.Leg || sticksView.motion is com.dronesurvey.core.Motion.Line)
@@ -460,7 +465,12 @@ private fun FlyScreenBody(app: AppState) {
         surveyStorageWarning(storageProblem),
     ) + staleWarnings + liveWarnings
     // most serious first; the order within a level stays as FlightSafety gives it
-    val sorted = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
+    val allWarnings = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
+    // the pilot can accept any warning: it hides until it gets more serious or something new appears (a new TFR, plane, wind step)
+    val acks by app.warningAcks.collectAsState()
+    SideEffect { WarningAcks.refresh(acks, allWarnings, airNow).let { if (it !== acks) app.warningAcks.value = it } }
+    val sorted = WarningAcks.visible(allWarnings, acks)
+    val acceptedCount = allWarnings.size - sorted.size
 
     fun openDjiFly() {
         val i = ctx.packageManager.getLaunchIntentForPackage(DJI_FLY_PACKAGE)
@@ -716,7 +726,7 @@ private fun FlyScreenBody(app: AppState) {
                     if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
                 } else Spacer(Modifier.height(Pack07.STATUS_H))
                 // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
-                if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first) { showAllWarnings = !showAllWarnings }
+                if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first, onAccept = { app.acceptWarning(banner) }) { showAllWarnings = !showAllWarnings }
             }
             // Clean keeps the battery and REC in sight (frame 03)
             if (clean) Row(Modifier.align(Alignment.TopEnd).padding(top = Pack07.EDGE, end = Pack07.EDGE).testTag("clean-status"),
@@ -920,7 +930,9 @@ private fun FlyScreenBody(app: AppState) {
             // column's Stop return home path; at the top of the centre, clear of Return home, Stop, Land and the battery
             val lb = lowBattery
             if (lb != null && confirm == null) Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
-                com.dronesurvey.app.fork.LowBatteryBanner(Modifier.fillMaxWidth(), lb) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+                com.dronesurvey.app.fork.LowBatteryBanner(Modifier.fillMaxWidth(), lb, onHide = {
+                    lowBatteryHidden = lb.kind; app.noteAccepted("Low-battery panel hidden: ${lb.title}")
+                }) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
             }
             LaunchedEffect(lb?.kind) { if (lb != null && confirm == null && sheet != Sheet.SAFETY) sheet = Sheet.NONE }
 
@@ -994,7 +1006,9 @@ private fun FlyScreenBody(app: AppState) {
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
             if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
                 val lowerBusy = stripShown || routeSlotBusy || t.goingHome || t.landing
-                val gaugeBottom = centreBottom - if (lowerBusy) 96.dp else 0.dp
+                // the on-screen sticks (bottom corners of the centre, about 150 dp tall) keep their room too
+                val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
+                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE - 152.dp else maxHeight)
                 val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
                 val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
@@ -1055,7 +1069,9 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
                 }
-                else if (showAllWarnings && sorted.isNotEmpty() && confirm == null) WarningList(sorted, panel, warningAction) { showAllWarnings = false }
+                else if (showAllWarnings && sorted.isNotEmpty() && confirm == null) WarningList(sorted, acceptedCount, panel, warningAction,
+                    onAccept = { app.acceptWarning(it) }, onAcceptAll = { sorted.forEach(app::acceptWarning); showAllWarnings = false },
+                    onShowAccepted = { app.warningAcks.value = emptyMap() }) { showAllWarnings = false }
                 else if (confirm != null) {
                     val c = confirm!!
                     val live = FlightSafety.check(c.action, t)
@@ -1063,9 +1079,16 @@ private fun FlyScreenBody(app: AppState) {
                     // anything that changes whether this command makes sense cancels a hold in progress (pack 02, H03)
                     val key = listOf(source, t.connected, t.stateFresh, t.flying, t.landing, t.goingHome, t.landingConfirmationNeeded, live.allowed, settings.demo)
                     val density = androidx.compose.ui.platform.LocalDensity.current
+                    val holdWeather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model).let { w ->
+                        // low sun matters for mapping photos, so it joins the weather lines only when it isn't fine
+                        val sun = sunCall(app); if (sun.verdict == com.dronesurvey.core.Verdict.GO || sun.verdict == com.dronesurvey.core.Verdict.UNKNOWN) w else w.copy(reasons = w.reasons + sun.reasons.map { "For mapping: $it" })
+                    } else null
+                    val holdAir = if (c.action == FlightAction.TAKEOFF) airNotes(app) else emptyList()
                     HoldPanel(c, live, gate, key, cmd, settings.demo, panel.onGloballyPositioned { lc ->
                         confirmClearOfLane = with(density) { lc.positionInParent().y.toDp() } >= Pack07.TOAST_H + 6.dp
                     }, onFire = {
+                        // holding anyway accepts every warning on the panel: the flight log notes each one
+                        takeoffWarnings(live, holdWeather, holdAir).forEach { app.noteAccepted("Take-off, $it") }
                         cmd = CommandState.Sending
                         app.companion.mainActed()
                         source.perform(c.action) { e ->
@@ -1079,11 +1102,7 @@ private fun FlyScreenBody(app: AppState) {
                                 toast(err?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
                             }
                         }
-                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model).let { w ->
-                        // low sun matters for mapping photos, so it joins the weather lines only when it isn't fine
-                        val sun = sunCall(app); if (sun.verdict == com.dronesurvey.core.Verdict.GO || sun.verdict == com.dronesurvey.core.Verdict.UNKNOWN) w else w.copy(reasons = w.reasons + sun.reasons.map { "For mapping: $it" })
-                    } else null,
-                        airNotes = if (c.action == FlightAction.TAKEOFF) airNotes(app) else emptyList())
+                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = holdWeather, airNotes = holdAir)
                 } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
                     onDismiss = { storageDismissed = sp.sinceMs },
                     onRetry = {
@@ -1117,6 +1136,7 @@ private fun FlyScreenBody(app: AppState) {
                         onLayers = { mapMain=true; sheet=Sheet.LAYERS },
                         onSpots = { sheet=Sheet.KML }, onClose = { sheet=Sheet.NONE })
                     Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
+                        acceptedWarnings = acceptedCount, onShowAccepted = { app.warningAcks.value = emptyMap(); sheet = Sheet.NONE },
                         onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                         onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
                         onArLayers = { sheet = Sheet.AR_LAYERS },
@@ -1258,7 +1278,10 @@ private fun FlyScreenBody(app: AppState) {
                             onSetFailSafe = { f -> app.sticks.setFailSafe(f) { e -> toast(e?.let { "Signal-loss setting not changed: $it" } ?: "Signal-loss setting: ${f.label}") } },
                             onClose = { sheet = Sheet.NONE },
                             linesOn = settings.flyThroughLines, onLinesOn = { on -> app.settings.update { it.copy(flyThroughLines = on) } },
-                            onStartLine = { app.companion.mainActed(); app.sticks.startLine() })
+                            onStartLine = { app.companion.mainActed(); app.sticks.startLine() },
+                            handOn = settings.screenSticks, onHandOn = { on -> app.settings.update { it.copy(screenSticks = on) } },
+                            // the panel closes so the sticks and the overlay's STOP have the screen
+                            onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }
                     // pack 07 frames 17-20, 32-33: the Missions sheet (import first) and the plan review
                     Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,
@@ -1369,6 +1392,12 @@ private fun FlyScreenBody(app: AppState) {
         // and an unconfirmed release keep this overlay)
         if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
+
+        // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, greyed until the guard tracks
+        if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
+            Modifier.align(Alignment.BottomStart).zIndex(7f).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE),
+            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE),
+        ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
         if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
@@ -1500,7 +1529,7 @@ const val REMOTE_ALLOW = "remoteallow"
  * actions themselves are 48 dp buttons in the expanded list, never squeezed into this line.
  */
 @Composable
-private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionName: String?, onToggle: () -> Unit) {
+private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionName: String?, onAccept: () -> Unit, onToggle: () -> Unit) {
     val p = LocalPalette.current
     val bg = severityColor(p, w.severity)
     val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
@@ -1508,7 +1537,7 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
     val canExpand = true
     Row(Modifier.fillMaxWidth().height(Pack07.WARNING_H).background(bg).clickable(enabled = canExpand, onClick = onToggle)
         .semantics { if (canExpand) contentDescription = if (expanded) "Hide the warning list" else "Show every warning and its action" }
-        .padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        .padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
         Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 64.dp))
         com.dronesurvey.app.ui.CutText(w.text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -1520,6 +1549,12 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
             else -> "›"
         }
         if (more != null) Text(more, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        // accepts the top warning: it hides until it gets more serious or changes, and the flight log notes it
+        Box(Modifier.fillMaxHeight().padding(vertical = 4.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(6.dp)).border(1.5.dp, fg, RoundedCornerShape(6.dp))
+            .clickable(onClick = onAccept).testTag("warning-accept").semantics { contentDescription = "Accept this warning and hide it" }
+            .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text("Accept", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -1529,9 +1564,21 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
  * such as Close DJI Fly, as its own full-width 48 dp button under it. Rows page whole ("1 OF 2"); most serious first.
  */
 @Composable
-private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?, onClose: () -> Unit) {
+private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?,
+                        onAccept: (Warning) -> Unit, onAcceptAll: () -> Unit, onShowAccepted: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
-    PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size) {
+    PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size,
+        footer = {
+            Column {
+                Text("Accepted warnings hide until they get more serious or change, and the flight log notes them." +
+                    if (accepted > 0) " $accepted accepted now." else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Gap(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (accepted > 0) DsButton("Show accepted", null, Modifier.weight(1f).testTag("warning-show-accepted"), style = BtnStyle.QUIET, width = null, onClick = onShowAccepted)
+                    DsButton(if (all.size == 1) "Accept" else "Accept all", null, Modifier.weight(1f).testTag("warning-accept-all"), style = BtnStyle.ACCENT, width = null, onClick = onAcceptAll)
+                }
+            }
+        }) {
         for (w in all) {
             val bg = severityColor(p, w.severity)
             val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
@@ -1544,9 +1591,11 @@ private fun WarningList(all: List<Warning>, modifier: Modifier, actionFor: (Warn
                         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                actionFor(w)?.let { (label, act) ->
-                    DsButton(label, DsIcons.Right, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp).testTag("warning-action"),
-                        style = BtnStyle.QUIET, width = null, onClick = act)
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    actionFor(w)?.let { (label, act) ->
+                        DsButton(label, DsIcons.Right, Modifier.weight(1f).testTag("warning-action"), style = BtnStyle.QUIET, width = null, onClick = act)
+                    }
+                    DsButton("Accept", null, Modifier.weight(1f).testTag("warning-row-accept"), style = BtnStyle.QUIET, width = null) { onAccept(w) }
                 }
             }
         }

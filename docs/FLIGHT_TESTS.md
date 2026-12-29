@@ -477,6 +477,17 @@ W4. **Direction:** on a steady breeze, the "from the" direction should match the
 W5. **Sun:** an hour before sunset, the checklist's "Sun for mapping" row should read Check, and the take-off confirm should
     carry a "For mapping" line.
 
+## On-screen sticks (demo, then DJI's simulator; never a real flight yet)
+
+J1. **Demo:** Menu › Flight › Automated sticks › turn on › On-screen sticks on › arm › Screen sticks › hold to start. After the
+    5-second warning the two sticks turn from grey to white. Push the right stick forward: the demo drone moves forward and
+    LAST SENT shows "fwd". Let go: it holds still.
+J2. **Simulator (Mini 2, then Air 2):** the same, with DJI's simulator on. Each direction alone, half and full stick. Note whether
+    the drone moves the way the stick points (DJI's pitch/roll naming is easy to get backwards).
+J3. **Your sticks win:** mid-move, touch the remote's sticks. The run locks at once and the remote flies.
+J4. **STOP and pause:** STOP on screen and the remote's pause button each end it; the sticks grey out.
+J5. **Idle:** leave both sticks alone 20 s: it brakes and hands back.
+
 ## Flight gauges (demo first, then one short flight)
 
 G1. **Demo:** in flight the left side of the centre shows Home battery and Above ground, the right side Footprint and (after

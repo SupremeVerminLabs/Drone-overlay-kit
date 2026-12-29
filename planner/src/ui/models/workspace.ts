@@ -22,9 +22,10 @@ import { GroundModel, readGeoTiff } from "../../core/geotiff";
 import { loadCloud } from "./loadCloud";
 import { readIntake } from "./intakeRun";
 import { PointViewer, type Layer } from "./viewer";
+import { PanoramaPane } from "./panorama";
 import { describe as measureLines, outlineBox, pointSurface, type P3, type Tool } from "../../core/measure";
 
-type Step = "start" | "photos" | "scale" | "build" | "view" | "ground" | "export";
+type Step = "start" | "pano" | "photos" | "scale" | "build" | "view" | "ground" | "export";
 const STEPS: Array<[Step, string]> = [["photos", "1 Photos"], ["scale", "2 Scale and outputs"], ["build", "3 Build"], ["view", "4 View"], ["ground", "5 Ground"], ["export", "6 Export"]];
 const ACTIVE_STATES = ["uploading", "queued", "running", "downloading", "installing"];
 
@@ -68,6 +69,7 @@ export class ModelsWorkspace {
   private quality = new Map<number, QualityReport | { error: string } | "loading">();
   /** The measurement in the model view: which tool, the points clicked, and whether it's finished. */
   private measure: { tool: Tool | null; pts: P3[]; done: boolean } = { tool: null, pts: [], done: false };
+  private pano = new PanoramaPane(() => this.render(), () => this.go("start"));
 
   constructor(private host: ModelsHost) {
     window.planner?.models?.onJobStatus((s) => this.onStatus(s));
@@ -101,7 +103,7 @@ export class ModelsWorkspace {
   private render(): void {
     if (!this.dlg) return;
     document.getElementById("models-project")!.textContent = this.project ? `${this.project.name}${this.folder ? ` · folder ${this.folder}` : ""}` : this.cloud ? this.cloudLabel : "";
-    this.nav.replaceChildren(...(this.step === "start" ? [] : STEPS.map(([s, label]) => {
+    this.nav.replaceChildren(...(this.step === "start" || this.step === "pano" ? [] : STEPS.map(([s, label]) => {
       const b = btn(label, () => this.go(s), s === this.step ? "models-step on" : "models-step");
       b.dataset.step = s;
       if (!this.project && ["photos", "scale", "build"].includes(s)) b.disabled = true;
@@ -111,7 +113,7 @@ export class ModelsWorkspace {
     if (this.busy) pane.append(h("p", { class: "models-busy", id: "models-busy", role: "status" }, this.busy));
     // Measuring belongs to the View step; other steps' views don't take or show measuring clicks.
     if (this.viewer && this.step !== "view") { this.viewer.onPick = undefined; this.viewer.marks = null; }
-    ({ start: () => this.renderStart(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), export: () => this.renderExport(pane) })[this.step]();
+    ({ start: () => this.renderStart(pane), pano: () => this.pano.render(pane), photos: () => this.renderPhotos(pane), scale: () => this.renderScale(pane), build: () => this.renderBuild(pane), view: () => this.renderView(pane), ground: () => this.renderGround(pane), export: () => this.renderExport(pane) })[this.step]();
     this.body.replaceChildren(pane);
   }
 
@@ -145,6 +147,8 @@ export class ModelsWorkspace {
           this.cmd("Start a new project…", "models-new", () => void this.newProject(name.value.trim() || "Property model", link.checked ? mission : null), !this.api)),
         h("div", { class: "models-card" }, h("h4", {}, "Open a model project"), h("p", {}, "Pick up where you left off, follow a build still on the processor, or open an earlier result."),
           this.cmd("Open project…", "models-open", () => void this.openProject(), !this.api)),
+        h("div", { class: "models-card" }, h("h4", {}, "Stitch a 360 panorama"), h("p", {}, "Join the photos of a panorama spot into one 360 picture you can look around in and save. Runs on this PC; no processor needed."),
+          this.cmd("Stitch a 360 panorama…", "models-pano", () => this.go("pano"))),
         h("div", { class: "models-card" }, h("h4", {}, "Look at a point cloud"), h("p", {}, "Open a LAS, LAZ or PLY file to turn it around and compare it with ground data. Nothing is built."),
           this.cmd("Open point cloud…", "models-open-cloud", () => void this.openCloudFile(), !this.api))),
       ...(this.api ? [] : [h("p", { class: "models-warn" }, "Models needs the Windows app (the page in a browser can't read folders or reach a processor).")]),

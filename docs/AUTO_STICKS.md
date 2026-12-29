@@ -128,6 +128,29 @@ Simulator steps before any real line: the axis checks and fault list below first
 one at 6 m/s on each drone. Check the photos land at the spots (survey log positions), the stop at the end, and every stop path
 mid-line (stick touch, pause, STOP, cable pulled).
 
+## On-screen sticks (demo and DJI simulator only, off by default)
+
+Added Dec 29 (`core/ScreenSticks.kt`, `ScreenSticksTest`, app `fork/ScreenSticksUi.kt`). Started from Codex's
+VirtualJoystickView. **Never tried in DJI's simulator.** Turn it on at the bottom of the Auto sticks panel ("On-screen sticks").
+
+Arm, pick **Screen sticks**, hold to start. The panel closes; the same 5-second warning runs with STOP on top, and two sticks
+appear at the bottom corners of the picture (Mode 2: left turns and climbs, right flies sideways and forward). They stay grey
+and centred until virtual sticks are confirmed on and zero has been sent, so a finger held during the warning can't become a jump.
+
+- **Same path as every other move:** it is `Motion.Hand` in the guard. Every arm and start check, the warning, STOP, remote stick
+  touch, pause, return home and the mode switch, the weak-link lockout, Land first, battery, GPS and fly-zone stops apply.
+  Touching the remote's sticks locks it, exactly like a leg. Fly zones, Remote ID and DJI's failsafes are DJI's and untouched.
+- **Steady sending:** the controller sends the sticks' current position every tick (10 a second), whether or not a finger moved,
+  and zero after any gap.
+- **Feel:** each stick needs its grab to start on the thumb; 8 % dead zone in the middle; expo 0.6 (soft near the centre, full at
+  the edge). Full stick is the app's own slow limits: 6.7 mph across, 2.2 mph up or down, 30°/s turning; never pushes down below
+  16 ft.
+- **Ends by itself** after 20 seconds with both sticks centred: it brakes and gives the drone back to the remote.
+- **Real drones:** refused unless DJI's simulator is on.
+
+Simulator steps before any real flight: each stick direction alone at half and full stick; let go mid-move (it should hold);
+touch the remote's sticks mid-move (it should lock and hand back); STOP; pull the cable.
+
 ## Planner missions (demo only)
 
 A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so

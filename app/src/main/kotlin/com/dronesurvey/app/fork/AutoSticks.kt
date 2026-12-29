@@ -28,6 +28,7 @@ import com.dronesurvey.core.ScanSpot
 import com.dronesurvey.core.StickCommand
 import com.dronesurvey.core.StickInput
 import com.dronesurvey.core.StickMove
+import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.TestMoves
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,8 @@ data class AutoSticksView(
     /** The fly-through line here, when lines are switched on and the drone is at the start of one. */
     val line: LineReview? = null,
     val lineBlock: String? = null,
+    /** Why on-screen sticks can't start now (null when they can). */
+    val handBlock: String? = null,
     /** The running leg's latest step. */
     val legStep: LegStep? = null,
     /** On a real drone: what the leg would send now, worked out and never sent. */
@@ -187,6 +190,8 @@ class AutoSticksController(
     private val shadowProgress = LegSupervisor.Progress()
     private var shadowSince = 0L
     private var message: String? = null
+    /** The on-screen sticks as last touched; the guard reads them only while an on-screen session is tracking. */
+    @Volatile private var screen = StickPositions.CENTRE
     private val savedLatch = mutableMapOf<Boolean, String?>()
     private val tone: ToneGenerator? by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }.getOrNull() }
     private val clock = SimpleDateFormat("HH:mm:ss.S", Locale.US)
@@ -315,6 +320,7 @@ class AutoSticksController(
             planRevision = s?.let { revision(it) }, spot = spot, envelope = s?.let { envelope(it) },
             spotsDone = s?.done?.keys ?: emptySet(),
             routeBlock = if (s != null) legGate() else null,
+            screen = screen,
         )
     }
 
@@ -464,6 +470,7 @@ class AutoSticksController(
             armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),
             leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
             line = line, lineBlock = line?.let { g.startBlock(Motion.Line(it.spec), inp) },
+            handBlock = g.startBlock(Motion.Hand, inp),
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
             returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
             locksSinceLanding = g.locksSinceLanding,
@@ -532,8 +539,13 @@ class AutoSticksController(
         val line = lineReview(inp) ?: return "No fly-through line here. Fly to the start of a scan line first.".also { message = it; step0() }
         return guard.start(Motion.Line(line.spec), now(), inp).also { message = it; step0() }
     }
+    /** On-screen sticks (default off): the usual warning first; the sticks stay greyed until the guard is tracking. */
+    fun startHand(): String? { screen = StickPositions.CENTRE; return guard.start(Motion.Hand, now(), input(now())).also { message = it; step0() } }
+    /** The on-screen sticks moved. Sends nothing by itself: the next tick hands them to the guard. */
+    fun screenSticks(p: StickPositions) { screen = p }
+
     /** STOP: always allowed, never needs a hold. Release starts now, not on the next tick. */
-    fun stop() { guard.stop(now()); link?.armed(false); releaseNow(); step0() }
+    fun stop() { screen = StickPositions.CENTRE; guard.stop(now()); link?.armed(false); releaseNow(); step0() }
 
     /**
      * A second phone's short move (core/CoPilot.kt), on the pilot's hold: arms first if needed, then starts the usual warning.

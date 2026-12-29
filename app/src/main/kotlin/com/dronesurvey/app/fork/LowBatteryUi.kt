@@ -42,7 +42,7 @@ import com.dronesurvey.core.Pack08
  * cancel shows while it runs (LowBattery.CANCEL_NOTE says so instead).
  */
 @Composable
-fun LowBatteryBanner(modifier: Modifier, a: LowBatteryAlert, onCancelReturn: () -> Unit) {
+fun LowBatteryBanner(modifier: Modifier, a: LowBatteryAlert, onHide: () -> Unit = {}, onCancelReturn: () -> Unit) {
     val p = LocalPalette.current
     // the ring's full turn is the longest countdown seen for this alert (the drone doesn't say how long it started at)
     val sec = a.seconds
@@ -76,5 +76,8 @@ fun LowBatteryBanner(modifier: Modifier, a: LowBatteryAlert, onCancelReturn: () 
             Spacer(Modifier.width(8.dp))
             MButton("Cancel return home", Modifier.testTag("low-battery-cancel"), kind = MKind.WARN, icon = DsIcons.Close, onClick = onCancelReturn)
         }
+        // hides this panel only: the drone's own countdown and return home carry on, and Stop return home stays in the flight column
+        Spacer(Modifier.width(8.dp))
+        MButton("Hide", Modifier.testTag("low-battery-hide"), kind = MKind.OUTLINE, onClick = onHide)
     }
 }
