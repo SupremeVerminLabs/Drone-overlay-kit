@@ -27,10 +27,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Records one voice note into a file. [stop] returns the milliseconds of audio kept. */
+/** Records one voice note into a file. [stop] returns the milliseconds of audio kept, or below zero when the file couldn't be written. */
 interface VoiceCapture {
-    /** Starts writing to [file]; false when the microphone couldn't be opened. */
-    fun start(file: File): Boolean
+    /** Starts writing to [file]; false when the microphone couldn't be opened. [onFail] runs (on any thread) if writing fails mid-note. */
+    fun start(file: File, onFail: () -> Unit = {}): Boolean
     fun stop(): Long
 }
 
@@ -151,9 +151,10 @@ class MicCapture : VoiceCapture {
     @Volatile private var running = false
     private var thread: Thread? = null
     private var bytes = 0L
+    @Volatile private var failed = false
 
     @SuppressLint("MissingPermission")   // the button asks for the microphone before it starts a recording
-    override fun start(file: File): Boolean {
+    override fun start(file: File, onFail: () -> Unit): Boolean {
         val min = AudioRecord.getMinBufferSize(VoiceNotes.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return false
         val rec = try {
@@ -161,7 +162,7 @@ class MicCapture : VoiceCapture {
         } catch (e: Exception) { return false }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
         try { rec.startRecording() } catch (e: Exception) { rec.release(); return false }
-        running = true; bytes = 0
+        running = true; bytes = 0; failed = false
         thread = Thread {
             try {
                 RandomAccessFile(file, "rw").use { out ->
@@ -175,7 +176,8 @@ class MicCapture : VoiceCapture {
                 }
             } catch (e: Exception) {
                 // a full or unwritable phone must end the note, not the app (an uncaught throw here kills the whole app in flight)
-                Log.w("DroneSurvey", "voice note: write failed", e); running = false
+                Log.w("DroneSurvey", "voice note: write failed", e); running = false; failed = true
+                onFail()
             } finally { runCatching { rec.stop() }; rec.release() }
         }.apply { name = "voice-note"; start() }
         return true
@@ -185,6 +187,6 @@ class MicCapture : VoiceCapture {
         running = false
         thread?.join(2_000)
         thread = null
-        return VoiceNotes.durationMs(bytes)
+        return if (failed) -1 else VoiceNotes.durationMs(bytes)
     }
 }
