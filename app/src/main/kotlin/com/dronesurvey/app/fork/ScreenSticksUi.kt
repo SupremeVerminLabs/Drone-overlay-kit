@@ -72,7 +72,8 @@ class VirtualJoystickView @JvmOverloads constructor(context: Context, attrs: Att
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f; val cy = height / 2f; val radius = baseRadius
-        paint.style = Paint.Style.FILL; paint.color = Color.argb(185, 10, 18, 26)
+        // lighter than Codex's 185 so the height and speed read-out stays readable under the sticks
+        paint.style = Paint.Style.FILL; paint.color = Color.argb(110, 10, 18, 26)
         canvas.drawCircle(cx, cy, radius, paint)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f * density
         paint.color = if (isEnabled) Color.argb(220, 220, 232, 240) else Color.argb(110, 220, 232, 240)
