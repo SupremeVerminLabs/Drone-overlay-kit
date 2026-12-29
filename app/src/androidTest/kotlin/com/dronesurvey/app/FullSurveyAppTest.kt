@@ -76,8 +76,9 @@ class FullSurveyAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("fs-tab-tags").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-roof").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-new").performTextInput("North wall")
-        compose.onNodeWithTag("fs-tag-add").performClick()
-        hideKeyboard(s)
+        // the panel moves up over the keyboard, so close it and bring Add into view before pressing it
+        hideKeyboard(s); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tag-add").performScrollTo().performClick()
         waitFor("two tags stuck on") { app.surveyMode.state.value.stickyTags == listOf("roof", "north-wall") }
         checkNoTextCutVertically("full survey tags")
         Ds.shot("fs_3_tags")
