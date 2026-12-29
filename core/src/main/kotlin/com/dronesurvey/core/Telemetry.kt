@@ -80,6 +80,8 @@ data class Telemetry(
     val timestampMs: Long = 0,
     /** Controller estimate only, never an input to automated flight. */
     val estimatedHomeSec: Int? = null,
+    /** DJI AirSense's last report (Mavic Air 2 only, when the SDK passes it on); null when none came. */
+    val airSense: AirSense? = null,
 ) {
     val horizontalSpeedMs: Double get() = hypot(velN, velE)
     val verticalSpeedMs: Double get() = -velD

@@ -22,15 +22,40 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 ## Airspace (`Airspace.kt`)
 
 - **Source:** the FAA's UAS Facility Map on ArcGIS (`CEILING`, `APT1_NAME`, `APT1_FAAID`, `APT1_LAANC`, `AIRSPACE_1`).
-- **Limits:** US only. It never says "clear". It doesn't show temporary restrictions, parks or military areas, so B4UFLY is still
-  needed. A result counts for 24 hours, within 250 m of where it was checked.
+- **Limits:** US only. It never says "clear". It doesn't show parks or military areas, so B4UFLY is still needed. Temporary
+  restrictions have their own check (below). A result counts for 24 hours, within 250 m of where it was checked.
 - The FAA gives the same empty answer for "no grid here" and "not in the US". The nearest airport in the app's own list decides which,
   so it can be wrong right at a border.
 - DroneSurvey does not file LAANC requests. The button opens the FAA page that lists approved companies.
 
+## Temporary flight restrictions (`Tfr.kt`)
+
+- **Source:** tfr.faa.gov, the FAA's own TFR site: its map shapes (GeoServer layer `TFR:V_TFR_LOC`) and its list (type and dates).
+  Public and keyless, but not a documented API, so an answer the app can't read shows as Unknown, never as "none".
+- **What it sends:** nothing about you. The FAA sends the whole country's shapes; the phone keeps those within about 30 miles.
+- **Shows:** orange dashed shapes on the map; a banner inside (danger) or within a mile (caution) of one; a line in the take-off
+  hold; a checklist row; Menu › Flight › Temporary restrictions with each TFR's description and a button to the FAA page.
+- **Limits:** the shapes have no times and include TFRs that start later, so the app says "published here", never "active now".
+  Checked every 15 minutes, in the air too. Older than 2 hours, or for a place over 25 miles away, is Unknown.
+
+## Nearby planes (`Traffic.kt`)
+
+- **Online:** adsb.lol's free feed (ODbL licence, keyless, 500 lookups a day per internet address). Only the place is sent.
+  Asked every 15 seconds while a real drone flies, and while the planes screen or checklist is open; a failed try waits a minute.
+  An answer older than 45 seconds is Unknown.
+- **Warnings:** a plane under 2,500 ft above the drone within 2 km is danger ("give way: go lower and keep clear"); within 5 miles,
+  caution. Height above the drone uses home's ground height plus the drone's height; when that isn't known, every plane counts as low.
+  Planes are yellow dots on the map with their callsign and height.
+- **AirSense (Mavic Air 2):** DJI's SDK has `FlightController.setASBInformationCallback`. The app listens for it and shows
+  DJI's levels 3 to 4 as danger and 1 to 2 as caution. Whether the Air 2 passes AirSense to apps through SDK 4.18 is
+  **unconfirmed**: Menu › Flight › Nearby planes says when no report has come. The Mini 2 has no AirSense.
+- **Limits:** planes without ADS-B (many small planes, some helicopters) never show, and feed coverage near the ground can be
+  thin, so "none seen" is never "clear". It never touches the controls, DJI's fly zones, Remote ID or limits.
+
 ## Checklist and first-run guide (`Preflight.kt`)
 
-- Battery, home point, GPS, weather and airspace are read live. Propellers and compass are ticked by hand, and clear at take-off.
+- Battery, home point, GPS, weather, airspace, temporary restrictions and nearby planes are read live. Nearby planes is never OK.
+- The rest is as before: Propellers and compass are ticked by hand, and clear at take-off.
   Airspace is never shown as OK, because the pilot still has to confirm it.
 - The guide opens once, after the safety notes are accepted for the first time. People who had already accepted them don't see it.
   Menu › App › Quick guide opens it again.
