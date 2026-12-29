@@ -59,7 +59,7 @@ export interface ModelsBridge {
   readResult(rel: string): Promise<OpenedFile | { error: string }>;
   openFile(kind: "cloud" | "ground" | "control"): Promise<OpenedFile | { error: string } | null>;
   /** Saves and reads back; sha256 is of what's on disk. */
-  saveFile(defaultName: string, kind: "png" | "glb" | "dsreview", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  saveFile(defaultName: string, kind: "png" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
   exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
 }
 

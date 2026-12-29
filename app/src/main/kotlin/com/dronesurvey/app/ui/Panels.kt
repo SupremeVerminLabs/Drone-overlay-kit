@@ -71,6 +71,8 @@ fun HoldPanel(
     modifier: Modifier, onFire: () -> Unit, onCancel: () -> Unit,
     /** The go / no-go weather line, on take-off only. Shown, never used: it doesn't touch the hold bar. */
     weather: com.dronesurvey.core.WeatherCall? = null,
+    /** Temporary restrictions and planes on take-off (text, worth a caution colour). Shown only, like [weather]. */
+    airNotes: List<Pair<String, Boolean>> = emptyList(),
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -108,6 +110,7 @@ fun HoldPanel(
         for (part in pageParts(check.confirmText)) Text(part, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
         // after the safety text, so long reasons never push that to a second page
         weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        for ((note, look) in airNotes) Text(note, color = if (look) p.caution else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-air"))
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -145,6 +148,7 @@ fun MenuPanel(
     onCompanion: () -> Unit = {}, companionNote: String? = null,
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
+    onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -179,6 +183,8 @@ fun MenuPanel(
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
+            MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
+            MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
         )
         MenuCategory.APP -> listOf(
@@ -237,6 +243,9 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
 fun LayersPanel(
     modifier: Modifier, s: MapSettings, onChange: (MapSettings) -> Unit,
     offlineStatus: String? = null, onOffline: (() -> Unit)? = null, onViewZones: (() -> Unit)? = null,
+    /** Phone maps from the planner (docs/PHONE_MAP.md); [onOpenMap] null hides the section. */
+    phoneMaps: List<com.dronesurvey.app.data.PhoneMap> = emptyList(), phoneMapMessage: String? = null, onOpenMap: (() -> Unit)? = null,
+    onMapVisible: (String, Boolean) -> Unit = { _, _ -> }, onShowMap: (String) -> Unit = {}, onRemoveMap: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -254,9 +263,34 @@ fun LayersPanel(
         }
         Gap(10.dp)
         when (tab) {
-            0 -> for (b in MapLayers.bases) {
-                PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
-                Gap(6.dp)
+            0 -> {
+                for (b in MapLayers.bases) {
+                    PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
+                    Gap(6.dp)
+                }
+                if (onOpenMap != null) {
+                    Gap(4.dp)
+                    Caption("Phone maps from the planner · work offline")
+                    Gap(4.dp)
+                    phoneMapMessage?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("pmap-message")); Gap(6.dp) }
+                    for (m in phoneMaps) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
+                            .toggleable(m.visible, role = Role.Switch) { onMapVisible(m.id, !m.visible) }.padding(start = 10.dp).testTag("pmap-row"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DsSwitch(m.visible, onChange = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(m.info.name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(listOfNotNull(m.info.date, m.info.box.sizeText()).joinToString(" · "), color = p.secondary, fontSize = 11.sp, maxLines = 1)
+                            }
+                            Text("Show", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onShowMap(m.id) }.padding(10.dp).testTag("pmap-show"))
+                            Text("Remove", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onRemoveMap(m.id) }.padding(10.dp).testTag("pmap-remove"))
+                        }
+                        Gap(6.dp)
+                    }
+                    PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
+                }
             }
             1 -> {
                 Caption("USGS 3DEP · US only · needs signal")

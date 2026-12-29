@@ -31,9 +31,9 @@ class ScreenFitTest : DemoAppTestBase() {
     // switches that change the demo or the app (not panels), and Models, which opens the phone's file picker
     private val skip = setOf("Models", "Demo mode", "Try low battery", "AR pins", "Free the remote", "Bright-sun colours", "DJI simulator", "Stop DJI simulator")
 
-    private val known = listOf(
-        Regex("""Second phone.*'The pilot keeps all flight controls\.' is cut off"""),   // found Dec 29: cut at the bottom of its page
-    )
+    private val known = emptyList<Regex>()
+
+    private var shots = 0
 
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val inMenu = hasAnyAncestor(hasTestTag("menu-panel"))
@@ -122,7 +122,9 @@ class ScreenFitTest : DemoAppTestBase() {
             }
         }
         checkNoTextCutVertically(where)
-        if (problems.size > before) Ds.shot("fit_" + where.replace(Regex("[^A-Za-z0-9]+"), "_").take(60))
+        // every screen gets a picture (printed into the CI log), numbered in the order the walk opens them
+        shots++
+        Ds.shot("fit_%02d_".format(shots) + where.replace(Regex("[^A-Za-z0-9]+"), "_").take(60) + if (problems.size > before) "_PROBLEM" else "")
     }
 
     private fun placed(n: SemanticsNode) = generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }

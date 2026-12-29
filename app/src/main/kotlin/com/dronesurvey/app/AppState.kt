@@ -52,6 +52,17 @@ class AppState(private val context: Context) {
         if (com.dronesurvey.core.AirspaceCheck.parse(body) == com.dronesurvey.core.Airspace.NoGrid && airports.nearestCountry(at) !in com.dronesurvey.core.AirspaceCheck.US)
             com.dronesurvey.core.AirspaceCheck.OUTSIDE_US else body
     }
+    /** FAA temporary flight restrictions within 30 miles, cut down on the IO thread (the FAA sends the whole country). */
+    val tfrs = com.dronesurvey.app.data.WebCheck(context, "tfrs", com.dronesurvey.core.TfrCheck::decode) { at ->
+        val shapes = com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.TfrCheck.SHAPES_URL)
+        // the list only adds the type and dates; the shapes alone still warn
+        val list = runCatching { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.TfrCheck.LIST_URL) }.getOrNull()
+        com.dronesurvey.core.TfrCheck.encode(com.dronesurvey.core.TfrCheck.parseFaa(shapes, list, at) ?: throw java.io.IOException("unreadable TFR answer"))
+    }
+    /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
+    val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
+    val trafficWanted = MutableStateFlow(0)
     val flightLog = com.dronesurvey.app.data.FlightLog(context)
     /** The latest wind reading from the drone's lean while hovering ([com.dronesurvey.core.WindAloft]); null until it has hovered still. */
     val windAloft = MutableStateFlow<com.dronesurvey.core.WindReading?>(null)
@@ -95,6 +106,8 @@ class AppState(private val context: Context) {
     val fieldMissions = com.dronesurvey.app.fork.FieldMissionFeatures(context, scope, telemetry, elevation, pilotAt, missions)
     /** Models: review copies (.dsreview) made on the PC, opened to look at only. Nothing here talks to the drone. */
     val reviews = com.dronesurvey.app.data.ReviewCopies(context, scope)
+    /** Phone maps (.dsmap): the planner's overhead pictures, kept for offline use and drawn on the map. Looking only. */
+    val phoneMaps = com.dronesurvey.app.data.PhoneMaps(context)
     /** Automated sticks: off at every start; a lockout is kept across restarts. Every move needs the pilot to arm and start it. */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
         context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() },
@@ -175,6 +188,21 @@ class AppState(private val context: Context) {
                 delay(if (checkPlace() == null) 5_000 else 60_000)
             }
         }
+        // TFRs every 15 min (in the air too: a new one can appear during a flight); planes every 15 s in flight with a real
+        // drone, or while a screen asks for them. A failed try waits a minute, so no signal doesn't hammer either service.
+        scope.launch {
+            var tfrTriedAt = 0L
+            while (isActive) {
+                val at = checkPlace()
+                val now = System.currentTimeMillis()
+                if (at != null && now - tfrTriedAt > 2 * 60_000L && tfrs.saved.value?.current(at, now, com.dronesurvey.core.TfrCheck.REFRESH_MS, 10_000.0) != true) {
+                    tfrTriedAt = now; tfrs.refresh(at)
+                }
+                val t = telemetry.value
+                if (at != null && ((t.flying && _source.value !is DemoDrone) || trafficWanted.value > 0)) traffic.refresh(at)
+                delay(if (traffic.problem.value != null) 60_000 else com.dronesurvey.core.Traffic.POLL_MS)
+            }
+        }
         // the Airdata track: watches the telemetry five times a second (never commands the drone)
         scope.launch {
             while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
@@ -209,6 +237,21 @@ class AppState(private val context: Context) {
         val now = System.currentTimeMillis()
         if (force || weather.saved.value?.current(at, now, 15 * 60_000L, 5_000.0) != true) scope.launch { weather.refresh(at) }
         if (force || airspace.saved.value?.current(at, now, 60 * 60_000L, com.dronesurvey.core.AirspaceCheck.MAX_MOVE_M) != true) scope.launch { airspace.refresh(at) }
+        if (force || tfrs.saved.value?.current(at, now, com.dronesurvey.core.TfrCheck.REFRESH_MS, 10_000.0) != true) scope.launch { tfrs.refresh(at) }
+    }
+
+    /** The drone's height above sea level in feet, for how high planes are above it: home ground (cached) plus its height. */
+    fun droneAltFt(): Double? {
+        val t = telemetry.value
+        val ground = t.home?.takeIf { t.homeSet && it.valid }?.let { elevation.cached(it) } ?: return null
+        return (ground + (t.heightM ?: 0.0)) * 3.28084
+    }
+
+    /** One plane lookup now (opening the take-off hold or the planes screen), unless the last one is still current. */
+    fun refreshTraffic(force: Boolean) {
+        val at = checkPlace() ?: return
+        if (force || traffic.saved.value?.current(at, System.currentTimeMillis(), com.dronesurvey.core.Traffic.MAX_AGE_MS / 3, com.dronesurvey.core.Traffic.MAX_MOVE_M) != true)
+            scope.launch { traffic.refresh(at) }
     }
 
     fun setCrashReports(on: Boolean) {

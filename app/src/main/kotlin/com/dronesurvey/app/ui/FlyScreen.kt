@@ -43,6 +43,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -96,10 +97,12 @@ import com.dronesurvey.core.Severity
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Warning
+import com.dronesurvey.core.TfrCheck
+import com.dronesurvey.core.Traffic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -201,6 +204,9 @@ private fun FlyScreenBody(app: AppState) {
     /** A leg or a fly-through line may move: Stop leg joins the flight column (pack 07 frame 41). */
     val legStopShown = sticksView.stopShown && (sticksView.motion is com.dronesurvey.core.Motion.Leg || sticksView.motion is com.dronesurvey.core.Motion.Line)
     val kmlMessage by app.kml.message.collectAsState()
+    val phoneMaps by app.phoneMaps.maps.collectAsState()
+    val phoneMapMessage by app.phoneMaps.message.collectAsState()
+    val phoneMapFocus by app.phoneMaps.focus.collectAsState()
     // second phone (docs/COMPANION.md): who is watching, who has the camera, a suggested path waiting
     val companionView by app.companion.view.collectAsState()
     val handoff by source.handoff.collectAsState()
@@ -232,6 +238,11 @@ private fun FlyScreenBody(app: AppState) {
     // the airport whose details are open (its id)
     var airportSel by remember { mutableStateOf<String?>(null) }
     var mapFocus by remember { mutableStateOf<Pair<Long, LatLon>?>(null) }
+    // a phone map just opened, or Show pressed on one: the big map goes there
+    LaunchedEffect(phoneMapFocus) {
+        val f = phoneMapFocus ?: return@LaunchedEffect
+        app.settings.update { it.copy(map = it.map.copy(follow = false)) }; mapMain = true; mapFocus = f; app.phoneMaps.focusDone()
+    }
     // a pin tapped on the map: its distance and direction show at the top, and the AR view rings it
     var target by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
     var sheet by remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
@@ -271,6 +282,7 @@ private fun FlyScreenBody(app: AppState) {
         app.recordCapture(kind)?.let { r -> toast(com.dronesurvey.core.SurveyRecords.shortLine(r)) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.kml.import(uri) }
+    val phoneMapPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.phoneMaps.import(uri) }
     val missionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.missions.openFile(uri) }
     // Scan from planner (docs/MISSION_TRANSFER.md): the in-app scanner sheet (one code, a series, or the Wi-Fi link). It is a
     // ground-only screen: it doesn't open while the drone reports flying, and closes if it takes off. It stays inside this
@@ -398,9 +410,20 @@ private fun FlyScreenBody(app: AppState) {
     var lastPos by remember { mutableStateOf<LatLon?>(null) }
     var lastYaw by remember { mutableStateOf<Double?>(null) }
     // DJI's fly-zone messages go in the banner with the app's own warnings
+    val tfrSaved by app.tfrs.saved.collectAsState()
+    val trafficSaved by app.traffic.saved.collectAsState()
+    // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
+    val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
+    val airNow = airTick.let { System.currentTimeMillis() }
+    val droneAltFt = homeGround?.let { g -> (g + (t.heightM ?: 0.0)) * 3.28084 }
+    // temporary restrictions and planes go in the banner too: warnings only, they never touch the controls
+    val airWarnings = listOfNotNull(
+        TfrCheck.warning(tfrSaved, t.position, airNow),
+        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow) else null,
+        Traffic.airSenseWarning(t.airSense, airNow))
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
-    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv)
+    val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
         if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
@@ -589,11 +612,12 @@ private fun FlyScreenBody(app: AppState) {
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
+                    tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
                     zones = zv.zones, onZoneTapped = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
-                    selectedZone = zoneSel, focus = mapFocus,
+                    selectedZone = zoneSel, focus = mapFocus, phoneMaps = phoneMaps,
                     phone = phoneFix?.position, phoneAccuracyM = phoneFix?.accuracyM,
                     onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") },
                     airports = if (settings.arAirports) airportsNear else emptyList(),
@@ -1031,7 +1055,8 @@ private fun FlyScreenBody(app: AppState) {
                     }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = if (c.action == FlightAction.TAKEOFF) weatherCall(app, model).let { w ->
                         // low sun matters for mapping photos, so it joins the weather lines only when it isn't fine
                         val sun = sunCall(app); if (sun.verdict == com.dronesurvey.core.Verdict.GO || sun.verdict == com.dronesurvey.core.Verdict.UNKNOWN) w else w.copy(reasons = w.reasons + sun.reasons.map { "For mapping: $it" })
-                    } else null)
+                    } else null,
+                        airNotes = if (c.action == FlightAction.TAKEOFF) airNotes(app) else emptyList())
                 } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
                     onDismiss = { storageDismissed = sp.sinceMs },
                     onRetry = {
@@ -1090,10 +1115,14 @@ private fun FlyScreenBody(app: AppState) {
                         onCompanion = { sheet = Sheet.COMPANION }, companionNote = companionView.peer?.let { "$it joined" } ?: if (companionView.sharing) "Sharing" else null,
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
-                    Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE })
+                    Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC })
+                    Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.GUIDE -> GuidePanel(panel, settings.crashReports, onCrashReports = { app.setCrashReports(it) },
                         onChecklist = { sheet = Sheet.CHECKLIST }, onClose = { sheet = Sheet.NONE })
@@ -1115,7 +1144,11 @@ private fun FlyScreenBody(app: AppState) {
                         onSample = { source.sampleZoneWarning() },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.LAYERS -> LayersPanel(panel, settings.map, { m -> app.settings.update { it.copy(map = m) } },
-                        offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES }) { sheet = Sheet.NONE }
+                        offlineStatus = offlineStatus, onOffline = { sheet = Sheet.OFFLINE }, onViewZones = { sheet = Sheet.ZONES },
+                        phoneMaps = phoneMaps, phoneMapMessage = phoneMapMessage,
+                        onOpenMap = { app.phoneMaps.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; phoneMapPicker.launch(arrayOf("*/*")) },
+                        onMapVisible = { id, on -> app.phoneMaps.setVisible(id, on) }, onShowMap = { id -> app.phoneMaps.show(id); sheet = Sheet.NONE },
+                        onRemoveMap = { id -> app.phoneMaps.remove(id) }) { sheet = Sheet.NONE }
                     Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
                         view = view, onView = { v -> pickView(v) }, synthOpacity = settings.syntheticOpacity, onSynthOpacity = cycleSynthOpacity,
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },

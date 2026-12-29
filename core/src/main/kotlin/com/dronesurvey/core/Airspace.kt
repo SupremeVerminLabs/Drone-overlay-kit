@@ -55,7 +55,7 @@ object AirspaceCheck {
                 "Get FAA approval before you fly here.",
                 "Airport: ${a.airport ?: "not reported"}. Class: ${a.airspaceClass ?: "not reported"}.")
             Airspace.NoGrid -> listOf("Not in an FAA grid. Likely uncontrolled near the ground.",
-                "Confirm with B4UFLY: this check doesn't show temporary restrictions, parks or military areas.")
+                "Confirm with B4UFLY: this check doesn't show parks or military areas. Temporary restrictions have their own check in Menu, Flight.")
             Airspace.OutsideUs -> listOf("Unknown. This check covers the US only.", "Look up the local rules for where you are.")
         }
     }
