@@ -109,6 +109,47 @@ export function eptTopAt(grid: EptGrid, p: LatLon): { z: number; source: EptSour
 interface Meta { bounds: number[]; dataType: string; hierarchyType: string; srs: { horizontal: string } }
 interface Survey { workunit: string; collect_end: number | null; vert_crs: string | number }
 
+/** The point-cloud blocks a corridor read touches, or null past MAX_BLOCKS (the read would fail). */
+function corridorBlocks(route: LatLon[], marginM: number, size: number, separate?: boolean): Map<string, [number, number]> | null {
+  const reach = Math.ceil((marginM + 4) / 2); // cells either side
+  const blocks = new Map<string, [number, number]>();
+  const pts = route.length === 1 ? [route[0], route[0]] : route;
+  // Separate windows: each point is its own zero-length leg, so nothing between them is read.
+  const legs: Array<[LatLon, LatLon]> = separate ? route.map((p) => [p, p]) : pts.slice(1).map((b, i) => [pts[i], b]);
+  for (const [a, b] of legs) {
+    const n = Math.max(1, Math.ceil(distanceM(a, b) / 5));
+    for (let j = 0; j <= n; j++) {
+      const q = lerp(a, b, j / n), m = mercator(q.lat, q.lon);
+      const ci = m.x / size, cj = m.y / size;
+      for (const dx of [-reach, 0, reach]) for (const dy of [-reach, 0, reach]) {
+        const x = blockOf(Math.floor(ci + dx)), y = blockOf(Math.floor(cj + dy));
+        blocks.set(key(x, y), [x, y]);
+      }
+      if (blocks.size > MAX_BLOCKS) return null;
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Back-and-forth rows across a box, `gap` apart, top and bottom edges included: as a corridor route, a read with a margin
+ * of at least gap / 2 covers the whole box.
+ */
+export function sweepRows(b: { x0: number; y0: number; x1: number; y1: number }, gap: number): Array<{ x: number; y: number }> {
+  const n = Math.max(1, Math.ceil((b.y1 - b.y0) / gap)), out: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= n; i++) {
+    const y = b.y0 + ((b.y1 - b.y0) * i) / n;
+    out.push(...(i % 2 ? [{ x: b.x1, y }, { x: b.x0, y }] : [{ x: b.x0, y }, { x: b.x1, y }]));
+  }
+  return out;
+}
+
+/** True when readEptCorridor can read this corridor in one go (it fails past MAX_BLOCKS point-cloud blocks). */
+export function eptCorridorFits(route: LatLon[], marginM: number): boolean {
+  const bb = bbox(route, marginM + 4);
+  return !!bb && bb.north - bb.south <= 1 && bb.east - bb.west <= 1 && !!corridorBlocks(route, marginM, 2 / Math.cos(rad((bb.north + bb.south) / 2)));
+}
+
 /** Reads the highest usable lidar return per 2 m cell along a corridor marginM either side of the route. Never throws. */
 export async function readEptCorridor(route: LatLon[], marginM: number, readJson: ReadJson, readNode: ReadNode,
   progress?: (nodes: number) => void, opts: EptReadOptions = {}): Promise<EptGrid> {
@@ -122,23 +163,8 @@ export async function readEptCorridor(route: LatLon[], marginM: number, readJson
   if (bb.north - bb.south > 1 || bb.east - bb.west > 1 || Math.abs(bb.north) > 85 || Math.abs(bb.south) > 85)
     return fail("The area is too large for one lidar point-cloud request. Split the mission.");
   grid.size = 2 / Math.cos(rad((bb.north + bb.south) / 2));
-  const reach = Math.ceil((marginM + 4) / 2); // cells either side
-  const blocks = new Map<string, [number, number]>();
-  const pts = route.length === 1 ? [route[0], route[0]] : route;
-  // Separate windows: each point is its own zero-length leg, so nothing between them is read.
-  const legs: Array<[LatLon, LatLon]> = opts.separate ? route.map((p) => [p, p]) : pts.slice(1).map((b, i) => [pts[i], b]);
-  for (const [a, b] of legs) {
-    const n = Math.max(1, Math.ceil(distanceM(a, b) / 5));
-    for (let j = 0; j <= n; j++) {
-      const q = lerp(a, b, j / n), m = mercator(q.lat, q.lon);
-      const ci = m.x / grid.size, cj = m.y / grid.size;
-      for (const dx of [-reach, 0, reach]) for (const dy of [-reach, 0, reach]) {
-        const x = blockOf(Math.floor(ci + dx)), y = blockOf(Math.floor(cj + dy));
-        blocks.set(key(x, y), [x, y]);
-      }
-      if (blocks.size > MAX_BLOCKS) return fail("The lidar corridor is too large for one point-cloud request. Split the route.");
-    }
-  }
+  const blocks = corridorBlocks(route, marginM, grid.size, opts.separate);
+  if (!blocks) return fail("The lidar corridor is too large for one point-cloud request. Split the route.");
   grid.blocks = [...blocks.keys()];
 
   const query = new URLSearchParams({

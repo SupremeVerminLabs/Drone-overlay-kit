@@ -135,6 +135,8 @@ function surfaceInfo(): SurfaceLoaderInfo {
   };
 }
 
+/** Corners of the 3D view's chosen area while it's open: power lines and towers load across it too. */
+let studioArea: LatLon[] = [];
 const obstacles = new Obstacles(() => {
   summary.setObstacleStatus(obstacles.statusText(), obstacles.status === "failed" || obstacles.status === "tooBig");
   scheduleCompute(0, false);
@@ -217,7 +219,7 @@ function runCompute(): void {
     terrain.request(pts);
     surfaceLoader.request(pts, store.plan.settings.surfaceBufferM, store.plan.settings.heightMode === "obstacles");
     airspace.request(pts);
-    obstacles.request(pts);
+    obstacles.request([...pts, ...studioArea]);
   }
 }
 
@@ -1071,7 +1073,9 @@ scheduleCompute(0, true);
       const {loadBuildings}=await import("./ui/buildings");
       const {compilePath,poseAt}=await import("./flight3d/path");
       const {canopyNear}=await import("./flight3d/trees");
-      const {mercator,unMercator}=await import("./core/ept");
+      const {mercator,unMercator,eptCorridorFits,sweepRows}=await import("./core/ept");
+      const {MAX_SURFACE_FETCHES,surfaceBox,surfacePadM,tileRange}=await import("./core/surfaceLoad");
+      const {MAX_BUILDINGS_SPAN_DEG}=await import("./core/osmObstacles");
       runCompute();
       const plan=store.plan;
       // Trees set in the 3D view change the plan while it's open; anything else means "reopen before adding".
@@ -1091,7 +1095,13 @@ scheduleCompute(0, true);
       // the mission's heights or status. Only locations are sent (src/core/lidar.ts).
       let studio:{reload():void}|undefined;
       // canopy: also reads the USGS point clouds round the plan for measured trees (vegetation class, survey date).
-      const treeLidar=new SurfaceLoader(()=>studio?.reload(),{canopy:true});
+      const treeLidar=new SurfaceLoader(()=>{
+        // A point-cloud read across the area can still pass the server's limits: then read along the plan again.
+        if(eptArea&&treeLidar.eptStatus==="failed"&&lastLoad){eptFailedKey=eptArea;loadAround(...lastLoad);return}
+        // Overlapping lidar collections can need more downloads than the tile count shows: then trees round the plan.
+        if(tilesArea&&treeLidar.status==="tooBig"&&lastLoad){tilesFailedKey=tilesArea;loadAround(...lastLoad);return}
+        studio?.reload();
+      },{canopy:true});
       const basePts=computed.route.map(p=>({lat:p.lat,lon:p.lon}));
       // Building outlines from OpenStreetMap, once per area (heights come from the lidar, or the map's tags).
       let footprints:import("./core/osmObstacles").Footprint[]=[],outlineKey="",outlineText="Loading building outlines from OpenStreetMap…";
@@ -1106,6 +1116,35 @@ scheduleCompute(0, true);
           studio?.reload();
         });
       };
+      const treeMargin=Math.max(30,s.surfaceBufferM??0);
+      let lastLoad:[import("./flight3d/path").Pose[],{x0:number;y0:number;x1:number;y1:number}|undefined]|null=null,eptArea="",eptFailedKey="",tilesArea="",tilesFailedKey="",areaNote="";
+      /** What loading a 3D view area takes: its corners, lidar tile count, and whether buildings and point clouds fit one read. */
+      const areaPlan=(b:{x0:number;y0:number;x1:number;y1:number})=>{
+        const corners=[[b.x0,b.y0],[b.x1,b.y0],[b.x1,b.y1],[b.x0,b.y1]].map(([x,y])=>fromLocal(home,{x,y}));
+        const count=tileRange(surfaceBox(corners,treeMargin)!).count,bb=bbox(corners,150)!;
+        const pad=surfacePadM(treeMargin),rows=sweepRows(b,pad*1.8).map(q=>fromLocal(home,q));
+        return {key:JSON.stringify(b),corners,tiles:{count,ok:count<=MAX_SURFACE_FETCHES},
+          buildingsOk:bb.east-bb.west<=MAX_BUILDINGS_SPAN_DEG&&bb.north-bb.south<=MAX_BUILDINGS_SPAN_DEG,
+          rows,rowsFit:eptCorridorFits([home,...basePts,...rows],pad)};
+      };
+      function loadAround(path:import("./flight3d/path").Pose[],area?:{x0:number;y0:number;x1:number;y1:number}){
+        lastLoad=[path,area];
+        const pts=[home,...basePts,...path.map(p=>fromLocal(home,p))],a=area?areaPlan(area):null;
+        const wide=a?[...pts,...a.corners]:pts;
+        terrain.request(wide);
+        surfaceLoader.request(pts,s.surfaceBufferM,above);
+        // Each loader takes the whole area only where one load can: past its limit it stays round the plan.
+        const across=a?[...pts,...a.rows]:pts,rows=a&&eptFailedKey!==a.key&&eptCorridorFits(across,surfacePadM(treeMargin))?across:pts;
+        eptArea=rows!==pts?a!.key:"";
+        const tilesWide=!!a&&a.tiles.ok&&tilesFailedKey!==a.key;
+        tilesArea=tilesWide?a!.key:"";
+        treeLidar.request(tilesWide?wide:pts,treeMargin,true,rows);
+        outlines(a&&!a.buildingsOk?pts:wide);
+        studioArea=a?.corners??[];
+        if(a)obstacles.request([...planPoints(),...a.corners]);
+        areaNote=!a?"":[!tilesWide&&"The area needs more lidar tiles than load at once, so tree heights are round the plan only.",
+          rows===pts&&"Measured trees are read along the plan only; farther out they're guessed from the height map."].filter(Boolean).join(" ");
+      }
       studio=openStudio({
         drone:plan.drone,label:"Home  /  "+label,
         base:computed.route.map((p,i,route)=>poseAt(home,p,p.altM,p.headingDeg??bearingDeg(route[i-1]??home,p),p.gimbalPitchDeg)),
@@ -1115,12 +1154,15 @@ scheduleCompute(0, true);
         }),
         sample:pSample,
         at:(x,y)=>fromLocal(home,{x,y}),
-        refresh:path=>{
-          const pts=[home,...basePts,...path.map(p=>fromLocal(home,p))];
-          terrain.request(pts);
-          surfaceLoader.request(pts,s.surfaceBufferM,above);
-          treeLidar.request(pts,Math.max(30,s.surfaceBufferM??0),true);
-          outlines(pts);
+        refresh:loadAround,
+        describeArea:area=>{
+          const a=areaPlan(area),km=((area.x1-area.x0)/1000).toFixed(1).replace(/\.0$/,"");
+          return [`Load ground, trees, buildings and power lines for ${km} × ${km} km round the plan?`,
+            a.tiles.ok?`That's about ${a.tiles.count.toLocaleString("en-US")} USGS lidar height tiles to download, plus building outlines and power lines.`
+              :`That needs ${a.tiles.count.toLocaleString("en-US")} lidar height tiles, more than the ${MAX_SURFACE_FETCHES} that load at once, so tree heights stay round the plan.`,
+            a.buildingsOk?"":"Building outlines stay round the plan: OpenStreetMap is asked for about 5 km across at most.",
+            a.rowsFit?"":"Measured trees from the lidar point clouds stay along the plan (one point-cloud read is about 2 km across at most); farther out, trees are guessed from the lidar height map and still count in every check.",
+          ].filter(Boolean).join("\n\n");
         },
         structures:()=>{
           // Like the route check: loaded obstacles with the pilot's heights, then outlines; draws only near the plan.
@@ -1173,10 +1215,10 @@ scheduleCompute(0, true);
           ready:treeLidar.canopy?.tops.length?"":"The lidar point clouds here show no trees 3 m or taller.",
           none:"No USGS lidar point cloud covers this area, so every tree here is a guess.",
           failed:"The lidar point clouds didn't load in full, so no trees are marked measured"+(treeLidar.eptMessage?` (${treeLidar.eptMessage.replace(/\.$/,"")}).`:"."),
-        })[treeLidar.eptStatus]].filter(Boolean).join(" "),
+        })[treeLidar.eptStatus],areaNote].filter(Boolean).join(" "),
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
-        onClose:()=>treeLidar.request([],undefined,false),
+        onClose:()=>{treeLidar.request([],undefined,false);studioArea=[]},
         flights:()=>flights.all,
         toLocal:p=>toLocal(home,p),
         onCompared:(ss,spots)=>flights.setComparison(ss,spots),
