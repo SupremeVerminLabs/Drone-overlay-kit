@@ -57,9 +57,9 @@ export interface ModelsBridge {
   onJobStatus(cb: (s: JobStatus) => void): void;
   /** A file from the project's results folder ("rev-N/path"). */
   readResult(rel: string): Promise<OpenedFile | { error: string }>;
-  openFile(kind: "cloud" | "ground" | "control"): Promise<OpenedFile | { error: string } | null>;
+  openFile(kind: "cloud" | "ground" | "control" | "pano"): Promise<OpenedFile | { error: string } | null>;
   /** Saves and reads back; sha256 is of what's on disk. */
-  saveFile(defaultName: string, kind: "png" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
   exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
 }
 
@@ -87,8 +87,8 @@ export interface PlannerBridge {
   downloadUpdate(version: string): Promise<{ ok: boolean; version?: string; error?: string }>;
   /** Starts the downloaded, checked installer and closes the planner. Only on the user's click. */
   installUpdate(version: string): Promise<{ ok: boolean; error?: string }>;
-  /** Shows a dialog to pick camera check photos (JPEG, up to 400). null when cancelled. */
-  openPhotos?(): Promise<{ names: string[]; dropped: number } | null>;
+  /** Shows a dialog to pick photos (JPEG, up to 400; title defaults to camera check). null when cancelled. */
+  openPhotos?(title?: string): Promise<{ names: string[]; dropped: number } | null>;
   /** Bytes of photo n from the last openPhotos dialog, or null (too big, or no such photo). */
   readPhoto?(n: number): Promise<Uint8Array | null>;
   /** Shares these .dsmission bytes on the PC's private network addresses for 10 minutes (one path, random token).

@@ -1,6 +1,6 @@
 package com.dronesurvey.core
 
-enum class CheckState { OK, LOOK, UNKNOWN, TICKED, TO_DO }
+enum class CheckState { OK, LOOK, UNKNOWN, TICKED, TO_DO, ACCEPTED }
 
 /** One line of the pre-flight checklist. [byHand]: the app can't read it, so the pilot ticks it. */
 data class CheckItem(val key: String, val label: String, val state: CheckState, val detail: String, val byHand: Boolean = false)
@@ -8,7 +8,22 @@ data class CheckItem(val key: String, val label: String, val state: CheckState, 
 /** The pre-flight checklist. Advice only: nothing uses it to allow or block anything. */
 object Preflight {
     /** [tfr] and [traffic]: the first line of each check's answer, or null to leave the row out. */
-    fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall? = null, tfr: String? = null, traffic: String? = null): List<CheckItem> {
+    /**
+     * [accepted]: rows the pilot accepted, each with its [ackMark] at the time. A Check or Unknown row reads Accepted until its
+     * mark changes (a new weather call, a new TFR, more planes); battery, home point and GPS until they turn OK.
+     */
+    fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall? = null, tfr: String? = null, traffic: String? = null,
+              accepted: Map<String, String> = emptyMap()): List<CheckItem> =
+        rows(t, ticked, weather, airspace, sun, tfr, traffic).map { i ->
+            if (i.state in ACCEPTABLE && accepted[i.key] == ackMark(i)) i.copy(state = CheckState.ACCEPTED) else i
+        }
+
+    val ACCEPTABLE = setOf(CheckState.LOOK, CheckState.UNKNOWN)
+
+    /** What an acceptance holds to: the words for answers from the web, the state for what the drone reports. */
+    fun ackMark(i: CheckItem): String = if (i.key in setOf("battery", "home", "gps")) i.state.name else i.state.name + ":" + i.detail
+
+    private fun rows(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall?, tfr: String?, traffic: String?): List<CheckItem> {
         val live = t.connected && t.stateFresh
         val battery = t.batteryPct.takeIf { live }
         val gps = t.gpsLevel.takeIf { live }

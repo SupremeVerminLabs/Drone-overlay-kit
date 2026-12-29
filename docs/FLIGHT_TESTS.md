@@ -491,3 +491,14 @@ I4. **Full photo link:** take a photo, then mark within 20 seconds. The report's
 I5. **Report:** Share report to email or Drive and open it on a PC: map, stills with boxes and notes, links to OpenStreetMap.
     Chrome's Print › Save as PDF should keep each problem on one page.
 I6. **Never flies:** marking only reads the picture and the drone's state; the drone keeps doing what the pilot tells it.
+
+## On-screen sticks (demo, then DJI's simulator; never a real flight yet)
+
+J1. **Demo:** Menu › Flight › Automated sticks › turn on › On-screen sticks on › arm › Screen sticks › hold to start. After the
+    5-second warning the two sticks turn from grey to white. Push the right stick forward: the demo drone moves forward and
+    LAST SENT shows "fwd". Let go: it holds still.
+J2. **Simulator (Mini 2, then Air 2):** the same, with DJI's simulator on. Each direction alone, half and full stick. Note whether
+    the drone moves the way the stick points (DJI's pitch/roll naming is easy to get backwards).
+J3. **Your sticks win:** mid-move, touch the remote's sticks. The run locks at once and the remote flies.
+J4. **STOP and pause:** STOP on screen and the remote's pause button each end it; the sticks grey out.
+J5. **Idle:** leave both sticks alone 20 s: it brakes and hands back.

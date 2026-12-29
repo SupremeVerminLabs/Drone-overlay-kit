@@ -92,8 +92,9 @@ object Traffic {
         val p = drone?.takeIf { it.valid } ?: return null
         if (saved == null || !saved.current(p, nowMs, MAX_AGE_MS, MAX_MOVE_M)) return null
         val n = near(saved.value, p, droneAltFt).firstOrNull { low(it) && it.distanceM <= CAUTION_M } ?: return null
-        return if (n.distanceM <= DANGER_M) Warning("traffic", Severity.DANGER, "${describe(n)}. Give way: go lower and keep clear.")
-        else Warning("traffic", Severity.CAUTION, "${describe(n)}. Watch and listen for it.")
+        val marks = setOf("plane:" + n.plane.hex)
+        return if (n.distanceM <= DANGER_M) Warning("traffic", Severity.DANGER, "${describe(n)}. Give way: go lower and keep clear.", marks)
+        else Warning("traffic", Severity.CAUTION, "${describe(n)}. Watch and listen for it.", marks)
     }
 
     /** The first line is the short answer; the rest list the planes. */
@@ -121,7 +122,8 @@ object Traffic {
         if (level <= 0) return null
         val where = worst?.let { w -> listOfNotNull(w.distanceM?.let { Units.distance(it.toDouble()) }, w.direction?.lowercase()?.replace('_', '-')).joinToString(" ") }
             ?.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""
-        return if (level >= 3) Warning("airsense", Severity.DANGER, "AirSense: a plane is close$where, level $level of 4. Give way: go lower and keep clear.")
-        else Warning("airsense", Severity.CAUTION, "AirSense: a plane nearby$where, level $level of 4. Watch and listen for it.")
+        val marks = WarningAcks.steps("level", level)
+        return if (level >= 3) Warning("airsense", Severity.DANGER, "AirSense: a plane is close$where, level $level of 4. Give way: go lower and keep clear.", marks)
+        else Warning("airsense", Severity.CAUTION, "AirSense: a plane nearby$where, level $level of 4. Watch and listen for it.", marks)
     }
 }

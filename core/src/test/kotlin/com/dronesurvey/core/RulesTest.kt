@@ -11,9 +11,15 @@ class RulesTest {
     private val ground = Telemetry(connected = true, stateFresh = true, model = DroneModel.MINI_2, position = home, heightM = 0.0, home = home, homeSet = true,
         batteryPct = 90, gpsLevel = 5)
 
-    @Test fun takeoffNeedsBatteryAndGround() {
+    @Test fun takeoffNeedsGroundAndWarnsOnBattery() {
         assertTrue(FlightSafety.check(FlightAction.TAKEOFF, ground).allowed)
-        assertFalse(FlightSafety.check(FlightAction.TAKEOFF, ground.copy(batteryPct = 15)).allowed)
+        // a low or unread battery is a warning to accept on the hold, not a refusal
+        val low = FlightSafety.check(FlightAction.TAKEOFF, ground.copy(batteryPct = 15))
+        assertTrue(low.allowed)
+        assertEquals(listOf("Battery 15%, under 20%."), low.accepting)
+        assertTrue(low.confirmText.startsWith("BATTERY 15%"))
+        assertEquals(listOf("Battery not read yet."), FlightSafety.check(FlightAction.TAKEOFF, ground.copy(batteryPct = null)).accepting)
+        assertTrue(FlightSafety.check(FlightAction.TAKEOFF, ground).accepting.isEmpty())
         assertFalse(FlightSafety.check(FlightAction.TAKEOFF, ground.copy(flying = true)).allowed)
         assertFalse(FlightSafety.check(FlightAction.TAKEOFF, Telemetry()).allowed)
         assertTrue(FlightSafety.check(FlightAction.TAKEOFF, ground.copy(homeSet = false)).confirmText.contains("Return home"))
