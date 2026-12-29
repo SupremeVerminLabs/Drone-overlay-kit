@@ -209,24 +209,31 @@ fun MapPanel(
     }
     // phone maps: one picture source and layer each, over the backgrounds and under the lidar layers
     LaunchedEffect(style, phoneMaps) {
-        if (phoneMaps.isNotEmpty()) Log.i(PMAP_TAG, "${phoneMaps.size} phone map(s), style ${if (style == null) "not loaded yet" else "loaded"}")
         val st = style ?: return@LaunchedEffect
         val want = phoneMaps.filter { it.visible }.associateBy { "pmap:${it.id}" }
-        for (l in st.layers.filter { it.id.startsWith("pmap:") && it.id !in want }) { st.removeLayer(l); st.getSource(l.id)?.let { st.removeSource(it) } }
-        for ((id, m) in want) {
-            if (st.getLayer(id) != null) continue
-            val bmp = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(m.picture.path) }.onFailure { Log.w(PMAP_TAG, "$id didn't decode", it) }.getOrNull() }
-            if (bmp == null) { Log.w(PMAP_TAG, "$id: no picture from ${m.picture.name} (${m.picture.length()} bytes)"); continue }
-            val c = m.info.corners.map { LatLng(it.lat, it.lon) }
-            try {
-                // a source left from an add that failed half way would block the next add
-                st.getSource(id)?.let { st.removeSource(it) }
-                st.addSource(ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp))
-                val below = MapLayers.lidar.firstOrNull { st.getLayer(it.id) != null }?.id
-                if (below != null) st.addLayerBelow(RasterLayer(id, id), below) else st.addLayer(RasterLayer(id, id))
-                Log.i(PMAP_TAG, "$id on the map (${bmp.width} × ${bmp.height})")
-            } catch (e: Exception) {
-                Log.w(PMAP_TAG, "$id couldn't be added to the map", e)
+        val have = st.layers.map { it.id }.filter { it.startsWith("pmap:") }
+        // pictures decode off the main thread
+        val pictures = withContext(Dispatchers.IO) {
+            want.filterKeys { it !in have }.mapValues { (id, m) ->
+                runCatching { BitmapFactory.decodeFile(m.picture.path) }.onFailure { Log.w(PMAP_TAG, "$id didn't decode", it) }.getOrNull()
+            }
+        }
+        // the map only on the main thread: under the Compose test clock a coroutine can resume on the IO thread
+        withContext(Dispatchers.Main) {
+            for (id in have.filter { it !in want }) { st.getLayer(id)?.let { st.removeLayer(it) }; st.getSource(id)?.let { st.removeSource(it) } }
+            for ((id, bmp) in pictures) {
+                if (bmp == null || st.getLayer(id) != null) { if (bmp == null) Log.w(PMAP_TAG, "$id: no picture"); continue }
+                val c = want.getValue(id).info.corners.map { LatLng(it.lat, it.lon) }
+                try {
+                    // a source left from an add that failed half way would block the next add
+                    st.getSource(id)?.let { st.removeSource(it) }
+                    st.addSource(ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp))
+                    val below = MapLayers.lidar.firstOrNull { st.getLayer(it.id) != null }?.id
+                    if (below != null) st.addLayerBelow(RasterLayer(id, id), below) else st.addLayer(RasterLayer(id, id))
+                    Log.i(PMAP_TAG, "$id on the map (${bmp.width} × ${bmp.height})")
+                } catch (e: Exception) {
+                    Log.w(PMAP_TAG, "$id couldn't be added to the map", e)
+                }
             }
         }
     }
