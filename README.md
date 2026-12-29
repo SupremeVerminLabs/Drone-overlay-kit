@@ -85,7 +85,7 @@ DJI's geofencing is still enforced by the drone itself.
 
 ## Getting the APK
 
-Every merge to `main` builds a debug APK on GitHub Actions and puts it on the
+Every merge to `main` builds a debug APK on GitHub Actions. Once that commit passes the full emulator test suite, the APK goes on the
 [latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`
 (on the repo's front page it's under **Releases** on the right, or below the files on a phone; open **Assets** to see the APK).
 The repo is public, so no sign-in is needed to download.
