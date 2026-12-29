@@ -181,6 +181,8 @@ private fun FlyScreenBody(app: AppState) {
     // ---- missions (from the feature fork): the route being flown, a planner mission under review, the field builder, automated sticks ----
     val scanSession by app.scan.session.collectAsState()
     val scanGuiding by app.scan.guiding.collectAsState()
+    val scanAuto by app.scan.autoPhotos.collectAsState()
+    val scanNote by app.scan.note.collectAsState()
     val sticksView by app.sticks.view.collectAsState()
     val missionOpen by app.missions.open.collectAsState()
     val missionMessage by app.missions.message.collectAsState()
@@ -278,6 +280,8 @@ private fun FlyScreenBody(app: AppState) {
     }
     // second phone: a pin, a path request, a join or a lost link shows as a notice
     LaunchedEffect(companionView.noteSeq) { companionView.note?.let { toast(it); app.companion.clearNote() } }
+    // photos by distance: a missed photo or a camera mode to change
+    LaunchedEffect(scanNote) { scanNote?.let { toast(it); app.scan.clearNote() } }
     // a capture that went through is logged (survey log), with a short line of where the camera pointed
     val logCapture: (com.dronesurvey.core.CaptureKind) -> Unit = { kind ->
         // null when survey saving is off
@@ -943,9 +947,15 @@ private fun FlyScreenBody(app: AppState) {
                 approachShown -> com.dronesurvey.app.ui.mission.ApproachCard(routeSlot, missionFirstSpot, missionTakeoff,
                     onViewRoute = { mui.settledSeen = true; if (missionRunning) app.scan.setGuiding(true) else { app.missions.clearMessage(); sheet = Sheet.MISSION } },
                     startIndex = missionStartIndex)
+                // photos by distance (core/HandMapping.kt): the pilot flies the lines by hand, the app takes the photos
+                guideShown && ss != null && ss.plan.settings.capture == com.dronesurvey.core.ScanCapture.DISTANCE ->
+                    com.dronesurvey.app.fork.HandMapCard(routeSlot, ss, com.dronesurvey.core.HandMapping.guide(ss, t, app.scan.minIntervalS()), scanAuto,
+                        onAuto = { on -> app.scan.setAutoPhotos(on) }, onNextLine = { app.scan.otherLine(true) },
+                        onSpots = { app.scan.setByDistance(false) }, onOpen = { app.missions.clearMessage(); sheet = Sheet.MISSION })
                 guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot, ss, missionOpen?.mission,
                     onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
-                    onClose = { app.scan.setGuiding(false) })
+                    onClose = { app.scan.setGuiding(false) },
+                    onByDistance = if (remember(ss.plan) { com.dronesurvey.core.HandMapping.gridLike(ss.plan) }) ({ app.scan.setByDistance(true) }) else null)
                 guideShown && ss != null -> {
                     val spot = ss.targetSpot
                     val guide = spot?.let { com.dronesurvey.core.ScanGuide.guide(it, t, assumedPitchDeg = lastPitch) }

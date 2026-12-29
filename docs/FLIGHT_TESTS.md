@@ -416,6 +416,25 @@ T3. **No ground heights (airplane mode, no offline area):** the message ends "(l
     it assumes level ground.
 T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.
 
+## Photos by distance (hand-flown mapping; demo first, then one small grid at 80 to 100 ft)
+
+Fly a "Scan an area" mission's lines by hand while the app takes a single photo every few feet (core/HandMapping.kt). The
+app never moves the drone. Photo gap: DJI lists 2 s as the shortest Timed shot for JPEG, 5 s with RAW, 7 s for the Air 2's
+48 MP; the card's "under N mph" keeps one photo per planned spacing at that gap.
+
+H1. **Demo:** Missions › New field mission › Scan an area, review, use as a guided route. The route bar has a camera button;
+    it switches to the hand-mapping card: "Line 1/N · … left", which way to steer, the speed. Nothing is shot until
+    Photos on. Next line moves the guide only (it wraps round to the first line not done); the X goes back to spot by spot.
+H2. **Camera mode:** set Timed shot in Camera settings and press Photos off › on: a message asks for Single photo, and photos
+    stay off. Back to Single (or 48 MP on the Air 2), and Photos on works.
+H3. **Real drone, JPEG:** fly line 1 at the speed shown. Count the photos on the SD card: about one per spacing, never two
+    within 2 s. Then fly a little faster than shown: the card turns yellow ("Slow to …") and the photos spread out.
+H4. **RAW + JPEG:** the speed shown drops (5 s gap). Check that no "Photo missed" messages come at that speed.
+H5. **Turns:** photos stop when the drone leaves the line (more than about 13 ft off) and start again on the next one; the
+    guide moves to the next line by itself once you're past the end of the line.
+H6. **Never flies:** with Photos on, the remote's sticks, pause, Return home and Stop work as usual; landing or recording
+    video stops the app's photos.
+
 ## After-landing field check (demo first, then one short survey)
 
 F1. **Demo:** set the camera to Photo and the gimbal to Down, take eight photos, then Menu › Tools › Survey records ›

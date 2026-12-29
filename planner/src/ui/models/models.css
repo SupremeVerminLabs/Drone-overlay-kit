@@ -65,3 +65,16 @@ button.danger { color: var(--danger); }
 .models-measure { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 4px; }
 .models-measure h4 { margin: 0 0 4px; font-size: 15px; }
 .models-marks .label { fill: #fff; font: 600 14px system-ui, sans-serif; paint-order: stroke; stroke: #111418; stroke-width: 4px; }
+.models-quality { margin: 6px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 4px; }
+.models-quality.grade-good { border-left-color: #4caf50; }
+.models-quality.grade-fair { border-left-color: #ffb300; }
+.models-quality.grade-poor { border-left-color: var(--danger); }
+.models-quality h4 { margin: 0 0 4px; }
+.models-quality-head { font-weight: 600; }
+.models-quality-table { border-collapse: collapse; width: 100%; }
+.models-quality-table th { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; white-space: nowrap; }
+.models-quality-table td { padding: 4px 0; }
+.models-quality-table tr.grade-good b { color: #4caf50; }
+.models-quality-table tr.grade-fair b { color: #ffb300; }
+.models-quality-table tr.grade-poor b { color: var(--danger); }
+.models-quality-more { margin: 2px 0 8px; }
