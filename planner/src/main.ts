@@ -954,13 +954,15 @@ $("btn-ground-download").addEventListener("click", downloadGroundModel);
 
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
 const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea,
-  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; } });
+  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; },
+  showHints: (tags) => { view.setHintTags(tags); if (tags.length) { chooser.hide(); view.fitPoints(tags.map((t) => t.at)); } } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
 
 // File › Past flights…: phone flight tracks against the signal estimate (docs/FLIGHT_IMPORT.md).
 const flights = new FlightsPanel({
-  view, host: $("map-wrap"), toast,
+  // in the map area, not map-wrap, so it never covers the Height profile below the map
+  view, host: $("map-area"), toast,
   pickCsv: () => (window.planner ? window.planner.openFile(["csv"]) : pickImportFile()),
   open3d: () => $("btn-flight3d").click(),
 });

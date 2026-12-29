@@ -201,7 +201,8 @@ export const OBLIQUE_FACINGS = [0, 90, 180, 270] as const;
 function genGrid(item: GridItem, drone: DroneKind, itemIndex: number, start?: LatLon): RawWaypoint[] {
   if (item.polygon.length < 3) return [];
   if (!(item.aglM > 0)) throw new Error("The area grid's height must be above 0 m.");
-  const nadir = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0);
+  if ((item.canopyM ?? 0) > 0 && item.aglM - (item.canopyM ?? 0) < 5) throw new Error("The area grid flies less than 5 m (16 ft) above the treetops or roofs set for it. Fly higher or lower that height.");
+  const nadir = spacingM(item.aglM, drone, item.frontOverlapPct, item.sideOverlapPct, item.treeDensityPct ?? 0, item.canopyM ?? 0);
   const { photoSpacingM, lineSpacingM } = nadir;
   if (!(photoSpacingM > 0.1) || !(lineSpacingM > 0.1)) tooMany();
   const tilt = obliqueTilt(item.obliqueDeg);
