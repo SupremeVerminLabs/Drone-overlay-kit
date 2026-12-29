@@ -105,7 +105,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <hr><div id="path3"></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
-  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. Line of sight, signal range and the tree colours count only the trees shown; the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
+  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
   <div id="tree3" hidden></div>
   <div id="sight3"><small>LINE OF SIGHT</small><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
@@ -284,10 +284,17 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     picture();
   }
   let landInfo = "";
-  /** The found trees at the confidence setting with the pilot's own on top, coloured against the current line. */
+  /** Every tree, hidden or not: line of sight, signal range and the clearance check count all of them. */
+  let allTrees: Tree[] = [];
+  let treeLine = "";
+  /**
+   * The found trees at the confidence setting with the pilot's own on top, coloured against the current line. The
+   * setting only changes what's drawn, so a real tree scored low can never make the line look clear or in view.
+   */
   function replant() {
-    const shown = shownAt(found, least / 100);
-    world.plant(withMine(shown, o.myTrees?.() ?? []));
+    const shown = shownAt(found, least / 100), mine = o.myTrees?.() ?? [];
+    allTrees = withMine(found, mine);
+    world.plant(withMine(shown, mine));
     const n = (k: Tree["kind"], list: Tree[]) => list.filter((t) => (t.kind ?? "guess") === k).length;
     text("land", `${landInfo} · ${shown.length ? shown.length + " TREES" : "NO TREE HEIGHTS"}`);
     const parts = [
@@ -295,7 +302,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       n("lidarObject", found) && `${n("lidarObject", shown)} of ${n("lidarObject", found)} lidar tops of unknown kind`,
       n("guess", found) && `${n("guess", shown)} of ${n("guess", found)} guessed`,
     ].filter(Boolean);
-    text("treestat", [o.treeStatus?.(), parts.length ? `Trees shown: ${parts.join(", ")}.` : found.length ? "" : "No tree heights here."].filter(Boolean).join(" "));
+    treeLine = [o.treeStatus?.(), parts.length ? `Trees shown: ${parts.join(", ")}.` : found.length ? "" : "No tree heights here."].filter(Boolean).join(" ");
     regrid();
     shadeTrees();
   }
@@ -310,7 +317,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function regrid() {
     const b = world.extent(),
       box = { x0: Math.min(b.x0, -SEARCH_M - 10), y0: Math.min(b.y0, -SEARCH_M - 10), x1: Math.max(b.x1, SEARCH_M + 10), y1: Math.max(b.y1, SEARCH_M + 10) };
-    grid = sightGrid(o.sample, box, Math.max(2, (box.x1 - box.x0) / 400), world.trees, world.structures);
+    grid = sightGrid(o.sample, box, Math.max(2, (box.x1 - box.x0) / 400), allTrees, world.structures);
   }
   function eyeAt() {
     const g = grid && groundAt(grid, stand.x, stand.y);
@@ -598,7 +605,11 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function shadeTrees() {
     sight();
     signal();
-    world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
+    const margin = o.marginM ?? 10;
+    world.shade(world.trees.map((t) => clearanceOf(gapOf(t), margin)));
+    // Hidden trees still count: say how many of them the line passes too close to or below.
+    const drawn = new Set(world.trees), near = allTrees.filter((t) => !drawn.has(t) && ["close", "below"].includes(clearanceOf(gapOf(t), margin))).length;
+    text("treestat", treeLine + (near ? ` The line passes too close to or below ${near} hidden tree${near === 1 ? "" : "s"}. Move the slider left to see them.` : ""));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
   const SOURCE_NOTES: Record<Structure["source"], string> = {

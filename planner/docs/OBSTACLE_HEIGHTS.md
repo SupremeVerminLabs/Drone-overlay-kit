@@ -159,10 +159,10 @@ The Flight studio (3D view) draws trees from two kinds of lidar and says which i
   dropped for it.
 
 **The slider** (Heights › "Show guessed trees at least this sure", 0 to 100%, default 25%, remembered on this PC) hides
-guessed and unknown-kind trees under the setting. Line of sight, the signal range estimate and the tree clearance colours
-all count only the trees shown, so the setting changes all three together. The default is low on purpose: hiding a real
-tree is the risk, so only the weakest guesses (wires, poles, spots the point cloud contradicts) go. **The route check and
-the above-obstacles heights don't use the slider at all**; they always use every lidar height.
+guessed and unknown-kind trees under the setting from the drawing only. Line of sight, the signal range estimate and the
+tree clearance check keep counting every tree, shown or not, so a real tree scored low can never make the line look clear
+or in view; when the line passes too close to or below a hidden tree, the Heights line says how many. The route check and
+the above-obstacles heights don't use the slider either; they always use every lidar height.
 
 The confidence numbers are rules of thumb, not fitted to field checks.
 
