@@ -974,8 +974,9 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
             // ---- spoken field notes: the centre's right edge, halfway down, across the screen from Land and Return home and clear
-            // of the bottom slot (route cards, survey strip, progress chip); it gives way to every centre panel unless recording ----
-            if ((!clean && centreFree && !scopeVisible && lb == null && t.connected) || voiceRec.recording)
+            // of the bottom slot (route cards, survey strip, progress chip); it gives way to every centre panel and to the on-screen
+            // sticks (their right stick sits just below it) unless recording ----
+            if ((!clean && centreFree && !scopeVisible && lb == null && t.connected && !com.dronesurvey.app.fork.screenSticksShown(sticksView)) || voiceRec.recording)
                 VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = centreEnd),
                     toast = toast) {
