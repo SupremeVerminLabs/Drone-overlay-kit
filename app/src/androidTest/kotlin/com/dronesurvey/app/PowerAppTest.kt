@@ -45,6 +45,14 @@ class PowerAppTest : DemoAppTestBase() {
         waitFor("power-graph"); compose.waitForIdle()
         check(compose.onAllNodesWithTag("power-stat", useUnmergedTree = true).fetchSemanticsNodes().size == 4) { "the four power figures aren't shown" }
         Ds.shot("power_2_live"); checkNoTextCutVertically("power on")
+
+        // a lost link: the watts don't stay up as if live; the panel says how long since the last reading
+        Ds.withSim { it.linkLost = true }
+        compose.waitUntil(10_000) { shown("power-stale") }
+        check(!shown("power-live")) { "the watts still show as live after the link dropped" }
+        Thread.sleep(2_500); compose.waitForIdle(); Ds.shot("power_2b_link_lost")
+        Ds.withSim { it.linkLost = false }
+        waitFor("power-live")
         desc("Close").performClick(); compose.waitForIdle()
 
         // land: the flight log keeps the energy used

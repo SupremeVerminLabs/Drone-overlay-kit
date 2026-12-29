@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
@@ -47,9 +49,22 @@ fun PowerPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             Text(SOURCE_NOTE, color = p.secondary, fontSize = 12.sp)
             return@CenterPanel
         }
-        val w = PowerDraw.watts(t)
+        // only a fresh link counts: when the drone's updates stop, the last figures stay in Telemetry and must not read as live
+        val fresh = t.connected && t.stateFresh
+        val w = PowerDraw.watts(t).takeIf { fresh }
+        // a plain holder, not state: the 1 s clock below and new telemetry already redraw the panel
+        val last = remember { arrayOfNulls<Pair<Long, Double>>(1) }
+        if (w != null) last[0] = System.currentTimeMillis() to w
+        val now by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+        val seen = last[0]
         when {
+            !fresh && seen != null -> {
+                Text("-- W", color = p.secondary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("No reading for ${Units.clock(((now - seen.first) / 1000).toInt().coerceAtLeast(0))}: ${if (t.connected) "the link to the drone dropped" else "the drone disconnected"}. " +
+                    "Last reading ${seen.second.toInt()} W.", color = p.caution, fontSize = 13.sp, modifier = Modifier.testTag("power-stale"))
+            }
             !t.connected -> Text("No drone connected.", color = p.secondary, fontSize = 13.sp)
+            !fresh -> Text("Waiting for the drone's readings.", color = p.secondary, fontSize = 13.sp, modifier = Modifier.testTag("power-stale"))
             w == null -> Text("This drone isn't sending its battery current, so watts can't be shown." +
                 (t.batteryVoltageMv?.let { " Pack voltage: ${f2(it / 1000.0)} V." } ?: ""), color = p.caution, fontSize = 13.sp, modifier = Modifier.testTag("power-no-current"))
             else -> {
