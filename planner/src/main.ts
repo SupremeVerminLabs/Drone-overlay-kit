@@ -23,6 +23,8 @@ import { withMeasured } from "./core/measured";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
+import { FlightsPanel } from "./ui/flights";
+import { looksLikeFlightLog } from "./core/flights/log";
 import { typingInField } from "./ui/dom";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
@@ -716,6 +718,11 @@ function addImported(result: ImportResult, fileName: string): void {
 
 async function handleOpened(file: OpenedFile, importOnly = false): Promise<void> {
   try {
+    // a flight track saved on the phone is a CSV too, but not a mission: it goes to Past flights
+    if (file.name.toLowerCase().endsWith(".csv")) {
+      const text = new TextDecoder().decode(file.data);
+      if (looksLikeFlightLog(text)) { await flights.add(file.name, text); return; }
+    }
     const opened = readInteropFile(file) ?? await readOpened(file);
     if (opened.kind === "mission") {
       if (importOnly) { window.alert("That's a mission file. Use Open to open it."); return; }
@@ -950,6 +957,15 @@ const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textCont
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
 
+// File › Past flights…: phone flight tracks against the signal estimate (docs/FLIGHT_IMPORT.md).
+const flights = new FlightsPanel({
+  view, host: $("map-wrap"), toast,
+  pickCsv: () => (window.planner ? window.planner.openFile(["csv"]) : pickImportFile()),
+  open3d: () => $("btn-flight3d").click(),
+});
+(window as unknown as { __plannerFlights: FlightsPanel }).__plannerFlights = flights;
+$("btn-flights").addEventListener("click", () => (flights.visible ? flights.close() : flights.open()));
+
 // ------------------------------------------------------------------ keyboard
 
 window.addEventListener("keydown", (e) => {
@@ -1034,9 +1050,11 @@ scheduleCompute(0, true);
       const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined,measured:undefined});
       const snapshot=shape(plan);
       const center=view.map.getCenter();
-      const home=plan.takeoff??{lat:center.lat,lon:center.lng};
+      // With no takeoff, a past flight being looked at (File › Past flights) centres the view where its pilot stood.
+      const pilotAt=flights.visible?flights.all[0]?.pilot:undefined;
+      const home=plan.takeoff??pilotAt??{lat:center.lat,lon:center.lng};
       const label=home.lat.toFixed(5)+", "+home.lon.toFixed(5);
-      if(!plan.takeoff&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
+      if(!plan.takeoff&&!pilotAt&&!confirm("Use map centre "+label+" as takeoff when adding this draft?"))return;
       const growth=surfaceOptions(plan.settings).growthMPerYear??0;
       const year=new Date().getFullYear();
       const elev=elevFn()??(()=>null);
@@ -1107,6 +1125,9 @@ scheduleCompute(0, true);
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
         onClose:()=>treeLidar.request([],undefined,false),
+        flights:()=>flights.all,
+        toLocal:p=>toLocal(home,p),
+        onCompared:(ss,spots)=>flights.setComparison(ss,spots),
         apply:(path,_pins,speed)=>{
           if(snapshot!==shape(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
           const id=crypto.randomUUID();
