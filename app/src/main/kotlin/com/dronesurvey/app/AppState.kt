@@ -73,6 +73,8 @@ class AppState(private val context: Context) {
     /** Each flight's detailed track (five points a second), saved from the flight log as a CSV for Airdata. On the phone only. */
     val tracks = com.dronesurvey.app.data.FlightTracks(context)
     private val recorder = com.dronesurvey.core.FlightRecorder()
+    /** The flight being recorded now (with its power graph), or null on the ground. */
+    val liveFlight = MutableStateFlow<com.dronesurvey.core.Flight?>(null)
     /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
     val ticks = MutableStateFlow<Set<String>>(emptySet())
     /** Checklist rows the pilot accepted, with what each said then ([com.dronesurvey.core.Preflight.ackMark]). Cleared at take-off. */
@@ -196,6 +198,7 @@ class AppState(private val context: Context) {
                 val now = System.currentTimeMillis()
                 val fresh = recorder.current == null
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
+                liveFlight.value = recorder.current
                 val f = recorder.current ?: return@collect
                 if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap() }
                 // saved while flying too, so a flight isn't lost if the app stops
@@ -287,6 +290,7 @@ class AppState(private val context: Context) {
 
     fun setDemo(on: Boolean) {
         recorder.stop()?.let { flightLog.save(it) }
+        liveFlight.value = null
         // a clip being logged belongs to the drone shown until now
         survey.clips.sourceChanged()
         tracks.sourceChanged()
