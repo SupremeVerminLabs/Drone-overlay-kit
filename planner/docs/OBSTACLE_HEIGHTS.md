@@ -130,6 +130,49 @@ can raise the line's top used for flying over it (`src/core/powerLines.ts`, docs
 lowest wire: going under a line needs the pilot's own measurement, and under a line the lidar stretch is held only to
 the ground floor, with a caution to look at trees there by eye (the lidar sees the wires themselves).
 
+Since 0.11: each line also has a keep-out bubble (`src/core/powerLineBubble.ts`) that the route check holds. On request,
+the point-cloud reader (`readEptCorridor` with `wires`) collects points classified as wires (ASPRS 13, 14) in 50 m
+windows around each crossing for the card's lidar wire hint (`wireHint`); that's display only. The 3D view no longer
+draws lidar "trees" inside a line's wire corridor or at towers (`notOnWires`); the surface heights are unchanged.
+
+## Trees in the 3D view: measured, guessed, and the confidence slider
+
+The Flight studio (3D view) draws trees from two kinds of lidar and says which is which:
+
+- **Measured trees (brown trunks).** The 3D view reads the USGS 3DEP lidar point clouds round the plan (the same EPT
+  reader as above, `readEptCorridor(..., { canopy: true })`, always, not only for gaps). Per 2 m cell it keeps the highest
+  vegetation return (ASPRS classes 3, 4, 5) and the lowest ground return (class 2), so the canopy height model is
+  "highest vegetation return minus the ground under it". A cell with no ground return takes the mean of the nearest ring
+  of cells that has one, up to 3 cells (6 m) out; past that the cell stays unknown. Treetops are the highest cell within
+  their own crown (`canopyFrom` in `flight3d/trees.ts`, run in the lidar worker). Each is drawn at its measured spot, with
+  its measured height above the 3D view's own ground plus the usual growth allowance, and the card names the survey and
+  the month it was flown. Measured trees are always shown, whatever the slider says.
+- **Lidar tops of unknown kind (tan trunks).** Many USGS surveys class only ground. There the highest unclassified return
+  (classes 0 and 1) is used: spot and height are still measured, but it may be a pole, wall or roof edge, so it gets a
+  confidence from its crown shape (0.45 to 0.95) and sits under the slider. Inside building outlines and power line
+  corridors they aren't drawn (as before for guesses).
+- **Guessed trees (grey trunks).** Where no point cloud loaded completely, trees come as before from the 2 m height
+  above ground raster: any bump 3 m or taller. Each gets a confidence from 0.1 to 0.9 (`confidenceOf`): mostly its crown
+  shape (the share of the cells round the top that reach half its height: a crown fills them, a wire fills about a third,
+  a pole one in nine), plus height for a crown. Where the point cloud covers the spot and shows nothing 3 m tall within
+  the crown, the guess is marked contradicted and capped at 0.1. A guess whose crown overlaps a point-cloud tree is
+  dropped for it.
+
+**The slider** (Heights › "Show guessed trees at least this sure", 0 to 100%, default 25%, remembered on this PC) hides
+guessed and unknown-kind trees under the setting from the drawing only. Line of sight, the signal range estimate and the
+tree clearance check keep counting every tree, shown or not, so a real tree scored low can never make the line look clear
+or in view; when the line passes too close to or below a hidden tree, the Heights line says how many. The route check and
+the above-obstacles heights don't use the slider either; they always use every lidar height.
+
+The confidence numbers are rules of thumb, not fitted to field checks.
+
+**How exact are measured heights?** The lidar's own heights are good to about 0.1 to 0.2 m on open ground, but a treetop
+usually reads 0.5 to 1 m low because the laser can miss the very tip (more on thin conifer tops and in older, sparser
+surveys). The bigger difference is time: USGS 3DEP surveys are often 3 to 10 years old, and trees grow, are cut or
+fall since. The 3D view adds the growth allowance (0.5 m a year by default; the tree growth allowance in the mission's above-obstacles height settings) to measured heights, so a
+measured tree from a 2016 survey is drawn 5 m taller than measured; the card shows both. The top above home also carries
+any error in the 3D view's ground model (about 10 m detail), which can be 3 m or more on steep ground.
+
 ## What it can't see
 
 Lidar was flown years ago and is sampled every 2 m. **Thin wires, bare dead snags, and anything built or grown since

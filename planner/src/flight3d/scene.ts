@@ -82,6 +82,9 @@ export class World {
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
   built = new T.Group();
+  /** Power line keep-out bubbles (core/powerLineBubble.ts): see-through boxes, kept apart from built so they aren't picked or shaded. */
+  bubbles = new T.Group();
+  private bubbleLook = new T.MeshBasicMaterial({ color: 0xff6fd8, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false });
   structures: Structure[] = [];
   private looks = Object.fromEntries(
     Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.MeshStandardMaterial({ color: c, flatShading: true, side: T.DoubleSide })]),
@@ -109,7 +112,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.bubbles, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -246,7 +249,7 @@ export class World {
     this.dirty = true;
     return { coverage: Math.floor((100 * known.filter(Boolean).length) / known.length) };
   }
-  /** Each tree as a trunk and a cone crown at its height; the pilot's own trees get a white trunk. */
+  /** Each tree as a trunk and a cone crown at its height. Trunks: white the pilot's, brown measured, tan lidar tops, grey guessed. */
   plant(trees: Tree[]) {
     clear(this.canopy);
     this.trees = trees;
@@ -259,6 +262,8 @@ export class World {
     const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial(), trees.length);
     const m = new T.Matrix4(),
       brown = new T.Color(0x6b4a2f),
+      tan = new T.Color(0xc8a46e),
+      grey = new T.Color(0x9aa3ab),
       white = new T.Color(0xf2f2f2);
     trees.forEach((t, i) => {
       const z = -t.y,
@@ -268,7 +273,7 @@ export class World {
       crowns.setMatrixAt(i, m);
       m.makeScale(Math.max(0.3, t.crownM * 0.12), trunkH, Math.max(0.3, t.crownM * 0.12)).setPosition(t.x, t.ground, z);
       trunks.setMatrixAt(i, m);
-      trunks.setColorAt(i, t.mine ? white : brown);
+      trunks.setColorAt(i, t.mine ? white : t.kind === "measured" ? brown : t.kind === "lidarObject" ? tan : grey);
       crowns.setColorAt(i, new T.Color(TREE_COLORS.none));
     });
     this.crowns = crowns;
@@ -284,6 +289,8 @@ export class World {
       if (o instanceof T.Mesh) o.geometry.dispose(); // the shared materials stay
     });
     this.built.clear();
+    this.bubbles.traverse((o) => { if (o instanceof T.Mesh) o.geometry.dispose(); });
+    this.bubbles.clear();
     this.structures = list;
     const wire = Math.max(0.25, this.size / 900);
     list.forEach((s, idx) => {
@@ -312,6 +319,17 @@ export class World {
         const mesh = new T.Mesh(geo, this.looks.none);
         mesh.userData.idx = idx;
         this.built.add(mesh);
+      }
+      // The keep-out bubble: a box along each span, from the lower end's ground up past the line's top by the clearance.
+      const bb = s.bubble;
+      if (bb && s.shape === "line") {
+        for (let i = 1; i < s.pts.length; i++) {
+          const a = s.pts[i - 1], b = s.pts[i], dx = b.x - a.x, dz = -(b.y - a.y), len = Math.hypot(dx, dz);
+          if (len < 0.5) continue;
+          const g0 = Math.min(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0), g1 = Math.max(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0) + bb.topAboveGroundM;
+          const box = new T.BoxGeometry(len, Math.max(1, g1 - g0), bb.halfWidthM * 2).rotateY(Math.atan2(-dz, dx));
+          this.bubbles.add(new T.Mesh(box.translate((a.x + b.x) / 2, (g0 + g1) / 2, -(a.y + b.y) / 2), this.bubbleLook));
+        }
       }
     });
     this.dirty = true;

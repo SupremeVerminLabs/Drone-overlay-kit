@@ -81,3 +81,36 @@ describe("point-cloud surface in the height model", () => {
     expect(r.sources[0].label).toContain("CA_Test_2021");
   });
 });
+
+describe("lidar wire hint", () => {
+  it("collects classified wire points only when asked and reports the lowest and highest above the ground", async () => {
+    const { wireHint } = await import("../src/core/ept");
+    const cross = destination(HOME, 90, 30);
+    const lineEnds = [destination(cross, 0, -200), destination(cross, 0, 200)];
+    const emitWires = async (_url: string, emit: (p: EptPoint) => void) => {
+      for (const [d, z, c] of [[0, 112, 14], [10, 118, 14], [-15, 125, 13], [35, 90, 14]] as const) {
+        const m = at(destination(cross, 0, d)); emit({ x: m.x, y: m.y, z, classification: c });
+      }
+      const far = at(destination(cross, 90, 60)); emit({ x: far.x, y: far.y, z: 105, classification: 14 }); // outside the bubble
+      const tree = at(cross); emit({ x: tree.x, y: tree.y, z: 130, classification: 5 });
+    };
+    const plain = await readEptCorridor([cross], 50, fakeJson(), emitWires, undefined, { separate: true });
+    expect(plain.wires).toBeUndefined();
+    expect(wireHint(plain, cross, lineEnds, 25, () => 100)).toMatchObject({ kind: "none" });
+    const g = await readEptCorridor([cross], 50, fakeJson(), emitWires, undefined, { wires: true, separate: true });
+    const r = wireHint(eptFromJson(JSON.parse(JSON.stringify(eptToJson(g)))), cross, lineEnds, 25, () => 100);
+    // the point 35 m along still counts (within 40 m); the one 60 m to the side doesn't (two fake nodes emit each point)
+    expect(r).toMatchObject({ kind: "found", lowestAglM: -10, highestAglM: 25, points: 8, year: 2021 });
+    const why = (x: ReturnType<typeof wireHint>) => (x.kind === "none" ? x.reason : "");
+    expect(why(wireHint(g, cross, lineEnds, 25, () => null))).toMatch(/ground height/);
+  });
+  it("says so when no wires are classified or the read failed", async () => {
+    const { wireHint } = await import("../src/core/ept");
+    const cross = destination(HOME, 90, 30);
+    const g = await readEptCorridor([cross], 50, fakeJson(), async () => {}, undefined, { wires: true, separate: true });
+    const why = (x: ReturnType<typeof wireHint>) => (x.kind === "none" ? x.reason : "");
+    expect(why(wireHint(g, cross, [HOME, END], 25, () => 100))).toMatch(/don't classify wires/);
+    const bad = await readEptCorridor([cross], 50, fakeJson({ failHierarchy: true }), async () => {}, undefined, { wires: true, separate: true });
+    expect(why(wireHint(bad, cross, [HOME, END], 25, () => 100))).toMatch(/couldn't be read/);
+  });
+});
