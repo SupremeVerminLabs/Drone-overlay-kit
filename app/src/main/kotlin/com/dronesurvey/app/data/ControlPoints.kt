@@ -11,6 +11,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -25,12 +26,15 @@ class ControlPoints(private val context: Context) {
     private fun load(): List<ControlPoint> = runCatching { if (file.exists()) file.readLines().mapNotNull { GroundControl.fromJson(it) } else emptyList() }
         .getOrElse { Log.w(TAG, "read", it); emptyList() }
 
-    private suspend fun save(list: List<ControlPoint>) = withContext(Dispatchers.IO) {
+    // one save at a time: two overlapping saves of the same tmp file could lose the newer list or the file
+    private val saving = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun save(list: List<ControlPoint>) = saving.withLock { withContext(Dispatchers.IO) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeText(list.joinToString("") { GroundControl.toJson(it) + "\n" })
         if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the control points") }
-    }
+    } }
 
     /** Adds or replaces (same marker number) a point. Main thread. */
     suspend fun put(p: ControlPoint) {

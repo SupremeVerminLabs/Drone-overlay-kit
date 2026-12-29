@@ -51,7 +51,7 @@ class GuideTest {
 
     @Test fun aLostLinkNeverReadsAsInPlace() {
         val spot = GuideTarget("P-003", here, heightAboveTakeoffM = 40.0, headingDeg = 90.0, tiltDeg = -30.0, recordId = "r1")
-        val live = Telemetry(connected = true, stateFresh = true, position = here, heightM = 40.0, gimbalYawDeg = 90.0, gimbalPitchDeg = -30.0)
+        val live = Telemetry(connected = true, stateFresh = true, position = here, heightM = 40.0, gimbalYawDeg = 90.0, gimbalPitchDeg = -30.0, gimbalPitchReported = true)
         assertTrue(Guide.live(spot, live)!!.inPlace)
         assertEquals("P-003: in place, take the photo", Guide.cardLine(spot, live))
         // the link drops: telemetry keeps the last position, but there is no reading and no green line
@@ -59,5 +59,30 @@ class GuideTest {
         assertNull(Guide.live(spot, lost))
         assertEquals("P-003: link lost, no fresh drone position", Guide.cardLine(spot, lost))
         assertEquals("P-003: no drone position", Guide.cardLine(spot, live.copy(connected = false)))
+    }
+
+    @Test fun aRepeatFailsClosedOnMissingValues() {
+        val spot = GuideTarget("P-004", here, heightAboveTakeoffM = 40.0, headingDeg = 90.0, tiltDeg = -30.0, recordId = "r1")
+        assertTrue(Guide.read(spot, here, 40.0, 90.0, -30.0)!!.inPlace)
+        assertFalse("no live height", Guide.read(spot, here, null, 90.0, -30.0)!!.inPlace)
+        assertFalse("no live heading", Guide.read(spot, here, 40.0, null, -30.0)!!.inPlace)
+        assertFalse("no live tilt", Guide.read(spot, here, 40.0, 90.0, null)!!.inPlace)
+        // a tilt the gimbal didn't report doesn't count
+        val t = Telemetry(connected = true, stateFresh = true, position = here, heightM = 40.0, gimbalYawDeg = 90.0, gimbalPitchDeg = -30.0)
+        assertFalse(Guide.live(spot, t)!!.inPlace)
+    }
+
+    @Test fun heightsFromAnotherTakeoffAreCorrectedOrFlagged() {
+        val oldHome = Geo.fromEastNorth(here, -200.0, 0.0)
+        val spot = GuideTarget("P-005", here, heightAboveTakeoffM = 40.0, recordId = "r1", takeoffHome = oldHome, takeoffSeaLevelM = 508.0)
+        // this take-off is 8 m lower, so the same spot is 48 m above it
+        val fixed = Guide.read(spot, here, 48.0, null, null, takeoffSeaLevelM = 500.0, home = here)!!
+        assertEquals(0.0, fixed.climbM!!, 0.01); assertTrue(fixed.inPlace); assertFalse(fixed.heightUnsure)
+        // this take-off's height unknown and 200 m away: the climb can't be trusted, never in place
+        val unsure = Guide.read(spot, here, 40.0, null, null, home = here)!!
+        assertTrue(unsure.heightUnsure); assertFalse(unsure.inPlace)
+        assertTrue(Guide.line(spot, unsure).contains("height unsure"))
+        // same take-off spot: heights compare as they are
+        assertTrue(Guide.read(spot, here, 40.0, null, null, home = oldHome)!!.inPlace)
     }
 }

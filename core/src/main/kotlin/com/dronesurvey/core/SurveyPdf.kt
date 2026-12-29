@@ -63,7 +63,7 @@ object SurveyPdf {
             val a = DAY.format(Instant.ofEpochMilli(photos.first().epochMs)); val b = DAY.format(Instant.ofEpochMilli(photos.last().epochMs))
             "${photos.size} photo${if (photos.size == 1) "" else "s"}, " + if (a == b) a else "$a to $b"
         }
-        pg.text(M, y, when_ + " (UTC) · drones: " + photos.map { it.droneModel }.distinct().joinToString(", ").ifEmpty { "-" }, 10.0); y += 18
+        pg.text(M, y, PdfText.fit(when_ + " (UTC) · drones: " + photos.map { it.droneModel }.distinct().joinToString(", ").ifEmpty { "-" }, 10.0, paper.widthPt - 2 * M), 10.0); y += 18
         input.job?.let { j ->
             for ((k, v) in listOf("Project" to j.project, "Job number" to j.jobNumber, "Surveyor" to j.surveyor, "Organisation" to j.organisation)) {
                 if (v.isBlank()) continue
@@ -200,7 +200,7 @@ object SurveyPdf {
         var y = M + 16
         val tw = paper.widthPt - 2 * M
         pg.fill(INK); pg.text(M, y, PdfText.fit("Site: " + s.name, 15.0, tw, true), 15.0, true); y += 18
-        pg.fill(GREY); pg.text(M, y, Sites.summary(s, input.photos) + (Sites.centre(s, input.photos)?.let { " · centre " + input.place(it) } ?: ""), 9.5); y += 18
+        pg.fill(GREY); pg.text(M, y, PdfText.fit(Sites.summary(s, input.photos) + (Sites.centre(s, input.photos)?.let { " · centre " + input.place(it) } ?: ""), 9.5, tw), 9.5); y += 18
         fun para(head: String, text: String, color: Int = INK) {
             if (text.isBlank()) return
             pg.fill(GREY); pg.text(M, y, head, 9.0, true); y += 12

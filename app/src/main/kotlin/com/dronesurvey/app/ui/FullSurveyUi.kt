@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +48,7 @@ enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, 
 private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS)
 
 /** The Full survey mode panel's tabs, in order. */
-enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Guide") }
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Find again") }
 
 /**
  * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
@@ -56,7 +57,7 @@ enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("
  * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
  */
 @Composable
-fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, toast: (String) -> Unit = {}, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
+fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, grabbing: Boolean = false, toast: (String) -> Unit = {}, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val s by app.surveyMode.state.collectAsState()
     var tab by remember { mutableStateOf(start) }
@@ -69,7 +70,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
             SurveyTool.GCP -> "Ground control points"; SurveyTool.SITES -> "Sites"; SurveyTool.PDF -> "Survey PDF"; SurveyTool.TESTS -> "Flight tests"
             else -> "Nav calculator"
         }
-        CenterPanel(title, { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
+        CenterPanel(title, { page = null }, modifier.imePadding().testTag("fs-page-${pageNow.name.lowercase()}")) {
             when (pageNow) {
                 SurveyTool.GCP -> GcpPage(app, toast); SurveyTool.SITES -> SitesPage(app, toast); SurveyTool.PDF -> PdfPage(app, toast)
                 SurveyTool.TESTS -> FlightTestsPage(app, toast)
@@ -78,20 +79,20 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         return
     }
-    CenterPanel("Full survey mode", onClose, modifier.testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
+    CenterPanel("Full survey mode", onClose, modifier.imePadding().testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in FullSurveyTab.entries) {
                 val on = tab == t
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                     .selectable(selected = on, role = Role.Tab) { tab = t }.testTag("fs-tab-${t.name.lowercase()}").padding(4.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
                 }
             }
         }
         Gap(10.dp)
         when (tab) {
-            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure) { t -> if (t in INNER_PAGES) page = t else onOpen(t) }
+            FullSurveyTab.TOOLS -> ToolsTab(app, canMeasure, grabbing) { t -> if (t in INNER_PAGES) page = t else onOpen(t) }
             FullSurveyTab.JOB -> JobTab(app)
             FullSurveyTab.TAGS -> TagsTab(app)
             FullSurveyTab.PLACES -> PlacesTab(app)
@@ -101,7 +102,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
 }
 
 @Composable
-private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) -> Unit) {
+private fun ToolsTab(app: AppState, canMeasure: Boolean, grabbing: Boolean, onOpen: (SurveyTool) -> Unit) {
     val s by app.surveyMode.state.collectAsState()
     val records by app.survey.records.collectAsState()
     val inspect by app.inspections.notes.collectAsState()
@@ -112,6 +113,7 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, onOpen: (SurveyTool) ->
     Gap(8.dp)
     val first by app.surveyMode.firstView.collectAsState()
     PanelRow(DsIcons.Camera, "Measure on picture", when {
+        grabbing -> "Taking the picture…"
         !canMeasure -> "Needs the live picture"
         first != null -> "First view saved · freeze the second"
         else -> "Freeze the picture: height, distance, two-view fix"
@@ -220,6 +222,6 @@ private fun PlacesTab(app: AppState) {
             Modifier.testTag("fs-coord-${m.id}"), checked = s.coordMode == m) { app.surveyMode.setCoordMode(m) }
         Gap(6.dp)
     }
-    Text("UTM and MGRS use WGS84 standard zones (no Norway or Svalbard exceptions) and fall back to decimal beyond 84° N and 80° S.",
+    Text("UTM and MGRS use the standard zones and switch to decimal degrees near the poles (beyond 84° N and 80° S).",
         color = p.secondary, fontSize = 12.sp)
 }

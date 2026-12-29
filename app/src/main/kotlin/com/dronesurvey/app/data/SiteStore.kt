@@ -14,6 +14,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -32,12 +33,15 @@ class SiteStore(private val context: Context) {
     private fun load(): List<SurveySite> = runCatching { if (file.exists()) file.readLines().mapNotNull { Sites.fromJson(it) } else emptyList() }
         .getOrElse { Log.w(TAG, "read", it); emptyList() }
 
-    private suspend fun save(list: List<SurveySite>) = withContext(Dispatchers.IO) {
+    // one save at a time, in order: overlapping saves of the same tmp file could land an older copy last or lose the file
+    private val saving = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun save(list: List<SurveySite>) = saving.withLock { withContext(Dispatchers.IO) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeText(list.joinToString("") { Sites.toJson(it) + "\n" })
         if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the sites") }
-    }
+    } }
 
     /** Adds or replaces (same id) a site. Main thread. */
     suspend fun put(s: SurveySite) {
