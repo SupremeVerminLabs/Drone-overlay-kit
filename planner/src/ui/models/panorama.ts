@@ -110,7 +110,9 @@ export class PanoramaPane {
           Number.isFinite(m.missDeg.median)
             ? `Lining up: the drone's camera angles were up to ${worstTurn.toFixed(1)}° off, which would show as doubled edges. After lining up, overlaps agree to ${m.missDeg.median.toFixed(2)}° typically and ${m.missDeg.worst.toFixed(2)}° at worst.`
             : "Lining up: no overlap between photos could be compared, so the photos are placed from the drone's camera angles alone. Look for doubled edges.",
-          `Brightness evened out between photos (they differed by up to ${gainSpread}%).`,
+          m.pairsUsed > 0 && Number.isFinite(gainSpread)
+            ? `Brightness evened out between photos (they differed by up to ${gainSpread}%).`
+            : "Brightness not evened out: no overlap between photos could be compared.",
         ];
         const warn: string[] = [];
         if (m.filled > 0.005) warn.push(`${Math.round(m.filled * 100)}% of the picture (mostly the sky overhead) wasn't in any photo and is filled in with plain sky colour, not photographed.`);
