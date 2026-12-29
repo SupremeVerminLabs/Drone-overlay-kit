@@ -106,7 +106,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, INSPECT, INSPECT_MARK }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, INSPECT, INSPECT_MARK }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -429,6 +429,7 @@ private fun FlyScreenBody(app: AppState) {
     // DJI's fly-zone messages go in the banner with the app's own warnings
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
+    val otherDrones by app.remoteId.drones.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
     val airNow = airTick.let { System.currentTimeMillis() }
@@ -436,8 +437,10 @@ private fun FlyScreenBody(app: AppState) {
     // temporary restrictions and planes go in the banner too: warnings only, they never touch the controls
     val airWarnings = listOfNotNull(
         TfrCheck.warning(tfrSaved, t.position, airNow),
-        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow) else null,
-        Traffic.airSenseWarning(t.airSense, airNow))
+        // the feed is asked while a real drone flies (AppState), so only then is a missing answer "unknown" rather than "not asked"
+        if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow, checking = t.flying && !settings.demo) else null,
+        Traffic.airSenseWarning(t.airSense, airNow),
+        if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
     val liveWarnings = FlightSafety.warnings(t) + com.dronesurvey.core.WindAloft.warnings(windAloft, t, savedWeather?.value, System.currentTimeMillis()) + FlyZones.warnings(zv) + airWarnings
@@ -648,6 +651,7 @@ private fun FlyScreenBody(app: AppState) {
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
+                    otherDrones = otherDrones,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
@@ -1189,6 +1193,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC },
+                        onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
@@ -1197,6 +1202,7 @@ private fun FlyScreenBody(app: AppState) {
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC })
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = settings.demo || (source.hasLiveVideo && videoSeen && !switching),
                         onMark = {
@@ -1283,6 +1289,7 @@ private fun FlyScreenBody(app: AppState) {
                             onFlyZones = { sheet = Sheet.ZONES }, onClose = { zoneSel = null; sheet = Sheet.NONE })
                     }
                     Sheet.KML -> KmlPanel(panel, kmlFiles, kmlMessage, onImport = { app.kml.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; picker.launch(arrayOf("*/*")) },
+                        onOffline = { sheet = Sheet.OFFLINE },
                         onVisible = { id, v -> app.kml.setVisible(id, v) }, onRemove = { app.kml.remove(it) }, onClose = { app.kml.clearMessage(); sheet = Sheet.NONE },
                         spotCount = kmlFiles.firstOrNull { it.id == "myspots" }?.doc?.pointCount ?: 0,
                         canMarkDrone = shown.stateFresh && t.connected && t.position?.valid == true, canMarkCentre = t.connected && footprint?.center != null,

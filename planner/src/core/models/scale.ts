@@ -180,30 +180,7 @@ export function controlFileForProcessor(f: ControlFile, checkNames: ReadonlySet<
   return [f.header, ...f.marks.filter((m) => !checkNames.has(m.name)).map((m) => m.line)].join("\n") + "\n";
 }
 
-export interface CheckResidual { name: string; dzM: number | null; note: string }
-
-/**
- * Vertical residuals at the checkpoints: the result's height near each checkpoint (sampleZ, in the control file's
- * reference and units) minus the surveyed height. Horizontal error isn't measured here and is reported as unknown.
- */
-export function checkpointResiduals(f: ControlFile, checkNames: ReadonlySet<string>, sampleZ: (x: number, y: number) => number | null):
-  { rows: CheckResidual[]; rmseM: number | null; text: string } {
-  const pos = controlPointPositions(f);
-  const k = f.units === "ft" ? 0.3048 : 1;
-  const rows: CheckResidual[] = [];
-  for (const name of f.names) {
-    if (!checkNames.has(name)) continue;
-    const p = pos.get(name)!;
-    const z = sampleZ(p.x, p.y);
-    rows.push(z == null ? { name, dzM: null, note: "no model points nearby" } : { name, dzM: (z - p.z) * k, note: "" });
-  }
-  const got = rows.filter((r) => r.dzM != null).map((r) => r.dzM!);
-  const rmseM = got.length ? Math.sqrt(got.reduce((s, v) => s + v * v, 0) / got.length) : null;
-  const text = !rows.length ? "Accuracy unknown: no checkpoints were kept out."
-    : rmseM == null ? "Accuracy unknown: the model has no points near the checkpoints."
-    : `Height error at ${got.length} checkpoint${got.length === 1 ? "" : "s"}: ${rmseM.toFixed(2)} m RMS. Sideways error isn't measured here.`;
-  return { rows, rmseM, text };
-}
+// The checkpoint accuracy report (height and sideways error) is in markers.ts.
 
 // ------------------------------------------------------------------------------------------------- processor options
 
