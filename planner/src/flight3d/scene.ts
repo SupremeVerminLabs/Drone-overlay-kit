@@ -5,6 +5,7 @@ import type { DroneKind } from "../core/types";
 import type { Pose } from "./path";
 import type { Clearance, SurfacePoint, Tree } from "./trees";
 import type { Structure } from "./structures";
+import { EYE_M } from "./sight";
 
 const vec = (p: Pose) => new T.Vector3(p.x, p.h, -p.y);
 function clear(group: T.Group) {
@@ -50,6 +51,8 @@ export type Sample = (x: number, y: number) => SurfacePoint;
 export const TREE_COLORS: Record<Clearance, number> = { clear: 0x5fbf60, close: 0xffc04a, below: 0xff5b4a, none: 0x3f8f55 };
 /** Buildings, power lines and towers: the same warning colours, and grey when the line isn't near. */
 export const STRUCTURE_COLORS: Record<Clearance, number> = { ...TREE_COLORS, clear: 0x8fd0ff, none: 0xa9b4bd };
+/** Line of sight colours: hidden stretches, where the pilot stands, the suggested spot. */
+export const SIGHT_COLORS = { hidden: 0xff5fd2, stand: 0xffffff, spot: 0xd9ff4d };
 export class World {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(44, 1, 0.2, 50000);
@@ -64,6 +67,8 @@ export class World {
   grid = new T.Group();
   aim = new T.Group();
   canopy = new T.Group();
+  /** Line of sight: hidden stretches of the line, where the pilot stands and the suggested spot. */
+  sight = new T.Group();
   dots: T.Mesh[] = [];
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
@@ -95,7 +100,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -336,6 +341,23 @@ export class World {
       this.dots.push(dot);
       if (g != null) line(this.routes, [v, new T.Vector3(v.x, g, v.z)], color, 0.6);
     });
+    this.dirty = true;
+  }
+  /** Hidden stretches over the line, a post where the pilot stands and one at the suggested spot (if any). */
+  drawSight(hidden: Array<Array<{ x: number; y: number; h: number }>>, stand: { x: number; y: number; h: number } | null, spot: { x: number; y: number; h: number } | null) {
+    clear(this.sight);
+    const r = Math.max(0.28, this.size / 630);
+    for (const run of hidden) ribbon(this.sight, run as Pose[], SIGHT_COLORS.hidden, r * 1.6);
+    const post = (p: { x: number; y: number; h: number }, color: number) => {
+      // A post from the ground up past the eyes, tall enough to find from the overview.
+      const top = new T.Vector3(p.x, p.h + Math.max(4, this.size / 45), -p.y);
+      line(this.sight, [top, new T.Vector3(p.x, p.h - EYE_M, -p.y)], color);
+      const dot = new T.Mesh(new T.SphereGeometry(r * 5, 12, 10), new T.MeshBasicMaterial({ color }));
+      dot.position.copy(top);
+      this.sight.add(dot);
+    };
+    if (stand) post(stand, SIGHT_COLORS.stand);
+    if (spot) post(spot, SIGHT_COLORS.spot);
     this.dirty = true;
   }
   pick(e: MouseEvent, add: boolean) {
