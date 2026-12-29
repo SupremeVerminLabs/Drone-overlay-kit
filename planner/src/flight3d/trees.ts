@@ -93,7 +93,7 @@ export function withMine(found: Tree[], mine: Tree[]): Tree[] {
  * How far the flight line passes above the treetop (negative: below it), at its lowest within `reachM` of the crown's
  * edge, or null when the line doesn't come that close.
  */
-export function pathGap(tree: Tree, path: Array<{ x: number; y: number; h: number }>, reachM: number): number | null {
+export function pathGap(tree: Pick<Tree, "x" | "y" | "top" | "crownM">, path: Array<{ x: number; y: number; h: number }>, reachM: number): number | null {
   let gap: number | null = null;
   const limit = reachM + tree.crownM;
   for (let i = 0; i < path.length; i++) {

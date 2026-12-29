@@ -7,6 +7,7 @@ import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
 import { clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
+import { inside, structureGap, type Structure } from "./structures";
 interface Options {
   label: string;
   drone: DroneKind;
@@ -32,6 +33,13 @@ interface Options {
   /** The line counts as passing a tree within this far of its crown (metres). */
   reachM?: number;
   onClose?: () => void;
+  /** Buildings, power lines and towers to draw, local metres. */
+  structures?: () => Structure[];
+  /** One line on how building outlines are loading (or why they aren't). */
+  structureStatus?: () => string;
+  /** Saves the pilot's height for a structure; clearHeight goes back to the data's. */
+  setHeight?: (s: Structure, heightM: number) => void;
+  clearHeight?: (id: string) => void;
 }
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
@@ -61,8 +69,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
   <hr><div id="path3"></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
-  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label></div>
-  <div id="treeinfo3"><small>TREE HEIGHTS</small><p id="treestat3"></p><p class="hint3">Click a tree to see its height and how far above it the line passes. Click open ground to add a tree by hand.</p></div>
+  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
+  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
   <div id="tree3" hidden></div>
   <div id="message3" role="status"></div>
   </aside></section>
@@ -199,7 +207,12 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function ground() {
     const info = world.build(o.sample);
     const b = world.extent();
-    found = findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300));
+    const built = o.structures?.() ?? [];
+    const roofs = built.filter((s) => s.shape === "polygon").map((s) => s.pts);
+    // Roofs read as tall points in the lidar: a "tree" inside a building outline is the building.
+    found = findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter((t) => !roofs.some((r) => inside(t, r)));
+    world.raise(built);
+    text("builtstat", o.structureStatus?.() ?? "");
     hud();
     text("land", `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID · ${found.length ? found.length + " TREES" : "NO TREE HEIGHTS"}`);
     text("treestat", o.treeStatus?.() ?? (found.length ? `${found.length} trees found.` : "No tree heights here."));
@@ -212,9 +225,91 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     shadeTrees();
   }
   const gapOf = (t: Tree) => pathGap(t, pins.length ? curve : o.base, o.reachM ?? 10);
+  const line = () => (pins.length ? curve : o.base);
   function shadeTrees() {
     world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
+    world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
+  const SOURCE_NOTES: Record<Structure["source"], string> = {
+    you: "Height set by you. The planner checks the route against it.",
+    lidar: "Roof height measured from USGS lidar: usually within about 1 m, but a building put up or changed since the lidar was flown won't match.",
+    map: "Height from OpenStreetMap's height tag, entered by volunteers: often right, sometimes rough.",
+    floors: "Height worked out from the floor count on OpenStreetMap (3 m a floor plus the roof), so only rough.",
+    faa: "Top height from the FAA obstacle file, which is surveyed: usually within a few metres.",
+    assumed: "Height not in the map data, so the planner assumes one on the high side.",
+  };
+  /** The card for a building, power line or tower: height, where it came from, the gap to the line, and a way to set it. */
+  function showStructure(st: Structure) {
+    const box = el("tree"),
+      add = (s: string, cls = "") => {
+        const p = document.createElement("p");
+        p.textContent = s;
+        if (cls) p.className = cls;
+        box.append(p);
+      };
+    box.replaceChildren();
+    box.hidden = false;
+    const title = document.createElement("b");
+    title.textContent = st.name;
+    box.append(title);
+    const top = Math.max(...st.grounds) + st.heightM;
+    add(`About ${st.heightM.toFixed(1)} m (${ft(st.heightM)} ft) tall · top ${top.toFixed(1)} m above home`);
+    const gap = structureGap(st, line(), o.reachM ?? 10),
+      margin = o.marginM ?? 10;
+    if (gap == null) add("The flight line doesn't pass near it.");
+    else if (gap >= margin) add(`The line passes ${gap.toFixed(1)} m above its top.`, "ok3");
+    else {
+      const need = Math.ceil(top + margin);
+      add(gap >= 0 ? `The line passes only ${gap.toFixed(1)} m above its top.` : `The line is ${(-gap).toFixed(1)} m below its top.`, gap >= 0 ? "warn3" : "bad3");
+      add(need <= MAX_ABOVE_HOME_M
+        ? `To keep ${margin} m over it, fly that part at ${need} m above home or more, or move the line.`
+        : `Keeping ${margin} m over it would take ${need} m above home, over the ${MAX_ABOVE_HOME_M} m limit, so move the line away from it.`);
+    }
+    let note = SOURCE_NOTES[st.source];
+    if (st.source === "lidar" && st.src) {
+      const s = o.source?.(st.src);
+      if (s) note = `Roof height from ${s.label}${s.year != null ? ` (${s.year})` : ""}: usually within about 1 m, but a building put up or changed since then won't match.`;
+    }
+    if (st.kind === "powerline" && st.source !== "you") note += " Wires sag between poles, so the real wire is usually lower than drawn mid-span. Lidar rarely catches thin wires, so this height isn't measured.";
+    add(note, "hint3");
+    if (st.checkedM != null) add(`The route check uses ${st.checkedM.toFixed(0)} m from the map for it. Set the height below to use your own.`, "hint3");
+    if (!o.setHeight) return;
+    const row = document.createElement("div");
+    row.className = "row3";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "1";
+    input.max = "600";
+    input.step = "0.5";
+    input.value = st.heightM.toFixed(1);
+    input.setAttribute("aria-label", "Height in metres");
+    const label = document.createElement("label");
+    label.append(st.kind === "powerline" ? "Top wire height (m) " : "Height (m) ", input);
+    const set = document.createElement("button");
+    set.textContent = "Set height";
+    set.onclick = () => {
+      const h = +input.value;
+      if (!(h >= 1 && h <= 600)) return note3("Enter a height from 1 to 600 m.");
+      o.setHeight!(st, h);
+      ground();
+      const again = world.structures.find((x) => x.id === st.id);
+      if (again) showStructure(again);
+      note3("Saved with the plan. The route check uses your height for it.");
+    };
+    row.append(label, set);
+    if (st.source === "you" && o.clearHeight) {
+      const back = document.createElement("button");
+      back.textContent = "Use data height";
+      back.onclick = () => {
+        o.clearHeight!(st.id);
+        ground();
+        box.hidden = true;
+      };
+      row.append(back);
+    }
+    box.append(row);
+  }
+  const note3 = (s: string) => note(s);
   /** What the 3D view knows about one tree (or, with no tree, one point on the ground), and a way to set its height. */
   function showTree(t: Tree | null, at?: { x: number; y: number }) {
     const box = el("tree"),
@@ -531,6 +626,10 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       stage.focus();
     };
   } else el("layerrow").hidden = true;
+  field("built").onchange = () => {
+    world.built.visible = field("built").checked;
+    world.dirty = true;
+  };
   field("trees").onchange = () => {
     world.canopy.visible = field("trees").checked;
     world.dirty = true;
@@ -556,6 +655,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
         if (typeof i === "number") return select(i);
         const k = world.pickTree(e);
         if (k != null) return showTree(world.trees[k]);
+        const sIdx = world.pickBuilt(e);
+        if (sIdx != null) return showStructure(world.structures[sIdx]);
         const p = world.pick(e, true);
         if (p && typeof p !== "number") showTree(null, p);
       }
