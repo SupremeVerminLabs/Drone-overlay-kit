@@ -111,6 +111,14 @@ class ScreenSticksDemoTest {
         hold("Hold to start on-screen sticks")
         waitFor("Sending: On-screen sticks", 12_000, "j_failed_track")
         shot("joy_3_live")
+        // the sticks sit above the numbers strip and below STOP, so height, speed and STOP stay in sight
+        val strip = compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val stop = compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("screen-stick-left", "screen-stick-right")) {
+            val b = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            check(b.bottom <= strip.top + 1f) { "$tag reaches into the numbers strip: $b vs $strip" }
+            check(!b.overlaps(stop)) { "$tag covers STOP: $b vs $stop" }
+        }
         val stick = compose.onNodeWithTag("screen-stick-right", useUnmergedTree = true)
         stick.performTouchInput {
             // the Box under the label holds the view; its centre is a little below the node's centre

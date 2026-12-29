@@ -1020,9 +1020,9 @@ private fun FlyScreenBody(app: AppState) {
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
             if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
                 val lowerBusy = stripShown || routeSlotBusy || t.goingHome || t.landing
-                // the on-screen sticks (bottom corners of the centre, about 150 dp tall) keep their room too
+                // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
-                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE - 152.dp else maxHeight)
+                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE * 2 - Pack07.BOTTOM_H - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
                 val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
                 val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
@@ -1447,10 +1447,11 @@ private fun FlyScreenBody(app: AppState) {
         if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp).arKeepOut(arKeep),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
-        // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, greyed until the guard tracks
+        // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, above the numbers strip so
+        // height and speed stay readable, greyed until the guard tracks
         if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
-            Modifier.align(Alignment.BottomStart).zIndex(7f).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE).arKeepOut(arKeep),
-            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomStart).zIndex(7f).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
         ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)

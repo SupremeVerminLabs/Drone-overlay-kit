@@ -148,6 +148,10 @@ class VirtualJoystickView @JvmOverloads constructor(context: Context, attrs: Att
     override fun onDetachedFromWindow() { reset(); super.onDetachedFromWindow() }
 }
 
+/** Each on-screen stick's size, and the pair's height with its label: they sit just above the numbers strip. */
+val SCREEN_STICK = 104.dp
+val SCREEN_STICKS_TALL = 124.dp
+
 /** True while an on-screen sticks session is on, from the warning until virtual sticks are released. */
 fun screenSticksShown(v: AutoSticksView): Boolean =
     v.motion == Motion.Hand && v.auth in setOf(Authority.WARN, Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
@@ -157,7 +161,7 @@ fun screenSticksShown(v: AutoSticksView): Boolean =
  * held during the 5-second warning can become a jump.
  */
 @Composable
-fun ScreenStick(label: String, live: Boolean, modifier: Modifier = Modifier, size: Dp = 128.dp, onChange: (x: Double, y: Double) -> Unit) {
+fun ScreenStick(label: String, live: Boolean, modifier: Modifier = Modifier, size: Dp = SCREEN_STICK, onChange: (x: Double, y: Double) -> Unit) {
     val p = LocalPalette.current
     val change by rememberUpdatedState(onChange)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {

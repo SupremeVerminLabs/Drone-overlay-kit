@@ -497,6 +497,18 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 }
                 Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
             }
+        } else if (v.motion == Motion.Hand) {
+            // on-screen sticks: the words beside STOP in one short row, so the sticks below keep the numbers strip clear
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("sticks-countdown"))
+                    Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    LastSent(v)
+                }
+                BigStop(onStop, Modifier.widthIn(min = 122.dp))
+            }
         } else {
             if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("sticks-countdown"))
@@ -505,11 +517,8 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
             if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Gap(6.dp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // on-screen sticks have nothing to preview, and the sticks themselves sit below: keep the overlay short
-                if (v.motion != Motion.Hand) {
-                    StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
-                    StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
-                }
+                StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
+                StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
                 BigStop(onStop, Modifier.widthIn(min = 122.dp))
             }
             LastSent(v)
