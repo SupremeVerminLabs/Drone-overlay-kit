@@ -98,7 +98,7 @@ class SyntheticTerrain(val fine: TerrainGrid, val coarse: TerrainGrid) {
     }
 }
 
-enum class SynthKind { GRID_NEAR, GRID_FAR, ROUTE, WIRE_TOP, WIRE_BOTTOM, TOWER }
+enum class SynthKind { GRID_NEAR, GRID_FAR, ROUTE, WIRE_TOP, WIRE_BOTTOM, TOWER, BUBBLE_TOP, BUBBLE_BOTTOM }
 
 /** One polyline on the picture: x,y pairs as fractions (0..1 from the top left, may lie outside), and how strong to draw it (0..1). */
 class SynthPath(val kind: SynthKind, val xy: FloatArray, val strength: Float)
@@ -379,6 +379,58 @@ object SyntheticView {
             val ue = (be - ae) / len; val un = (bn - an) / len
             segment3d(Triple(ce - ue * 40, cn - un * 40, b - tk), Triple(ce + ue * 40, cn + un * 40, b - tk), cam, SynthKind.WIRE_BOTTOM, 1f, paths)
         }
+        // the keep-out bubble (docs/POWER_LINES.md): side edges at +-half-width, at the bubble's top (corner ground + top +
+        // clearance) and along the ground (broken where the ground is unknown, never drawn at a guessed height)
+        val half = line.bubbleWidthM
+        val clearance = line.crossings.firstNotNullOfOrNull { c -> c.bubbleTopMslM?.let { bt -> c.topMslM?.let { bt - it } } }
+            ?.takeIf { it in 0.0..200.0 } ?: PowerLineBubble.DEFAULT_CLEARANCE_M
+        for (side in listOf(offset(rel, half), offset(rel, -half))) {
+            for (k in 1 until side.size) {
+                val ga = grounds[k - 1]; val gb = grounds[k]
+                if (ga != null && gb != null) segment3d(Triple(side[k - 1].first, side[k - 1].second, ga + topAgl + clearance - tk),
+                    Triple(side[k].first, side[k].second, gb + topAgl + clearance - tk), cam, SynthKind.BUBBLE_TOP, 0.9f, paths, input.rangeM)
+                groundEdge(side[k - 1], side[k], ground, tk, cam, paths, input.rangeM)
+            }
+        }
+        // a planned under-pass under a measured wire: the bubble's floor there, 40 m either side of the crossing
+        for (c in line.crossings) {
+            if (c.plan != PowerLinePlan.UNDER) continue
+            val b = c.bubbleBottomMslM ?: continue
+            val (ce, cn) = Geo.toEastNorth(pos, c.position)
+            val k = nearestSegment(rel, ce, cn) ?: continue
+            val (ae, an) = rel[k]; val (be, bn) = rel[k + 1]
+            val len = hypot(be - ae, bn - an).takeIf { it > 1e-6 } ?: continue
+            val ue = (be - ae) / len; val un = (bn - an) / len
+            for (s in listOf(half, -half)) {
+                val oe = -un * s; val on = ue * s
+                segment3d(Triple(ce + oe - ue * 40, cn + on - un * 40, b - tk), Triple(ce + oe + ue * 40, cn + on + un * 40, b - tk), cam, SynthKind.BUBBLE_BOTTOM, 0.9f, paths)
+            }
+        }
+        // is the drone inside it? within the half-width and below its top (unknown ground under it counts as inside)
+        var bubbleWords = ""
+        var inside = false
+        nearestSegment(rel, 0.0, 0.0)?.let { k ->
+            val (ae, an) = rel[k]; val (be, bn) = rel[k + 1]
+            val dx = be - ae; val dy = bn - an; val l2 = dx * dx + dy * dy
+            val t = if (l2 > 0) ((-ae * dx - an * dy) / l2).coerceIn(0.0, 1.0) else 0.0
+            val d = hypot(ae + dx * t, an + dy * t)
+            val gMax = if (grounds[k] != null && grounds[k + 1] != null) max(grounds[k]!!, grounds[k + 1]!!) else null
+            val bubbleTop = gMax?.let { it + topAgl + clearance }
+            val underPass = line.crossings.any { c ->
+                val b = c.bubbleBottomMslM
+                c.plan == PowerLinePlan.UNDER && b != null && droneMsl <= b &&
+                    Geo.toEastNorth(pos, c.position).let { (e, n) -> hypot(e, n) <= 40.0 + half }
+            }
+            inside = d < half && (bubbleTop == null || droneMsl < bubbleTop) && !underPass
+            bubbleWords = when {
+                inside -> " · INSIDE keep-out bubble"
+                d < half && underPass -> " · under the measured wire"
+                d < half -> " · above the keep-out bubble"
+                else -> " · keep out ±${Units.ft(half)}"
+            }
+            if (inside) notes += SynthNote(SynthLevel.DANGER, "Inside the keep-out bubble of ${line.name.take(32)}: " +
+                (if (bubbleTop != null) "climb ${Units.ft(bubbleTop - droneMsl)} or " else "") + "move ${Units.ft(half - d)} away from the line.")
+        }
         // one label at the nearest crossing in range, else the nearest corner
         val near = line.crossings.map { c -> Geo.toEastNorth(pos, c.position).let { Triple(it.first, it.second, c) } }
             .minByOrNull { hypot(it.first, it.second) }
@@ -394,7 +446,50 @@ object SyntheticView {
         val diff = topMsl - droneMsl
         val sub = (if (abs(diff) < 1.0) "top level with you" else if (diff > 0) "top ${Units.ft(diff)} above you" else "top ${Units.ft(-diff)} below you") +
             " · " + Units.distance(dist) + if (line.topAglM == null) " · height assumed" else ""
-        labels += SynthLabel(cam.x, cam.y, line.name.take(32), sub, abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M)
+        labels += SynthLabel(cam.x, cam.y, line.name.take(32), sub + bubbleWords, inside || (abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M))
+    }
+
+    /** The polyline moved [d] metres to its left (negative: right), with mitred corners (at most twice [d] out). */
+    internal fun offset(rel: List<Pair<Double, Double>>, d: Double): List<Pair<Double, Double>> {
+        if (rel.size < 2) return rel
+        fun normal(k: Int): Pair<Double, Double>? {
+            val (ae, an) = rel[k]; val (be, bn) = rel[k + 1]
+            val len = hypot(be - ae, bn - an)
+            return if (len < 1e-6) null else -(bn - an) / len to (be - ae) / len
+        }
+        val ns = (0 until rel.size - 1).map { normal(it) }
+        return rel.indices.map { i ->
+            val a = if (i > 0) ns[i - 1] else null
+            val b = if (i < ns.size) ns[i] else null
+            val n = when {
+                a != null && b != null -> {
+                    val se = a.first + b.first; val sn = a.second + b.second
+                    val l = hypot(se, sn)
+                    if (l < 1e-6) a else {
+                        val me = se / l; val mn = sn / l
+                        val scale = (1.0 / max(0.5, me * a.first + mn * a.second))
+                        me * scale to mn * scale
+                    }
+                }
+                else -> a ?: b ?: (0.0 to 0.0)
+            }
+            rel[i].first + n.first * d to rel[i].second + n.second * d
+        }
+    }
+
+    /** A line along the ground between two points, 10 m pieces, broken where the ground is unknown or behind the camera. */
+    private fun groundEdge(a: Pair<Double, Double>, b: Pair<Double, Double>, ground: (Double, Double) -> Double?, tk: Double, cam: Cam, out: MutableList<SynthPath>, range: Double) {
+        val len = hypot(b.first - a.first, b.second - a.second)
+        val steps = max(1, (len / 10.0).toInt().coerceAtMost(400))
+        val pts = ArrayList<Float>()
+        fun flush() { if (pts.size >= 4) out += SynthPath(SynthKind.BUBBLE_BOTTOM, pts.toFloatArray(), 0.7f); pts.clear() }
+        for (s in 0..steps) {
+            val t = s.toDouble() / steps
+            val e = a.first + (b.first - a.first) * t; val n = a.second + (b.second - a.second) * t
+            val g = if (hypot(e, n) <= range) ground(e, n) else null
+            if (g != null && cam.proj(e, n, g - tk)) { pts += cam.x; pts += cam.y } else flush()
+        }
+        flush()
     }
 
     private fun nearestSegment(rel: List<Pair<Double, Double>>, e: Double, n: Double): Int? {
