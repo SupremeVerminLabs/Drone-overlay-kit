@@ -32,7 +32,7 @@ export const NEW_SHAPE_DEFAULTS = {
 /** Fields this planner reads and writes, beyond each type's older ones (missionFile.ts KNOWN_ITEM_FIELDS). */
 export const EXTRA_ITEM_FIELDS: Record<string, string[]> = {
   orbit: ["laps", "arcDeg", "endRadiusM", "endAglM", "poiId"],
-  grid: ["obliqueDeg", "obliquePasses"],
+  grid: ["obliqueDeg", "obliquePasses", "canopyM"],
   facade: ["shape", "center", "radiusM"],
   corridor: ["path", "widthM", "passes", "frontOverlapPct", "sideOverlapPct"],
   panorama: ["center", "kind", "headingDeg", "hoverS", "rows", "perRow"],
@@ -126,6 +126,7 @@ export function parseShapeExtras(item: PlanItem, o: Obj): void {
     const it: GridItem = item;
     if (isNum(o.obliqueDeg)) it.obliqueDeg = o.obliqueDeg < 5 ? 0 : clamp(o.obliqueDeg, 10, 45);
     if (o.obliquePasses === "four" || o.obliquePasses === "none") it.obliquePasses = o.obliquePasses;
+    if (isNum(o.canopyM) && o.canopyM > 0) it.canopyM = clamp(o.canopyM, 0, 120);
   } else if (item.type === "facade") {
     const it: FacadeItem = item;
     if (o.shape === "circle" && isLatLon(o.center)) {

@@ -217,7 +217,7 @@ fun MapPanel(
         // pictures decode off the main thread
         val pictures = withContext(Dispatchers.IO) {
             want.filterKeys { it !in have }.mapValues { (id, m) ->
-                runCatching { BitmapFactory.decodeFile(m.picture.path) }.onFailure { Log.w(PMAP_TAG, "$id didn't decode", it) }.getOrNull()
+                runCatching { decodeCapped(m.picture.path) }.onFailure { Log.w(PMAP_TAG, "$id didn't decode", it) }.getOrNull()
             }
         }
         // the map only on the main thread: under the Compose test clock a coroutine can resume on the IO thread
@@ -549,4 +549,13 @@ private fun droneIcon(): Bitmap {
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF007586.toInt(); style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
     c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL })
     return b
+}
+
+/** Phone maps may be up to 8192 px a side (core PhoneMap.MAX_SIDE), but a full 8192 px decode needs ~256 MB and fails: halve to ≤ 4096. */
+internal fun decodeCapped(path: String, maxSide: Int = 4096): android.graphics.Bitmap? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, o)
+    var sample = 1
+    while (maxOf(o.outWidth, o.outHeight) / sample > maxSide) sample *= 2
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
 }
