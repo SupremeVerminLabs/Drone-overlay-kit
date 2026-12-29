@@ -203,7 +203,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
-            MenuItem(DsIcons.Drone, "Sensor check", "Compass, IMU, gimbal, calibrate", tag = "menu-sensors", onClick = onSensors),
+            MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),

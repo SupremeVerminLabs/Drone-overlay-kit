@@ -37,7 +37,7 @@ class SensorHealthTest {
         assertEquals(Calibration.IMU, row(rows, "imu").fix)
         val ready = SensorCheck.readiness(rows, null)
         assertEquals(Health.PROBLEM, ready.first { it.what == "Survey" }.health)
-        assertTrue(ready.first { it.what == "Calibration" }.text, ready.first { it.what == "Calibration" }.text.contains("compass, IMU"))
+        assertTrue(ready.first { it.what == "Calibration" }.text, ready.first { it.what == "Calibration" }.text.contains("compass, motion sensors (IMU)"))
         val w = SensorCheck.warnings(s, ground)
         assertEquals(setOf("sensor-compass", "sensor-imu"), w.map { it.key }.toSet())
         // flying, a compass fault is a danger
@@ -216,6 +216,8 @@ class SensorHealthTest {
         assertEquals(CheckState.LOOK, bad.state)
         assertTrue(bad.detail, bad.detail.startsWith("Compass: problem"))
         assertTrue(Preflight.items(ground, emptySet(), w, "Unknown").none { it.key == "sensors" })
+        // no drone linked: the row stays, as Unknown
+        assertEquals(CheckState.UNKNOWN, Preflight.items(Telemetry(), emptySet(), w, "Unknown", sensors = SensorCheck.summary(SensorCheck.rows(healthy, Telemetry()))).first { it.key == "sensors" }.state)
     }
 
     @Test fun bannerLinesStayShortEnoughToFitAtLargeFont() {

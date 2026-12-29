@@ -82,6 +82,18 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
     }
 
     CenterPanel("Sensor check", onClose, modifier.testTag("sensor-panel")) {
+        // while the hover check runs, only its prompt and buttons show, so the pilot sees them at a glance
+        val running = hover
+        if (running != null) {
+            hoverTick.let { }   // recompose with each telemetry update while it runs
+            SLine("Hover check", bold = true, size = 15)
+            SLine(running.prompt(), p.accent, bold = true, size = 16, modifier = Modifier.testTag("hover-prompt"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (running.phase == HoverCheck.Phase.FORWARD) DsButton("Skip this part", null, Modifier.testTag("hover-skip"), style = BtnStyle.QUIET, width = 150.dp) { running.skipForward() }
+                DsButton("Stop", null, Modifier.testTag("hover-stop"), style = BtnStyle.QUIET, width = 110.dp) { hover = null }
+            }
+            SLine("You fly; the app only watches. Keep the drone in sight and clear of obstacles.", p.secondary, 12)
+        } else {
         // ---- what it means ----
         for (r in SensorCheck.readiness(rows, hoverDone)) {
             SLine("${r.what}: ${readyWord(r.health)}", healthColor(p, r.health), bold = true, modifier = Modifier.testTag("sensor-ready-${r.what.lowercase().replace(' ', '-')}"))
@@ -93,7 +105,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         for (r in rows) {
             SensorRowView(r, Modifier.testTag("sensor-row-${r.key}"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("sensor-fix-${r.key}"), style = BtnStyle.QUIET, width = 170.dp) { confirm = c } }
+                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("sensor-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c } }
                 if (r.gimbalHelp) DsButton("Check the gimbal", null, Modifier.testTag("sensor-gimbal-help-${r.key}"), style = BtnStyle.QUIET, width = 170.dp, enabled = gimbalBusy == null) { runGimbal() }
             }
             Gap(4.dp)
@@ -102,16 +114,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         // ---- the hover check ----
         Gap(8.dp)
         SLine("In the air: hover check", bold = true, size = 15)
-        val h = hover
-        if (h != null) {
-            hoverTick.let { }   // recompose with each telemetry update while it runs
-            SLine(h.prompt(), p.accent, bold = true, modifier = Modifier.testTag("hover-prompt"))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (h.phase == HoverCheck.Phase.FORWARD) DsButton("Skip this part", null, Modifier.testTag("hover-skip"), style = BtnStyle.QUIET, width = 150.dp) { h.skipForward() }
-                DsButton("Stop", null, Modifier.testTag("hover-stop"), style = BtnStyle.QUIET, width = 110.dp) { hover = null }
-            }
-            SLine("You fly; the app only watches. Keep the drone in sight and clear of obstacles.", p.secondary, 12)
-        } else {
+        run {
             SLine("10 seconds hovering still, 3 m up or higher, then 5 seconds flying straight forward. It checks the drone holds its place " +
                 "and height, doesn't circle, and flies where its nose points (the compass).", p.secondary, 12)
             DsButton("Start hover check", null, Modifier.testTag("hover-start"), style = BtnStyle.ACCENT, enabled = t.flying && t.stateFresh, width = 200.dp) {
@@ -123,7 +126,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             SLine("Last hover check", p.secondary, 12, bold = true)
             for (r in res) {
                 SensorRowView(r, Modifier.testTag("hover-row-${r.key}"))
-                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("hover-fix-${r.key}"), style = BtnStyle.QUIET, width = 170.dp) { confirm = c } }
+                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("hover-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c } }
             }
         }
 
@@ -147,11 +150,16 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             for (k in Calibration.entries) {
                 val progress = SensorCheck.calibrationProgress(k, s)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(k.label, null, Modifier.testTag("calib-${k.name.lowercase()}"), style = BtnStyle.QUIET, width = 180.dp) { confirm = k }
+                    DsButton(k.label, null, Modifier.testTag("calib-${k.name.lowercase()}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = k }
                     if (k == Calibration.COMPASS && s.compassCalibration in setOf("HORIZONTAL", "VERTICAL"))
                         DsButton("Stop", null, Modifier.testTag("calib-stop"), style = BtnStyle.QUIET, width = 90.dp) { source.stopCalibration(k) { e -> onMessage(e ?: "Compass calibration stopped.") } }
                 }
-                if (progress != null && (started == k || progress.contains("ing"))) SLine(progress, p.accent, bold = true, modifier = Modifier.testTag("calib-progress-${k.name.lowercase()}"))
+                val runningNow = when (k) {
+                    Calibration.COMPASS -> s.compassCalibration in setOf("HORIZONTAL", "VERTICAL")
+                    Calibration.IMU -> s.imuCalibration == "CALIBRATING"
+                    Calibration.GIMBAL -> s.gimbalCalibrating == true
+                }
+                if (progress != null && (started == k || runningNow)) SLine(progress, p.accent, bold = true, modifier = Modifier.testTag("calib-progress-${k.name.lowercase()}"))
             }
             SLine("Vision sensors: DJI's SDK has no calibration call for them, so the app can't start one. On the Mavic Air 2, DJI Assistant 2 " +
                 "on a computer does it. Wiping the sensor windows fixes most warnings.", p.secondary, 12, modifier = Modifier.testTag("calib-vision"))
@@ -182,7 +190,8 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             }
         }
         Gap(6.dp)
-        SLine("Advice only: it never blocks take-off or any button. DJI's own checks and limits still apply. Real-flight checks: FLIGHT_TESTS.md C1-C8.", p.secondary, 12)
+        SLine("Advice only: it never blocks take-off or any button. DJI's own checks and limits still apply.", p.secondary, 12)
+        }
     }
 }
 
@@ -223,6 +232,12 @@ private suspend fun tilt(source: DroneSource, deg: Double): String? = suspendCan
  * 2.5 s in what the gimbal reports and compared frame to frame. Only tilts the camera; sends nothing else.
  */
 private suspend fun gimbalCheck(app: AppState, source: DroneSource, say: (String) -> Unit): GimbalCheck.Result {
+    val back = (app.telemetry.value.gimbalPitchDeg ?: -30.0).coerceIn(-85.0, 0.0)
+    // closing the panel or a refused tilt still puts the camera back where it was
+    try { return gimbalSteps(app, source, say) } finally { withContext(kotlinx.coroutines.NonCancellable) { tilt(source, back) } }
+}
+
+private suspend fun gimbalSteps(app: AppState, source: DroneSource, say: (String) -> Unit): GimbalCheck.Result {
     val t0 = app.telemetry.value
     val model = if (t0.model == DroneModel.OTHER) DroneModel.MINI_2 else t0.model
     val vFov = CameraFov.of(model, t0.cameraMode).vDeg

@@ -45,7 +45,9 @@ data class SensorReadings(
 enum class Health(val word: String) { OK("OK"), CAUTION("Check"), PROBLEM("Problem"), UNKNOWN("Unknown") }
 
 /** A calibration DJI's SDK can start. Vision sensors aren't here: SDK 4 has no call for them (DJI Assistant 2 only). */
-enum class Calibration(val label: String) { COMPASS("Calibrate compass"), IMU("Calibrate IMU"), GIMBAL("Calibrate gimbal") }
+enum class Calibration(val label: String, val part: String) {
+    COMPASS("Calibrate compass", "compass"), IMU("Calibrate motion sensors (IMU)", "motion sensors (IMU)"), GIMBAL("Calibrate gimbal", "gimbal"),
+}
 
 /** One line of the sensor check. [fix]: the calibration that is the usual next step, if one is. [gimbalHelp]: offer the gimbal check. */
 data class SensorRow(val key: String, val name: String, val health: Health, val text: String, val fix: Calibration? = null, val gimbalHelp: Boolean = false)
@@ -89,7 +91,7 @@ object SensorCheck {
 
     fun imuRow(s: SensorReadings, t: Telemetry): SensorRow {
         val all = (s.gyro.orEmpty() + s.accel.orEmpty()).filter { it != "UNKNOWN" }
-        fun row(h: Health, text: String, fix: Calibration? = null) = SensorRow("imu", "IMU", h, text, fix)
+        fun row(h: Health, text: String, fix: Calibration? = null) = SensorRow("imu", "Motion sensors (IMU)", h, text, fix)
         return when {
             s.imuCalibration == "CALIBRATING" || "CALIBRATING" in all -> row(Health.CAUTION, "Calibrating now.")
             "DISCONNECTED" in all -> row(Health.PROBLEM, "DJI says an IMU isn't connected. Don't fly; this needs DJI repair.")
@@ -159,9 +161,9 @@ object SensorCheck {
         if (!t.connected) emptyList()
         else listOfNotNull(compassRow(s), imuRow(s, t), levelRow(t), gpsRow(t), downwardRow(s, t), gimbalRow(s, t)) + diagnosticRows(s)
 
-    /** One line for the pre-flight checklist ("OK", or the first rows that need a look), or null with no drone. */
-    fun summary(rows: List<SensorRow>): String? {
-        if (rows.isEmpty()) return null
+    /** One line for the pre-flight checklist: all normal, the first rows that need a look, or Unknown (no drone linked). */
+    fun summary(rows: List<SensorRow>): String {
+        if (rows.isEmpty()) return "Unknown. No live drone data."
         val bad = rows.filter { it.health == Health.PROBLEM || it.health == Health.CAUTION }
         return when {
             bad.isNotEmpty() -> bad.take(2).joinToString("; ") { "${it.name}: ${it.health.word.lowercase()}" } + (if (bad.size > 2) "; ${bad.size - 2} more" else "") + "."
@@ -182,8 +184,8 @@ object SensorCheck {
             val bad = got.filter { it.health == Health.PROBLEM }
             val look = got.filter { it.health == Health.CAUTION }
             return when {
-                bad.isNotEmpty() -> ReadyLine(what, Health.PROBLEM, "Not advised until ${bad.joinToString(" and ") { it.name.lowercase() }} ${if (bad.size > 1) "are" else "is"} sorted.")
-                look.isNotEmpty() -> ReadyLine(what, Health.CAUTION, "Look at ${look.joinToString(" and ") { it.name.lowercase() }} first.")
+                bad.isNotEmpty() -> ReadyLine(what, Health.PROBLEM, "Not advised until ${bad.joinToString(" and ") { low(it.name) }} ${if (bad.size > 1) "are" else "is"} sorted.")
+                look.isNotEmpty() -> ReadyLine(what, Health.CAUTION, "Look at ${look.joinToString(" and ") { low(it.name) }} first.")
                 got.any { it.health == Health.UNKNOWN } -> ReadyLine(what, Health.UNKNOWN, unknownText)
                 else -> ReadyLine(what, Health.OK, "Sensors read normally.")
             }
@@ -194,7 +196,7 @@ object SensorCheck {
             .let { if (it.health == Health.OK && hover == null) it.copy(health = Health.CAUTION, text = "Sensors read normally. Fly the hover check once before letting the app move the drone.") else it }
         val fixes = (rows + hover.orEmpty()).filter { it.health != Health.OK }.mapNotNull { it.fix }.distinct()
         val calib = if (fixes.isEmpty()) ReadyLine("Calibration", Health.OK, "None needed now.")
-        else ReadyLine("Calibration", Health.CAUTION, "Suggested: " + fixes.joinToString(", ") { it.name.lowercase().let { n -> if (n == "imu") "IMU" else n } } + ".")
+        else ReadyLine("Calibration", Health.CAUTION, "Suggested: " + fixes.joinToString(", ") { it.part } + ".")
         return listOf(survey, auto, calib)
     }
 
@@ -210,10 +212,10 @@ object SensorCheck {
         if (c.health == Health.PROBLEM) w += if (t.flying) Warning("sensor-compass", Severity.DANGER, "Compass problem: it may drift off its heading. Fly it home carefully.", setOf(c.text))
             else Warning("sensor-compass", Severity.CAUTION, "Compass problem. See Menu › Flight › Sensor check before take-off.", setOf(c.text))
         val i = imuRow(s, t)
-        if (i.health == Health.PROBLEM) w += if (t.flying) Warning("sensor-imu", Severity.DANGER, "IMU problem: it may wobble or drift. Land soon, carefully.", setOf(i.text))
-            else Warning("sensor-imu", Severity.CAUTION, "IMU problem. See Menu › Flight › Sensor check before take-off.", setOf(i.text))
+        if (i.health == Health.PROBLEM) w += if (t.flying) Warning("sensor-imu", Severity.DANGER, "Motion sensor (IMU) problem: it may drift. Land soon, carefully.", setOf(i.text))
+            else Warning("sensor-imu", Severity.CAUTION, "Motion sensor (IMU) problem. See Menu › Flight › Sensor check.", setOf(i.text))
         val g = gimbalRow(s, t)
-        if (g.health == Health.PROBLEM) w += Warning("sensor-gimbal", Severity.CAUTION, "Gimbal may be blocked. Check it in Menu › Flight › Sensor check.", setOf(g.text))
+        if (g.health == Health.PROBLEM) w += Warning("sensor-gimbal", Severity.CAUTION, "Menu › Flight › Sensor check: the gimbal may be blocked.", setOf(g.text))
         if (s.ultrasonicError == true) w += Warning("sensor-downward", Severity.CAUTION, "Downward sensor error: low flying may be less steady.")
         // DJI's own messages for the parts this check covers; battery and the rest have their own warnings
         for (d in s.diagnostics.distinct()) if (d.component in BANNER_PARTS) {
@@ -227,6 +229,9 @@ object SensorCheck {
 
     /** The longest banner line this check sends (the banner's two lines at large font on an 832 dp wide phone screen). */
     const val BANNER_MAX = 72
+
+    /** A row's name inside a sentence: "compass", but "GPS" and "DJI: Gimbal" kept as they are. */
+    private fun low(n: String) = if (n.length > 1 && n[1].isUpperCase()) n else n.replaceFirstChar { it.lowercase() }
 
     private val BANNER_PARTS = setOf("GIMBAL", "FLIGHT_CONTROLLER", "VISION", "CAMERA")
 
