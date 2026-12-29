@@ -569,3 +569,10 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
     typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
+
+## Game controller buttons (on the ground, then one short flight)
+
+K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with the phone. Menu › App › Quick guide lists its buttons.
+K2. **Camera:** A takes a photo (or starts / stops video), B switches photo / video, X levels the camera, Y points it straight
+    down, D-pad up / down tilts 10°, LB / RB zoom. Note any controller whose D-pad does nothing.
+K3. **Never flies:** no button moves the drone; the remote's sticks, Return home and Stop work as usual.

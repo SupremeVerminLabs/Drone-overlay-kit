@@ -333,6 +333,8 @@ private val GUIDE = listOf(
         "If Android asks which app to use, pick DroneSurvey. If DJI Fly has the remote, close DJI Fly first."),
     "Try it safely" to listOf("Menu, Flight, Demo mode flies a pretend drone. Nothing is sent to a real one.",
         "Maps and layers are in Menu, Map & AR. Weather, airspace and the flight log are in Menu, Flight."),
+    "Game controller" to listOf("Pair a Bluetooth game controller with the phone and its buttons work the camera. They never fly the drone.") +
+        com.dronesurvey.core.Gamepad.GUIDE,
     "Before each flight" to listOf("The pre-flight checklist shows battery, GPS, home point, weather and airspace in one place. It is in Menu, Flight."),
 )
 

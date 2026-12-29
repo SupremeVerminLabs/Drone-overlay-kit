@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -514,6 +515,40 @@ private fun FlyScreenBody(app: AppState) {
         val d = com.dronesurvey.core.GimbalLimits.clamp(deg, up); lastPitch = d; app.scan.assumedPitchDeg = d; app.companion.mainActed(); source.setGimbalPitch(d, toast)
     }
     val pitchNow = t.gimbalPitchDeg ?: lastPitch
+    // the shutter: a photo, or video start / stop, and a running Timed shot series stops (the rail's button and a game controller's A)
+    fun pressShutter() {
+        val photo = t.cameraMode == CameraMode.PHOTO
+        app.companion.mainActed()
+        when {
+            // a Timed shot series runs until the shutter is pressed again
+            photo && t.shootingTimed -> source.stopShootPhoto(toast)
+            photo -> source.shootPhoto { e ->
+                if (e != null) toast(e) else { logCapture(com.dronesurvey.core.CaptureKind.PHOTO); app.scan.photoTaken(app.telemetry.value, lastPitch); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
+            }
+            else -> { val start = !t.recording; source.setRecording(start) { e ->
+                if (e != null) toast(e) else logCapture(if (start) com.dronesurvey.core.CaptureKind.VIDEO_START else com.dronesurvey.core.CaptureKind.VIDEO_STOP)
+            } }
+        }
+    }
+    // a Bluetooth game controller (core/Gamepad.kt): the same camera and gimbal buttons as the rail, nothing that flies
+    val onPad by rememberUpdatedState { a: com.dronesurvey.core.PadAction ->
+        if (!t.connected) toast("Connect the drone to use the controller's camera buttons.")
+        else when (a) {
+            com.dronesurvey.core.PadAction.SHUTTER -> pressShutter()
+            com.dronesurvey.core.PadAction.MODE -> if (!t.recording && !t.shootingTimed) {
+                app.companion.mainActed(); source.setCameraMode(if (t.cameraMode == CameraMode.PHOTO) CameraMode.VIDEO else CameraMode.PHOTO, toast)
+            }
+            com.dronesurvey.core.PadAction.TILT_UP -> pitchTo(pitchNow + 10)
+            com.dronesurvey.core.PadAction.TILT_DOWN -> pitchTo(pitchNow - 10)
+            com.dronesurvey.core.PadAction.LEVEL -> pitchTo(0.0)
+            com.dronesurvey.core.PadAction.STRAIGHT_DOWN -> pitchTo(-90.0)
+            com.dronesurvey.core.PadAction.ZOOM_IN, com.dronesurvey.core.PadAction.ZOOM_OUT -> if (cam.linked)
+                com.dronesurvey.core.Gamepad.zoomStep(com.dronesurvey.core.ZoomFlow.factor(cam), a == com.dronesurvey.core.PadAction.ZOOM_IN)
+                    ?.let { z -> app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) }
+        }
+        Unit
+    }
+    LaunchedEffect(app) { app.gamepad.collect { onPad(it) } }
     // the tilt scale keeps the last connected aircraft's range while there is no live data (frame 10)
     var lastUpLimit by remember { mutableStateOf(0.0) }
     SideEffect { if (t.connected) lastUpLimit = t.gimbalUpLimitDeg }
@@ -804,19 +839,7 @@ private fun FlyScreenBody(app: AppState) {
                             app.companion.mainActed(); source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
                         }
                         RailDivider()
-                        RailShutter(photo, t.recording || (photo && t.shootingTimed), on) {
-                            app.companion.mainActed()
-                            when {
-                                // a Timed shot series runs until the shutter is pressed again
-                                photo && t.shootingTimed -> source.stopShootPhoto(toast)
-                                photo -> source.shootPhoto { e ->
-                                    if (e != null) toast(e) else { logCapture(com.dronesurvey.core.CaptureKind.PHOTO); app.scan.photoTaken(app.telemetry.value, lastPitch); scope.launch { flash.snapTo(0.8f); flash.animateTo(0f, tween(350)) } }
-                                }
-                                else -> { val start = !t.recording; source.setRecording(start) { e ->
-                                    if (e != null) toast(e) else logCapture(if (start) com.dronesurvey.core.CaptureKind.VIDEO_START else com.dronesurvey.core.CaptureKind.VIDEO_STOP)
-                                } }
-                            }
-                        }
+                        RailShutter(photo, t.recording || (photo && t.shootingTimed), on) { pressShutter() }
                         RailDivider()
                         // the camera tile (pack 06, 60 x 48 dp for a glove): the format only; a tap opens the camera settings
                         CameraTile(cam, photo, t.shootingTimed, CameraBook.summary(cam, t.cameraMode), open = sheet == Sheet.CAMERA && cameraTab != 2, enabled = on) {

@@ -52,6 +52,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // A Bluetooth game controller's buttons work the camera (core/Gamepad.kt); a keyboard's keys and other devices are left alone.
+    private var hatY = 0f
+
+    private fun fromPad(source: Int) = source and android.view.InputDevice.SOURCE_GAMEPAD == android.view.InputDevice.SOURCE_GAMEPAD ||
+        source and android.view.InputDevice.SOURCE_JOYSTICK == android.view.InputDevice.SOURCE_JOYSTICK
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val a = if (fromPad(event.source)) com.dronesurvey.core.Gamepad.action(event.keyCode) else null
+        if (a == null) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) app.gamepad.tryEmit(a)
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (fromPad(event.source) && event.action == android.view.MotionEvent.ACTION_MOVE) {
+            val y = event.getAxisValue(android.view.MotionEvent.AXIS_HAT_Y)
+            com.dronesurvey.core.Gamepad.hat(hatY, y)?.let { app.gamepad.tryEmit(it) }
+            hatY = y
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     // Switching to DJI Fly and back: let go of the remote when this app leaves the screen, take it back when it returns.
     override fun onStart() {
         super.onStart()
