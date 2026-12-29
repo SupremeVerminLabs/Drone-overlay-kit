@@ -102,6 +102,23 @@ class TfrTrafficTest {
         assertNotNull(Traffic.warning(saved, here, null, now))
     }
 
+    @Test fun lostFeedInFlightIsUnknownNotClear() {
+        val now = 5_000_000L
+        val old = Saved(emptyList<Plane>(), here, now - Traffic.MAX_AGE_MS - 1)
+        assertNull(Traffic.warning(old, here, 400.0, now))
+        val w = Traffic.warning(old, here, 400.0, now, checking = true)!!
+        assertEquals(Severity.CAUTION, w.severity)
+        assertTrue(w.text.startsWith("Plane check unknown"))
+        assertNotNull(Traffic.warning(null, here, 400.0, now, checking = true))
+    }
+
+    @Test fun gpsHeightBeatsPressureHeight() {
+        // a low-pressure day: pressure height reads 500 ft high and would put the plane past the 2,500 ft cut
+        val body = """{"ac":[{"hex":"b1","lat":34.005,"lon":-118.0,"alt_baro":3000,"alt_geom":2500,"gs":90,"track":180,"seen_pos":1}]}"""
+        assertEquals(2500, Traffic.parse(body)!![0].altFt)
+        assertNotNull(Traffic.warning(Saved(Traffic.parse(body)!!, here, 1L), here, 400.0, 1L))
+    }
+
     @Test fun airSenseLevels() {
         val now = 10_000L
         assertNull(Traffic.airSenseWarning(null, now))

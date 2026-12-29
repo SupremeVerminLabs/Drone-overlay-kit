@@ -31,6 +31,9 @@ data class TrackSample(
     val home: LatLon?,
     val droneType: String,
     val planeName: String,
+    /** Where the pilot (the phone, so the remote) was, from the phone's GPS: the other end of the radio link. */
+    val pilot: LatLon? = null,
+    val link: LinkInfo? = null,
 ) {
     val speedMs: Double get() = kotlin.math.hypot(velN, velE)
     val distanceFromHomeM: Double? get() = home?.takeIf { it.valid }?.let { Geo.distanceM(it, LatLon(lat, lon)) }
@@ -54,7 +57,7 @@ class TrackRecorder(private val newId: () -> String, private val intervalMs: Lon
     private var lastPointMs = 0L
     private var lastActiveMs = 0L
 
-    fun observe(nowMs: Long, t: Telemetry, ageMs: Long?, ground: SurveyGround): List<TrackEvent> {
+    fun observe(nowMs: Long, t: Telemetry, ageMs: Long?, ground: SurveyGround, pilot: LatLon? = null): List<TrackEvent> {
         val out = ArrayList<TrackEvent>(2)
         val known = t.connected && t.stateFresh
         val active = known && (t.motorsOn || t.flying)
@@ -73,7 +76,7 @@ class TrackRecorder(private val newId: () -> String, private val intervalMs: Lon
         val live = known && ageMs != null && ageMs <= STALE_MS && p != null && p.valid
         if (live && nowMs - lastPointMs >= intervalMs) {
             lastPointMs = nowMs
-            out += TrackEvent.Point(id, point(nowMs, t, p!!, ground))
+            out += TrackEvent.Point(id, point(nowMs, t, p!!, ground, pilot))
         }
         return out
     }
@@ -81,7 +84,7 @@ class TrackRecorder(private val newId: () -> String, private val intervalMs: Lon
     /** Ends the open flight, if any (for example when the screen switches between the demo drone and the real one). */
     fun end(): TrackEvent.Ended? = currentId?.let { currentId = null; TrackEvent.Ended(it) }
 
-    private fun point(nowMs: Long, t: Telemetry, p: LatLon, g: SurveyGround) = TrackSample(
+    private fun point(nowMs: Long, t: Telemetry, p: LatLon, g: SurveyGround, pilot: LatLon?) = TrackSample(
         epochMs = nowMs, lat = p.lat, lon = p.lon, heightM = t.heightM,
         altitudeMslM = t.heightM?.let { h -> g.groundAtHomeM?.let { it + g.takeoffAboveGroundM + h } },
         velN = t.velN, velE = t.velE, velD = t.velD,
@@ -90,6 +93,7 @@ class TrackRecorder(private val newId: () -> String, private val intervalMs: Lon
         cellsMv = t.batteryCellsMv.orEmpty(), satellites = t.satellites, gpsLevel = t.gpsLevel,
         uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct, flightMode = t.flightMode, flying = t.flying, recording = t.recording,
         home = t.home?.takeIf { t.homeSet && it.valid }, droneType = t.model.label, planeName = t.modelName ?: t.model.label,
+        pilot = pilot?.takeIf { it.valid }, link = t.link,
     )
 
     companion object {
@@ -110,6 +114,15 @@ object FlightTrackCsv {
     /** Both drones have two (Mini 2) or three (Air 2) cells. */
     const val CELLS = 3
 
+    /**
+     * The kit's own link columns, after Litchi's (Airdata reads by column name; whether it ignores extra columns is
+     * unconfirmed). The PC planner's flight import reads these to set real signal against its estimate: docs/FLIGHT_IMPORT.md.
+     */
+    val LINK_COLUMNS: List<String> = listOf(
+        "pilot_latitude", "pilot_longitude", "videoBitrate(Mbps)", "linkBand", "linkChannel", "interference(dBm)",
+        "interferenceFreq(MHz)", "noiseFloor(dBm)", "linkWarnings",
+    )
+
     val HEADER: List<String> = listOf(
         "latitude", "longitude", "altitude(m)", "speed(m/s)", "distance(m)", "velocityX(m/s)", "velocityY(m/s)", "velocityZ(m/s)",
         "pitch(deg)", "roll(deg)", "yaw(deg)", "gimbalPitch(deg)", "remainPowerPercent", "currentVoltage", "currentCurrent",
@@ -117,7 +130,8 @@ object FlightTrackCsv {
     ) + (1..CELLS).map { "Battery_Cell$it" } + listOf(
         "satellites", "gpslevel", "uplinkSignalQuality", "downlinkSignalQuality", "flightmode", "isflying", "isTakingVideo",
         "home_latitude", "home_longitude", "altitudeMsl(m)", "time(millisecond)", "datetime(utc)", "datetime(local)", "dronetype", "planename",
-    )
+    ) + LINK_COLUMNS
+
 
     private val DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
@@ -134,6 +148,8 @@ object FlightTrackCsv {
             i(p.satellites), i(p.gpsLevel), i(p.uplinkPct), i(p.downlinkPct), p.flightMode.orEmpty(), b(p.flying), b(p.recording),
             f(p.home?.lat, 7), f(p.home?.lon, 7), f(p.altitudeMslM, 2), (p.epochMs - startEpochMs).toString(),
             DT.withZone(java.time.ZoneOffset.UTC).format(at), DT.withZone(zone).format(at), p.droneType, p.planeName,
+            f(p.pilot?.lat, 7), f(p.pilot?.lon, 7), f(p.link?.videoMbps, 1), p.link?.band.orEmpty(), i(p.link?.channel),
+            i(p.link?.interferenceDbm), f(p.link?.interferenceMhz, 1), f(p.link?.noiseFloorDbm, 1), p.link?.warnings.orEmpty().joinToString(" "),
         )
         return cells.joinToString(",") { SurveyRecords.csvCell(it) } + "\r\n"
     }

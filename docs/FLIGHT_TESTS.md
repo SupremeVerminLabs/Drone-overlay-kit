@@ -399,10 +399,24 @@ M7. **Never covers the flight controls:** while Models is open on the ground, Re
 
 ## Airdata track (demo first, then one short flight)
 
-A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save track saves a file ending _v2.csv.
 A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
 A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
+## Link signal in the track (one short flight out to 300 m and back, Mavic Air 2 first, then Mini 2)
+
+The track now carries the radio link's own figures for the PC planner's flight import (docs/FLIGHT_IMPORT.md). Which of them
+these drones send through DJI's SDK is unknown until this flight.
+
+S1. **Pilot position:** phone location on. After landing, Save track and open the CSV: pilot_latitude / pilot_longitude are
+    filled and sit where you stood.
+S2. **Video bitrate:** videoBitrate(Mbps) has numbers and falls as the drone gets farther away.
+S3. **Band and channel:** linkBand and linkChannel are filled. They are read once when the drone connects, so a channel change
+    in the air is not seen; note whether DJI Fly showed a change.
+S4. **Interference and warnings:** interference(dBm), interferenceFreq(MHz) and noiseFloor(dBm) have numbers (note whether the
+    dBm figures look like real dBm, roughly -110 to -60); fly once near a busy Wi-Fi spot and note whether linkWarnings shows
+    STRONG_..._INTERFERENCE.
 
 ## Tap to locate (demo first, then one hover over ground you can walk to)
 
