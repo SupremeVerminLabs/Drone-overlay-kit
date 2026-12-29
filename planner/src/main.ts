@@ -18,6 +18,7 @@ import { ProfileStrip } from "./ui/profile";
 import { Terrain } from "./ui/terrain";
 import { Airspace } from "./ui/airspace";
 import { Obstacles } from "./ui/obstacles";
+import { treeObstacles } from "./core/trees";
 import { computeMission, type Computed } from "./ui/compute";
 import { appVersion, baseName, missionBytes, missionJson, pickFile, readOpened, saveAiCheckPack, saveKml, saveKmz, writeMission } from "./ui/files";
 import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile } from "./ui/interop";
@@ -157,6 +158,11 @@ function planPoints(): LatLon[] {
   return pts;
 }
 
+/** Loaded obstacles (when that check is on) plus the trees the pilot measured, which are always checked. */
+function knownObstacles() {
+  return [...(obstacles.enabled ? obstacles.obstacles : []), ...treeObstacles(store.plan.trees)];
+}
+
 function runCompute(): void {
   clearTimeout(computeTimer);
   // The file always names the ground heights in use now (an undo can bring back an older text).
@@ -171,10 +177,10 @@ function runCompute(): void {
     const what = obstacles.missing.includes("OpenStreetMap") ? "OpenStreetMap (power lines, towers and tall buildings)" : "the FAA obstacle file (towers and other tall structures)";
     extra.push({ level: "caution", text: `Only some known obstacles are checked: ${what} couldn't be loaded. The planner tries again a minute after your next change. Look over the area yourself.` });
   }
-  computed = computeMission(store.plan, elevFn(), zones, extra, obstacles.enabled ? obstacles.obstacles : [],
+  computed = computeMission(store.plan, elevFn(), zones, extra, knownObstacles(),
     { status: terrain.status, isFresh: (pts) => terrain.isFresh(pts), groundModel: groundModel ? { name: groundModel.name, covers: (p) => groundModel!.covers(p) } : undefined }, surfaceInfo());
   heightsCard.update(computed);
-  view.renderObstacles(obstacles.enabled ? obstacles.obstacles : [], computed.conflicts);
+  view.renderObstacles(knownObstacles(), computed.conflicts);
   view.renderZones(store.plan.zones ?? [], new Set(computed.zoneConflicts.filter((c) => !c.overridden).map((c) => c.zoneId)));
   const later = computed.parts.slice(1);
   view.setPartTags(later.map((p) => ({ at: computed.route[p.from], text: p.name })).filter((t) => !!t.at));
@@ -399,7 +405,7 @@ async function saveCameraCheck(): Promise<void> {
   if (!check) { toast("Draw the plan first: the camera check circles its middle."); return; }
   const mission = cameraCheckMission(p, check);
   const zones = airspace.enabled ? airspace.zones : [];
-  const c = computeMission(mission, elev, zones, [], obstacles.enabled ? obstacles.obstacles : [], { status: terrain.status, isFresh: (q) => terrain.isFresh(q) });
+  const c = computeMission(mission, elev, zones, [], knownObstacles(), { status: terrain.status, isFresh: (q) => terrain.isFresh(q) });
   const problems = c.warnings.filter((w) => w.level === "danger").map((w) => w.text);
   const text = cameraCheckText(check, { minutes: c.est.flightTimeS / 60, problems });
   if (!window.confirm(["Plan a camera check flight", "", ...text, "", "Save it as its own mission file now?"].join("\n"))) return;
@@ -994,10 +1000,14 @@ scheduleCompute(0, true);
     flightButton.disabled=true;
     try{
       const {openStudio}=await import("./flight3d/studio");
-      const {fromLocal,bearingDeg}=await import("./core/geo");
+      const {fromLocal,toLocal,bearingDeg}=await import("./core/geo");
+      const {makeTree}=await import("./core/trees");
       const {compilePath,poseAt}=await import("./flight3d/path");
       runCompute();
-      const plan=store.plan, snapshot=JSON.stringify(plan);
+      const plan=store.plan;
+      // Trees set in the 3D view change the plan while it's open; anything else means "reopen before adding".
+      const shape=(p:typeof plan)=>JSON.stringify({...p,trees:undefined});
+      const snapshot=shape(plan);
       const center=view.map.getCenter();
       const home=plan.takeoff??{lat:center.lat,lon:center.lng};
       const label=home.lat.toFixed(5)+", "+home.lon.toFixed(5);
@@ -1005,7 +1015,13 @@ scheduleCompute(0, true);
       const growth=surfaceOptions(plan.settings).growthMPerYear??0;
       const year=new Date().getFullYear();
       const elev=elevFn()??(()=>null);
-      openStudio({
+      const s=plan.settings, above=s.heightMode==="obstacles";
+      // Its own lidar loader: tree heights load in the 3D view whatever the plan's height mode, without touching
+      // the mission's heights or status. Only locations are sent (src/core/lidar.ts).
+      let studio:{reload():void}|undefined;
+      const treeLidar=new SurfaceLoader(()=>studio?.reload());
+      const basePts=computed.route.map(p=>({lat:p.lat,lon:p.lon}));
+      studio=openStudio({
         drone:plan.drone,label:"Home  /  "+label,
         base:computed.route.map((p,i,route)=>poseAt(home,p,p.altM,p.headingDeg??bearingDeg(route[i-1]??home,p),p.gimbalPitchDeg)),
         zones:(plan.zones??[]).map(z=>{
@@ -1015,15 +1031,37 @@ scheduleCompute(0, true);
         sample:pSample,
         at:(x,y)=>fromLocal(home,{x,y}),
         refresh:path=>{
-          const pts=[home,...path.map(p=>fromLocal(home,p))];
+          const pts=[home,...basePts,...path.map(p=>fromLocal(home,p))];
           terrain.request(pts);
-          surfaceLoader.request(pts,plan.settings.surfaceBufferM,plan.settings.heightMode==="obstacles");
+          surfaceLoader.request(pts,s.surfaceBufferM,above);
+          treeLidar.request(pts,Math.max(30,s.surfaceBufferM??0),true);
         },
+        myTrees:()=>(store.plan.trees??[]).map(t=>{
+          const q=toLocal(home,t),g=elev(t),origin=elev(home);
+          const ground=g!=null&&origin!=null?g-origin:0;
+          return {...q,ground,top:ground+t.heightM,heightM:t.heightM,crownM:t.crownM,src:null,growthM:0,mine:t.id};
+        }),
+        setTree:(x,y,h,crown,id)=>{
+          const t=makeTree(fromLocal(home,{x,y}),h,crown,id);
+          if(t)store.change(p=>{p.trees=[...(p.trees??[]).filter(o=>o.id!==t.id),t]},"panel");
+        },
+        removeTree:id=>store.change(p=>{p.trees=(p.trees??[]).filter(o=>o.id!==id);if(!p.trees.length)delete p.trees},"panel"),
+        source:id=>treeLidar.model.sources.get(id),
+        treeStatus:()=>({
+          idle:"",loading:"Loading USGS lidar tree heights…",ready:"Heights from USGS 3DEP lidar.",
+          partial:"Some lidar tiles didn't load: those trees are missing. Press Refresh ground to try again.",
+          none:"No USGS lidar covers this area (US only), so no trees are drawn. Click the ground to add trees you measured.",
+          offline:(treeLidar.message||"Lidar couldn't be reached.")+" Click the ground to add trees you measured.",
+          tooBig:treeLidar.message+" Trees are drawn only where lidar loaded.",
+        })[treeLidar.status],
+        marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
+        reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
+        onClose:()=>treeLidar.request([],undefined,false),
         apply:(path,_pins,speed)=>{
-          if(snapshot!==JSON.stringify(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
+          if(snapshot!==shape(store.plan))throw Error("Plan changed. Reopen 3D before adding.");
           const id=crypto.randomUUID();
           const item=compilePath(plan,home,path,speed,elevFn()??(()=>null),id);
-          const draft=structuredClone(plan);draft.takeoff=home;draft.items.push(item);
+          const draft=structuredClone(store.plan);draft.takeoff=home;draft.items.push(item);
           const {route}=computeMission(draft,elevFn(),[],[],[],undefined,surfaceInfo());
           if(!route.length||route.length>2000||route.some(p=>!Number.isFinite(p.altM)||p.altM<5||p.altM>120))
             throw Error("Check the full route against the 2,000 spot and 5–120 m limits.");
@@ -1035,8 +1073,8 @@ scheduleCompute(0, true);
       function pSample(x:number,y:number){
         const pt=fromLocal(home,{x,y}),origin=elev(home),g=elev(pt);
         if(origin==null||g==null)return {ground:null,top:null};
-        const s=surfaceLoader.model.topAt(pt,g,growth,year);
-        return {ground:g-origin,top:s?s.topM-origin:null};
+        const t=treeLidar.model.topAt(pt,g,growth,year);
+        return {ground:g-origin,top:t?t.topM-origin:null,src:t?.sourceId??null,growth:t?.growthM??0};
       }
     }catch(e){window.alert("Could not open Flight studio. "+(e as Error).message)}
     finally{flightButton.disabled=false}

@@ -3,11 +3,12 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { halfFovTangents } from "../core/camera";
 import type { DroneKind } from "../core/types";
 import type { Pose } from "./path";
+import type { Clearance, SurfacePoint, Tree } from "./trees";
 
 const vec = (p: Pose) => new T.Vector3(p.x, p.h, -p.y);
 function clear(group: T.Group) {
   group.traverse((o) => {
-    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points) {
+    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points || o instanceof T.InstancedMesh) {
       o.geometry.dispose();
       o.material.dispose();
     }
@@ -43,7 +44,9 @@ function ribbon(parent: T.Group, path: Pose[], color: number, r: number) {
     ),
   );
 }
-export type Sample = (x: number, y: number) => { ground: number | null; top: number | null };
+export type Sample = (x: number, y: number) => SurfacePoint;
+/** Crown colours by how far the flight line passes above the top. */
+export const TREE_COLORS: Record<Clearance, number> = { clear: 0x5fbf60, close: 0xffc04a, below: 0xff5b4a, none: 0x3f8f55 };
 export class World {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(44, 1, 0.2, 50000);
@@ -57,6 +60,8 @@ export class World {
   aim = new T.Group();
   canopy = new T.Group();
   dots: T.Mesh[] = [];
+  crowns?: T.InstancedMesh;
+  trees: Tree[] = [];
   terrain?: T.Mesh;
   private picture: T.Texture | null = null;
   origin = new T.Vector3();
@@ -138,20 +143,18 @@ export class World {
     const vertices: number[] = [],
       colors: number[] = [],
       faces: number[] = [],
-      trees: number[] = [],
       known: boolean[] = [];
     const heights: number[] = [];
     for (let row = 0; row <= n; row++)
       for (let col = 0; col <= n; col++) {
         const x = this.origin.x + (col - n / 2) * step,
           z = this.origin.z + (row - n / 2) * step;
-        const { ground, top } = sample(x, -z);
+        const { ground } = sample(x, -z);
         const h = ground ?? 0;
         const i = known.length;
         known.push(ground != null);
         heights.push(h);
         vertices.push(x, h, z);
-        if (ground != null && top != null && top > h + 0.5) trees.push(x, top, z);
         if (row && col) {
           const a = i - n - 2,
             b = i - n - 1,
@@ -207,25 +210,45 @@ export class World {
     const grid = new T.GridHelper(width, 36, 0x608aa5, 0x29455b);
     grid.position.set(this.origin.x, Math.min(-2, low - 1), this.origin.z);
     this.grid.add(grid);
-    const cloud = new T.BufferGeometry();
-    cloud.setAttribute("position", new T.Float32BufferAttribute(trees, 3));
-    this.canopy.add(
-      new T.Points(
-        cloud,
-        new T.PointsMaterial({
-          color: 0x9cdd80,
-          size: 2.7,
-          sizeAttenuation: false,
-          opacity: 0.68,
-          transparent: true,
-        }),
-      ),
-    );
     this.dirty = true;
-    return {
-      coverage: Math.floor((100 * known.filter(Boolean).length) / known.length),
-      trees: trees.length / 3,
-    };
+    return { coverage: Math.floor((100 * known.filter(Boolean).length) / known.length) };
+  }
+  /** Each tree as a trunk and a cone crown at its height; the pilot's own trees get a white trunk. */
+  plant(trees: Tree[]) {
+    clear(this.canopy);
+    this.trees = trees;
+    this.crowns = undefined;
+    if (!trees.length) return;
+    // Unit shapes, scaled per tree: crown cone over the top 70% of the height, trunk below it.
+    const crownGeo = new T.ConeGeometry(1, 1, 8).translate(0, 0.5, 0);
+    const trunkGeo = new T.CylinderGeometry(0.5, 0.5, 1, 6).translate(0, 0.5, 0);
+    const crowns = new T.InstancedMesh(crownGeo, new T.MeshStandardMaterial({ flatShading: true }), trees.length);
+    const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial(), trees.length);
+    const m = new T.Matrix4(),
+      brown = new T.Color(0x6b4a2f),
+      white = new T.Color(0xf2f2f2);
+    trees.forEach((t, i) => {
+      const z = -t.y,
+        crownH = t.heightM * 0.7,
+        trunkH = t.heightM - crownH;
+      m.makeScale(t.crownM, crownH, t.crownM).setPosition(t.x, t.ground + trunkH, z);
+      crowns.setMatrixAt(i, m);
+      m.makeScale(Math.max(0.3, t.crownM * 0.12), trunkH, Math.max(0.3, t.crownM * 0.12)).setPosition(t.x, t.ground, z);
+      trunks.setMatrixAt(i, m);
+      trunks.setColorAt(i, t.mine ? white : brown);
+      crowns.setColorAt(i, new T.Color(TREE_COLORS.none));
+    });
+    this.crowns = crowns;
+    this.canopy.add(crowns, trunks);
+    this.dirty = true;
+  }
+  /** Colours the crowns, one entry per planted tree. */
+  shade(classes: Clearance[]) {
+    if (!this.crowns) return;
+    const c = new T.Color();
+    classes.forEach((k, i) => this.crowns!.setColorAt(i, c.setHex(TREE_COLORS[k])));
+    this.crowns.instanceColor!.needsUpdate = true;
+    this.dirty = true;
   }
   drawPath(base: Pose[], pins: Pose[], curve: Pose[], active: number, sample: Sample, zoneLines: Pose[][]) {
     clear(this.routes);
@@ -261,8 +284,20 @@ export class World {
       const hit = ray.intersectObject(this.terrain)[0];
       return hit ? { x: hit.point.x, y: -hit.point.z } : null;
     }
+    if (add) return null;
     const hit = ray.intersectObjects(this.dots)[0];
     return hit ? this.dots.indexOf(hit.object as T.Mesh) : null;
+  }
+  /** The tree under the mouse (index into trees), or null. */
+  pickTree(e: MouseEvent): number | null {
+    if (!this.crowns || !this.canopy.visible) return null;
+    const b = this.renderer.domElement.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(
+      new T.Vector2((2 * (e.clientX - b.left)) / b.width - 1, 1 - (2 * (e.clientY - b.top)) / b.height),
+      this.camera,
+    );
+    return ray.intersectObject(this.crowns)[0]?.instanceId ?? null;
   }
   render(p: Pose, fpv: boolean) {
     const w = this.root.clientWidth,
