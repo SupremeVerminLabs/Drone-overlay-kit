@@ -569,3 +569,11 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
     typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
+
+## Clip subtitles (one short video; demo first)
+
+T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+    video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
+T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
+    between the subtitles and the picture (the clip log starts when the app sees the camera recording).
+T3. **Private:** without "Include precise location" the subtitles hold no coordinates; with it, each line has lat, lon.

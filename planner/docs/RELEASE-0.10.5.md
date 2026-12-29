@@ -1,4 +1,4 @@
-# DroneSurvey Planner 0.11.0-beta.1
+# DroneSurvey Planner 0.10.5
 
 - **Keep-out bubble around power lines:** public data can't tell how high a power line's wires really hang (they sag lower in heat, under load and with ice, and swing in the wind), so every power line and cable now has a keep-out bubble. It reaches the ground and stretches past the wires either side for wire spread, wind swing, GPS error and compass trouble near high voltage: about 41 ft for a small distribution line up to 138 ft for a 500 kV line (105 ft when the map gives no voltage). The Power lines card says how big it is and why, and the 3D view draws it as a see-through pink box along each line.
 - **The route check holds the bubble:** a line whose bubble is wider than your obstacle buffer is checked at the bubble's width (never narrower than your buffer), and Fly over / Fly under put their spots just outside it. Flying under still needs your own measurement of the lowest wire.

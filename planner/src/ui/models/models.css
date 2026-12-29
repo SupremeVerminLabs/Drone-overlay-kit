@@ -95,3 +95,4 @@ button.danger { color: var(--danger); }
 .models-checkpoints { margin: 6px 0; }
 .models-checkpoints h4 { margin: 0 0 4px; }
 .models-accuracy-table td, .models-accuracy-table th { padding-right: 10px; }
+.redact-thumb { display: block; max-width: 100%; max-height: 60vh; margin: 4px 0; border-radius: 6px; }
