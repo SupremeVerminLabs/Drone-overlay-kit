@@ -29,10 +29,13 @@ import com.dronesurvey.core.CheckState
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightWeather
 import com.dronesurvey.core.Preflight
+import com.dronesurvey.core.Sun
+import com.dronesurvey.core.SunCall
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.Verdict
 import com.dronesurvey.core.WeatherCall
+import com.dronesurvey.core.WindAloft
 import kotlinx.coroutines.delay
 
 /** Only Go is in the "good" colour; unknown and old are grey and say so in words. */
@@ -56,9 +59,13 @@ fun weatherCall(app: AppState, model: DroneModel): WeatherCall {
     return FlightWeather.call(saved, app.checkPlace(), nowMs(), model)
 }
 
+/** Whether the light suits mapping photos here and now. */
 @Composable
-private fun Line(text: String, color: Color = LocalPalette.current.text, size: Int = 13, bold: Boolean = false) =
-    Text(text, color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else null)
+fun sunCall(app: AppState): SunCall = Sun.call(app.checkPlace(), nowMs())
+
+@Composable
+private fun Line(text: String, color: Color = LocalPalette.current.text, size: Int = 13, bold: Boolean = false, modifier: Modifier = Modifier) =
+    Text(text, color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else null, modifier = modifier)
 
 /** Opening a panel looks up what is missing or old, in the air too. */
 @Composable
@@ -94,6 +101,16 @@ fun WeatherPanel(modifier: Modifier, app: AppState, model: DroneModel, onClose: 
             Line("Temperature: ${w.tempC?.let(FlightWeather::temp) ?: "not reported"}")
             Line("Visibility: ${w.visibilityM?.let(Units::distance) ?: "not reported"}")
         }
+        Gap(6.dp)
+        Line("At the drone", bold = true)
+        val wind by app.windAloft.collectAsState()
+        Line(wind?.let { WindAloft.line(it, now) } ?: "No reading yet. Hover still for 5 seconds, 15 ft up or higher, and the app works out the wind from how far the drone leans.",
+            if (wind == null) p.secondary else p.text, modifier = Modifier.testTag("weather-wind-aloft"))
+        Line("A rough figure, worked out from DJI's top speed and tilt for this drone, not checked against a wind meter. It can be off by a third or more, most in gusts.", p.secondary, 12)
+        Gap(6.dp)
+        val sun = sunCall(app)
+        Line(sun.line, verdictColor(p, sun.verdict), bold = true, modifier = Modifier.testTag("weather-sun"))
+        for (r in sun.reasons) Line(r)
         Gap(6.dp)
         Line("A forecast for now and the next two hours, from Open-Meteo.com. Look at the sky too. This is advice and never blocks take-off.", p.secondary, 12)
     }
@@ -135,7 +152,7 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
     val p = LocalPalette.current
     val ticks by app.ticks.collectAsState()
     val airspace by app.airspace.saved.collectAsState()
-    val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, app.checkPlace(), nowMs())[0])
+    val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, app.checkPlace(), nowMs())[0], sunCall(app))
     CenterPanel("Pre-flight checklist", onClose, modifier.testTag("checklist-panel")) {
         for (i in items) {
             val word = when (i.state) {

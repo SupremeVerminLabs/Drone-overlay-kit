@@ -36,6 +36,9 @@ class DemoSim(
     private var battery = 95.0
     private var recordingTime = 0.0
     var gimbalPitchDeg = -35.0
+    /** Pretend wind: while hovering, the demo drone leans into it as a Mini 2 would (see [WindAloft]), so the wind reading can be tried. */
+    var windMs = 0.0
+    var windFromDeg = 270.0
     var cameraMode = CameraMode.VIDEO
     var recording = false
         set(v) { if (v && !field) recordingTime = 0.0; field = v }
@@ -194,9 +197,17 @@ class DemoSim(
         return diff.coerceIn(-rate * dt, rate * dt) / dt
     }
 
+    /** Nose-up pitch and right-down roll, degrees, while hovering in [windMs]; null otherwise, as before. */
+    private fun lean(): Pair<Double, Double>? {
+        if (phase != Phase.HOVER && phase != Phase.STICK_HOLD) return null
+        val tanTilt = kotlin.math.tan(Geo.rad(WindAloft.tiltDeg(windMs, DroneModel.DEMO) ?: 0.0))
+        val rel = Geo.rad(windFromDeg - yaw)
+        return -Geo.deg(kotlin.math.atan(tanTilt * cos(rel))) to Geo.deg(kotlin.math.atan(tanTilt * sin(rel)))
+    }
+
     fun telemetry(): Telemetry = Telemetry(
         connected = true, stateFresh = !linkLost, model = DroneModel.DEMO, modelName = "Demo drone", position = pos, heightM = height, home = home, homeSet = true,
-        aircraftYawDeg = yaw, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
+        aircraftYawDeg = yaw, aircraftPitchDeg = lean()?.first, aircraftRollDeg = lean()?.second, velN = velN, velE = velE, velD = velD, flying = flying, motorsOn = flying,
         gpsLevel = 5, satellites = 18, batteryPct = battery.toInt(),
         // a pretend two-cell pack (7.0 V empty to 8.4 V full), so the Airdata track's battery columns can be tried
         batteryVoltageMv = (7000 + battery * 14).toInt(), gimbalPitchDeg = gimbalPitchDeg, gimbalPitchReported = true, gimbalUpLimitDeg = GimbalLimits.upLimit(DroneModel.DEMO, true), gimbalYawDeg = yaw,

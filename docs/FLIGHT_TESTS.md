@@ -415,3 +415,17 @@ T2. **Real drone, one hover at 30 to 60 m:** put the gimbal at about -45°, hold
 T3. **No ground heights (airplane mode, no offline area):** the message ends "(level ground guess)" and the pin's note says
     it assumes level ground.
 T4. **Never flies:** holding the picture sends nothing to the drone; the remote's sticks, Return home and Stop work as usual.
+
+## Wind from the lean and sun for mapping
+
+W1. **Demo:** hover the demo drone (arm automated sticks, which makes it hover). With no demo wind nothing warns; the weather
+    panel's "At the drone" line reads calm after 5 seconds.
+W2. **Real drone, calm day:** hover 5 seconds at 30 to 60 m. The reading should say calm or a few mph. Note the lean shown:
+    that is the drone's own bias, and if it is over 2° the low end of the figures is off by that much.
+W3. **Real drone, windy day, with a check:** hover at about 10 m next to a handheld wind meter held up high (or a weather
+    station close by), and again at 60 m. Note the app's reading, the meter's, and the drone (Mini 2 or Air 2). Three or four
+    such pairs per drone are enough to say how far off it is, and to correct the figures in WindAloft.kt.
+W4. **Direction:** on a steady breeze, the "from the" direction should match the forecast's or a flag's within a compass point.
+W5. **Sun:** an hour before sunset, the checklist's "Sun for mapping" row should read Check, and the take-off confirm should
+    carry a "For mapping" line.
+
