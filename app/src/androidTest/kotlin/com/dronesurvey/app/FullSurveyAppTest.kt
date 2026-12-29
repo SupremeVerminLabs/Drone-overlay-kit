@@ -63,7 +63,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         checkNoTextCutVertically("full survey tools")
         Ds.shot("fs_1_tools")
 
-        compose.onNodeWithTag("fs-tab-job").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tab-job").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-job-project").performTextInput("Hillside mine")
         compose.onNodeWithTag("fs-job-job-number").performTextInput("24-118")
         compose.onNodeWithTag("fs-job-surveyor").performTextInput("A. Lee")
@@ -73,7 +73,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         checkNoTextCutVertically("full survey job")
         Ds.shot("fs_2_job")
 
-        compose.onNodeWithTag("fs-tab-tags").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tab-tags").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-roof").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-new").performTextInput("North wall")
         compose.onNodeWithTag("fs-tag-add").performClick()
@@ -82,7 +82,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         checkNoTextCutVertically("full survey tags")
         Ds.shot("fs_3_tags")
 
-        compose.onNodeWithTag("fs-tab-places").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("fs-tab-places").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-coord-mgrs").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("MGRS chosen") { app.surveyMode.state.value.coordMode == CoordMode.MGRS }
         checkNoTextCutVertically("full survey places")
