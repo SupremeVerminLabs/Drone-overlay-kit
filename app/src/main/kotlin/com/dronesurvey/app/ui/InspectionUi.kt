@@ -186,11 +186,9 @@ fun InspectionPanel(modifier: Modifier, app: AppState, grabbing: Boolean, canGra
                 modifier = Modifier.testTag("inspect-empty"))
             if (!canGrab) Text("No picture yet: link the drone or turn on demo mode.", color = p.caution, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         } else {
+            notes.forEachIndexed { i, n -> NoteRow(app, i + 1, n) { app.inspections.remove(n.id) } }
             OutlinedTextField(title, { title = it.take(80) }, Modifier.fillMaxWidth().testTag("inspect-title"), singleLine = true,
                 label = { Text("Report title") })
-            Gap(6.dp)
-            notes.forEachIndexed { i, n -> NoteRow(app, i + 1, n) { app.inspections.remove(n.id) } }
-            Gap(4.dp)
             Text(if (confirmClear) "Tap again to remove all ${notes.size} notes and stills (their pins stay in My spots)." else "Start a new inspection",
                 color = if (confirmClear) p.caution else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { if (confirmClear) { app.inspections.clear(); confirmClear = false } else confirmClear = true }
@@ -242,33 +240,33 @@ fun MarkProblemView(modifier: Modifier, f: Freeze, onSave: (PicBox, String) -> U
     val p = LocalPalette.current
     var box by remember { mutableStateOf<PicBox?>(null) }
     var note by remember { mutableStateOf("") }
-    CenterPanel("Mark a problem", onCancel, modifier.testTag("inspect-mark-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN", footer = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton("Cancel", DsIcons.Close, Modifier.weight(1f).testTag("inspect-cancel"), style = BtnStyle.QUIET, width = null, onClick = onCancel)
-            DsButton("Save problem", DsIcons.Pin, Modifier.weight(1f).testTag("inspect-save"), style = BtnStyle.ACCENT,
-                enabled = box?.usable == true, width = null) { box?.let { onSave(it, note) } }
-        }
-    }) {
+    // no footer: the buttons sit beside the picture so the still gets the panel's whole height on a phone
+    CenterPanel("Mark a problem", onCancel, modifier.testTag("inspect-mark-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val aspect = f.image.width.toFloat() / f.image.height.coerceAtLeast(1)
-            Box(Modifier.height(150.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
+            Box(Modifier.height(160.dp).aspectRatio(aspect).clip(RoundedCornerShape(6.dp)).border(1.dp, p.border, RoundedCornerShape(6.dp))
                 .testTag("inspect-photo").pointerInput(Unit) {
                     var start = Offset.Zero
                     fun at(o: Offset) = PicBox.of(start.x / size.width.toDouble(), start.y / size.height.toDouble(), o.x / size.width.toDouble(), o.y / size.height.toDouble())
-                    detectDragGestures(onDragStart = { start = it; box = at(it) }) { change, _ -> box = at(change.position) }
+                    detectDragGestures(onDragStart = { start = it; box = at(it) }) { change, _ -> change.consume(); box = at(change.position) }
                 }) {
                 Image(f.image, "Frozen still", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                 BoxFrame(box, Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f)) {
-                Text(if (box?.usable == true) "Drag again to redraw the box." else "Drag across the picture to draw a box round the problem.",
-                    color = p.text, fontSize = 13.sp, modifier = Modifier.testTag("inspect-hint"))
+                Text(when {
+                    f.unplaced != null -> "Can't be put on the ground (${f.unplaced}): it will be pinned where the drone was."
+                    box?.usable == true -> "Drag again to redraw the box."
+                    else -> "Drag across the picture to box the problem."
+                }, color = if (f.unplaced != null) p.caution else p.text, fontSize = 12.sp, lineHeight = 14.sp, modifier = Modifier.testTag("inspect-hint"))
+                Gap(4.dp)
+                OutlinedTextField(note, { note = it.take(Inspections.NOTE_MAX) }, Modifier.fillMaxWidth().testTag("inspect-note"), maxLines = 2,
+                    label = { Text("Note") }, placeholder = { Text("Cracked tile") })
                 Gap(6.dp)
-                OutlinedTextField(note, { note = it.take(Inspections.NOTE_MAX) }, Modifier.fillMaxWidth().testTag("inspect-note"), minLines = 2, maxLines = 3,
-                    label = { Text("Note") }, placeholder = { Text("Cracked tile by the vent") })
-                f.unplaced?.let {
-                    Text("This one can't be put on the ground ($it), so it will be pinned where the drone was.", color = p.caution, fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DsButton("Cancel", null, Modifier.weight(1f).testTag("inspect-cancel"), style = BtnStyle.QUIET, width = null, onClick = onCancel)
+                    DsButton("Save", DsIcons.Pin, Modifier.weight(1f).testTag("inspect-save"), style = BtnStyle.ACCENT,
+                        enabled = box?.usable == true, width = null) { box?.let { onSave(it, note) } }
                 }
             }
         }

@@ -59,7 +59,7 @@ object VideoTap {
         val tilt = t.gimbalPitchDeg ?: 0.0
         // level camera: horizon in the middle; tilted down it rises, about 3 px a degree
         val k = w / WIDTH.toFloat()
-        val y = (h / 2f - tilt.toFloat() * 3f * k).coerceIn(0f, h.toFloat())
+        val y = (h / 2f + tilt.toFloat() * 3f * k).coerceIn(0f, h.toFloat())
         c.drawRect(0f, 0f, w.toFloat(), y, sky)
         c.drawRect(0f, y, w.toFloat(), h.toFloat(), ground)
         val text = Paint(text).apply { textSize = 22f * k }
