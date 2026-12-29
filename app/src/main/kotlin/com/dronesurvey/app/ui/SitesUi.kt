@@ -98,7 +98,10 @@ fun SitesPage(app: AppState, toast: (String) -> Unit) {
         for (s in sites) { PanelRow(DsIcons.Pin, s.name, Sites.summary(s, records), Modifier.testTag("site-row-${s.name}")) { openId = s.id }; Gap(6.dp) }
         return
     }
-    fun save(s: SurveySite) = scope.launch { app.sites.put(s) }
+    fun save(s: SurveySite) = scope.launch {
+        // a full phone mustn't crash the app; the site stays on screen as typed
+        runCatching { app.sites.put(s) }.onFailure { toast("Couldn't save the site: the phone's storage may be full.") }
+    }
     var name by remember(open.id) { mutableStateOf(open.name) }
     var desc by remember(open.id) { mutableStateOf(open.description) }
     var notes by remember(open.id) { mutableStateOf(open.notes) }
@@ -109,8 +112,17 @@ fun SitesPage(app: AppState, toast: (String) -> Unit) {
     OutlinedTextField(desc, { desc = it.take(Sites.TEXT_MAX); save(open.copy(description = desc)) }, Modifier.fillMaxWidth().testTag("site-description"), maxLines = 3, label = { Text("What it is") })
     OutlinedTextField(notes, { notes = it.take(Sites.TEXT_MAX); save(open.copy(notes = notes)) }, Modifier.fillMaxWidth().testTag("site-notes"), maxLines = 3, label = { Text("Notes") })
     Gap(8.dp)
-    PanelRow(null, "Mine opening", open.mine?.let { Sites.mineLines(it).firstOrNull() } ?: "Add the mine site form", Modifier.testTag("site-mine"),
-        checked = open.mine != null) { save(open.copy(mine = if (open.mine == null) MineSite() else null)) }
+    // removing the form takes a second tap: one stray tap would throw away everything filled in
+    var confirmRemove by remember(open.id) { mutableStateOf(false) }
+    PanelRow(null, if (confirmRemove) "Tap again to remove the mine form" else "Mine opening",
+        if (confirmRemove) "Everything filled in on it goes" else open.mine?.let { Sites.mineLines(it).firstOrNull() } ?: "Add the mine site form", Modifier.testTag("site-mine"),
+        checked = open.mine != null) {
+        when {
+            open.mine == null -> save(open.copy(mine = MineSite()))
+            confirmRemove -> { confirmRemove = false; save(open.copy(mine = null)) }
+            else -> confirmRemove = true
+        }
+    }
     open.mine?.let { m ->
         fun set(n: MineSite) = save(open.copy(mine = n))
         Gap(6.dp); Caption("Opening")
@@ -163,7 +175,7 @@ fun SitesPage(app: AppState, toast: (String) -> Unit) {
             Sites.centre(open, records)?.let { c -> scope.launch { app.kml.addSpot(c, "Site: ${open.name}").join(); toast("Pinned ${open.name} in My spots.") } }
         }
         DsButton(if (confirmDelete) "Tap again to delete" else "Delete site", DsIcons.Close, Modifier.weight(1f).testTag("site-delete"), style = if (confirmDelete) BtnStyle.DANGER else BtnStyle.QUIET, width = null) {
-            if (confirmDelete) scope.launch { app.sites.remove(open.id); openId = null } else confirmDelete = true
+            if (confirmDelete) scope.launch { if (runCatching { app.sites.remove(open.id) }.isSuccess) openId = null else toast("Couldn't delete the site: the phone's storage may be full.") } else confirmDelete = true
         }
     }
     Text("Deleting a site keeps its photos in the survey records.", color = p.secondary, fontSize = 11.sp)
@@ -186,7 +198,8 @@ fun PdfPage(app: AppState, toast: (String) -> Unit) {
     val records by app.survey.records.collectAsState()
     val sites by app.sites.sites.collectAsState()
     val mode by app.surveyMode.state.collectAsState()
-    val photos = records.filter { it.kind == CaptureKind.PHOTO }.asReversed()
+    // oldest first, as the PDF lays them out (sorted by time, not left to the log's order)
+    val photos = records.filter { it.kind == CaptureKind.PHOTO }.sortedBy { it.epochMs }
     // which photos: all, or one site's
     val scopes = listOf<Pair<String, SurveySite?>>("All photos (${photos.size})" to null) + sites.map { "Site: ${it.name} (${Sites.photos(it, photos).size})" to it }
     var which by remember { mutableStateOf(0) }
