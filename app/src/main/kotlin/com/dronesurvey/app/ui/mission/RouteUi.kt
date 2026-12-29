@@ -299,7 +299,7 @@ private fun LegFooter(v: AutoSticksView, manual: Boolean, onTurnOn: () -> Unit, 
             v.auth == Authority.LOCKED -> null to null
             !v.on -> null to "Step 1 of 3 · then arm, then start the leg, each a hold"
             v.auth == Authority.DISARMED || v.auth == Authority.CAPTURED || v.auth == Authority.OFF -> v.armBlock to "Step 2 of 3 · nothing moves until you start the leg"
-            v.auth == Authority.ARMED -> v.legBlock to "Step 3 of 3 · a 5 s warning with the stick preview comes first"
+            v.auth == Authority.ARMED -> v.legBlock to "Step 3 of 3 · it won't stop for obstacles: keep the path clear"
             else -> null to statusLine(v).first
         }
         if (block != null) Text(block, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.testTag("leg-block"))

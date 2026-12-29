@@ -1,12 +1,7 @@
 # DroneSurvey Planner 0.10.2
 
-Fixes only.
-
-- **Pile volume in the Flight studio was too big on older lidar.** The volume used the lidar surface with the tree growth allowance added (0.5 m a year since the lidar was flown, on anything over 2 m), so a 5 m pile on 2015 lidar was measured as if it were 10.5 m tall. It now measures the surface the lidar saw. Clearance checks still use the growth allowance.
-- **360 panorama:** a photo that can't be read (for example the card was pulled out while reading) is now skipped instead of leaving the page stuck on "Reading photos…".
-- **360 panorama:** when no photos overlap, the report says so instead of "overlaps agree to NaN°".
-- **360 viewer** frees its graphics when you leave it, so opening many panoramas can't blank the Models point viewer.
-- **Flight studio** stops its line-of-sight search when you close it.
-- **Past flights panel** no longer covers the map's zoom and compass buttons (they move left while it's open), the Map layers menu opens over it, and it no longer covers the Height profile.
-- **Rolling shutter:** photos with no camera name now need a measured readout too, instead of OpenDroneMap guessing 30 ms. The tick box says when correction is ticked but off for this build. A camera outside the planner's copy of OpenDroneMap's list is now described that way.
-- **Quick look picture:** the dark red "not stitched" colour is only on the picture, not the margins round it.
+- **Blur faces and number plates:** File › Models has a new card, Blur faces and number plates. Pick drone photos, then Blur and save copies… writes a blurred copy of each (DJI_0001-blurred.jpg) into a folder you pick, covering faces and number plates with coarse blocks. The originals aren't changed and nothing is written over. It runs on this PC with two open detectors (CenterFace for faces, open-image-models for plates, both MIT) and sends nothing anywhere.
+- Copies keep the photo's GPS and camera details for mapping tools, unless you untick that; the small preview picture inside each photo is removed, since it would still show faces.
+- **Phone map:** Models › Export › Phone map has "Blur faces and number plates first", off unless you tick it, for each save.
+- The detectors were trained on street-level pictures. They find most faces and plates seen from low and to the side, miss small, turned or partly hidden ones, rarely find anything from straight above, and sometimes cover things that aren't faces or plates. The page says so; look through every copy before you share it.
+- Tried on sample street pictures only, not on drone photos.
