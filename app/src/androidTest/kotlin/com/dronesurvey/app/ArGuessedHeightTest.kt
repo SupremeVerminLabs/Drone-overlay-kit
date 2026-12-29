@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import androidx.compose.foundation.background
@@ -35,7 +37,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class ArGuessedHeightTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(MainEffects.context())
 
     private val center = LatLon(38.9071, -120.8388)
     private val pose = CameraPose(center, 60.0, 0.0, -10.0)

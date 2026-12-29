@@ -96,3 +96,21 @@ describe("OpenStreetMap building outlines", () => {
     ]);
   });
 });
+
+describe("lidar trees under power lines", () => {
+  it("drops found trees in a wire corridor and at towers, keeps the pilot's own and trees outside", async () => {
+    const { notOnWires } = await import("../src/flight3d/structures");
+    const t = (x: number, y: number, mine?: string) => ({ x, y, ground: 0, top: 20, heightM: 20, crownM: 4, src: null, growthM: 0, ...(mine ? { mine } : {}) });
+    const wire: Structure = { id: "l", kind: "powerline", name: "Power line", shape: "line", pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], grounds: [0, 0], heightM: 25,
+      source: "assumed", geometry: { type: "line", pts: [] }, bubble: { halfWidthM: 32, topAboveGroundM: 40, spreadM: 7 } };
+    const tower: Structure = { id: "t", kind: "tower", name: "Tower", shape: "point", pts: [{ x: 50, y: 60 }], grounds: [0], heightM: 30, source: "map", geometry: { type: "point", p: { lat: 0, lon: 0 } } };
+    const kept = notOnWires([t(50, 3), t(50, 8.9), t(50, 9.5), t(52, 62), t(50, 4, "you:1"), t(200, 0)], [wire, tower]);
+    expect(kept.map((k) => [k.x, k.y])).toEqual([[50, 9.5], [50, 4], [200, 0]]);
+  });
+  it("gives every power line a keep-out bubble when drawn", () => {
+    const line: Obstacle = { id: "osm:way/9", source: "osm", kind: "powerline", name: "Power line (115 kV)", heightM: 25, heightKnown: false, voltageKv: 115,
+      geometry: { type: "line", pts: [ll(-50, 40), ll(50, 40)] } };
+    const [s] = toStructures([line], [], toXY, () => ({ ground: 0, top: null }), 15);
+    expect(s.bubble).toEqual({ halfWidthM: 25, topAboveGroundM: 40, spreadM: 5 });
+  });
+});

@@ -24,6 +24,7 @@ import {
   applyPowerLinePlans, crossingReadouts, effectiveObstacles, powerLinesForFile, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M,
   TOP_SOURCE_TEXT, type CrossingReadout, type PowerLineFileEntry, type PowerLineOptions,
 } from "../core/powerLines";
+import { bufferForObstacle } from "../core/powerLineBubble";
 
 /** What the ground-height loader is doing (ui/terrain.ts). */
 export type TerrainLoaderStatus = "idle" | "loading" | "ready" | "partial" | "offline" | "tooBig";
@@ -224,6 +225,7 @@ export function computeMission(
     underMarginM: s.powerLineUnderMarginM ?? DEFAULT_UNDER_MARGIN_M,
     underFloorM: s.powerLineUnderFloorM ?? DEFAULT_UNDER_FLOOR_M,
     lidarHag: obstaclesMode && lidarModel ? (p: LatLon) => lidarModel.hagAt(p, 0, nowYear)?.hagM ?? null : null,
+    wireHint: surface?.wireHint ?? null,
   };
   const plRes = obstacles.length ? applyPowerLinePlans(afterSurface, plan.takeoff, elev, takeoffGroundM, obstacles, s.powerLinePlans, plOpts) : null;
   const route = plRes ? plRes.route : afterSurface;
@@ -279,6 +281,8 @@ export function computeMission(
       verticalClearanceM: s.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
       overrides: s.ignoredObstacles ?? [],
       underLines,
+      // Each power line's keep-out bubble when it's wider than the buffer (core/powerLineBubble.ts); never narrower.
+      bufferFor: (ob) => bufferForObstacle(ob, s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM),
     });
     warnings.push(...powerLineWarnings(powerLines, plRes?.added ?? 0, obstaclesMode, plOpts));
     warnings.push(...obstacleWarnings(conflicts, obstacles, route, takeoffGroundM != null));

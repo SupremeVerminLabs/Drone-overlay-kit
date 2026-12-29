@@ -5,9 +5,9 @@ import "./studio.css";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
-import { bareTop, clearanceOf, findTrees, pathGap, withMine, type Tree } from "./trees";
+import { bareTop, clearanceOf, findTrees, mergeTrees, pathGap, shownAt, withMine, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
-import { inside, structureGap, type Structure } from "./structures";
+import { inside, notOnWires, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 import {
@@ -37,6 +37,11 @@ interface Options {
   source?: (id: string) => { label: string; year: number | null } | undefined;
   /** One line on how the tree heights are loading (or why they aren't). */
   treeStatus?: () => string;
+  /**
+   * Trees from a lidar point cloud (spot and height measured; kind "measured" where the survey classed vegetation), and
+   * the point cloud's tallest canopy within a tree's crown (NaN where the point cloud doesn't cover it).
+   */
+  cloudTrees?: () => { trees: Tree[]; height(t: Tree): number };
   /** Crowns turn amber when the line passes less than this above them (metres). */
   marginM?: number;
   /** The line counts as passing a tree within this far of its crown (metres). */
@@ -100,7 +105,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <hr><div id="path3"></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
-  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p></div>
+  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
   <div id="tree3" hidden></div>
   <div id="sight3"><small>LINE OF SIGHT</small><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
@@ -248,24 +253,56 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     );
   }
   let found: Tree[] = [];
+  // Least confidence a guessed tree needs to be shown (and counted). Low by default: hiding a real tree is the risk.
+  const CONF_KEY = "flight3d.treeConfidence";
+  let least = Math.min(100, Math.max(0, Number(localStorage.getItem(CONF_KEY) ?? 25) || 0));
+  slider("treeconf", "conf", "Show guessed trees at least this sure ", 0, 100, 5, least, "%", (n) => {
+    least = n;
+    localStorage.setItem(CONF_KEY, String(n));
+    replant();
+  });
   function ground() {
     const info = world.build(o.sample);
     const b = world.extent();
     const built = o.structures?.() ?? [];
     const roofs = built.filter((s) => s.shape === "polygon").map((s) => s.pts);
     // Roofs read as tall points in the lidar: a "tree" inside a building outline is the building.
-    found = findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter((t) => !roofs.some((r) => inside(t, r)));
+    // Wires and towers read as tall points too: a "tree" in a power line's corridor or at a tower is the line itself
+    // (drawing only; the surface heights and route checks still use all of the lidar).
+    const notRoof = (t: Tree) => !roofs.some((r) => inside(t, r));
+    const guesses = notOnWires(findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter(notRoof), built);
+    // Point-cloud trees the survey classed as vegetation stay even under a line or over a roof edge: they're measured.
+    const cloud = o.cloudTrees?.() ?? { trees: [], height: () => NaN };
+    const inBox = (t: Tree) => t.x >= b.x0 && t.x <= b.x1 && t.y >= b.y0 && t.y <= b.y1;
+    const tops = cloud.trees.filter(inBox), objects = notOnWires(tops.filter((t) => t.kind !== "measured" && notRoof(t)), built);
+    found = mergeTrees([...tops.filter((t) => t.kind === "measured"), ...objects], guesses, cloud.height);
     world.raise(built);
     text("builtstat", o.structureStatus?.() ?? "");
     hud();
-    text("land", `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID · ${found.length ? found.length + " TREES" : "NO TREE HEIGHTS"}`);
-    text("treestat", o.treeStatus?.() ?? (found.length ? `${found.length} trees found.` : "No tree heights here."));
+    landInfo = `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID`;
     replant();
     picture();
   }
-  /** The found trees with the pilot's own on top, coloured against the current line. */
+  let landInfo = "";
+  /** Every tree, hidden or not: line of sight, signal range and the clearance check count all of them. */
+  let allTrees: Tree[] = [];
+  let treeLine = "";
+  /**
+   * The found trees at the confidence setting with the pilot's own on top, coloured against the current line. The
+   * setting only changes what's drawn, so a real tree scored low can never make the line look clear or in view.
+   */
   function replant() {
-    world.plant(withMine(found, o.myTrees?.() ?? []));
+    const shown = shownAt(found, least / 100), mine = o.myTrees?.() ?? [];
+    allTrees = withMine(found, mine);
+    world.plant(withMine(shown, mine));
+    const n = (k: Tree["kind"], list: Tree[]) => list.filter((t) => (t.kind ?? "guess") === k).length;
+    text("land", `${landInfo} · ${shown.length ? shown.length + " TREES" : "NO TREE HEIGHTS"}`);
+    const parts = [
+      n("measured", found) && `${n("measured", found)} measured`,
+      n("lidarObject", found) && `${n("lidarObject", shown)} of ${n("lidarObject", found)} lidar tops of unknown kind`,
+      n("guess", found) && `${n("guess", shown)} of ${n("guess", found)} guessed`,
+    ].filter(Boolean);
+    treeLine = [o.treeStatus?.(), parts.length ? `Trees shown: ${parts.join(", ")}.` : found.length ? "" : "No tree heights here."].filter(Boolean).join(" ");
     regrid();
     shadeTrees();
   }
@@ -280,7 +317,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function regrid() {
     const b = world.extent(),
       box = { x0: Math.min(b.x0, -SEARCH_M - 10), y0: Math.min(b.y0, -SEARCH_M - 10), x1: Math.max(b.x1, SEARCH_M + 10), y1: Math.max(b.y1, SEARCH_M + 10) };
-    grid = sightGrid(o.sample, box, Math.max(2, (box.x1 - box.x0) / 400), world.trees, world.structures);
+    grid = sightGrid(o.sample, box, Math.max(2, (box.x1 - box.x0) / 400), allTrees, world.structures);
   }
   function eyeAt() {
     const g = grid && groundAt(grid, stand.x, stand.y);
@@ -568,7 +605,11 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function shadeTrees() {
     sight();
     signal();
-    world.shade(world.trees.map((t) => clearanceOf(gapOf(t), o.marginM ?? 10)));
+    const margin = o.marginM ?? 10;
+    world.shade(world.trees.map((t) => clearanceOf(gapOf(t), margin)));
+    // Hidden trees still count: say how many of them the line passes too close to or below.
+    const drawn = new Set(world.trees), near = allTrees.filter((t) => !drawn.has(t) && ["close", "below"].includes(clearanceOf(gapOf(t), margin))).length;
+    text("treestat", treeLine + (near ? ` The line passes too close to or below ${near} hidden tree${near === 1 ? "" : "s"}. Move the slider left to see them.` : ""));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
   const SOURCE_NOTES: Record<Structure["source"], string> = {
@@ -663,7 +704,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     box.replaceChildren();
     box.hidden = false;
     const title = document.createElement("b");
-    title.textContent = t ? (t.mine ? "Your tree" : "Tree") : "Ground point";
+    title.textContent = t ? (t.mine ? "Your tree" : t.kind === "measured" ? "Measured tree" : t.kind === "lidarObject" ? `Lidar top, maybe a tree (${pct(t)} sure)` : `Guessed tree (${pct(t)} sure)`) : "Ground point";
     box.append(title);
     const s = at ? o.sample(at.x, at.y) : null;
     if (t) {
@@ -723,8 +764,24 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     }
     box.append(row);
   }
+  function pct(t: Tree) {
+    return `${Math.round(100 * (t.confidence ?? 0))}%`;
+  }
   function accuracy(t: Tree): string {
     if (t.mine) return "Height set by you. The planner checks the route against it.";
+    if (t.kind === "measured" || t.kind === "lidarObject") {
+      const src = t.src ? o.source?.(t.src) : undefined;
+      const when = t.date ? `flown ${t.date}` : src?.year != null ? `flown ${src.year}` : "date not known";
+      const grew = t.growthM > 0 ? ` ${t.growthM.toFixed(1)} m is added for growth since then (${(t.heightM - t.growthM).toFixed(1)} m measured).` : "";
+      const what = t.kind === "measured"
+        ? "The survey classed these points as trees."
+        : `The survey doesn't class trees, so this could be a pole, wall or roof edge: its crown shape makes it ${pct(t)} likely a tree.`;
+      return `Spot and height from a USGS lidar point cloud (${when}): highest return minus the ground under it, on 2 m cells.${grew} ${what} Lidar usually puts a treetop 0.5 to 1 m low (the laser misses the tip), and trees cut or grown since the survey won't match.`;
+    }
+    if (t.contradicted) return `Guessed from the lidar height map, but the lidar point cloud here shows nothing 3 m tall, so it's probably not there (${pct(t)} sure). ${guessNote(t)}`;
+    return `Guessed: a ${t.heightM.toFixed(1)} m bump in the lidar height map, which can be a tree, bush, pole, wall or wire. ${pct(t)} sure from its crown shape and height. ${guessNote(t)}`;
+  }
+  function guessNote(t: Tree): string {
     const src = t.src ? o.source?.(t.src) : undefined;
     if (!src) return demo ? "Practice terrain: made-up heights." : "Source not known. Treat this height as rough.";
     const age = src.year != null ? new Date().getFullYear() - src.year : null;
@@ -982,6 +1039,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   } else el("layerrow").hidden = true;
   field("built").onchange = () => {
     world.built.visible = field("built").checked;
+    world.bubbles.visible = field("built").checked;
     world.dirty = true;
   };
   field("trees").onchange = () => {

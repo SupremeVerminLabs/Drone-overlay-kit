@@ -8,6 +8,7 @@ import type { ElevationFn, LatLon, RouteWaypoint } from "./types";
 import { APP_MAX_ALT_M, APP_MIN_ALT_M } from "./types";
 import type { Obstacle } from "./obstacleTypes";
 import { EARTH_R, deg, distanceM, rad } from "./geo";
+import { bubbleAt, bufferForObstacle, type Bubble } from "./powerLineBubble";
 /** The legal 400 ft above the ground (same as warnings.ts; kept here so this file needs nothing from warnings.ts). */
 const LEGAL_MAX_AGL_M = 120;
 
@@ -226,6 +227,8 @@ export interface PowerLineOptions {
   underFloorM: number;
   /** Lidar height above ground (above-obstacles mode), or null. */
   lidarHag?: ((p: LatLon) => number | null) | null;
+  /** Lidar wire points found near a crossing (ui/wireHints.ts), when looked for. Display only. */
+  wireHint?: ((obstacleId: string, at: LatLon) => LidarWireHint | null | undefined) | null;
 }
 
 /** What one crossing looks like on the final route. */
@@ -250,6 +253,19 @@ export interface CrossingReadout {
   ok: boolean;
   /** Why a chosen plan couldn't be made (the crossing then stays as it was). */
   reason: string | null;
+  /** The line's keep-out bubble at this crossing (core/powerLineBubble.ts). */
+  bubble: Bubble;
+  /** Lidar wire points near the crossing (display only; core/ept.ts wireHint), when looked for. */
+  lidarWire?: LidarWireHint | null;
+}
+
+/** What a lidar point cloud's classified wire points say near a crossing. Display only: never used for planning. */
+export interface LidarWireHint {
+  lowestAglM: number;
+  highestAglM: number;
+  points: number;
+  source: string;
+  year: number | null;
 }
 
 export interface PowerLinePlanResult {
@@ -331,7 +347,8 @@ export function applyPowerLinePlans(
     const h = crossingHeights(ob, c, obstacles, elev, plan, opts.lidarHag);
     const ni = nodeIndexOf(c.toIndex);
     const sc = s[ni - 1] + (s[ni] - s[ni - 1]) * c.t;
-    const off = (opts.bufferM + SPAN_EXTRA_M) / Math.sin(rad(c.angleDeg));
+    // Spots go just outside the line's keep-out bubble (core/powerLineBubble.ts), never inside the obstacle buffer.
+    const off = (bufferForObstacle(ob, opts.bufferM) + SPAN_EXTRA_M) / Math.sin(rad(c.angleDeg));
     const s0 = sc - off, s1 = sc + off;
     if (s0 < 0) { fail(`The ${takeoff ? "takeoff" : "first spot"} is too close to the ${name(c.obstacleId)} to cross it on a planned height. Start further from the line.`); continue; }
     if (s1 > total) { fail(`The route ends too close to the ${name(c.obstacleId)} to cross it on a planned height. End further from the line.`); continue; }
@@ -375,7 +392,7 @@ export function applyPowerLinePlans(
     if (sp.over != null && sp.ceiling != null) { failAll("These lines are too close together to fly over one and under the other. Choose the same way for both, or cross them further apart."); continue; }
     // The span's ends must be clear of every line in it by the buffer (a path that turns near the line isn't).
     const ends = [posAt(sp.s0), posAt(sp.s1)];
-    const tooNear = sp.ids.some((id) => { const ob = byId.get(id); return !!ob && ends.some((e) => distToLine(f, e, ob) < opts.bufferM + 1); });
+    const tooNear = sp.ids.some((id) => { const ob = byId.get(id); return !!ob && ends.some((e) => distToLine(f, e, ob) < bufferForObstacle(ob, opts.bufferM) + 1); });
     if (tooNear) { failAll(`The path turns near ${label}, so it can't be crossed on a planned height. Cross it on a straight stretch.`); continue; }
     if (sp.over != null) {
       const need = sp.over;
@@ -480,6 +497,8 @@ export function crossingReadouts(
     out.push({
       obstacleId: c.obstacleId, name: ob.name, fromIndex: c.fromIndex, toIndex: c.toIndex, at: c.at, angleDeg: c.angleDeg,
       heights: h, plan: mode, droneMslM: droneMsl, clearanceM: clearance, droneAglM: droneAgl, ok, reason: failure?.reason ?? null,
+      bubble: bubbleAt(ob, h.topMslM, h.groundM, opts.clearanceM, mode === "under" ? { bottomWireMslM: h.bottomMslM, marginM: opts.underMarginM } : null),
+      lidarWire: opts.wireHint?.(c.obstacleId, c.at) ?? null,
     });
   }
   return out;
@@ -509,9 +528,14 @@ export interface PowerLineFileEntry {
   topSource: TopSource;
   bottomAglM: number | null;
   bottomSource: "manual" | null;
+  /** Keep-out bubble half-width either side of the line, metres, and the voltage it was worked out from (null: assumed). */
+  bubbleHalfWidthM: number;
+  voltageKv: number | null;
   crossings: Array<{
     lat: number; lon: number; fromIndex: number; toIndex: number; groundM: number | null; topMslM: number | null;
     bottomMslM: number | null; plan: PowerLinePlanMode; droneMslM: number | null; clearanceM: number | null; ok: boolean;
+    bubbleTopMslM: number | null; bubbleBottomMslM: number | null;
+    lidarWire?: LidarWireHint;
   }>;
 }
 
@@ -552,10 +576,13 @@ export function powerLinesForFile(readouts: CrossingReadout[], obstacles: Obstac
       id, name: ob.name, pts: clippedShape(ob, rs),
       topAglM: Math.round(top.heights.topAglM * 100) / 100, topSource: top.heights.topSource,
       bottomAglM: r2n(rs[0].heights.bottomAglM), bottomSource: rs[0].heights.bottomSource,
+      bubbleHalfWidthM: Math.round(rs[0].bubble.halfWidthM * 100) / 100, voltageKv: rs[0].bubble.kvKnown ? rs[0].bubble.kv : null,
       crossings: rs.map((r) => ({
         lat: r7(r.at.lat), lon: r7(r.at.lon), fromIndex: r.fromIndex, toIndex: r.toIndex, groundM: r2n(r.heights.groundM),
         topMslM: r2n(r.heights.topMslM), bottomMslM: r2n(r.heights.bottomMslM), plan: r.plan, droneMslM: r2n(r.droneMslM),
         clearanceM: r2n(r.clearanceM), ok: r.ok,
+        bubbleTopMslM: r2n(r.bubble.topMslM), bubbleBottomMslM: r2n(r.bubble.bottomMslM),
+        ...(r.lidarWire ? { lidarWire: { ...r.lidarWire, lowestAglM: Math.round(r.lidarWire.lowestAglM * 100) / 100, highestAglM: Math.round(r.lidarWire.highestAglM * 100) / 100 } } : {}),
       })),
     });
   }
