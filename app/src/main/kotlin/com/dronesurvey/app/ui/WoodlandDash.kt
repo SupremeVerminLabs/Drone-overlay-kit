@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.*
 import com.dronesurvey.app.AppState
 import com.dronesurvey.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.*
 
 private fun bearing(d: Double?) = d?.takeIf { it.isFinite() }?.let { "%03d°".format(Geo.norm360(it).roundToInt()%360) } ?: "—"
@@ -173,8 +174,9 @@ internal fun WoodlandDash(app: AppState, t: Telemetry, demo: Boolean, modifier: 
     LaunchedEffect(valid, areas, demo, t.model, wide) {
         frame=null
         if (!valid) { frozen=null; return@LaunchedEffect }
-        while (isActive) {
-            val snapshot=current
+        // resample on each new reading, not on a timer: a timer runs on the screen's clock, which can fall behind the drone
+        // (the emulator's test clock did), and then every picture is out of date before it is shown. conflate: one at a time.
+        snapshotFlow { current }.conflate().collect { snapshot ->
             val pos=snapshot?.position
             val yaw=snapshot?.heading
             val last = frame
@@ -192,7 +194,6 @@ internal fun WoodlandDash(app: AppState, t: Telemetry, demo: Boolean, modifier: 
                     } catch (_: java.io.IOException) { null }
                 }
             }
-            delay(750)
         }
     }
     val detail=frozen!=null
