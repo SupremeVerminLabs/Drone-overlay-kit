@@ -97,6 +97,20 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// ---- docs/FLIGHT_TESTS.md in the app: Full survey mode's in-app flight tests read the same file the repo keeps ------------
+abstract class FlightTestsAsset : DefaultTask() {
+    @get:InputFile abstract val source: RegularFileProperty
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+    @TaskAction fun copy() {
+        val d = outDir.get().asFile.apply { mkdirs() }
+        source.get().asFile.copyTo(d.resolve("FLIGHT_TESTS.md"), overwrite = true)
+    }
+}
+val flightTestsAsset = tasks.register<FlightTestsAsset>("flightTestsAsset") {
+    source.set(rootProject.layout.projectDirectory.file("docs/FLIGHT_TESTS.md"))
+}
+androidComponents { onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(flightTestsAsset, FlightTestsAsset::outDir) } }
+
 dependencies {
     implementation(project(":core"))
     implementation(libs.dji.sdk) {

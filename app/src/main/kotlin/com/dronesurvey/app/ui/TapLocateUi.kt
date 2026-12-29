@@ -81,7 +81,7 @@ fun locateAndPin(
         val (fix, why) = locatePoint(app, t, pose, fresh, fov, zoomKnown, x, y, homeGroundM, takeoffAboveGroundM)
         if (fix == null) { toast(why); return@launch }
         app.kml.addSpot(fix.position, fix.note(demo)).join()
-        toast("Pinned " + TapLocate.coords(fix.position) + ", likely within " + Units.distance(fix.likelyErrorM) +
+        toast("Pinned " + app.surveyMode.coords(fix.position) + ", likely within " + Units.distance(fix.likelyErrorM) +
             if (fix.ground == TapGround.FLAT) " (level ground guess)" else "")
     }
 }

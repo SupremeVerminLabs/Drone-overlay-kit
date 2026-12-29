@@ -221,8 +221,8 @@ private fun NoteRow(app: AppState, number: Int, n: InspectionNote, onRemove: () 
             Text("$number. " + n.note.ifBlank { "No note" }, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
             val spot = n.spot
             Text(when {
-                spot != null -> Inspections.coords(spot) + (n.likelyErrorM?.let { ", ±" + Units.distance(it) } ?: "") + if (n.levelGround) ", level ground guess" else ""
-                n.drone != null -> "Not placed; drone at " + Inspections.coords(n.drone!!)
+                spot != null -> app.surveyMode.coords(spot) + (n.likelyErrorM?.let { ", ±" + Units.distance(it) } ?: "") + if (n.levelGround) ", level ground guess" else ""
+                n.drone != null -> "Not placed; drone at " + app.surveyMode.coords(n.drone!!)
                 else -> "No place"
             } + (n.droneFile?.let { " · $it" } ?: ""), color = p.secondary, fontSize = 12.sp, maxLines = 2)
         }

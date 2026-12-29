@@ -178,6 +178,8 @@ fun MenuPanel(
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
     /** Battery power (opt-in): live watts and a graph of the flight. */
     powerOn: Boolean = false, onPower: () -> Unit = {},
+    /** Full survey mode: every survey tool in one place, with job info, field tags and coordinate formats (FullSurveyUi.kt). */
+    onFullSurvey: () -> Unit = {}, fullSurveyNote: String? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -192,6 +194,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
         )
         MenuCategory.TOOLS -> listOf(
+            MenuItem(DsIcons.Survey, "Full survey mode", fullSurveyNote ?: "Every survey tool, job info, tags", tag = "menu-full-survey", onClick = onFullSurvey),
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
             MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
             MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),

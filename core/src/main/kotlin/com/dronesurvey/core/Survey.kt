@@ -67,6 +67,10 @@ data class SurveyRecord(
     val droneFileIndex: Int? = null,
     /** The digital zoom the camera confirmed at the capture (1.0 = none); null when it wasn't known (a change in flight, or an older record). */
     val zoomFactor: Double? = null,
+    /** Full survey mode: the survey info, photo number and field tags given at the capture (core SurveyMode). */
+    val job: SurveyJob? = null,
+    val photoNumber: Int? = null,
+    val tags: List<String> = emptyList(),
 ) {
     val timeUtc: String get() = SurveyRecords.isoUtc(epochMs)
 }
@@ -237,7 +241,9 @@ object SurveyRecords {
         val tilt = r.gimbalPitchDeg?.let { String.format(java.util.Locale.US, "%.0f°", it) } ?: "?"
         val height = r.heightAboveGroundM?.let { Units.ft(it) + " above ground" }
             ?: r.heightAboveTakeoffM?.let { Units.ft(it) + " above take-off" } ?: "height ?"
-        return "${r.kind.label} logged · heading $head · tilt $tilt · $height" + if (r.demo) " (demo)" else ""
+        val number = r.photoNumber?.let { SurveyMode.label(it) + " " } ?: ""
+        val tags = if (r.tags.isEmpty()) "" else " · " + r.tags.joinToString(", ") { "#$it" }
+        return "$number${r.kind.label} logged · heading $head · tilt $tilt · $height$tags" + if (r.demo) " (demo)" else ""
     }
 
     // ---------------------------------------------------------------- JSON (one record per line)
@@ -267,6 +273,13 @@ object SurveyRecords {
         o.raw("flags", r.flags.joinToString(",", "[", "]") { jsonString(it) })
         o.raw("drone_files", r.droneFiles.joinToString(",", "[", "]") { jsonString(if (includeLocation) it else baseName(it)) })
         o.num("drone_file_index", r.droneFileIndex)
+        // Full survey mode keys only when set, so a plain record's line is byte for byte what older versions wrote
+        r.job?.let { j ->
+            if (j.project.isNotBlank()) o.str("project", j.project); if (j.jobNumber.isNotBlank()) o.str("job_number", j.jobNumber)
+            if (j.surveyor.isNotBlank()) o.str("surveyor", j.surveyor); if (j.organisation.isNotBlank()) o.str("organisation", j.organisation)
+        }
+        r.photoNumber?.let { o.num("photo_number", it) }
+        if (r.tags.isNotEmpty()) o.raw("tags", r.tags.joinToString(",", "[", "]") { jsonString(it) })
         return o.done()
     }
 
@@ -297,6 +310,8 @@ object SurveyRecords {
             footprintClipped = m["footprint_clipped"] as? Boolean, gpsLevel = i("gps_level"), satellites = i("satellites"),
             flags = strings("flags"), droneFiles = strings("drone_files"), droneFileIndex = i("drone_file_index"),
             zoomFactor = d("zoom_factor"),
+            job = SurveyJob(s("project") ?: "", s("job_number") ?: "", s("surveyor") ?: "", s("organisation") ?: "").takeUnless { it.isEmpty },
+            photoNumber = i("photo_number"), tags = strings("tags"),
         )
     }.getOrNull()
 
@@ -307,6 +322,8 @@ object SurveyRecords {
         "height_above_ground_m", "takeoff_above_ground_m", "home_lat", "home_lon", "camera_heading_deg", "heading_source", "gimbal_pitch_deg",
         "gimbal_pitch_source", "aircraft_yaw_deg", "aircraft_pitch_deg", "aircraft_roll_deg", "ground_center_lat", "ground_center_lon",
         "ground_center_distance_m", "hfov_deg", "vfov_deg", "zoom_factor", "gps_level", "satellites", "flags", "demo", "id",
+        // Full survey mode, at the end so older column positions stay put
+        "photo_number", "project", "job_number", "surveyor", "organisation", "tags",
     )
 
     /** All records as CSV (RFC 4180: comma separated, CRLF line ends, quoted where needed), oldest first as given. */
@@ -369,7 +386,7 @@ object SurveyRecords {
         return sb.toString()
     }
 
-    fun placemarkName(r: SurveyRecord): String = r.kind.label + " " + r.timeUtc.replace('T', ' ').substringBefore('.') + "Z" +
+    fun placemarkName(r: SurveyRecord): String = (r.photoNumber?.let { SurveyMode.label(it) + " " } ?: "") + r.kind.label + " " + r.timeUtc.replace('T', ' ').substringBefore('.') + "Z" +
         (r.droneFiles.firstOrNull()?.let { " $it" } ?: "")
 
     /** The whole record as "key: value" lines, for a KML description. */
@@ -388,6 +405,8 @@ object SurveyRecords {
             f(r.aircraftYawDeg, 2), f(r.aircraftPitchDeg, 2), f(r.aircraftRollDeg, 2), f(r.groundCenter?.lat, 7), f(r.groundCenter?.lon, 7),
             f(r.groundCenterDistanceM, 1), f(r.hfovDeg, 2), f(r.vfovDeg, 2), f(r.zoomFactor, 2), r.gpsLevel?.toString() ?: "", r.satellites?.toString() ?: "",
             r.flags.joinToString(";"), r.demo.toString(), r.id,
+            r.photoNumber?.let { SurveyMode.label(it) } ?: "", g(r.job?.project ?: ""), g(r.job?.jobNumber ?: ""), g(r.job?.surveyor ?: ""),
+            g(r.job?.organisation ?: ""), r.tags.joinToString(";"),
         )
     }
 

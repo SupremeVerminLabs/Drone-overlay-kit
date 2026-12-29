@@ -45,6 +45,25 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **Photos by distance (hand-flown mapping):** on a "Scan an area" mission's route, the camera button on the route bar
   switches to flying the lines by hand while the app takes one photo every few feet and shows the line to follow, which way
   to steer and how fast to fly. The app only asks the camera for single photos; it never moves the drone.
+- **Full survey mode:** Menu › Tools › Full survey mode gathers every survey tool in one place (from the owner's
+  FieldSurveyCamera app). Its Job tab saves a project, job number, surveyor and organisation with each capture and numbers
+  photos P-001, P-002... per project; its Tags tab sticks field tags (roof, crack, your own) on the next photos and videos;
+  its Places tab writes places as decimal, DMS, DDM, UTM, MGRS / USNG or Maidenhead. Survey records searches by number,
+  tag or file name ("tag:roof P-012"), and the CSV, KML and GeoJSON exports carry the number, job and tags.
+  **Measure on picture** freezes the live picture and measures on it: an upright thing's height (tap its foot, then its
+  top), a ground distance (two taps), or a **two-view fix** (tap a thing, fly round it, tap it again: the two lines of
+  sight cross where it is, with a 95% circle and its height above take-off). Results can be pinned in My spots.
+  Its **Guide** tab guides to a spot in My spots or **repeats a logged photo**: a card on the flying screen says how far,
+  which way to turn, and how much to climb, yaw and tilt to match the old photo, with its preview once the field check
+  has read it. Guidance only; you fly.
+  **Ground control points**: stand on each printed marker while the phone's GPS averages, and share the points as
+  tools/gcp's points.txt (with USGS ground heights). The **Nav calculator** gives distance, bearing, back bearing and
+  slope between the drone, the phone and your spots, and pins a point a bearing and distance away.
+  **Sites** gather a place's photos over several visits with notes and, for a mine, the mine site form (opening,
+  condition, direction, size, hazards, access). **Survey PDF** makes a report on the phone: a cover with the job and a plan
+  of the photo spots, an index, two photo sheets to a page (with the field check's saved previews) and a page per site.
+  **Night colours** turn the app red on black, and **Flight tests** walks through docs/FLIGHT_TESTS.md (built into the
+  app) with Pass, Fail or Skip and a note for each check, shared as a Markdown report.
 - **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18
