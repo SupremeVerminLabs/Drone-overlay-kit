@@ -231,7 +231,7 @@ class AppState(private val context: Context) {
         }
         // the Airdata track: watches the telemetry five times a second (never commands the drone)
         scope.launch {
-            while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
+            while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground, phoneGps.fix.value?.position); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
         // the drone's file name for each capture, matched to its survey record
