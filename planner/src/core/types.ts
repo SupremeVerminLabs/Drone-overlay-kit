@@ -59,6 +59,9 @@ export interface GridItem extends ItemBase {
   treeDensityPct: number;
   /** Photo width in pixels (4000 for 12 MP, 8000 for 48 MP on Mavic Air 2). */
   photoWidthPx: number;
+  /** Height above the ground of what's being mapped (treetops, roofs), metres. Spacing is worked out at that height,
+   *  so the overlap set holds on top of it, where it's lowest; 0 or missing = the ground. */
+  canopyM?: number;
   /** Camera tilt off straight down, 0 (default) or 10 to 45 degrees. See generate.ts obliqueSpacing. */
   obliqueDeg?: number;
   /** "four": after the straight-down pass, four passes facing north, east, south and west at obliqueDeg. */
