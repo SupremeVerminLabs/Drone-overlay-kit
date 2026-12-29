@@ -113,6 +113,27 @@ never counts as clear. No wire points, a survey that doesn't classify wires, or 
 Old surveys get a caution (wires sag lower in summer heat and lines get rebuilt). In the file, a crossing may carry
 `lidarWire: { "lowestAglM", "highestAglM", "points", "source", "year" }` (display only).
 
+## Flying under: measured, or a deliberate bypass (added Dec 29)
+
+Vermin (Dec 29): "Allow for both measured and bypass."
+
+- **Measured** lowest wire: the pilot's own measurement (`bottomSource: "manual"`) or the lowest classified lidar wire
+  point near the crossing (`bottomSource: "lidar"`, with `lidarSurvey` and `lidarYear`; Power lines card > lidar hint >
+  Use as lowest wire). Fly under works as before. Lidar older than 5 years keeps its caution.
+- **Estimate** (`bottomSource: "estimate"`): a height the pilot typed as an estimate, or the code minimum. Fly under is
+  refused ("Flying under needs a measured lowest wire. This height is an estimate.") unless the pilot makes a
+  **bypass**: a dialog that says plainly the wire height is estimated and not known (sag in heat, load and ice, wind
+  swing, mapping errors, newer lines, the drone's sensors don't see wires), needs a tick ("I've looked at this line
+  myself") and the word BYPASS typed, and is never one tap. Stored as `bypass: { "confirmedAt": ISO time }` on that
+  line's plan; undo removes it. The keep-out bubble is still drawn; its bottom is the estimate − the under margin.
+- Old plans with `bottomAglM` and no `bottomSource` read as `manual` (they were entered as measurements).
+
+File: `settings.powerLinePlans[id]` gains `bottomSource`, `lidarSurvey`, `lidarYear`, `bypass`. Each `powerLines[]`
+entry's `bottomSource` can be `manual`, `lidar` or `estimate`. A crossing planned under gets `underFromIndex` and
+`underToIndex` (route indexes of the spots either side of the line) and `bypass: true` when it stands on an estimate.
+The drone app shows such a crossing in red in the mission review and writes a line to its flight log when it flies
+that stretch ("Under <line> on an estimated wire height (bypass)").
+
 ## AI check pack
 
 Planner: Export > AI check pack. A zip with the mission file, the route and lines as GeoJSON and KML, a CSV of
