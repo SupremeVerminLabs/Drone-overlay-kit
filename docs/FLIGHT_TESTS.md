@@ -599,3 +599,12 @@ PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner 
 PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
 PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
     problems are unchanged and the hints sit in their own section. Print to PDF too.
+
+## Telemetry to a laptop (on the ground first, then one short flight)
+
+M1. **Ground station:** a laptop on the same Wi-Fi as the phone (or on the phone's hotspot) with QGroundControl open. Menu ›
+    Tools › Telemetry to a laptop › Start sending (blank address = everyone on the Wi-Fi). QGroundControl shows a vehicle at
+    the drone's place within a few seconds. If not, type the laptop's IP address and try again (some networks block broadcast).
+M2. **Values:** compare height, speed, heading and battery with the app's own read-outs while hovering and moving.
+M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: nothing happens on the drone (the app never
+    reads what the laptop sends). Stop sending ends it.

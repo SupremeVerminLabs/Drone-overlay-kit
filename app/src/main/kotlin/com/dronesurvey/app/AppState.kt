@@ -65,6 +65,11 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Telemetry to a laptop as MAVLink (Menu › Tools); off until started there, and off again after a restart. */
+    val mavlink = com.dronesurvey.app.data.MavlinkSender(scope, { telemetry.value }) {
+        val t = telemetry.value
+        t.home?.takeIf { t.homeSet && it.valid }?.let { elevation.cached(it) }?.let { it + (t.heightM ?: 0.0) }
+    }
     /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
     val remoteId = com.dronesurvey.app.data.RemoteIdScanner(context)
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
