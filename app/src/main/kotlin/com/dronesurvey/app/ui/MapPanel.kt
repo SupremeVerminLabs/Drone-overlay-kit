@@ -39,6 +39,12 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.ImageSource
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.geometry.LatLngQuad
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val GLYPHS = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
 private const val FONT = "Open Sans Semibold"
@@ -90,6 +96,8 @@ fun MapPanel(
     onMapTap: ((LatLon) -> Unit)? = null,
     /** With [onMapTap]: a tap on one of the builder's numbered points selects it (its label) instead of adding a point. */
     onPointTapped: ((String) -> Unit)? = null,
+    /** Overhead pictures from the planner (docs/PHONE_MAP.md), drawn over the background and under everything else; hidden ones are skipped. */
+    phoneMaps: List<com.dronesurvey.app.data.PhoneMap> = emptyList(),
     /** FAA temporary flight restrictions (orange, dashed) and manned aircraft from the online feed (dots with height). Drawing only. */
     tfrs: List<com.dronesurvey.core.Tfr> = emptyList(),
     planes: List<com.dronesurvey.core.Plane> = emptyList(),
@@ -196,6 +204,21 @@ fun MapPanel(
         val m = map ?: return@LaunchedEffect
         val f = focus ?: return@LaunchedEffect
         m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(f.second.lat, f.second.lon)), 500)
+    }
+    // phone maps: one picture source and layer each, over the backgrounds and under the lidar layers
+    LaunchedEffect(style, phoneMaps) {
+        val st = style ?: return@LaunchedEffect
+        val want = phoneMaps.filter { it.visible }.associateBy { "pmap:${it.id}" }
+        for (l in st.layers.filter { it.id.startsWith("pmap:") && it.id !in want }) { st.removeLayer(l); st.getSource(l.id)?.let { st.removeSource(it) } }
+        for ((id, m) in want) {
+            if (st.getLayer(id) != null) continue
+            val bmp = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(m.picture.path) }.getOrNull() } ?: continue
+            val c = m.info.corners.map { LatLng(it.lat, it.lon) }
+            runCatching {
+                st.addSource(ImageSource(id, LatLngQuad(c[0], c[1], c[2], c[3]), bmp))
+                st.addLayerBelow(RasterLayer(id, id), MapLayers.lidar.first().id)
+            }
+        }
     }
     LaunchedEffect(style, tfrs) { style?.let { setData(it, "tfr", tfrGeoJson(tfrs)) } }
     LaunchedEffect(style, planes) { style?.let { setData(it, "planes", planesGeoJson(planes)) } }
