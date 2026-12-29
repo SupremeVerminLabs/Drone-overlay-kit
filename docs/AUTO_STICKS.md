@@ -77,7 +77,7 @@ Neutral and Braking send zero; every other state sends nothing.
 8. Other stops: the pilot touching a stick (over 5 %), pause, return home or the mode switch (latched the moment the remote
    reports them, so a quick press counts), DJI starting return home or landing, battery at 35 %, GPS under 3, a fly-zone notice,
    the app leaving the screen or losing focus (revoked at once, not on the next tick), switching demo on or off, a USB change.
-9. Commands never push down below 16 ft or up past 400 ft; caps 3 m/s, 1 m/s up/down, 30°/s turning.
+9. Commands never push down below 16 ft or up past 400 ft; caps 3 m/s (6 m/s on a fly-through line only), 1 m/s up/down, 30°/s turning.
 10. One guard per drone kind: landing the demo drone can't clear a real drone's lockout.
 
 ## One leg (demo only)
@@ -89,6 +89,44 @@ on a real drone the ground under the spot must be known from lidar. The leg turn
 time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the leg is complete only when the photo at that
 spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
 On a real drone the card shows what the leg would send right now ("Shadow"), and nothing is sent.
+
+## Fly-through lines (demo only, off by default)
+
+Added Dec 28 (`core/LineSupervisor.kt`, `LineSupervisorTest`). **Never tried in DJI's simulator.** Turn it on at the bottom of the
+Auto sticks panel ("Fly-through lines"); it stays off until you do.
+
+With a guided scan running and the drone over the start of a scan line (the guided spot, or the done spot just before it, within
+10 ft across and 5 ft up or down), the panel shows a **Line** card: spots a to b, how many photos, length and speed. Hold to start
+it. After the same 5-second warning the drone turns to face the line, speeds up, flies it at one steady speed, asks the camera for
+a photo as it passes each spot, and slows to stop at the last spot. Every leg rule above still holds: arming and starting holds,
+the warning and preview, stick touch, pause and mode switch stop it, the weak-link lockout, Land first, hover fallback, the floor
+and ceiling, the plan-change cancel.
+
+- **What makes a line:** at least 3 spots not yet done, in plan order, on the same pass and line number, within 6 ft of a straight
+  line, each spot's heading within 15° of the line. A done spot, a bend or the end of the scan line ends it. Planner missions
+  never fly as lines (their waypoints can ask for actions on arrival); they stay one leg per waypoint.
+- **Caps (Dec 28, the pilot's call to raise them for lines):** a line is 1,312 ft (400 m) at most and flies at 13 mph (6 m/s) at
+  most. Legs keep 328 ft and 4.5 mph; vertical 2.2 mph and turning 30°/s are unchanged for both. Longer scan lines are flown in
+  pieces. DJI's own limit is 15 m/s.
+- **Speed:** the cap, or slower when photos are close together (at least 2 s between photos, the camera's shortest timed
+  shot; unchecked for single shots on these drones) or the ground climbs (the height between spots is flown at 80 % of the
+  vertical cap). Photos less than 3 ft apart refuse the line.
+- **Heights:** straight between neighbouring spots, so the drone follows the lidar ground smoothly instead of in steps.
+- **Photos:** one per spot, asked on the tick the drone passes it; the last on arrival. The camera's answer, with how long it
+  took, goes in the run log, and a saved photo counts for that exact spot. A missed photo leaves its spot not done on the map, to
+  fly as an ordinary leg later. The line completes when the last spot's photo is saved.
+- **Review:** the camera must be in photo mode; the line plus 16 ft past its end must stay inside the flight boundary; drifting
+  16 ft off the line, overshooting the end by 16 ft, not getting along it for 6 s or running past its time budget cancels it.
+- **Real drones:** refused in this build. DJI's send boundary (`DjiVirtualStick.of`) still caps 3 m/s; raise it to
+  `StickCommand.CEILING_MS` only after lines pass in the simulator.
+
+Demo test: turn on demo, start a scan (Map pattern is quickest), take off, Auto sticks › Hold to turn on › Fly-through lines on.
+Fly the first spot as One leg and take its photo; the Line card then reviews the rest of that line. Set the camera to photo mode,
+hold to start, and watch the run log for "photo asked" and "saved" lines.
+
+Simulator steps before any real line: the axis checks and fault list below first; then, in the simulator, one line at 2 m/s and
+one at 6 m/s on each drone. Check the photos land at the spots (survey log positions), the stop at the end, and every stop path
+mid-line (stick touch, pause, STOP, cable pulled).
 
 ## Planner missions (demo only)
 

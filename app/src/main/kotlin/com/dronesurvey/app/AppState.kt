@@ -106,7 +106,24 @@ class AppState(private val context: Context) {
     val reviews = com.dronesurvey.app.data.ReviewCopies(context, scope)
     /** Automated sticks: off at every start; a lockout is kept across restarts. Every move needs the pilot to arm and start it. */
     val sticks = com.dronesurvey.app.fork.AutoSticksController(scope, source, telemetry,
-        context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() })
+        context.getSharedPreferences("autosticks", Context.MODE_PRIVATE), { scan.session.value }, { i -> missions.arrivalNote(i) }, { missions.legBlock() },
+        // fly-through lines: guided scans only (a planner mission's waypoints can ask for actions on arrival), and only when switched on
+        linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false },
+        shoot = { i -> linePhoto(i) })
+
+    /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
+    private fun linePhoto(i: Int) {
+        val asked = android.os.SystemClock.elapsedRealtime()
+        _source.value.shootPhoto { e ->
+            scope.launch {
+                val ms = android.os.SystemClock.elapsedRealtime() - asked
+                if (e != null) { sticks.record("Photo for spot ${i + 1} missed after $ms ms: $e"); return@launch }
+                recordCapture(com.dronesurvey.core.CaptureKind.PHOTO)
+                scan.lineShot(i, telemetry.value)
+                sticks.record("Photo for spot ${i + 1} saved after $ms ms")
+            }
+        }
+    }
 
     /** The drone's own low-battery return home countdown, shown and spoken (read only; core/LowBattery.kt). */
     val lowBatteryWatch = com.dronesurvey.app.fork.LowBatteryWatch(context, scope, telemetry)
