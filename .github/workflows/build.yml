@@ -257,7 +257,8 @@ jobs:
   # demo-screenshots artifact, as before.
   emulator-demo:
     needs: [gate, emulator-shard]
-    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true' }}
+    # skipped, not failed, when a newer commit replaced the shards (it reports for them)
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true' && needs.emulator-shard.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
