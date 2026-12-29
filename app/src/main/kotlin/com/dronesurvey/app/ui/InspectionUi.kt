@@ -109,8 +109,9 @@ fun unplacedReason(pose: CameraPose?, fresh: Boolean, t: Telemetry, zoomKnown: B
  */
 fun saveProblem(app: AppState, scope: CoroutineScope, f: Freeze, box: PicBox, text: String, toast: (String) -> Unit) {
     scope.launch {
-        val fix = if (f.unplaced == null && f.pose != null)
-            locateSpot(app, f.t, f.pose, f.fov, box.centerX, box.centerY, f.homeGroundM, f.takeoffAboveGroundM) else null
+        // the freeze already checked position, tilt and zoom (unplaced says why not), so those are passed as good here
+        val fix = if (f.unplaced == null)
+            locatePoint(app, f.t, f.pose, true, f.fov, true, box.centerX, box.centerY, f.homeGroundM, f.takeoffAboveGroundM).first else null
         val n = InspectionNote(
             id = "i${f.atMs}", epochMs = f.atMs, note = text.trim().take(Inspections.NOTE_MAX), box = box,
             spot = fix?.position, likelyErrorM = fix?.likelyErrorM, levelGround = fix?.ground == TapGround.FLAT,

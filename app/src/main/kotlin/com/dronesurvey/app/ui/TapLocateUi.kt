@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.dronesurvey.app.AppState
 import com.dronesurvey.core.CameraPose
 import com.dronesurvey.core.Fov
+import com.dronesurvey.core.TapFix
 import com.dronesurvey.core.TapGround
 import com.dronesurvey.core.TapLocate
 import com.dronesurvey.core.Telemetry
@@ -46,41 +47,41 @@ fun Modifier.holdToLocate(enabled: Boolean, onHold: (Double, Double) -> Unit): M
 }
 
 /**
- * Tap to locate (core TapLocate): pins where the held spot of the picture meets the ground in My spots, and says how far off it
- * is likely to be. Reads the drone's state only; nothing is sent to the drone. [pose] is the camera's height above the ground
- * below it, as the footprint uses.
+ * Where the point ([x], [y]) of the picture (0..1 from its top-left) meets the ground, as tap to locate finds it, or the reason
+ * it can't be placed, for the pilot. Reads the drone's state only; nothing is sent to the drone. [pose] is the camera's height
+ * above the ground below it, as the footprint uses.
  */
+suspend fun locatePoint(
+    app: AppState, t: Telemetry, pose: CameraPose?, fresh: Boolean, fov: Fov, zoomKnown: Boolean,
+    x: Double, y: Double, homeGroundM: Double?, takeoffAboveGroundM: Double,
+): Pair<TapFix?, String?> {
+    when {
+        pose == null || !fresh || !pose.position.valid -> return null to "No fresh drone position, so that spot can't be placed."
+        t.gimbalPitchDeg == null -> return null to "The camera tilt isn't known yet, so that spot can't be placed."
+        !zoomKnown -> return null to "Wait for the zoom to settle, then hold the picture again."
+    }
+    val p = pose!!
+    val home = t.home?.takeIf { it.valid }
+    // load the ground heights out to the farthest spot a ray is followed; a slow network just means level ground
+    withTimeoutOrNull(4_000) { app.terrainTiles.ensure(p.position, TapLocate.MAX_RANGE_M) }
+    // the camera's height above sea level from the same tiles as the ground (as the synthetic view does), else the lidar point
+    val homeMsl = home?.let { app.terrainTiles.heightAt(it) } ?: homeGroundM
+    val up = t.heightM
+    val camMsl = if (homeMsl != null && up != null) homeMsl + takeoffAboveGroundM + up else null
+    val fix = withContext(Dispatchers.Default) { TapLocate.locate(p, fov, x, y, t.gimbalPitchReported, camMsl, app.terrainTiles::heightAt) }
+    return if (fix == null) null to "That spot is at or too near the horizon. Hold lower in the picture." else fix to null
+}
+
+/** Tap to locate (core TapLocate): pins where the held spot of the picture meets the ground in My spots, and says how far off it is likely to be. */
 fun locateAndPin(
     app: AppState, scope: CoroutineScope, t: Telemetry, pose: CameraPose?, fresh: Boolean, fov: Fov, zoomKnown: Boolean,
     x: Double, y: Double, homeGroundM: Double?, takeoffAboveGroundM: Double, demo: Boolean, toast: (String?) -> Unit,
 ) {
-    when {
-        pose == null || !fresh || !pose.position.valid -> { toast("No fresh drone position, so that spot can't be placed."); return }
-        t.gimbalPitchDeg == null -> { toast("The camera tilt isn't known yet, so that spot can't be placed."); return }
-        !zoomKnown -> { toast("Wait for the zoom to settle, then hold the picture again."); return }
-    }
-    val p = pose!!
     scope.launch {
-        val fix = locateSpot(app, t, p, fov, x, y, homeGroundM, takeoffAboveGroundM)
-        if (fix == null) { toast("That spot is at or too near the horizon. Hold lower in the picture."); return@launch }
+        val (fix, why) = locatePoint(app, t, pose, fresh, fov, zoomKnown, x, y, homeGroundM, takeoffAboveGroundM)
+        if (fix == null) { toast(why); return@launch }
         app.kml.addSpot(fix.position, fix.note(demo)).join()
         toast("Pinned " + TapLocate.coords(fix.position) + ", likely within " + Units.distance(fix.likelyErrorM) +
             if (fix.ground == TapGround.FLAT) " (level ground guess)" else "")
     }
-}
-
-/**
- * Where the point (x, y) of the picture meets the ground for the camera at [p] (null at or near the horizon). Loads the ground
- * heights first; a slow network just means level ground. Reads the drone's state only; nothing is sent to the drone.
- */
-suspend fun locateSpot(
-    app: AppState, t: Telemetry, p: CameraPose, fov: Fov, x: Double, y: Double, homeGroundM: Double?, takeoffAboveGroundM: Double,
-): com.dronesurvey.core.TapFix? {
-    val home = t.home?.takeIf { it.valid }
-    // load the ground heights out to the farthest spot a ray is followed
-    withTimeoutOrNull(4_000) { app.terrainTiles.ensure(p.position, TapLocate.MAX_RANGE_M) }
-    // the camera's height above sea level from the same tiles as the ground (as the synthetic view does), else the lidar point
-    val homeMsl = home?.let { app.terrainTiles.heightAt(it) } ?: homeGroundM
-    val camMsl = t.heightM?.let { h -> homeMsl?.let { it + takeoffAboveGroundM + h } }
-    return withContext(Dispatchers.Default) { TapLocate.locate(p, fov, x, y, t.gimbalPitchReported, camMsl, app.terrainTiles::heightAt) }
 }
