@@ -12,7 +12,7 @@ import { btn, h } from "../dom";
 import { mToFt } from "../units";
 import { cameraPositions, flagPhotos, intakeBlockers, intakeWarnings, isIncluded, summarize, togglePhoto } from "../../core/models/intake";
 import { opticsKey, opticsLabel } from "../../core/models/photoMeta";
-import { checkControl, checkpointResiduals, controlFileForProcessor, effectiveScale, HEIGHT_REF_TEXT, parseControlFile, processorOptions, SCALE_TEXT, type ControlFile, type HeightRef, type Quality, type ScaleMode } from "../../core/models/scale";
+import { checkControl, controlFileForProcessor, effectiveScale, HEIGHT_REF_TEXT, parseControlFile, processorOptions, SCALE_TEXT, type ControlFile, type HeightRef, type Quality, type ScaleMode } from "../../core/models/scale";
 import { capabilityCheck, checkProcessorUrl, NO_PROCESSOR_STEPS, type JobStatus, type ProcessorInfo } from "../../core/models/processor";
 import { newProject, parseProject, revisionProducts, type ModelsProject } from "../../core/models/project";
 import { coverageCell, coverageGrid, thinCloud, zNear, type Coverage, type PointCloud, type VerticalRef } from "../../core/models/pointCloud";
@@ -21,6 +21,7 @@ import { readGlb, writePointsGlb } from "../../core/models/glb";
 import { readReviewPackage, writeReviewPackage, REVIEW_MAX_POINTS } from "../../core/models/reviewPackage";
 import { PHONE_MAP_MAX_SIDE, readOrthophoto, readPhoneMap, writePhoneMap } from "../../core/models/phoneMap";
 import { productKind, provenanceJson, type ProductRecord } from "../../core/models/provenance";
+import { checkpointReport, controlInFrame, parsePoints, pointsTxt, REPORT_LIMITS, spotsKml, suggestMarkerSpots, utmHeaderFor, type CheckReport, type MarkerSpot, type PointsFile } from "../../core/models/markers";
 import { GRADE_TEXT, qualityReport, readOdmStats, statsFile, type QualityReport } from "../../core/models/quality";
 import { GroundModel, readGeoTiff } from "../../core/geotiff";
 import { loadCloud } from "./loadCloud";
@@ -43,6 +44,8 @@ export interface ModelsHost {
   version: string;
   /** The main window's mission area or map view, for downloads when no model is open. */
   downloadArea?(): { area: BBox | null; label: string };
+  /** The open mission's route area, for laying out ground markers. */
+  markerArea?(): { area: BBox; label: string } | null;
 }
 
 export class ModelsWorkspace {
@@ -53,6 +56,10 @@ export class ModelsWorkspace {
   private project: ModelsProject | null = null;
   private folder = "";
   private control: ControlFile | null = null;
+  /** Ground markers: the suggested spots, the surveyed points loaded, and the checkpoint being clicked on the model. */
+  private spots: { list: MarkerSpot[]; label: string } | null = null;
+  private points: { name: string; file: PointsFile } | null = null;
+  private marking: string | null = null;
   private info: ProcessorInfo | null = null;
   private procError = "";
   private procNone = false;
@@ -331,7 +338,8 @@ export class ModelsWorkspace {
       hr.addEventListener("change", () => { b.heightRef = hr.value as HeightRef; void this.save(); this.render(); });
       pane.append(h("div", { class: "models-row" }, this.cmd(this.control ? "Load another control file…" : "Load control file (gcp_list.txt)…", "models-load-control", () => void this.loadControl(), false, ""),
         h("label", { class: "models-field" }, "Control heights are", hr)),
-        h("p", { class: "models-small" }, "The control file is marked in another tool (for example WebODM's control point editor): one line per mark with x y z, the pixel in a photo, and the photo's name. Its first line names the map reference."));
+        h("p", { class: "models-small" }, "The control file comes from the marker finder (steps below) or another tool such as WebODM's control point editor: one line per mark with x y z, the pixel in a photo, and the photo's name. Its first line names the map reference."),
+        this.markerGuide());
       if (this.control) {
         const c = checkControl(this.control, new Set(b.checks), b.heightRef, this.photoCenter());
         pane.append(h("p", {}, `Map reference: ${this.control.crs?.label ?? "not recognised"} · units: ${this.control.units === "ft" ? "feet" : "metres"} · ${this.control.names.length} points, ${this.control.marks.length} marks`));
@@ -340,7 +348,7 @@ export class ModelsWorkspace {
           cb.addEventListener("change", () => { b.checks = cb.checked ? [...b.checks, n] : b.checks.filter((x) => x !== n); void this.save(); this.render(); });
           return h("label", { class: "models-check" }, cb, ` ${n} is a checkpoint (kept out of the fit)`);
         }));
-        pane.append(list);
+        pane.append(h("p", { class: "models-small" }, "Keep about 1 in 4 points out as checkpoints, inside the area and away from control points. Points named chk… are ticked when the file is loaded."), list);
         for (const x of c.problems) pane.append(h("p", { class: "models-warn" }, x));
         for (const x of c.warnings) pane.append(h("p", { class: "models-note-line" }, x));
       }
@@ -370,8 +378,55 @@ export class ModelsWorkspace {
     const text = new TextDecoder().decode(f.data);
     this.control = parseControlFile(text);
     this.project!.control = { name: f.name, text };
-    this.project!.build.checks = this.project!.build.checks.filter((n) => this.control!.names.includes(n));
+    const b = this.project!.build;
+    b.checks = b.checks.filter((n) => this.control!.names.includes(n));
+    if (!b.checks.length) b.checks = this.control.names.filter((n) => /^chk/i.test(n));
     await this.save();
+    this.render();
+  }
+
+  /** Ground markers, start to finish: lay out, survey, find in the photos, load, keep checkpoints out, check. */
+  private markerGuide(): HTMLElement {
+    const box = h("details", { class: "models-markers", id: "models-markers", open: !this.control }, h("summary", {}, "Ground markers, start to finish"));
+    const step = (n: number, title: string, text: string) => h("p", {}, h("b", {}, `${n} ${title}. `), text);
+    const sp = this.spots, pf = this.points;
+    box.append(step(1, "Lay out markers", "Print them with the marker finder (tools/gcp in the kit) and lay them before the flight: control points at the corners and the middle, checkpoints in between."),
+      h("div", { class: "models-row" }, this.cmd("Suggest marker spots", "models-suggest-spots", () => this.suggestSpots(), false, ""),
+        sp ? this.cmd("Save spots as KML…", "models-save-spots", () => void this.saveChecked(`${this.project?.name ?? "site"} marker spots`, "kml", new TextEncoder().encode(spotsKml(sp.list, `${this.project?.name ?? "Site"} marker spots`))), false, "") : null));
+    if (sp) {
+      const n = sp.list.filter((s) => !s.check).length;
+      box.append(h("p", { id: "models-spots" }, `${n} control points (${sp.list.filter((s) => !s.check).map((s) => s.name).join(", ")}) and ${sp.list.length - n} checkpoints (${sp.list.filter((s) => s.check).map((s) => s.name).join(", ")}) for ${sp.label}. Use marker number N for gcpN or chkN, and keep those names in the points file. The KML opens in the phone app's KML / KMZ files.`));
+    }
+    box.append(step(2, "Survey each marker's centre", "Use an RTK rover or a total station (about 1 to 3 cm). The phone app's Ground control points page also works, but it's metres off and only catches gross errors. Load the receiver's CSV or a points.txt here to check it."),
+      h("div", { class: "models-row" }, this.cmd("Load surveyed points (points.txt or CSV)…", "models-load-points", () => void this.loadPoints(), false, ""),
+        pf && !pf.file.problems.length ? this.cmd("Save points.txt for the marker finder…", "models-save-points", () => void this.saveChecked("points", "txt", new TextEncoder().encode(pointsTxt(pf.file))), false, "") : null));
+    if (pf) {
+      const crs = parseControlFile(`${pf.file.header}\n`).crs;
+      box.append(h("p", { id: "models-points" }, `${pf.name}: ${pf.file.points.length} points · ${crs?.label ?? "map reference not known"}${pf.file.points.length ? ` · markers ${pf.file.points.map((p) => p.id).filter(Number.isInteger).join(", ")}` : ""}`));
+      for (const x of pf.file.problems) box.append(h("p", { class: "models-warn" }, x));
+      for (const x of pf.file.notes) box.append(h("p", { class: "models-small" }, x));
+    }
+    box.append(step(3, "Find the markers in the photos", "Run the marker finder on this PC (Python 3 with OpenCV). It writes gcp\\gcp_list.txt:"),
+      h("pre", { class: "models-code", id: "models-finder-cmd" }, "python tools\\gcp\\find_markers.py find YOUR_PHOTOS_FOLDER points.txt --out gcp"),
+      step(4, "Load the control file", "Load gcp_list.txt with the button above, say which heights it uses, and keep the checkpoints out."),
+      step(5, "Build, then check", "On 4 View, click each checkpoint marker's centre on the model for the sideways error; the height error is read by itself. The report is on 3 Build › Results."));
+    return box;
+  }
+
+  private suggestSpots(): void {
+    const gps = (this.project?.photos ?? []).filter((p) => isIncluded(p) && p.meta.lat != null && p.meta.lon != null).map((p) => ({ lat: p.meta.lat!, lon: p.meta.lon! }));
+    const from = this.host.markerArea?.() ?? (bbox(gps) ? { area: bbox(gps)!, label: "the area the photos cover" } : null);
+    if (!from) { window.alert("Open the mission for this site in the planner first, or add photos with GPS, so there's an area to lay markers in."); return; }
+    this.spots = { list: suggestMarkerSpots(from.area), label: from.label };
+    this.render();
+  }
+
+  private async loadPoints(): Promise<void> {
+    const f = await this.api!.openFile("points");
+    if (!f) return;
+    if ("error" in f) { window.alert(f.error); return; }
+    const c = this.photoCenter();
+    this.points = { name: f.name, file: parsePoints(new TextDecoder().decode(f.data), { heightRef: this.project!.build.heightRef, utmHeader: c ? utmHeaderFor(c) : null }) };
     this.render();
   }
 
@@ -417,7 +472,7 @@ export class ModelsWorkspace {
       pane.append(h("div", { class: "models-rev" }, h("b", {}, `Version ${r.n}${p.active === r.n ? " (in use)" : ""}`),
         ` · ${r.createdAt.slice(0, 16).replace("T", " ")} · ${r.points.toLocaleString("en-US")} points · ${revisionProducts(r.files).join(", ")} `,
         btn("Open in viewer", () => void this.openRevision(r.n), "small")));
-      if (p.active === r.n) pane.append(this.qualityBox(r.n));
+      if (p.active === r.n) pane.append(this.qualityBox(r.n), ...[this.accuracyBox(r.n)].filter((x): x is HTMLElement => !!x));
       else {
         const q = this.qualityFor(r.n);
         const more = h("details", { class: "models-quality-more" }, h("summary", {}, typeof q === "object" && !("error" in q) ? `Quality: ${GRADE_TEXT[q.grade]}` : "Quality"), this.qualityBox(r.n));
@@ -509,8 +564,7 @@ export class ModelsWorkspace {
     await this.withBusy("Opening the point cloud…", async () => {
       const f = await this.api!.readResult(`rev-${n}/${r.pointCloud}`);
       if ("error" in f) throw new Error(f.error);
-      await this.setCloud(f.name, f.data, `Version ${n}`);
-      this.cloudRevision = n;
+      await this.setCloud(f.name, f.data, `Version ${n}`, n);
     });
     this.go("view");
   }
@@ -549,8 +603,7 @@ export class ModelsWorkspace {
   private async useCloudFile(f: OpenedFile): Promise<void> {
     await this.withBusy("Opening the point cloud…", async () => {
       if (!this.project) this.resetModel();
-      await this.setCloud(f.name, f.data, f.name);
-      this.cloudRevision = null;
+      await this.setCloud(f.name, f.data, f.name, null);
     });
     this.go("view");
   }
@@ -560,11 +613,14 @@ export class ModelsWorkspace {
     return this.cloud?.crs?.kind === "utm" ? "approximate" : "local";
   }
 
-  private async setCloud(name: string, data: Uint8Array, label: string): Promise<void> {
+  /** revision: the build version this cloud is, or null for a file; set before the scale is worked out, which depends on it. */
+  private async setCloud(name: string, data: Uint8Array, label: string, revision: number | null): Promise<void> {
     const c = await loadCloud(name, data, (f) => { const el = document.getElementById("models-busy"); if (el) el.textContent = `Opening the point cloud… ${Math.round(f * 100)}%`; });
     if (!c.count) throw new Error("That point cloud has no points.");
     this.cloud = c;
     this.cloudLabel = label;
+    this.cloudRevision = revision;
+    this.marking = null;
     this.coverage = coverageGrid(c, coverageCell(c.bounds));
     const scale = this.modelScale();
     const b = this.project?.build;
@@ -642,7 +698,7 @@ export class ModelsWorkspace {
       v ? this.measurePanel(v) : null,
       this.coverage ? h("p", { id: "models-coverage" }, `Supported: ${Math.round(this.coverage.share * 100)}% of the area (${this.coverage.rule}). Gaps are shown as gaps; nothing is filled in.`) : null,
       this.qualityLine(),
-      this.residualLine(),
+      this.checkPanel(v),
       h("label", { class: "models-field" }, "Colour", colour),
       h("label", { class: "models-field" }, "Point size", size),
       h("label", { class: "models-field" }, "Hide below", lo), h("label", { class: "models-field" }, "Hide above", hi),
@@ -704,6 +760,7 @@ export class ModelsWorkspace {
       v.draw();
     };
     v.onPick = (p) => {
+      if (this.marking) { this.pickCheck(p); return; }
       const m = this.measure;
       if (!m.tool) return;
       if (m.done) { m.pts = []; m.done = false; } // a click after a finished measurement starts a new one
@@ -722,14 +779,69 @@ export class ModelsWorkspace {
     return h("p", { id: "models-quality-line", class: q.grade === "poor" ? "models-warn" : q.grade === "fair" ? "models-note-line" : "" }, `Model quality: ${q.headline} Details on Build › Results.`);
   }
 
-  private residualLine(): HTMLElement | null {
+  /** The checkpoint report for the open model, a reason there is none, or null when the open model isn't a surveyed build. */
+  private checkReport(): CheckReport | string | null {
     const p = this.project, c = this.cloud;
-    if (!p || !c || p.build.scale !== "surveyed" || !this.control || this.cloudRevision == null) return null;
-    const k = this.control.units === "ft" ? 0.3048 : 1;
-    const sameRef = c.crs?.kind === "utm" && this.control.crs?.kind === "utm" && c.crs.zone === this.control.crs.zone;
-    if (!sameRef) return h("p", { class: "models-note-line" }, "Checkpoint accuracy: unknown (the model and control use different map references).");
-    const r = checkpointResiduals(this.control, new Set(p.build.checks), (x, y) => { const z = zNear(c, x * k, y * k, 0.75); return z == null ? null : z / k; });
-    return h("p", { class: r.rmseM == null ? "models-note-line" : "", id: "models-residuals" }, r.text);
+    if (!p || !c || !this.control || this.cloudRevision == null || this.frame?.scale !== "surveyed") return null;
+    if (c.crs?.kind !== "utm") return "Checkpoint accuracy: unknown (the model has no map grid).";
+    const pos = controlInFrame(this.control, c.crs);
+    if (!pos) return "Checkpoint accuracy: unknown (the control file's map reference isn't known).";
+    return checkpointReport(pos, p.build.checks, (e, n) => zNear(c, e, n, 0.75), p.checkPicks[String(this.cloudRevision)] ?? {});
+  }
+
+  /** Checkpoint accuracy in the View: the headline, and a button per checkpoint to click its marker on the model. */
+  private checkPanel(v: PointViewer | null): HTMLElement | null {
+    const r = this.checkReport();
+    if (r == null) return null;
+    if (typeof r === "string") return h("p", { class: "models-note-line", id: "models-residuals" }, r);
+    const box = h("div", { class: "models-checkpoints", id: "models-residuals" }, h("h4", {}, "Checkpoint accuracy"), h("p", { id: "models-check-head" }, r.headline));
+    for (const row of r.rows) {
+      const on = this.marking === row.name;
+      const b = btn(on ? `Click ${row.name}'s centre…` : `${row.dH == null ? "Mark" : "Mark again:"} ${row.name}`, () => { this.marking = on ? null : row.name; this.render(); }, on ? "small on" : "small");
+      b.dataset.check = row.name;
+      box.append(h("div", { class: "models-row" }, b, h("span", { class: "models-small" }, checkRowText(row))));
+    }
+    if (this.marking && v && this.cloud?.crs?.kind === "utm") {
+      const name = this.marking, p = controlInFrame(this.control!, this.cloud.crs)?.get(name), o = this.cloud.origin;
+      box.append(h("p", { class: "models-small" }, `Find ${name}'s marker in the photo colours (the post shows its surveyed spot) and click its centre, where the black squares' corners meet. The Overhead view helps.`));
+      if (p) requestAnimationFrame(() => { v.marks = { pts: [{ x: p.e - o[0], y: p.n - o[1], z: p.z - o[2] }], closed: false, vertical: false, label: `${name} (surveyed)` }; v.draw(); });
+    }
+    return box;
+  }
+
+  /** The pilot clicked the marker's centre for the checkpoint being marked: keep it for this version. */
+  private pickCheck(pt: P3): void {
+    const p = this.project, c = this.cloud, name = this.marking;
+    if (!p || !c || !name || this.cloudRevision == null) return;
+    const key = String(this.cloudRevision);
+    p.checkPicks[key] = { ...(p.checkPicks[key] ?? {}), [name]: [pt.x + c.origin[0], pt.y + c.origin[1], pt.z + c.origin[2]] };
+    this.marking = null;
+    void this.save();
+    this.render();
+  }
+
+  /** Checkpoint accuracy on Build › Results, for the version in use. */
+  private accuracyBox(n: number): HTMLElement | null {
+    const p = this.project!;
+    if (p.build.scale !== "surveyed" || !this.control) return null;
+    const box = h("div", { class: "models-quality models-accuracy", id: `models-accuracy-${n}` }, h("h4", {}, `Checkpoint accuracy, version ${n}`));
+    const r = this.cloudRevision === n ? this.checkReport() : null;
+    if (r == null) {
+      box.append(h("p", {}, p.build.checks.length ? `${p.build.checks.length} checkpoint${p.build.checks.length === 1 ? " was" : "s were"} kept out of this build. Open it to measure them.` : "No checkpoints were kept out of this build, so its accuracy can't be tested."),
+        p.build.checks.length ? btn("Open and measure", () => void this.openRevision(n), "small") : "");
+      return box;
+    }
+    if (typeof r === "string") { box.append(h("p", {}, r)); return box; }
+    box.classList.add(r.rmseH == null && r.rmseZ == null ? "grade-fair" : "grade-good");
+    const cm = (m: number | null) => (m == null ? "–" : `${(m * 100).toFixed(1)} cm`);
+    const table = h("table", { class: "models-quality-table models-accuracy-table" },
+      h("tr", {}, ...["Checkpoint", "East", "North", "Sideways", "Height", ""].map((t) => h("th", {}, t))),
+      ...r.rows.map((row) => h("tr", {}, h("td", {}, row.name), h("td", {}, cm(row.dE)), h("td", {}, cm(row.dN)), h("td", {}, cm(row.dH)), h("td", {}, cm(row.dZ)), h("td", { class: "models-small" }, row.note))),
+      h("tr", {}, h("th", {}, "RMS"), h("td", {}), h("td", {}), h("th", {}, cm(r.rmseH)), h("th", {}, cm(r.rmseZ)), h("td", {})),
+      h("tr", {}, h("th", {}, "At 95%"), h("td", {}), h("td", {}), h("th", {}, cm(r.h95)), h("th", {}, cm(r.z95)), h("td", { class: "models-small" }, "ASPRS: 1.73 x and 1.96 x RMS")));
+    box.append(h("p", { class: "models-quality-head" }, r.headline), table, ...REPORT_LIMITS.map((t) => h("p", { class: "models-small" }, t)));
+    if (r.nH < r.rows.length) box.append(btn("Mark checkpoints on the model", () => this.go("view"), "small"));
+    return box;
   }
 
   // ------------------------------------------------------------------------------------------------- W08-W11, W17
@@ -902,7 +1014,7 @@ export class ModelsWorkspace {
     });
   }
 
-  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap", data: Uint8Array): Promise<void> {
+  private async saveChecked(name: string, kind: "png" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<void> {
     const r = await this.api!.saveFile(name, kind, data);
     if (!r) return;
     const want = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -913,12 +1025,12 @@ export class ModelsWorkspace {
     if (!files.length) return;
     const p = this.project!;
     const products: ProductRecord[] = files.map((f) => ({ file: f.replace(/[\\/]/g, "_"), bytes: 0, kind: productKind(f)!.kind, acquisition: productKind(f)!.acquisition, reference: this.cloud?.crs?.label ?? "not stated", heights: VERTICAL_TEXT[this.frame?.vertical ?? "unknown"], units: "metres", noData: "as written by the processor" }));
-    const r = this.residualLine()?.textContent ?? "";
+    const r = this.cloudRevision === rev ? this.checkReport() : null;
     const sidecar = provenanceJson({
       project: p.name, revision: rev, createdAt: new Date().toISOString(), scale: this.frame?.scale ?? "approximate", products,
       sources: [{ name: `${summarize(p.photos).included} drone photos`, acquisition: "photogrammetry", date: p.photos.find((x) => x.meta.takenAt)?.meta.takenAt?.slice(0, 10) ?? null, credit: "" },
         ...(this.ground ? [{ name: this.ground.source.name, acquisition: (this.ground.source.kind === "grid" ? "terrain grid" : "lidar") as "terrain grid" | "lidar", date: this.ground.source.date, credit: "" }] : [])],
-      checkpoints: /RMS/.test(r) ? { status: "measured", rmseM: Number(/([\d.]+) m RMS/.exec(r)?.[1] ?? NaN), count: p.build.checks.length, note: r } : { status: "unknown", note: r || "No checkpoints were kept out." },
+      checkpoints: typeof r === "object" && r?.rmseZ != null ? { status: "measured", rmseM: r.rmseZ, count: r.nZ, note: r.headline } : { status: "unknown", note: typeof r === "string" ? r : r?.headline ?? (p.build.checks.length ? "Checkpoints not measured on this version." : "No checkpoints were kept out.") },
       alignment: this.align ? `${this.align.horizontal}; heights ${this.align.vertical}` : "no ground source",
       operations: ["OpenDroneMap build on a local processor", `options: ${processorOptions(p.build).map((o) => `${o.name}=${o.value}`).join(", ")}`],
     });
@@ -968,4 +1080,9 @@ export class ModelsWorkspace {
 
   /** For the smoke test. */
   get debug() { return { step: this.step, photos: this.project?.photos.length ?? 0, status: this.status?.state ?? null }; }
+}
+
+function checkRowText(r: { dE: number | null; dN: number | null; dH: number | null; dZ: number | null; note: string }): string {
+  const cm = (m: number) => `${m >= 0 ? "+" : ""}${(m * 100).toFixed(1)} cm`;
+  return [r.dH != null ? `sideways ${(r.dH * 100).toFixed(1)} cm (east ${cm(r.dE!)}, north ${cm(r.dN!)})` : "", r.dZ != null ? `height ${cm(r.dZ)}` : "", r.note].filter(Boolean).join(" · ");
 }

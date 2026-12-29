@@ -946,7 +946,8 @@ $("btn-ground").addEventListener("click", () => void loadGroundModel());
 $("btn-ground-download").addEventListener("click", downloadGroundModel);
 
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
-const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea });
+const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea,
+  markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
 $("btn-models").addEventListener("click", () => models.open());
 
