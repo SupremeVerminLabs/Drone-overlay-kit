@@ -79,3 +79,17 @@ describe("Trees you measured", () => {
     expect(hits.map((h) => h.obstacleId)).toEqual(["you:t1"]);
   });
 });
+
+describe("bareTop (pile volume in the Flight studio)", () => {
+  it("takes the growth allowance off, so a pile isn't measured as if it grew like a tree", async () => {
+    const { bareTop } = await import("../src/flight3d/trees");
+    const { pileVolume } = await import("../src/core/measure");
+    // a 5 m flat-topped pile on 2015 lidar, with 5.5 m of growth allowance added to everything over 2 m
+    const pile = (x: number, y: number) => (Math.abs(x) < 5 && Math.abs(y) < 5 ? { ground: 0, top: 10.5, growth: 5.5 } : { ground: 0, top: 0, growth: 0 });
+    const outline = [{ x: -6, y: -6, z: 0 }, { x: 6, y: -6, z: 0 }, { x: 6, y: 6, z: 0 }, { x: -6, y: 6, z: 0 }];
+    const v = pileVolume(outline, (x, y) => bareTop(pile(x, y)), 0.5);
+    expect(v.fillM3).toBeGreaterThan(480);
+    expect(v.fillM3).toBeLessThan(520);
+    expect(bareTop({ ground: 3, top: null })).toBe(3);
+  });
+});
