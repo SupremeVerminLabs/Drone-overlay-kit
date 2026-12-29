@@ -99,7 +99,13 @@ export class PanoViewer {
     });
   }
 
-  dispose(): void { cancelAnimationFrame(this.raf); if (this.tex) this.gl.deleteTexture(this.tex); this.tex = null; }
+  dispose(): void {
+    cancelAnimationFrame(this.raf);
+    if (this.tex) this.gl.deleteTexture(this.tex);
+    this.tex = null;
+    // Chromium keeps ~16 live WebGL contexts and then drops the oldest, which can be the Models point viewer
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
 }
 
 /** The picture as a canvas a power of two wide, half as tall, no wider than maxSide (WebGL 1 wraps only such sizes). */
