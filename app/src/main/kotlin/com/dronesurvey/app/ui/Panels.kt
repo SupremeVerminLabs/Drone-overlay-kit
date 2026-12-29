@@ -162,6 +162,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
+    onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
@@ -206,6 +208,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
+            MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
