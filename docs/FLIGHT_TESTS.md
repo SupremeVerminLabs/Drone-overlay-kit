@@ -397,6 +397,13 @@ M6. **Ground only (demo drone, then real drone on the bench, props off):** with 
 M7. **Never covers the flight controls:** while Models is open on the ground, Return home, Stop, Land, the warnings and the
     battery stay where they always are and work as usual.
 
+## Airdata track (demo first, then one short flight)
+
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save for Airdata saves a file ending _v2.csv.
+A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
+    currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
+A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
+
 ## Tap to locate (demo first, then one hover over ground you can walk to)
 
 T1. **Demo:** press and hold a spot on the pretend picture. A message says "Pinned 38.xxxxxx, -120.xxxxxx, likely within …"

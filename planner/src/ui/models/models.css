@@ -52,3 +52,16 @@
 .models-checks { display: flex; flex-direction: column; max-height: 220px; overflow: auto; }
 button.small { padding: 4px 10px; font-size: 13px; }
 button.danger { color: var(--danger); }
+.models-viewer { position: relative; }
+.models-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.models-marks path { fill: none; stroke: #ffd27a; stroke-width: 2.5; }
+.models-marks path.area { fill: rgba(255, 210, 122, 0.18); }
+.models-marks path.drop { stroke: #65f4d5; stroke-dasharray: 6 4; }
+.models-marks .dot { fill: #ffd27a; stroke: #111418; stroke-width: 1.5; }
+.models-measure { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.models-measure button.on { border-color: var(--accent); color: var(--accent); }
+.models-measure-result p { margin: 3px 0; }
+.models-measuring .models-canvas { cursor: crosshair; }
+.models-measure { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 4px; }
+.models-measure h4 { margin: 0 0 4px; font-size: 15px; }
+.models-marks .label { fill: #fff; font: 600 14px system-ui, sans-serif; paint-order: stroke; stroke: #111418; stroke-width: 4px; }

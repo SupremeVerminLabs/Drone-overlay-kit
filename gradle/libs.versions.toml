@@ -24,6 +24,8 @@ zxingEmbedded = "4.3.0"
 # second phone pairing (docs/COMPANION.md): QR drawing, and Google's code scanner (no camera permission)
 zxing = "3.5.3"
 codeScanner = "16.1.0"
+# crash reports (docs/PREFLIGHT.md): the core module only, so session replay and native crash handling aren't in the app at all
+sentry = "8.69.1"
 
 [libraries]
 dji-sdk = { module = "com.dji:dji-sdk", version.ref = "djiSdk" }
@@ -34,6 +36,8 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 junit = { module = "junit:junit", version.ref = "junit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
+
+sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry" }
 
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }
