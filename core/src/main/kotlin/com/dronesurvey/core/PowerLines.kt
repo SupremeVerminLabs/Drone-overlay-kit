@@ -42,7 +42,17 @@ data class PowerLineCrossing(
     /** Route indexes of the spots either side of the line on a planned under-pass; null = not in the file or out of range. */
     val underFromIndex: Int? = null,
     val underToIndex: Int? = null,
+    /** True when flown under on lidar wire points the pilot treated as measured (planner 0.11.6+). Never with [bypass]. */
+    val lidarMeasured: Boolean = false,
 )
+
+/**
+ * How far a lowest wire's height can be trusted (docs/POWER_LINES.md): the pilot's own measurement, lidar wire points the
+ * pilot chose to treat as measured, or an estimate. Ordered weakest first.
+ */
+enum class WireTrust(val json: String) {
+    ESTIMATE("estimate"), LIDAR_MEASURED("lidar-measured"), MEASURED("measured");
+}
 
 /** Lidar wire points near a crossing (ASPRS classes 13 and 14), a planning hint only: never used as a height. */
 data class LidarWireHint(val lowestAglM: Double?, val highestAglM: Double?, val points: Int?, val source: String?, val year: Int?)
@@ -64,7 +74,25 @@ data class MissionPowerLine(
     /** When [bottomSource] is "lidar": the survey and its year, if the file names them. */
     val lidarSurvey: String? = null,
     val lidarYear: Int? = null,
+    /** The file's `bottomTrust` as written ("measured", "lidar-measured", "estimate", or anything else); null = not in the file. */
+    val bottomTrustRaw: String? = null,
+    /** Classified lidar wire points behind a lidar lowest wire, when the file gives the count. */
+    val lidarPoints: Int? = null,
 ) {
+    /**
+     * How far the lowest wire can be trusted. Fails safe: an unknown `bottomTrust` or `bottomSource` is an estimate, a lidar
+     * source is never more than lidar-measured, and the weaker of the two fields wins. Only a missing trust on a "manual" or
+     * missing source (files from before the field existed) reads as measured.
+     */
+    val trust: WireTrust get() {
+        val cap = when (bottomSource) { "manual", null -> WireTrust.MEASURED; "lidar" -> WireTrust.LIDAR_MEASURED; else -> WireTrust.ESTIMATE }
+        val said = when (bottomTrustRaw) {
+            null -> if (cap == WireTrust.MEASURED) WireTrust.MEASURED else WireTrust.ESTIMATE
+            else -> WireTrust.entries.firstOrNull { it.json == bottomTrustRaw } ?: WireTrust.ESTIMATE
+        }
+        return minOf(said, cap)
+    }
+
     /** Half-width of the keep-out bubble either side of the line: the file's, else worked out from the voltage. */
     val bubbleWidthM: Double get() = bubbleHalfWidthM ?: PowerLineBubble.halfWidthM(voltageKv ?: PowerLineBubble.kvFromName(name), name)
 }
@@ -137,6 +165,7 @@ object MissionPowerLines {
                     c.underFromIndex?.let { put("underFromIndex", it) }
                     c.underToIndex?.let { put("underToIndex", it) }
                     if (c.bypass) put("bypass", true)
+                    if (c.lidarMeasured) put("lidarMeasured", true)
                 }
             },
         ).apply {
@@ -144,6 +173,8 @@ object MissionPowerLines {
             l.bubbleHalfWidthM?.let { put("bubbleHalfWidthM", it) }
             l.lidarSurvey?.let { put("lidarSurvey", it) }
             l.lidarYear?.let { put("lidarYear", it) }
+            l.bottomTrustRaw?.let { put("bottomTrust", it) }
+            l.lidarPoints?.let { put("lidarPoints", it) }
         }
     }
 
@@ -153,7 +184,7 @@ object MissionPowerLines {
     private fun index(v: Any?): Int? = num(v)?.takeIf { it == Math.floor(it) && it >= -1 && it < 100_000 }?.toInt()
     private fun str(v: Any?, max: Int): String? = (v as? String)?.trim()?.take(max)?.ifEmpty { null }
 
-    /** The lowest wire's source as the contract names it; anything else reads as not given. */
+    /** The lowest wire's source as the contract names it; any other string reads as "estimate", never as measured. */
     private val BOTTOM_SOURCES = setOf("manual", "lidar", "estimate")
 
     private fun line(v: Any?, routeSize: Int?): MissionPowerLine? {
@@ -168,12 +199,15 @@ object MissionPowerLines {
             topAglM = height(m["topAglM"]),
             topSource = str(m["topSource"], 30),
             bottomAglM = height(m["bottomAglM"]),
-            bottomSource = str(m["bottomSource"], 30)?.takeIf { it in BOTTOM_SOURCES },
+            bottomSource = str(m["bottomSource"], 30)?.let { if (it in BOTTOM_SOURCES) it else "estimate" },
             crossings = crossings,
             voltageKv = num(m["voltageKv"])?.takeIf { it > 0 && it < 2000 },
             bubbleHalfWidthM = num(m["bubbleHalfWidthM"])?.takeIf { it in 1.0..200.0 },
             lidarSurvey = str(m["lidarSurvey"], 80),
             lidarYear = num(m["lidarYear"])?.takeIf { it in 1990.0..2100.0 }?.toInt(),
+            // a present but damaged value (not a string) is kept as "?" so it reads as an estimate, never as missing
+            bottomTrustRaw = m["bottomTrust"]?.let { str(it, 30) ?: "?" },
+            lidarPoints = num(m["lidarPoints"])?.takeIf { it >= 0 && it < 1e9 }?.toInt(),
         )
     }
 
@@ -200,6 +234,7 @@ object MissionPowerLines {
             bubbleBottomMslM = msl(m["bubbleBottomMslM"]),
             lidarWire = lidarWire(m["lidarWire"]),
             bypass = m["bypass"] == true,
+            lidarMeasured = m["lidarMeasured"] == true && m["bypass"] != true,
             underFromIndex = if (underOk) uf else null,
             underToIndex = if (underOk) ut else null,
         )
@@ -223,8 +258,8 @@ object PowerLineReview {
         val crossings = m.powerLines.sumOf { it.crossings.size }
         out += SurfaceLine("Power lines: the route crosses ${m.powerLines.size} line${if (m.powerLines.size == 1) "" else "s"}" +
             (if (crossings > 0) " at $crossings place${if (crossings == 1) "" else "s"}" else ""), SurfaceTone.INFO)
-        // every bypass first, in red: these stretches stand on an estimated wire height
-        for (l in m.powerLines) for (c in l.crossings) if (c.bypass) out += bypassLine(l, c)
+        // every bypass first, in red: these stretches stand on an estimated wire height (with or without the file's flag)
+        for (l in m.powerLines) for (c in l.crossings) if (onEstimate(l, c)) out += bypassLine(l, c)
         for (l in m.powerLines) {
             if (l.crossings.isEmpty()) {
                 out += SurfaceLine("${l.name}: near the route, no crossing listed", SurfaceTone.CAUTION)
@@ -244,12 +279,33 @@ object PowerLineReview {
         else -> "spot ${i + 1}"
     }
 
+    /** The word the pilot types on the phone to accept an under-pass that isn't on their own measurement (as in the planner). */
+    const val ACCEPT_WORD = "BYPASS"
+
+    /** A planned under-pass on an estimated lowest wire: the file's bypass flag, or an estimate whose flag is missing. */
+    fun onEstimate(l: MissionPowerLine, c: PowerLineCrossing): Boolean =
+        c.bypass || (c.plan == PowerLinePlan.UNDER && !c.lidarMeasured && l.trust == WireTrust.ESTIMATE)
+
+    /**
+     * True when this crossing flies under a wire whose height isn't the pilot's own measurement (an estimate, a bypass,
+     * lidar treated as measured, or a missing height). The phone asks for its own acceptance before such a route starts,
+     * because a mission file can be passed on or reopened later and the planner's acceptance doesn't travel with it.
+     */
+    fun needsAcceptance(l: MissionPowerLine, c: PowerLineCrossing): Boolean =
+        c.plan == PowerLinePlan.UNDER && (c.bypass || c.lidarMeasured || l.trust != WireTrust.MEASURED || l.bottomAglM == null || c.bottomMslM == null)
+
+    fun needsAcceptance(m: Mission): Boolean = m.powerLines.any { l -> l.crossings.any { needsAcceptance(l, it) } }
+
+    const val ACCEPT_TEXT = "This route flies under a power line whose lowest wire wasn't measured by you. Wire height isn't known: sag in heat, wind and mapping errors. Tick and type $ACCEPT_WORD to accept it for this flight; it is asked again each time the mission is opened."
+
     /** "BYPASS: Spot 4 to 6 flies under Power line (12 kV) on an estimated wire height. ..." */
     fun bypassLine(l: MissionPowerLine, c: PowerLineCrossing): SurfaceLine {
         val a = c.underFromIndex ?: c.fromIndex
         val b = c.underToIndex ?: c.toIndex
         val leg = listOfNotNull(spot(a), spot(b)).takeIf { it.size == 2 }?.let { "${it[0].replaceFirstChar { ch -> ch.uppercase() }} to ${it[1]}" } ?: "The route"
-        return SurfaceLine("BYPASS: $leg flies under ${l.name} on an estimated wire height. Wire height isn't known: sag, wind and mapping errors.", SurfaceTone.DANGER)
+        val head = if (c.bypass) "BYPASS" else "UNDER ON AN ESTIMATE"
+        val flag = if (c.bypass) "" else " The file doesn't mark it as a bypass."
+        return SurfaceLine("$head: $leg flies under ${l.name} on an estimated wire height.$flag Wire height isn't known: sag, wind and mapping errors.", SurfaceTone.DANGER)
     }
 
     /**
@@ -258,16 +314,17 @@ object PowerLineReview {
      */
     fun bottomWords(l: MissionPowerLine, crossing: PowerLineCrossing? = null): String {
         val h = l.bottomAglM?.let { Units.ft(it) } ?: return "height unknown"
-        return when (l.bottomSource) {
-            "lidar" -> {
+        return when {
+            l.bottomSource == "lidar" -> {
                 val hint = crossing?.lidarWire
                 val src = listOfNotNull(
                     (l.lidarSurvey ?: hint?.source)?.removePrefix("USGS 3DEP lidar point cloud, "),
                     (l.lidarYear ?: hint?.year)?.toString(),
                 ).joinToString(", ").ifEmpty { "survey not named" }
-                "lidar estimate ($src), $h up, not measured"
+                if (l.trust == WireTrust.LIDAR_MEASURED) "lidar wire points treated as measured ($src${l.lidarPoints?.let { ", $it points" } ?: ""}), $h up"
+                else "lidar estimate ($src), $h up, not measured"
             }
-            "estimate" -> "estimated $h up, not measured"
+            l.trust == WireTrust.ESTIMATE -> "estimated $h up, not measured"
             else -> "measured $h up"
         }
     }
@@ -285,6 +342,7 @@ object PowerLineReview {
                 c.bottomMslM == null || l.bottomAglM == null -> SurfaceLine("${l.name}$leg: under, but the lowest wire's height is missing", SurfaceTone.UNKNOWN)
                 clear == null -> SurfaceLine("${l.name}$leg: under, clearance not given", SurfaceTone.UNKNOWN)
                 c.bypass -> SurfaceLine("${l.name}$leg: under by bypass, ${Units.ft(clear)} below an estimated lowest wire (${bottomWords(l, c)})", SurfaceTone.DANGER)
+                onEstimate(l, c) -> SurfaceLine("${l.name}$leg: under an estimated lowest wire with no bypass in the file, ${Units.ft(clear)} below it (${bottomWords(l, c)})", SurfaceTone.DANGER)
                 c.ok -> SurfaceLine("${l.name}$leg: under, ${Units.ft(clear)} below the lowest wire (${bottomWords(l, c)})", SurfaceTone.CAUTION)
                 else -> SurfaceLine("${l.name}$leg: under, only ${Units.ft(clear)} below the lowest wire. The planner didn't clear it.", SurfaceTone.CAUTION)
             }
@@ -313,8 +371,9 @@ object PowerLineReview {
 
     /** Where a raised bubble floor's wire height came from: the pilot's measurement, or an estimate with their bypass. */
     private fun floorWords(l: MissionPowerLine, c: PowerLineCrossing): String = when {
+        l.bottomSource == "lidar" && l.trust == WireTrust.LIDAR_MEASURED && !c.bypass -> "the lidar wire points, treated as measured"
         l.bottomSource == "lidar" -> if (c.bypass) "the lidar estimate of the lowest wire, bypassed" else "the lidar estimate of the lowest wire"
-        l.bottomSource == "estimate" -> if (c.bypass) "your estimate of the lowest wire, bypassed" else "your estimate of the lowest wire"
+        l.trust == WireTrust.ESTIMATE -> if (c.bypass) "your estimate of the lowest wire, bypassed" else "your estimate of the lowest wire"
         else -> "your measured lowest wire"
     }
 
@@ -368,7 +427,8 @@ object PowerLineBypassLog {
         if (m == null) return emptyList()
         val out = ArrayList<Due>()
         for (l in m.powerLines) l.crossings.forEachIndexed { i, c ->
-            if (!c.bypass) return@forEachIndexed
+            val estimate = PowerLineReview.onEstimate(l, c)
+            if (!estimate && !c.lidarMeasured) return@forEachIndexed
             val k = key(l, i)
             if (k in logged) return@forEachIndexed
             val from = c.underFromIndex
@@ -378,7 +438,13 @@ object PowerLineBypassLog {
             if (!byLeg && !byPlace) return@forEachIndexed
             val where = position?.let { String.format(java.util.Locale.US, " at %.6f, %.6f", it.lat, it.lon) } ?: ""
             val stretch = if (from != null && to != null) " (spots ${spotNo(from)} to ${spotNo(to)})" else ""
-            out += Due(k, "$clock Under ${l.name.take(60)} on an estimated wire height (bypass)$stretch$where")
+            val how = when {
+                c.bypass -> "on an estimated wire height (bypass)"
+                estimate -> "on an estimated wire height (no bypass in the file)"
+                else -> "on lidar wire points treated as measured (" + listOfNotNull(l.lidarSurvey?.removePrefix("USGS 3DEP lidar point cloud, ")?.take(60),
+                    l.lidarYear?.toString(), l.lidarPoints?.let { "$it points" }).joinToString(", ").ifEmpty { "survey not named" } + ")"
+            }
+            out += Due(k, "$clock Under ${l.name.take(60)} $how$stretch$where")
         }
         return out
     }

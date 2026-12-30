@@ -138,8 +138,8 @@ class PowerLinesTest {
         val c = a.crossings.single()
         assertTrue(c.bypass); assertEquals(0, c.underFromIndex); assertEquals(1, c.underToIndex)
         val b = m.powerLines[1]
-        // an unknown source reads as not given; "yes" isn't true; an index past the route's 2 spots drops both
-        assertNull(b.bottomSource)
+        // an unknown source reads as an estimate (never measured); "yes" isn't true; an index past the route's 2 spots drops both
+        assertEquals("estimate", b.bottomSource); assertEquals(WireTrust.ESTIMATE, b.trust)
         assertEquals("CA_NoCAL_2018", b.lidarSurvey); assertEquals(2018, b.lidarYear)
         assertFalse(b.crossings.single().bypass)
         assertNull(b.crossings.single().underFromIndex); assertNull(b.crossings.single().underToIndex)
@@ -189,5 +189,82 @@ class PowerLinesTest {
         // a crossing that isn't a bypass is never noted
         assertTrue(PowerLineBypassLog.due(MissionFormat.parse(mission(lines)), LatLon(38.901, -120.84), 1, emptySet(), "t").isEmpty())
         assertTrue(PowerLineBypassLog.due(null, cross, 1, emptySet(), "t").isEmpty())
+    }
+
+    // code check findings 1 and 2 (issue 169), and the bottomTrust field from the planner's lidar-measured setting (PR 181)
+    private fun line(source: String?, trust: String?, under: String = """"plan":"under","clearanceM":5.0,"ok":true""") = ""","powerLines":[
+        {"id":"osm:way/7","name":"Line C","pts":[{"lat":38.901,"lon":-120.845},{"lat":38.901,"lon":-120.835}],
+         "topAglM":12.0,"topSource":"tower","bottomAglM":8.0""" +
+        (source?.let { ""","bottomSource":"$it"""" } ?: "") + (trust?.let { ""","bottomTrust":$it""" } ?: "") +
+        ""","lidarSurvey":"CA_NoCAL_2018","lidarYear":2018,"lidarPoints":12,
+         "crossings":[{"lat":38.901,"lon":-120.84,"fromIndex":0,"toIndex":1,"groundM":812.0,"topMslM":824.0,"bottomMslM":820.0,
+           "droneMslM":815.0,"underFromIndex":0,"underToIndex":1,$under}]}]"""
+
+    private fun trustOf(source: String?, trust: String?) = MissionFormat.parse(mission(line(source, trust))).powerLines.single().trust
+
+    @Test fun wireTrustFailsSafe() {
+        assertEquals(WireTrust.MEASURED, trustOf("manual", null))              // older files: a measurement
+        assertEquals(WireTrust.MEASURED, trustOf(null, null))
+        assertEquals(WireTrust.MEASURED, trustOf("manual", "\"measured\""))
+        assertEquals(WireTrust.ESTIMATE, trustOf("lidar", null))               // lidar without the planner's say-so
+        assertEquals(WireTrust.LIDAR_MEASURED, trustOf("lidar", "\"lidar-measured\""))
+        assertEquals(WireTrust.ESTIMATE, trustOf("estimate", "\"measured\""))  // the weaker field wins
+        assertEquals(WireTrust.LIDAR_MEASURED, trustOf("lidar", "\"measured\""))
+        assertEquals(WireTrust.ESTIMATE, trustOf("manual", "\"sure\""))       // unknown trust word
+        assertEquals(WireTrust.ESTIMATE, trustOf("manual", "7"))               // damaged trust value
+        assertEquals(WireTrust.ESTIMATE, trustOf("guess", null))               // unknown source word
+        val m = MissionFormat.parse(mission(line("lidar", "\"lidar-measured\"", """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true""")))
+        assertEquals(12, m.powerLines.single().lidarPoints)
+        assertTrue(m.powerLines.single().crossings.single().lidarMeasured)
+        assertEquals(m.powerLines, MissionFormat.parse(MissionFormat.write(m)).powerLines)
+        // lidarMeasured is never read together with a bypass
+        val both = MissionFormat.parse(mission(line("lidar", null, """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true,"bypass":true""")))
+        assertFalse(both.powerLines.single().crossings.single().lidarMeasured)
+    }
+
+    @Test fun anUnderPassOnAnEstimateIsRedWithOrWithoutTheBypassFlag() {
+        for ((src, trust) in listOf("estimate" to null, "lidar" to null, "manual" to "\"estimate\"", "made up" to null)) {
+            val r = PowerLineReview.lines(MissionFormat.parse(mission(line(src, trust))))
+            val head = r[1]
+            assertEquals("$src/$trust", SurfaceTone.DANGER, head.tone)
+            assertTrue(head.text, head.text.startsWith("UNDER ON AN ESTIMATE: Spot 1 to spot 2 flies under Line C") && head.text.contains("doesn't mark it as a bypass"))
+            val u = r.first { it.text.startsWith("Line C (spot 1 to spot 2): under") }
+            assertEquals(SurfaceTone.DANGER, u.tone)
+            assertFalse(u.text, u.text.contains("(measured"))
+        }
+        // lidar treated as measured: caution, names survey, year and points, never a bypass line
+        val r = PowerLineReview.lines(MissionFormat.parse(mission(line("lidar", "\"lidar-measured\"", """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true"""))))
+        val u = r.first { it.text.startsWith("Line C (spot 1 to spot 2): under") }
+        assertEquals(SurfaceTone.CAUTION, u.tone)
+        assertTrue(u.text, u.text.contains("lidar wire points treated as measured (CA_NoCAL_2018, 2018, 12 points), 26 ft up"))
+        assertTrue(r.none { it.tone == SurfaceTone.DANGER })
+        // the pilot's own measurement stays caution
+        assertTrue(PowerLineReview.lines(MissionFormat.parse(mission(line("manual", null)))).none { it.tone == SurfaceTone.DANGER })
+    }
+
+    @Test fun thePhoneAsksForItsOwnAcceptanceUnlessThePilotMeasured() {
+        fun needs(src: String?, trust: String?, under: String = """"plan":"under","clearanceM":5.0,"ok":true""") =
+            PowerLineReview.needsAcceptance(MissionFormat.parse(mission(line(src, trust, under))))
+        assertFalse(needs("manual", null))
+        assertFalse(needs("manual", "\"measured\""))
+        assertTrue(needs("estimate", null))
+        assertTrue(needs("estimate", null, """"plan":"under","clearanceM":5.0,"ok":true,"bypass":true"""))
+        assertTrue(needs("manual", null, """"plan":"under","clearanceM":5.0,"ok":true,"bypass":true"""))
+        assertTrue(needs("lidar", "\"lidar-measured\"", """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true"""))
+        assertTrue(needs("guess", null))
+        // over or not planned never asks; a mission with no lines never asks
+        assertFalse(needs("estimate", null, """"plan":"over","clearanceM":5.0,"ok":true"""))
+        assertFalse(PowerLineReview.needsAcceptance(MissionFormat.parse(mission(""))))
+        // an under-pass whose lowest wire height is missing asks too
+        val l = MissionPowerLine("x", "Line", listOf(LatLon(38.9, -120.8), LatLon(38.91, -120.8)), 25.0, "tower", null, "manual", emptyList())
+        assertTrue(PowerLineReview.needsAcceptance(l, PowerLineCrossing(LatLon(38.905, -120.8), 0, 1, 800.0, 825.0, null, PowerLinePlan.UNDER, 815.0, 5.0, true)))
+    }
+
+    @Test fun theFlightLogNotesEstimateAndLidarMeasuredStretches() {
+        val est = PowerLineBypassLog.due(MissionFormat.parse(mission(line("estimate", null))), null, 1, emptySet(), "t").single()
+        assertTrue(est.text, est.text.startsWith("t Under Line C on an estimated wire height (no bypass in the file) (spots 1 to 2)"))
+        val lm = PowerLineBypassLog.due(MissionFormat.parse(mission(line("lidar", "\"lidar-measured\"", """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true"""))), null, 1, emptySet(), "t").single()
+        assertTrue(lm.text, lm.text.startsWith("t Under Line C on lidar wire points treated as measured (CA_NoCAL_2018, 2018, 12 points) (spots 1 to 2)"))
+        assertTrue(PowerLineBypassLog.due(MissionFormat.parse(mission(line("manual", null))), null, 1, emptySet(), "t").isEmpty())
     }
 }

@@ -150,6 +150,16 @@ spots and any spot between them; on a route that was already flat at that height
 The drone app shows such a crossing in red in the mission review and writes a line to its flight log when it flies
 that stretch ("Under <line> on an estimated wire height (bypass)").
 
+On the phone (code check findings 1 and 2, issue 169, Dec 30): the app reads how far each lowest wire can be trusted from
+`bottomTrust` and `bottomSource` together, and the weaker one wins. Any unknown or damaged value reads as `estimate`;
+only a file with no `bottomTrust` and a `manual` or missing `bottomSource` (older files) reads as measured, and a lidar
+source is never more than `lidar-measured`. An under-pass on an estimate is red in the review with or without the
+file's `bypass` flag ("UNDER ON AN ESTIMATE"). Before a route with any under-pass that isn't on the pilot's own
+measurement starts (bypass, estimate, `lidarMeasured`, or a missing wire height), the review asks the pilot to tick and
+type BYPASS on the phone. It isn't saved: it is asked again each time a mission is opened, so a file passed on or
+reopened later never flies under an unmeasured wire on the planner's acceptance alone. Lidar-measured stretches get a
+flight log line too ("Under <line> on lidar wire points treated as measured (survey, year, N points)").
+
 ## Treat lidar wire points as measured (added Dec 30)
 
 A pilot who trusts the USGS lidar for a line can skip the typed BYPASS for it. Off by default.

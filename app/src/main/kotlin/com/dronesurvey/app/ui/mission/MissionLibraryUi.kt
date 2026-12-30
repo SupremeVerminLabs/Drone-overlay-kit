@@ -71,6 +71,9 @@ data class MissionExtrasUi(
     /** Pack 08 frame 23: save the library copy's original file somewhere the pilot picks, or hand it to Android Share. */
     val onSaveFile: (String) -> Unit = {},
     val onShareFile: (String) -> Unit = {},
+    /** The phone's own acceptance of an under-pass of a wire the pilot didn't measure (MissionFeatures.wiresAccepted). */
+    val wiresAccepted: Boolean = false,
+    val onAcceptWires: () -> Unit = {},
 )
 
 private fun sourceIcon(s: MissionSource): ImageVector = when (s) {
