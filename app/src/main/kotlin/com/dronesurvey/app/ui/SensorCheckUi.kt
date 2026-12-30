@@ -161,7 +161,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
                 }
                 if (progress != null && (started == k || runningNow)) SLine(progress, p.accent, bold = true, modifier = Modifier.testTag("calib-progress-${k.name.lowercase()}"))
             }
-            SLine("Vision sensors: DJI's SDK has no calibration call for them, so the app can't start one. On the Mavic Air 2, DJI Assistant 2 " +
+            SLine("Vision sensors: DJI's SDK has no calibration call for them, so the app can't start one. On the Air 2, Air 2S and Mavic 2, DJI Assistant 2 " +
                 "on a computer does it. Wiping the sensor windows fixes most warnings.", p.secondary, 12, modifier = Modifier.testTag("calib-vision"))
         }
 

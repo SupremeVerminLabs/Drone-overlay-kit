@@ -112,4 +112,20 @@ class DroneModelsTest {
         val w = MissionCheck.warnings(MissionFormat.parse(mission("AIR_2S")), null, DroneModel.MINI_SE)
         assertTrue(w.toString(), w.any { "DJI Air 2S" in it && "DJI Mini SE" in it })
     }
+
+    @Test fun air2sVideoModes() {
+        val res = CameraProfiles.resFps(DroneModel.AIR_2S, "VIDEO_NORMAL")
+        assertTrue(res.toString(), "RESOLUTION_5472x3078|FRAME_RATE_29_DOT_970_FPS" in res)
+        assertTrue(res.none { it.contains("5472") && it.contains("59_DOT") })
+        assertEquals("5.4K 30", CamLabels.resFps("RESOLUTION_5472x3078|FRAME_RATE_29_DOT_970_FPS"))
+        assertEquals(listOf("RESOLUTION_1920x1080|FRAME_RATE_120_FPS"), CameraProfiles.resFps(DroneModel.AIR_2S, "SLOW_MOTION"))
+        fun zoom(r: String) = CameraProfiles.zoomLimit(mapOf(CamKey.RES_FPS to r), CameraMode.VIDEO, DroneModel.AIR_2S).first
+        assertEquals(1, zoom("RESOLUTION_5472x3078|FRAME_RATE_25_FPS"))
+        assertEquals(4, zoom("RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS"))
+        // the Air 2's own 4K limit is unchanged
+        assertEquals(2, CameraProfiles.zoomLimit(mapOf(CamKey.RES_FPS to "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS"), CameraMode.VIDEO).first)
+        val modes = CameraProfiles.options(DroneModel.AIR_2S, CamKey.VIDEO_MODE, emptyMap())
+        assertEquals("The Air 2S doesn't have this.", modes.first { it.id == "VIDEO_HDR" }.unavailable)
+        assertNull(modes.first { it.id == "SLOW_MOTION" }.unavailable)
+    }
 }

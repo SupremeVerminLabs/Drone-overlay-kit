@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.dronesurvey.app.ui
 
 import androidx.compose.foundation.Canvas
@@ -8,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -88,9 +91,12 @@ fun CameraPanel(
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 Text("Demo camera: show the settings of", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Gap(4.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Mavic Air 2", cam.model != DroneModel.MINI_2, tag = "campreview-air2") { onPreview(DroneModel.MAVIC_AIR_2) }
-                    Chip("Mini 2", cam.model == DroneModel.MINI_2, tag = "campreview-mini2") { onPreview(DroneModel.MINI_2) }
+                // every drone the app knows; wraps onto a second line on a narrow screen
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (m in DroneModel.entries.filter { it.known }) {
+                        val id = when (m) { DroneModel.MAVIC_AIR_2 -> "air2"; DroneModel.MINI_2 -> "mini2"; else -> m.name.lowercase() }
+                        Chip(m.short, cam.model == m || (m == DroneModel.MAVIC_AIR_2 && !cam.model.known), tag = "campreview-$id") { onPreview(m) }
+                    }
                 }
             }
         }

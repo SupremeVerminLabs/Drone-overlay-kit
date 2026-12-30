@@ -154,7 +154,7 @@ object CamLabels {
     fun resFps(id: String): String {
         val (r, f) = id.split('|').let { it[0] to it.getOrElse(1) { "" } }
         val res = when (r.removePrefix("RESOLUTION_").lowercase()) {
-            "3840x2160" -> "4K"; "4096x2160" -> "4K DCI"; "2720x1530", "2704x1520", "2688x1512" -> "2.7K"; "1920x1080" -> "1080p"; "1280x720" -> "720p"
+            "5472x3078" -> "5.4K"; "3840x2160" -> "4K"; "4096x2160" -> "4K DCI"; "2720x1530", "2704x1520", "2688x1512" -> "2.7K"; "1920x1080" -> "1080p"; "1280x720" -> "720p"
             else -> r.removePrefix("RESOLUTION_")
         }
         val fps = f.removePrefix("FRAME_RATE_").removeSuffix("_FPS").replace("_DOT_", ".").toDoubleOrNull()?.let { Math.round(it).toString() } ?: f
@@ -224,12 +224,16 @@ object CameraProfiles {
      * The largest digital zoom DJI lists for the Mini 2 and Mavic Air 2 in the current mode, and the reason when 2x or 4x is
      * past it: 12 MP photos 2x, 4K 2x, 2.7K 3x, 1080p 4x; the Air 2's 48 MP photos have none.
      */
-    fun zoomLimit(values: Map<CamKey, String>, mode: CameraMode): Pair<Int, String> = if (mode == CameraMode.PHOTO) {
+    fun zoomLimit(values: Map<CamKey, String>, mode: CameraMode, model: DroneModel = DroneModel.MAVIC_AIR_2): Pair<Int, String> = if (mode == CameraMode.PHOTO) {
         if (values[CamKey.PHOTO_MODE] == "PHOTO_HIGH_RESOLUTION") 1 to "No digital zoom in 48 MP photos."
         else 2 to "Photos zoom up to 2x."
     } else {
         val res = values[CamKey.RES_FPS]?.substringBefore('|')?.removePrefix("RESOLUTION_")?.lowercase()
-        when (res) {
+        // the Air 2S: 4K 4x, 2.7K 4x to 6x, 1080p 6x to 8x (the app offers up to 4x); none in 5.4K
+        if (model == DroneModel.AIR_2S) when (res) {
+            "5472x3078" -> 1 to "No zoom in 5.4K video. Pick 4K for 4x."
+            else -> 4 to "Up to 4x."
+        } else when (res) {
             "3840x2160", "4096x2160" -> 2 to "4K video zooms up to 2x. Pick 2.7K for 3x or 1080p for 4x."
             "2720x1530", "2704x1520", "2688x1512" -> 3 to "2.7K video zooms up to 3x. Pick 1080p for 4x."
             else -> 4 to "Up to 4x."
@@ -242,7 +246,7 @@ object CameraProfiles {
         val name = model.short
         return when (key) {
             CamKey.ZOOM -> {
-                val (max, why) = zoomLimit(values, mode)
+                val (max, why) = zoomLimit(values, mode, model)
                 listOf("1", "2", "4").map { z -> CamOption(z, "${z}x").no(if (z.toInt() > max) why else null) }
             }
             CamKey.PHOTO_MODE -> listOf(
@@ -267,7 +271,7 @@ object CameraProfiles {
             }
             CamKey.VIDEO_MODE -> listOf(
                 CamOption("VIDEO_NORMAL", "Normal"),
-                CamOption("VIDEO_HDR", "HDR video").no(if (mini) notHere else null),
+                CamOption("VIDEO_HDR", "HDR video").no(if (mini || model == DroneModel.AIR_2S) notHere else null),
                 CamOption("SLOW_MOTION", "Slow motion").no(if (mini) notHere else null),
             )
             CamKey.RES_FPS -> opts(key, *resFps(model, values[CamKey.VIDEO_MODE] ?: "VIDEO_NORMAL").toTypedArray())
@@ -296,8 +300,12 @@ object CameraProfiles {
         rf("2720x1530", fps24to30) + rf("1920x1080", fps24to60)
     } else if (isMini2(model)) {
         rf("3840x2160", fps24to30) + rf("2720x1530", fps24to60) + rf("1920x1080", fps24to60)
+    } else if (model == DroneModel.AIR_2S) when (videoMode) {
+        // DJI's Air 2S sheet: 5.4K 24-30, 4K 24-60, 2.7K 24-60, 1080p 24-60 (120 in slow motion); HDR video isn't one of its modes
+        "SLOW_MOTION" -> rf("1920x1080", listOf("FRAME_RATE_120_FPS"))
+        else -> rf("5472x3078", fps24to30) + rf("3840x2160", fps24to60) + rf("2688x1512", fps24to60) + rf("1920x1080", fps24to60)
     } else when (videoMode) {
-        // shortcut: the Air 2S's 5.4K and the Mavic 2's own steps aren't listed; the drone's own list shows what it takes. Add them once a real one reports its ids.
+        // shortcut: the Mavic 2's own steps aren't listed; the drone's own list shows what it takes. Add them once a real one reports its ids.
         "SLOW_MOTION" -> rf("1920x1080", listOf("FRAME_RATE_120_FPS", "FRAME_RATE_240_FPS"))
         "VIDEO_HDR" -> rf("3840x2160", fps24to30) + rf("2688x1512", fps24to30) + rf("1920x1080", fps24to30)
         else -> rf("3840x2160", fps24to60) + rf("2688x1512", fps24to60) + rf("1920x1080", fps24to60)
@@ -394,7 +402,7 @@ object CameraBook {
      */
     fun cameraClampsZoom(s: CameraState, was: String?): String {
         val cur = was?.toDoubleOrNull() ?: 1.0
-        val max = CameraProfiles.zoomLimit(s.values, s.mode).first
+        val max = CameraProfiles.zoomLimit(s.values, s.mode, s.model).first
         return if (cur <= max) was ?: "1" else listOf(4, 2, 1).first { it <= max }.toString()
     }
 
@@ -487,7 +495,7 @@ object ZoomFlow {
 
     /** True when [factor] would be done by the drone's own zoom (otherwise the app crops the view). */
     fun nativeFor(s: CameraState, factor: Double): Boolean =
-        s.zoom.supported == true && !s.zoom.nativeRefused && factor <= CameraProfiles.zoomLimit(s.values, s.mode).first
+        s.zoom.supported == true && !s.zoom.nativeRefused && factor <= CameraProfiles.zoomLimit(s.values, s.mode, s.model).first
 
     /** The drone's own zoom: its confirmed factor, 1.0 where it has none, or null while unknown or in flight. */
     fun native(s: CameraState): Double? {
@@ -544,7 +552,7 @@ object ZoomFlow {
     private fun cropNote(s: CameraState, f: Double): String? = when {
         f <= 1.0 -> null
         s.zoom.nativeRefused -> s.zoom.note ?: "The drone refused its own zoom, so the app crops the view. The recording isn't zoomed."
-        s.zoom.supported == true -> "The drone zooms up to ${CameraProfiles.zoomLimit(s.values, s.mode).first}x here, so the app crops the view the rest of the way. The recording isn't cropped."
+        s.zoom.supported == true -> "The drone zooms up to ${CameraProfiles.zoomLimit(s.values, s.mode, s.model).first}x here, so the app crops the view the rest of the way. The recording isn't cropped."
         else -> "This drone has no zoom of its own through DJI's SDK, so the app crops the view. The recording isn't zoomed."
     }
 
