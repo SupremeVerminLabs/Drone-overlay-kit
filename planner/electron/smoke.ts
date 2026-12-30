@@ -732,22 +732,25 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.modelsProjectFile = await fs.stat(path.join(outDir, "models-project", "project.json")).then(() => true, () => false);
       await js("document.getElementById('models-dialog')?.close(), true");
     }
-    // Flight studio side panel, both tabs, top and bottom. Pictures only (printed in the CI log), so nothing here fails the run.
+    // Flight studio side panel, both tabs, top and bottom. Pictures only (printed in the CI log), so nothing here fails the
+    // run; every step gives up after 30 s, since a busy software-GL renderer can leave a call unanswered.
+    const within = <T>(p: Promise<T>, what: string) =>
+      Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(`timed out: ${what}`)), 30_000))]);
     try {
-      await js("document.getElementById('btn-flight3d')?.click(); true");
+      await within(js("document.getElementById('btn-flight3d')?.click(); true"), "studio");
       await wait(9000);
-      result.studioOpen = await js<boolean>("!!document.querySelector('#flight3d aside')");
+      result.studioOpen = await within(js<boolean>("!!document.querySelector('#flight3d aside')"), "studio");
       if (result.studioOpen) {
-        await shot("50-studio-flight-top.png");
-        await js("(() => { const a = document.querySelector('#flight3d aside'); a.scrollTop = a.scrollHeight; return true; })()");
+        await within(shot("50-studio-flight-top.png"), "50-studio-flight-top.png");
+        await within(js("(() => { const a = document.querySelector('#flight3d aside'); a.scrollTop = a.scrollHeight; return true; })()"), "studio");
         await wait(400);
-        await shot("51-studio-flight-bottom.png");
-        result.studioPanelHeight = await js<number>("document.querySelector('#flight3d aside').scrollHeight");
-        await js("document.getElementById('tabsignal3')?.click(); document.querySelector('#flight3d aside').scrollTop = 0; true");
+        await within(shot("51-studio-flight-bottom.png"), "51-studio-flight-bottom.png");
+        result.studioPanelHeight = await within(js<number>("document.querySelector('#flight3d aside').scrollHeight"), "studio");
+        await within(js("document.getElementById('tabsignal3')?.click(); document.querySelector('#flight3d aside').scrollTop = 0; true"), "studio");
         await wait(800);
-        await shot("52-studio-signal.png");
-        result.studioSignalHeight = await js<number>("document.querySelector('#flight3d aside').scrollHeight");
-        await js("document.getElementById('close3')?.click(); true");
+        await within(shot("52-studio-signal.png"), "52-studio-signal.png");
+        result.studioSignalHeight = await within(js<number>("document.querySelector('#flight3d aside').scrollHeight"), "studio");
+        await within(js("document.getElementById('close3')?.click(); true"), "studio");
         await wait(500);
       }
     } catch (e) {
