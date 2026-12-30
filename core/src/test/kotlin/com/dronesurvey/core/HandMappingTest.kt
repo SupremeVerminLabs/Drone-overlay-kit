@@ -98,7 +98,7 @@ class HandMappingTest {
         assertTrue(climbing.onLine)
         assertFalse(climbing.heightOk)
         // at height, nose facing east and camera 30° down: turn left 90° and tilt up to level
-        val g = HandMapping.guide(s, at(Geo.fromEastNorth(origin, 35.0, 0.0), h = 16.0).copy(gimbalPitchDeg = -30.0), 2.0)!!
+        val g = HandMapping.guide(s, at(Geo.fromEastNorth(origin, 35.0, 0.0), h = 16.0).copy(gimbalPitchDeg = -30.0, gimbalPitchReported = true), 2.0)!!
         assertTrue(g.heightOk)
         assertEquals(-90.0, g.turnDeg!!, 0.5)
         assertEquals(30.0, g.tiltDeg!!, 1e-9)
@@ -134,6 +134,53 @@ class HandMappingTest {
         val row = { h: Double, rev: Boolean -> (0 until 12).map { k -> val kk = if (rev) 11 - k else k; Geo.destination(c, kk * 30.0, 20.0) to h } }
         val spots = (row(10.0, false) + row(16.0, true)).mapIndexed { k, (p, h) -> spot(k, p, h) }
         assertEquals(listOf(12, 12), HandMapping.lines(plan.copy(spots = spots)).map { it.size })
+    }
+
+    @Test fun roundTheTowerFacingComesFromTheSpotTheDroneIsAt() {
+        // 12 spots round a 20 m circle at 10 m, camera level facing the middle; a photo that matched no spot left the target on spot 0
+        val row = (0 until 12).map { k -> spot(k, Geo.destination(origin, k * 30.0, 20.0), 10.0, yaw = Geo.norm180(k * 30.0 + 180.0)) }
+        val s = ScanSession("o", 0, plan.copy(spots = row)).copy(target = 0)
+        // half way round, nose facing the middle (north): no "turn nose" toward spot 0's way, photos go on
+        val g = HandMapping.guide(s, at(Geo.destination(origin, 180.0, 20.0), h = 10.0).copy(aircraftYawDeg = 0.0), 2.0)!!
+        assertTrue(g.onLine)
+        assertEquals(0.0, g.turnDeg!!, 1.0)
+        assertTrue(g.aimOk)
+    }
+
+    @Test fun heightToleranceStaysUnderHalfTheGapBetweenRows() {
+        // a tall wall: rows at 60, 66 and 72 m, 10 m between photos; a tenth of 66 m (6.6 m) would reach the next row
+        var i = 0
+        val spots = (0 until 3).flatMap { r -> (0..4).map { c -> val e = if (r % 2 == 0) c * 10.0 else 40.0 - c * 10.0
+            spot(i++, Geo.fromEastNorth(origin, e, 0.0), 60.0 + 6 * r) } }
+        val s = ScanSession("w", 0, plan.copy(spots = spots)).copy(target = 5)
+        val on = { h: Double -> HandMapping.guide(s, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = h).copy(aircraftYawDeg = 0.0), 2.0)!! }
+        assertEquals(2.7, on(66.0).heightTolM, 1e-9)
+        assertTrue(on(64.0).heightOk)
+        assertFalse("at row 1's height isn't row 2's", on(60.0).heightOk)
+        assertFalse(on(63.0).heightOk)
+        // the photo counts within the same height the guide allows, and not beyond it
+        assertNotNull(HandMapping.matchOnLine(s, 1, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 64.0), posM = 7.5, heightM = on(64.0).heightTolM))
+        assertNull(HandMapping.matchOnLine(s, 1, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 63.0), posM = 7.5, heightM = on(63.0).heightTolM))
+        // a single row high up keeps a tenth of its height, and its photos count that far off too
+        val lone = ScanSession("l", 0, plan.copy(spots = spots.take(5))).copy(target = 0)
+        val g = HandMapping.guide(lone, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 55.0).copy(aircraftYawDeg = 0.0), 2.0)!!
+        assertEquals(6.0, g.heightTolM, 1e-9)
+        assertTrue(g.heightOk)
+        assertNotNull(HandMapping.matchOnLine(lone, 0, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 55.0), posM = 7.5, heightM = g.heightTolM))
+    }
+
+    @Test fun tiltTheDroneDoesntReportIsntChecked() {
+        val spots = (0..4).map { c -> spot(c, Geo.fromEastNorth(origin, c * 10.0, 0.0), 10.0, yaw = 0.0, pitch = 0.0) }
+        val s = ScanSession("t", 0, plan.copy(spots = spots))
+        val t = at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 10.0).copy(aircraftYawDeg = 0.0, gimbalPitchDeg = -30.0)
+        // only the tilt the app last asked for: unknown, so it neither holds photos nor counts as right
+        val asked = HandMapping.guide(s, t, 2.0)!!
+        assertNull(asked.tiltDeg)
+        assertTrue(asked.aimOk)
+        // the same tilt reported by the drone holds them
+        val reported = HandMapping.guide(s, t.copy(gimbalPitchReported = true), 2.0)!!
+        assertEquals(30.0, reported.tiltDeg!!, 1e-9)
+        assertFalse(reported.aimOk)
     }
 
     @Test fun nextAndPreviousLineSkipDoneSpots() {
