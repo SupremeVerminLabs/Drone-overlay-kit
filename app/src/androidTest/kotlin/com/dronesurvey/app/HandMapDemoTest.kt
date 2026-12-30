@@ -45,6 +45,9 @@ class HandMapDemoTest : DemoAppTestBase() {
         compose.waitUntil(8_000) { app.telemetry.value.flying }
         val home = Ds.withSim { Ds.field(it, "home").get(it) as LatLon }
         putDrone(home)
+        // the grid is straight down; the card asks for that tilt before it says On line
+        compose.runOnUiThread { app.source.value.setGimbalPitch(-90.0) { } }
+        runCatching { compose.waitUntil(6_000) { (app.telemetry.value.gimbalPitchDeg ?: -90.0) < -85.0 } }
         // 80 m by 40 m, just north of home: straight-down lines run east-west
         val area = listOf(Geo.fromEastNorth(home, -40.0, 20.0), Geo.fromEastNorth(home, -40.0, 60.0), Geo.fromEastNorth(home, 40.0, 60.0), Geo.fromEastNorth(home, 40.0, 20.0))
         val plan = ScanPlanner.plan(area, ScanSettings(aboveTreesM = 25.0, pattern = ScanPattern.MAP))
@@ -95,5 +98,67 @@ class HandMapDemoTest : DemoAppTestBase() {
 
         compose.runOnUiThread { app.scan.end() }
         assertNoProblems("photosByDistanceAlongTheLines")
+    }
+
+    /** A facade's rows as hand-flown lines: the climb between rows takes no photos, and the card asks for facing and tilt. */
+    @Test fun facadeRowsByHand() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ctx.getSharedPreferences("scan", Context.MODE_PRIVATE).edit().clear().commit()
+        File(ctx.filesDir, "scans").deleteRecursively()
+        launch()
+        val app = Ds.app()
+        Ds.withSim { it.perform(FlightAction.TAKEOFF) }
+        compose.waitUntil(8_000) { app.telemetry.value.flying }
+        val home = Ds.withSim { Ds.field(it, "home").get(it) as LatLon }
+        fun put(e: Double, h: Double, yaw: Double) = Ds.withSim { s ->
+            Ds.field(s, "phase").set(s, DemoSim.Phase.STICK_HOLD)
+            Ds.field(s, "height").set(s, h); Ds.field(s, "yaw").set(s, yaw)
+            Ds.field(s, "pos").set(s, Geo.fromEastNorth(home, e, 30.0))
+        }
+        put(0.0, 10.0, 0.0)
+        // a 40 m wall 35 m north of home, flown 5 m out: 3 serpentine rows at 10, 16 and 22 m, camera level facing north
+        val base = ScanPlanner.plan(listOf(Geo.fromEastNorth(home, -10.0, 10.0), Geo.fromEastNorth(home, -10.0, 20.0),
+            Geo.fromEastNorth(home, 10.0, 20.0), Geo.fromEastNorth(home, 10.0, 10.0)), ScanSettings(aboveTreesM = 25.0, pattern = ScanPattern.MAP))
+        var i = 0
+        val spots = (0 until 3).flatMap { r -> (0..4).map { c -> val e = if (r % 2 == 0) c * 10.0 else 40.0 - c * 10.0
+            base.spots[0].copy(index = i++, pass = com.dronesurvey.core.ScanPass.WAYPOINT, line = 0, position = Geo.fromEastNorth(home, e, 30.0),
+                heightM = 10.0 + 6 * r, aboveGroundM = 10.0 + 6 * r, yawDeg = 0.0, pitchDeg = 0.0) } }
+        val facade = base.copy(spots = spots)
+        check(HandMapping.lines(facade).size == 3) { "the facade has ${HandMapping.lines(facade).size} lines" }
+        compose.runOnUiThread { app.scan.startRoute(facade, "facade"); app.scan.setByDistance(true) }
+        runCatching { compose.waitUntil(8_000) { hasTag("handmap-card") } }
+        check(hasTag("handmap-card")) { "photos by distance refused the facade" }
+
+        // camera 35° down (the demo's tilt): the card asks for level, and its Tilt button sets it
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-hint").startsWith("Tilt camera to level") } }
+        check(textOf("handmap-hint").startsWith("Tilt camera to level")) { "hint: ${textOf("handmap-hint")}" }
+        Ds.shot("handmap_4_facade_tilt")
+        check(hasTag("handmap-tilt")) { "no Tilt button while the card asks for a tilt" }
+        compose.onNodeWithTag("handmap-tilt", useUnmergedTree = true).performClick()
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-hint").startsWith("On line") } }
+        check(textOf("handmap-hint").startsWith("On line")) { "after the tap: ${textOf("handmap-hint")}" }
+
+        // the nose turned east: the card asks to turn it back to the wall
+        put(0.0, 10.0, 90.0)
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-hint").startsWith("Turn nose") } }
+        check(textOf("handmap-hint").startsWith("Turn nose ←")) { "hint: ${textOf("handmap-hint")}" }
+        Ds.shot("handmap_5_facade_turn")
+
+        // on row 2's path at row 1's height, photos on: nothing is shot until the drone climbs to the row
+        put(40.0, 10.0, 0.0)
+        compose.runOnUiThread { app.scan.otherLine(true) }
+        compose.onNodeWithTag("handmap-auto", useUnmergedTree = true).performClick()
+        runCatching { compose.waitUntil(6_000) { textOf("handmap-title").startsWith("Line 2/3") && textOf("handmap-hint").startsWith("↑") } }
+        check(textOf("handmap-hint").startsWith("↑")) { "hint on the climb: ${textOf("handmap-hint")}" }
+        Thread.sleep(3000)
+        check(app.scan.session.value?.shots.isNullOrEmpty()) { "photos were taken on the climb between rows" }
+        Ds.shot("handmap_6_facade_climb")
+        put(40.0, 16.0, 0.0)
+        runCatching { compose.waitUntil(8_000) { (app.scan.session.value?.shots?.size ?: 0) >= 1 } }
+        check((app.scan.session.value?.shots?.size ?: 0) >= 1) { "no photo once at the row's height" }
+
+        compose.onNode(hasContentDescription("Stop the app's photos")).performClick(); compose.waitForIdle()
+        compose.runOnUiThread { app.scan.end() }
+        assertNoProblems("facadeRowsByHand")
     }
 }

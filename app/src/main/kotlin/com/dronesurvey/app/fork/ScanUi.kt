@@ -531,9 +531,12 @@ private fun Square(icon: ImageVector, description: String, iconModifier: Modifie
 fun HandMapCard(
     modifier: Modifier, session: ScanSession, guide: com.dronesurvey.core.LineGuide?, auto: Boolean,
     onAuto: (Boolean) -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
+    /** Tilts the camera to the line's planned tilt (the Tilt button, shown only while the card asks for that). */
+    onTilt: (Double) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val done = session.targetSpot == null
+    val tiltAsked = guide != null && lineHints(guide).startsWith("Tilt camera")
     val on = guide?.onLine == true
     val warn = guide != null && (guide.tooFast || !guide.heightOk)
     val edge = when { done -> p.accent; guide == null -> p.secondary; warn -> p.caution; on -> p.accent; else -> ScanColors.target }
@@ -559,6 +562,14 @@ fun HandMapCard(
             com.dronesurvey.app.ui.CutText(lineHints(guide), color = if (warn) p.caution else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-hint"))
         }
+        // a visible button for the tilt, so a tap on the card always does the same thing (opens the mission)
+        if (tiltAsked && guide != null) {
+            Box(Modifier.size(width = 56.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).clickable { onTilt(guide.plannedPitchDeg) }
+                .semantics { contentDescription = "Tilt the camera to the line's planned tilt" }.testTag("handmap-tilt"),
+                contentAlignment = Alignment.Center) {
+                Text("Tilt", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
         val bg = if (auto) p.accent else p.raised
         Box(Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).clickable(enabled = !done) { onAuto(!auto) }
             .semantics { contentDescription = if (auto) "Stop the app's photos" else "Let the app take the photos" }.testTag("handmap-auto"),
@@ -575,10 +586,14 @@ fun HandMapCard(
 private fun lineHints(g: com.dronesurvey.core.LineGuide?): String {
     if (g == null) return "Waiting for position"
     val c = g.climbM
+    val turn = g.turnDeg
+    val tilt = g.tiltDeg
     return when {
         g.alongM < -g.spacingM -> "To the start · ${Units.distance(-g.alongM)}"
         !g.onLine -> (if (g.crossM > 0) "← " else "→ ") + "${ftv(kotlin.math.abs(g.crossM))} ft to the line"
         !g.heightOk && c != null -> (if (c > 0) "↑ " else "↓ ") + "${ftv(kotlin.math.abs(c))} ft to line height"
+        turn != null && kotlin.math.abs(turn) > 25 -> "Turn nose " + (if (turn > 0) "→ " else "← ") + "${kotlin.math.abs(turn).toInt()}° to face the planned way"
+        tilt != null && kotlin.math.abs(tilt) > 10 -> "Tilt camera to " + (if (g.plannedPitchDeg > -5) "level" else "${-g.plannedPitchDeg.toInt()}° down")
         g.tooFast -> "Slow to ${Units.mph(g.maxSpeedMs)}"
         else -> "On line · under ${Units.mph(g.maxSpeedMs)}"
     }

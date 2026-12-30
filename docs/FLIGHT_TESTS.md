@@ -449,7 +449,7 @@ V5. **Wind noise:** check whether the words still come through with the remote's
     either way.
 ## Photos by distance (hand-flown mapping; demo first, then one small grid at 80 to 100 ft)
 
-Fly a "Scan an area" mission's lines by hand while the app takes a single photo every few feet (core/HandMapping.kt). The
+Fly a mission's lines by hand (a grid, a corridor, a facade's rows or an oblique pass) while the app takes a single photo every few feet (core/HandMapping.kt). The
 app never moves the drone. Photo gap: DJI lists 2 s as the shortest Timed shot for JPEG, 5 s with RAW, 7 s for the Air 2's
 48 MP; the card's "under N mph" keeps one photo per planned spacing at that gap.
 
@@ -465,6 +465,13 @@ H5. **Turns:** photos stop when the drone leaves the line (more than about 13 ft
     guide moves to the next line by itself once you're past the end of the line.
 H6. **Never flies:** with Photos on, the remote's sticks, pause, Return home and Stop work as usual; landing or recording
     video stops the app's photos.
+H7. **Facade (planner Facade item, Air 2 first):** each row is a line. Between rows the card says "↑ … ft to line height" and
+    no photos come on the climb. With the nose not facing the wall it says "Turn nose …"; with the camera tilted it says
+    "Tilt camera to level" with a Tilt button beside it, and the button sets it; no photos are taken until the camera and nose face the planned way. Count one row's photos against the planned spots.
+H8. **Corridor with a bend (planner Corridor or field Corridor):** a bend up to 60° stays one line; the steer arrow follows the
+    bend and "… left" counts along it. Check photos keep coming through the bend at the speed shown.
+H9. **Oblique pass (planner grid with oblique passes):** the card asks for the pass's tilt (for example 45° down) and nose
+    direction before "On line". Check the photos on the SD card face the way the plan does.
 
 ## After-landing field check (demo first, then one short survey)
 
