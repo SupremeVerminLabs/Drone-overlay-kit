@@ -152,6 +152,7 @@ private fun AircraftFacts(app: AppState, onMessage: (String?) -> Unit) {
                     app.flightLog.markServiced(part.key(a.drone), System.currentTimeMillis()); onMessage("${part.label} marked serviced.")
                 }
             }
+            Gap(4.dp)
         }
         Gap(10.dp)
     }
