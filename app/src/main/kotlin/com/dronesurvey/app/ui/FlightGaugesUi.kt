@@ -87,7 +87,8 @@ fun splitGauges(off: Set<String>, v: GaugeValues, leftRoom: Dp, rightRoom: Dp): 
 @Composable
 fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier) {
     if (shown.isEmpty()) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
+    // fixed-size cards over the video: text stops growing at the tested large font (ChromeFont), as the flight controls do
+    ChromeFont { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
         for (g in shown) when (g) {
             HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
             HudGauge.ABOVE_GROUND -> GroundCard(v.ground!!)
@@ -95,7 +96,7 @@ fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modi
             HudGauge.WIND -> WindCard(v.wind!!)
             HudGauge.OVERLAP -> OverlapCard(v.overlap!!)
         }
-    }
+    } }
 }
 
 @Composable

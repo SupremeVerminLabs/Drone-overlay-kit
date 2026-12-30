@@ -1785,7 +1785,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
  * 60 x 48 dp for a glove. The full summary and the mode go to TalkBack; a tap opens the camera settings, as in DJI Fly.
  */
 @Composable
-private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
     val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }
