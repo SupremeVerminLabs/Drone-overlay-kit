@@ -1,4 +1,4 @@
-// Camera maths for the two supported drones: how much ground one photo covers, how sharp it is (GSD),
+// Camera maths for the supported drones: how much ground one photo covers, how sharp it is (GSD),
 // and how far apart photos and flight lines sit for a given overlap. Same field-of-view maths as the Android app.
 import type { DroneKind } from "./types";
 import { rad } from "./geo";
@@ -7,7 +7,7 @@ export interface CameraSpec {
   label: string;
   /** Lens field of view across the photo's diagonal, degrees. */
   diagonalFovDeg: number;
-  /** Photo width / height (4:3). */
+  /** Photo width / height (4:3, or 3:2 on the 1" 20 MP cameras). */
   photoAspect: number;
   defaultPhotoWidthPx: number;
   photoWidthOptions: number[];
@@ -17,28 +17,28 @@ export interface CameraSpec {
   ratedFlightMin: number;
 }
 
+// DJI's published specs. Photo interval is 2 s JPEG for all: no per-drone figure is sourced.
+const SPECS: Record<DroneKind, CameraSpec> = {
+  MAVIC_AIR_2: { label: "DJI Mavic Air 2", diagonalFovDeg: 84, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000, 8000], minPhotoIntervalS: 2, ratedFlightMin: 34 },
+  MINI_2: { label: "DJI Mini 2", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  // 1" 20 MP, 22 mm, 5472 x 3648
+  AIR_2S: { label: "DJI Air 2S", diagonalFovDeg: 88, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  // 1/2.3" 12 MP, 24 mm, 4000 x 3000
+  MINI_SE: { label: "DJI Mini SE", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 30 },
+  // 1" 20 MP, 28 mm, 5472 x 3648
+  MAVIC_2_PRO: { label: "DJI Mavic 2 Pro", diagonalFovDeg: 77, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  // 1/2.3" 12 MP, 24-48 mm zoom; planned at 24 mm (83°), 4000 x 3000
+  MAVIC_2_ZOOM: { label: "DJI Mavic 2 Zoom", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+};
+
+/** Every drone the planner plans for, in picker order. */
+export const DRONE_KINDS = Object.keys(SPECS) as DroneKind[];
+
+export const isDroneKind = (v: unknown): v is DroneKind => typeof v === "string" && Object.hasOwn(SPECS, v);
+
 /** Camera and battery facts for a drone. */
 export function cameraSpec(drone: DroneKind): CameraSpec {
-  if (drone === "MINI_2") {
-    return {
-      label: "DJI Mini 2",
-      diagonalFovDeg: 83,
-      photoAspect: 4 / 3,
-      defaultPhotoWidthPx: 4000,
-      photoWidthOptions: [4000],
-      minPhotoIntervalS: 2,
-      ratedFlightMin: 31,
-    };
-  }
-  return {
-    label: "DJI Mavic Air 2",
-    diagonalFovDeg: 84,
-    photoAspect: 4 / 3,
-    defaultPhotoWidthPx: 4000,
-    photoWidthOptions: [4000, 8000],
-    minPhotoIntervalS: 2,
-    ratedFlightMin: 34,
-  };
+  return SPECS[drone] ?? SPECS.MAVIC_AIR_2;
 }
 
 /** Tangents of half the horizontal (long side) and vertical (short side) field of view. */
@@ -51,7 +51,7 @@ export function halfFovTangents(drone: DroneKind): { tanH: number; tanV: number 
 
 /**
  * Ground covered by one photo taken straight down from aglM metres up.
- * widthM is across the photo's long (4:3) side, heightM across the short side.
+ * widthM is across the photo's long side, heightM across the short side.
  * Also works for a level photo of a wall aglM metres away.
  */
 export function footprintM(aglM: number, drone: DroneKind): { widthM: number; heightM: number } {
