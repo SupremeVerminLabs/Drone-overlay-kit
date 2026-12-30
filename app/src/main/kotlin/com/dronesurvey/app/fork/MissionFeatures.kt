@@ -42,6 +42,8 @@ import kotlinx.coroutines.withContext
 data class OpenMission(
     val mission: Mission, val fileName: String,
     val source: MissionSource = MissionSource.FILE, val checked: Boolean = false, val sha256: String = "", val libraryId: String? = null,
+    /** Downloaded byte for byte over the planner's Wi-Fi link: the received page shows the match code (docs/MISSION_TRANSFER.md). */
+    val wifiLink: Boolean = false,
 ) {
     /** "Received from planner · checked". */
     val sourceWords: String get() = source.label + if (checked) " · checked" else ""
@@ -161,7 +163,7 @@ class MissionFeatures(
      * Opens [text] in the review: read and checked by the same reader whatever it came from, kept in the mission library
      * ([libraryId] when it was opened from there), with the file's saved progress loaded.
      */
-    private suspend fun use(text: String, name: String, source: MissionSource, checked: Boolean = false, libraryId: String? = null) {
+    private suspend fun use(text: String, name: String, source: MissionSource, checked: Boolean = false, libraryId: String? = null, wifiLink: Boolean = false) {
         if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return }
         val m = withContext(Dispatchers.Default) { MissionFormat.parse(text) }
         val sha = withContext(Dispatchers.Default) { MissionProgressBook.sha256(text.toByteArray(Charsets.UTF_8)) }
@@ -170,7 +172,7 @@ class MissionFeatures(
             runCatching { File(dir, "recent.tmp").apply { writeText(text); renameTo(recentFile) } }
         }
         val libId = libraryId ?: runCatching { library.add(text, m, name, source, checked, sha).id }.onFailure { Log.w(TAG, "library: ${it.message}") }.getOrNull()
-        val o = OpenMission(m, name, source, checked, sha, libId)
+        val o = OpenMission(m, name, source, checked, sha, libId, wifiLink)
         sp.edit().putString("file", name).putString("recentName", name).putString("sha", sha).putString("source", source.name).putBoolean("checked", checked)
             .putString("libId", libId).remove("startAt").remove("thenAt").apply()
         startAt = 0; thenAt = -1; _startIndex.value = 0
@@ -262,6 +264,30 @@ class MissionFeatures(
         }.onFailure { _message.value = "Couldn't open Android Share: ${it.message}" }
     }
 
+    /**
+     * Pack 08 P10's phone record: hands the open mission's progress (the same text kept on the phone, core/MissionProgress.kt)
+     * to Android Share as a .dsprogress file. The planner's Start from spot › Load phone record shows it. Read-only for both.
+     */
+    fun shareProgress() = scope.launch {
+        val o = _open.value ?: return@launch
+        val prog = _progress.value?.takeIf { it.key == o.progressKey && it.doneCount > 0 } ?: run { _message.value = "Nothing is done on this mission yet."; return@launch }
+        val out = withContext(Dispatchers.IO) {
+            runCatching {
+                val d = File(context.cacheDir, "mission-share").apply { deleteRecursively(); mkdirs() }
+                File(d, com.dronesurvey.core.Pack08.shareFileName(o.mission.name).substringBeforeLast('.') + "-progress.dsprogress").apply { writeText(MissionProgressBook.encode(prog)) }
+            }.getOrNull()
+        } ?: run { _message.value = "Couldn't make a copy to share."; return@launch }
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updates", out)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                .putExtra(android.content.Intent.EXTRA_SUBJECT, "DroneSurvey progress: ${o.mission.name}").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri(out.name, uri)
+            context.startActivity(android.content.Intent.createChooser(send, "Save progress file")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            _message.value = "Progress file ready. On the PC: Mission tab › Start from spot › Load phone record."
+        }.onFailure { _message.value = "Couldn't open Android Share: ${it.message}" }
+    }
+
     /** Saves each spot the running route counts as done; after a safe start climb, goes on to the spot the run was started from. */
     private fun onSession(s: com.dronesurvey.core.ScanSession?) {
         if (s == null || !running()) return
@@ -325,7 +351,7 @@ class MissionFeatures(
         when (result) {
             is MissionTransfer.Result.Failed -> { _message.value = result.message }
             // size and SHA-256 were checked against the code on the way in
-            is MissionTransfer.Result.Ok -> try { use(result.text, result.fileName, MissionSource.PLANNER, checked = true) } catch (e: MissionException) {
+            is MissionTransfer.Result.Ok -> try { use(result.text, result.fileName, MissionSource.PLANNER, checked = true, wifiLink = true) } catch (e: MissionException) {
                 _message.value = e.message
             } catch (e: Exception) {
                 _message.value = "Couldn't read that mission: ${e.message}"

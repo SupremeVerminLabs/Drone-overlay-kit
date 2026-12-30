@@ -180,6 +180,17 @@ object MissionTransfer {
         is Check.Ok -> fetch(c.ticket, newSocket)
     }
 
+    /**
+     * The six-digit match code the planner shows beside its code (planner core/transfer.ts matchCode): the first 32 bits of
+     * the file's SHA-256 as a number, last six digits, "482 913". The same digits on both screens mean the same file.
+     * Empty for anything that isn't a SHA-256 in hex.
+     */
+    fun matchCode(sha256: String): String {
+        if (!HEX64.matches(sha256.lowercase())) return ""
+        val d = (sha256.take(8).toLong(16) % 1_000_000).toString().padStart(6, '0')
+        return "${d.take(3)} ${d.drop(3)}"
+    }
+
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 

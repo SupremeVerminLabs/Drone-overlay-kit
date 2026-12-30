@@ -14,7 +14,7 @@ import {
   chooseMethod, frameMs, loopLabel, loopSeconds, methodBlocked, methodHint, methodSummary, methodTitle, packMission, partLabel,
   rateLabel, seriesCodes, singleCode, LONG_LOOP_S, SERIES_RATES, type MethodOptions, type SendMethod,
 } from "../core/qrSeries";
-import { formatBytes, formatCountdown, urlAddress } from "../core/transfer";
+import { formatBytes, formatCountdown, matchCode, urlAddress } from "../core/transfer";
 import { btn, h } from "./dom";
 import { icon } from "./icons";
 
@@ -350,6 +350,8 @@ export class SendDialog {
     end.addEventListener("click", () => expire("You ended the link, so its code no longer works."));
     content.replaceChildren(
       h("p", { class: "send-live" }, "Sharing · Ends in ", countdown),
+      h("p", { class: "send-match", id: "send-match" }, "Match code ", h("b", {}, matchCode(r.sha256))),
+      h("p", { class: "send-plain" }, "The phone shows the same six digits when it has downloaded this exact file. Different digits mean another mission or another PC's link."),
       h("p", { class: "send-plain" }, "The code holds this PC's private network address and a one-time key. Only this mission is shared, for 10 minutes; several phones can download it in that time."),
       ...(picker ? [picker] : []),
       end,

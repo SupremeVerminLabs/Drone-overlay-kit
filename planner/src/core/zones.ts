@@ -424,3 +424,22 @@ export function zoneWarnings(conflicts: ZoneConflict[], zones: PlanZone[], route
   }
   return [...out, ...overridden];
 }
+
+/**
+ * The note kept with a zone override (settings.obstacleOverrideNotes["zone:<id>"]): which zone and what the route did there
+ * when the pilot accepted it. The phone's review shows it as the planning exception's reason.
+ */
+export function zoneOverrideNote(c: ZoneConflict, z: PlanZone): string {
+  const kind = z.kind === "noFly" ? "No-fly zone" : "Keep-in zone";
+  const leg = c.toIndex >= 0 ? `the leg from ${spotName(c.fromIndex)} to ${spotName(c.toIndex)}` : "the route";
+  const what: Record<ZoneReason, string> = {
+    inside: `${leg} goes inside it`,
+    outside: `${leg} goes outside it`,
+    belowFloor: `${leg} flies under its ${fmtHeight(z.floorM ?? 0)} floor`,
+    aboveCeiling: `${leg} flies over its ${fmtHeight(z.ceilingM ?? 0)} ceiling`,
+    takeoffInside: "the takeoff point is inside it",
+    takeoffOutside: "the takeoff point is outside it",
+  };
+  const more = c.legs.length > 1 ? ` (and ${c.legs.length - 1} more leg${c.legs.length === 2 ? "" : "s"})` : "";
+  return `${kind} "${z.name.slice(0, 60)}": ${what[c.reason]}${more}`;
+}

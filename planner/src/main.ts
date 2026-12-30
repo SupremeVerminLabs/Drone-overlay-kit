@@ -57,7 +57,10 @@ import { SendDialog } from "./ui/sendPhone";
 import { formatBytes, TRANSFER_MAX_BYTES } from "./core/transfer";
 import { MissionExtras } from "./ui/missionExtras";
 import { GeoTiffError, GroundModel, groundModelNameOf, readGeoTiff, withGroundModel } from "./core/geotiff";
-import { polygonZone, zoneRing } from "./core/zones";
+import { groundGridFromCloud, LIDAR_GROUND_MAX_POINTS } from "./core/lidarGround";
+import { parsePhoneProgress } from "./core/phoneProgress";
+import { loadCloud } from "./ui/models/loadCloud";
+import { polygonZone, zoneOverrideId, zoneOverrideNote, zoneRing } from "./core/zones";
 import { importKml } from "./core/kml";
 import { ModelsWorkspace } from "./ui/models/workspace";
 
@@ -463,11 +466,25 @@ summary.onObstacleOverride = (id, on) => {
     // Remember the conflict the override was set for, so a later change asks for another look.
     const notes = { ...(p.settings.obstacleOverrideNotes ?? {}) };
     const c = computed.conflicts.find((x) => x.obstacleId === id);
-    if (on && c) notes[id] = overrideNote(c, computed.route, p); else delete notes[id];
+    const zc = id.startsWith("zone:") ? computed.zoneConflicts.find((x) => zoneOverrideId(x.zoneId) === id) : undefined;
+    const zone = zc && p.zones?.find((z) => z.id === zc.zoneId);
+    if (on && c) notes[id] = overrideNote(c, computed.route, p);
+    else if (on && zc && zone) notes[id] = zoneOverrideNote(zc, zone);
+    else delete notes[id];
     p.settings.obstacleOverrideNotes = notes;
+    if (!on && p.settings.overrideReasons?.[id] !== undefined) { const r = { ...p.settings.overrideReasons }; delete r[id]; p.settings.overrideReasons = r; }
   }, "panel");
   const what = id.startsWith("zone:") ? "zone" : "obstacle";
-  toast(on ? `Override set: this ${what} no longer counts as a problem. It's saved in the mission file.` : "Override removed.");
+  toast(on ? `Override set: this ${what} no longer counts as a problem. It's saved in the mission file. You can add your reason under it for the phone.` : "Override removed.");
+};
+summary.overrideReason = (id) => store.plan.settings.overrideReasons?.[id] ?? "";
+summary.onOverrideReason = (id, text) => {
+  store.change((p) => {
+    const r = { ...(p.settings.overrideReasons ?? {}) };
+    const t = text.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (t) r[id] = t; else delete r[id];
+    p.settings.overrideReasons = r;
+  }, "panel");
 };
 summary.onRaiseItem = (itemIndex, aglM) => {
   store.change((p) => {
@@ -889,7 +906,7 @@ function pickLocal(accept: string): Promise<File | null> {
 }
 
 async function loadGroundModel(): Promise<void> {
-  const f = await pickLocal(".tif,.tiff");
+  const f = await pickLocal(".tif,.tiff,.las,.laz");
   if (f) await useGroundModel({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
 }
 
@@ -904,13 +921,16 @@ function downloadArea(): { area: BBox | null; label: string } {
 
 function downloadGroundModel(): void {
   const { area, label } = downloadArea();
-  void openAreaDownloads({ title: "Download ground heights for this area", kinds: ["terrain"], area, areaLabel: label, use: useGroundModel });
+  void openAreaDownloads({ title: "Download ground heights for this area", kinds: ["terrain", "lidar"], area, areaLabel: label, use: useGroundModel });
 }
 
 async function useGroundModel(f: { name: string; data: Uint8Array }): Promise<void> {
   toast(`Reading ${f.name}…`, 20000);
   try {
-    const grid = await readGeoTiff(f.data);
+    const lidar = /\.la[sz]$/i.test(f.name);
+    const grid = lidar
+      ? groundGridFromCloud(await loadCloud(f.name, f.data, (x) => toast(`Reading ${f.name}… ${Math.round(x * 100)}%`, 20000), LIDAR_GROUND_MAX_POINTS))
+      : await readGeoTiff(f.data);
     const model = new GroundModel(f.name, grid);
     if (!(model.filled > 0)) { window.alert(`${f.name} has no ground heights in it (every pixel is "no data").`); return; }
     groundModel = model;
@@ -922,7 +942,7 @@ async function useGroundModel(f: { name: string; data: Uint8Array }): Promise<vo
     if (!pts.length) view.fitPoints(model.outline(4), 16);
     toast(pts.length && !any
       ? `Loaded ${f.name}, but it doesn't cover this mission: the online tiles are still used everywhere. Its edge is the dashed line on the map.`
-      : `Loaded ${f.name}. Its heights are used where it covers (dashed edge on the map), the online tiles elsewhere.`, 8000);
+      : `Loaded ${f.name}${lidar ? ` (its ground points, in ${model.pixelM} m cells)` : ""}. Its heights are used where it covers (dashed edge on the map), the online tiles elsewhere.`, 8000);
     runCompute();
   } catch (e) {
     window.alert(e instanceof GeoTiffError ? `Couldn't load ${f.name}:\n${e.message}` : `Couldn't load ${f.name}:\n${(e as Error).message || String(e)}`);
@@ -954,6 +974,23 @@ async function importZoneOutline(): Promise<void> {
   }
 }
 
+async function loadPhoneRecord(): Promise<void> {
+  const f = await pickLocal(".dsprogress,.progress,.txt");
+  if (!f) return;
+  const rec = f.size > 5_000_000 ? null : parsePhoneProgress(await f.text());
+  if (!rec) { window.alert(`${f.name} isn't a progress record from the DroneSurvey app.`); return; }
+  const n = computed.route.length;
+  if (rec.total !== n) {
+    window.alert(`${f.name} is for a mission with ${rec.total} spots ("${rec.name}"), but this plan has ${n}. Open the mission you sent to the phone, then load the record again.`);
+    return;
+  }
+  setTab("pane-mission");
+  extras.usePhoneRecord(rec);
+  const same = rec.name.replace(/\.dsmission$/i, "") === (store.plan.name ?? "").trim();
+  toast(same ? `Loaded the phone's progress for ${rec.name}.` : `Loaded the phone's progress for "${rec.name}". This plan is named "${store.plan.name}": check it's the same mission.`, 7000);
+}
+
+extras.onLoadPhoneRecord = () => void loadPhoneRecord();
 extras.onLoadGroundModel = () => void loadGroundModel();
 extras.onDownloadGroundModel = downloadGroundModel;
 extras.onRemoveGroundModel = removeGroundModel;

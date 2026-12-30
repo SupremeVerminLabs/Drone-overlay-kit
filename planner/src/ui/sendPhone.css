@@ -3,6 +3,8 @@
 .send-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 24px 12px; border-bottom: 1px solid var(--line); }
 .send-head h2 { padding: 0; font-size: 26px; }
 .send-facts-line { margin: 6px 0 0; font-size: 15px; }
+.send-match { margin: 4px 0 0; font-size: 18px; }
+.send-match b { letter-spacing: 0.08em; white-space: nowrap; }
 .send-size, .send-where, .send-note, .send-status, .send-plain, .send-caption span { color: var(--muted); }
 .send-x { flex: none; }
 .send-body { padding: 16px 24px 4px; }

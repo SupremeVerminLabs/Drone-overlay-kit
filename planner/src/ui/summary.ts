@@ -22,6 +22,10 @@ export class Summary {
   onBadgeClick: () => void = () => {};
   /** Turn an obstacle override on (fly near it anyway) or off. */
   onObstacleOverride: (obstacleId: string, on: boolean) => void = () => {};
+  /** The pilot typed (or cleared) their reason for an override. */
+  onOverrideReason: (obstacleId: string, text: string) => void = () => {};
+  /** The saved reason for an override, or "". */
+  overrideReason: (obstacleId: string) => string = () => "";
   /** A warning's own button (see Warning.action). */
   onWarningAction: (action: NonNullable<Warning["action"]>) => void = () => {};
   /** Raise a shape so it clears an obstacle. */
@@ -128,7 +132,10 @@ export class Summary {
         const row = h("div", { class: "warn-actions" });
         const stop = (fn: () => void) => () => { fn(); };
         if (w.level === "info") {
-          row.append(btn("Undo override", stop(() => this.onObstacleOverride(ow.obstacleId!, false)), "small"));
+          const why = h("input", { type: "text", class: "override-reason", maxlength: 200, value: this.overrideReason(ow.obstacleId),
+            placeholder: "Your reason (optional, shown on the phone)", "aria-label": "Your reason for this override" }) as HTMLInputElement;
+          why.addEventListener("change", () => this.onOverrideReason(ow.obstacleId!, why.value));
+          row.append(why, btn("Undo override", stop(() => this.onObstacleOverride(ow.obstacleId!, false)), "small"));
         } else {
           const need = ow.raiseToM;
           if (need != null && ow.itemIndex !== undefined && need <= 120) {

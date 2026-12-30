@@ -83,6 +83,7 @@ button.small { padding: 3px 9px; font-size: 12.5px; }
 button.big { padding: 10px 20px; font-size: 15px; border-radius: var(--radius); }
 button.wide { width: 100%; justify-content: center; }
 .warn-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.override-reason { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 12px; padding: 3px 6px; }
 button.link { background: none; border: none; color: var(--primary); padding: 0 2px; text-decoration: underline; }
 button.icon { background: none; border: var(--bw) solid transparent; padding: 0 5px; color: var(--secondary); }
 button.icon:hover { border-color: var(--divider); color: var(--text); }

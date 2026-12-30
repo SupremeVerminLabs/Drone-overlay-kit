@@ -1454,7 +1454,7 @@ private fun FlyScreenBody(app: AppState) {
                                 libSaver.launch(com.dronesurvey.core.Pack08.shareFileName(missionLibrary.firstOrNull { it.id == id }?.name ?: "mission")) },
                             onShareFile = { id -> com.dronesurvey.app.MainActivity.ownScreenOpen = true; app.missions.shareLibrary(id) },
                             onStartFrom = { i -> if (app.missions.start(i)) { mapMain = true; sheet = Sheet.NONE } },
-                            onClearProgress = { app.missions.clearProgress() }, onSaveToLibrary = { app.missions.saveToLibrary() },
+                            onClearProgress = { app.missions.clearProgress() }, onShareProgress = { app.missions.shareProgress() }, onSaveToLibrary = { app.missions.saveToLibrary() },
                             onOpenLibrary = { id -> app.missions.clearMessage(); app.missions.openLibrary(id) },
                             onRename = { id, n -> app.missions.library.rename(id, n) }, onSetSaved = { id, on -> app.missions.library.setSaved(id, on) },
                             onDelete = { id -> app.missions.library.delete(id) }))
