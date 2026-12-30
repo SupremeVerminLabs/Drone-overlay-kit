@@ -352,3 +352,67 @@ describe("keep-out bubble on crossings", () => {
     expect(checkObstacles(r, null, flat, 800, [big], { ...base, horizontalBufferM: 40, bufferFor: () => 5 })).toHaveLength(1);
   });
 });
+
+describe("flying under: measured, or a deliberate bypass", () => {
+  function plan(mode?: PowerLinePlan) {
+    const p = defaultPlan();
+    p.settings.safeStartM = null;
+    p.takeoff = { ...T };
+    const it = newItem("waypoints", T, p.drone) as WaypointsItem;
+    it.aglM = 20;
+    it.points = [at(300, 10)];
+    p.items.push(it);
+    if (mode) p.settings.powerLinePlans = { "osm:way/1": mode };
+    return p;
+  }
+  it("an estimate without a bypass is refused and the route check stays strict", () => {
+    const p = plans({ "osm:way/1": { mode: "under", bottomAglM: 14, bottomSource: "estimate" } });
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], p, opts);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0].reason).toMatch(/needs a measured lowest wire/);
+    expect(r.added).toBe(0);
+    const c = computeMission(plan({ mode: "under", bottomAglM: 14, bottomSource: "estimate" }), flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(1);
+    expect(c.powerLines![0].ok).toBe(false);
+    expect(c.powerLines![0].bypass).toBe(false);
+    expect(c.powerLines![0].heights.bottomSource).toBe("estimate");
+  });
+  it("an estimate with a bypass plans like a measurement, is marked, and gets a caution", () => {
+    const mode: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "estimate", bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } };
+    const c = computeMission(plan(mode), flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(0);
+    const r = c.powerLines![0];
+    expect(r.ok).toBe(true);
+    expect(r.bypass).toBe(true);
+    expect(r.underFromIndex).not.toBeNull();
+    expect(r.underToIndex! - r.underFromIndex!).toBeGreaterThanOrEqual(1);
+    expect(c.route[r.underFromIndex!].altM).toBeCloseTo(9, 5);
+    expect(c.route[r.underToIndex!].altM).toBeCloseTo(9, 5);
+    expect(c.warnings.some((w) => w.level === "caution" && /on an estimated wire height \(bypass you confirmed\)/.test(w.text))).toBe(true);
+    const f = c.powerLineFile![0];
+    expect(f.bottomSource).toBe("estimate");
+    expect(f.crossings[0]).toMatchObject({ plan: "under", bypass: true, underFromIndex: r.underFromIndex, underToIndex: r.underToIndex });
+  });
+  it("a measured or lidar lowest wire needs no bypass; old lidar gets a caution", () => {
+    const m = computeMission(plan({ mode: "under", bottomAglM: 14, bottomSource: "manual" }), flat, [], [], [line()]);
+    expect(m.powerLines![0].ok).toBe(true);
+    expect(m.powerLines![0].bypass).toBe(false);
+    expect(m.powerLineFile![0].crossings[0].bypass).toBeUndefined();
+    const l = computeMission(plan({ mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 }), flat, [], [], [line()]);
+    expect(l.powerLines![0].ok).toBe(true);
+    expect(l.powerLineFile![0]).toMatchObject({ bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 });
+    expect(l.warnings.some((w) => w.level === "caution" && /comes from lidar flown in 2018/.test(w.text))).toBe(true);
+  });
+  it("reads old plans as measured, keeps the new fields and drops a bypass that isn't on an estimate", () => {
+    const p = parsePowerLinePlans({
+      old: { mode: "under", bottomAglM: 12 },
+      est: { mode: "under", bottomAglM: 12, bottomSource: "estimate", bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } },
+      bad: { mode: "under", bottomAglM: 12, bottomSource: "estimate", bypass: { confirmedAt: "not a time" } },
+      lid: { mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2019, bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } },
+    })!;
+    expect(p.old).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "manual" });
+    expect(p.est.bypass).toEqual({ confirmedAt: "2026-12-29T20:00:00.000Z" });
+    expect(p.bad.bypass).toBeUndefined();
+    expect(p.lid).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2019 });
+  });
+});
