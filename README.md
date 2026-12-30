@@ -89,12 +89,18 @@ whole flight flow. It sends nothing.
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
 - **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
   between the flight buttons and the camera keys; optional ones (obstacle card, gauges, histogram) step aside first.
+- **Rangefinder readout (like a Matrice's laser range):** a Range card gives the straight-line distance to where the
+  centre cross lands, that ground's height above sea level and the likely error, from USGS lidar heights (or level ground
+  without them). Hold the picture to pin the spot. A green **Home** pin also marks the take-off spot on the live video.
+
+![Range card beside the centre cross: 386 ft to the ground in the middle of the picture, 807 ft above sea level, from USGS heights](docs/images/phone-rangefinder.jpg)
+
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).
 - **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per km.
-- **Large text and bright light:** the flight screen fits at Android's 200% font size, and Bright-sun and Night colours
-  keep it readable in sun or in the dark.
+- **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
+  long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
@@ -158,6 +164,9 @@ whole flight flow. It sends nothing.
 - **Warnings you can accept:** each warning can be accepted for the flight, and accepted ones are listed and logged.
 - **Flight log:** each flight and each battery's history, with CSV, GPX and KML exports and a detailed track for Airdata
   that includes the radio link figures.
+- **Maintenance records:** per drone, total flights, hours and distance flown, and flight hours since the propellers,
+  motors and arms, gimbal and camera, and a general check were last marked serviced, with a gentle "check due" (Matrice-style,
+  in the flight log; the intervals are rules of thumb, as DJI publishes none for these drones).
 
 | | |
 |---|---|
@@ -168,7 +177,8 @@ whole flight flow. It sends nothing.
 ### Phone app: sharing the flight
 
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself
+  to fit the sharing panel.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

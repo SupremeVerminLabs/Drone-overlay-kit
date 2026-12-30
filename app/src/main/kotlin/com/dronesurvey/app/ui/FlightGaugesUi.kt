@@ -37,6 +37,8 @@ import com.dronesurvey.core.GaugeLevel
 import com.dronesurvey.core.HomeBattery
 import com.dronesurvey.core.HudGauge
 import com.dronesurvey.core.Overlap
+import com.dronesurvey.core.TapFix
+import com.dronesurvey.core.TapGround
 import com.dronesurvey.core.OverlapGauge
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.WindAloft
@@ -49,7 +51,7 @@ import kotlin.math.sin
 /** What each gauge has to show right now; null where it has nothing (on the ground, no reading, not taking photos). */
 data class GaugeValues(
     val home: HomeBattery? = null, val ground: AboveGround? = null, val footprint: FootprintShape? = null,
-    val wind: WindGaugeReading? = null, val overlap: Overlap? = null,
+    val wind: WindGaugeReading? = null, val overlap: Overlap? = null, val range: TapFix? = null,
 ) {
     fun has(g: HudGauge): Boolean = when (g) {
         HudGauge.HOME_BATTERY -> home != null
@@ -57,6 +59,7 @@ data class GaugeValues(
         HudGauge.FOOTPRINT -> footprint != null
         HudGauge.WIND -> wind != null
         HudGauge.OVERLAP -> overlap != null
+        HudGauge.RANGE -> range != null
     }
 }
 
@@ -66,7 +69,7 @@ object FlightGaugesUi {
     val GAP = 4.dp
     /** The left column (beside the flight buttons) and the right one (under the demo label and histogram). */
     val LEFT = listOf(HudGauge.HOME_BATTERY, HudGauge.ABOVE_GROUND)
-    val RIGHT = listOf(HudGauge.WIND, HudGauge.FOOTPRINT, HudGauge.OVERLAP)
+    val RIGHT = listOf(HudGauge.WIND, HudGauge.FOOTPRINT, HudGauge.OVERLAP, HudGauge.RANGE)
 
     /** How many cards fit in [room]. */
     fun fit(room: Dp): Int = if (room < H) 0 else ((room - H) / (H + GAP)).toInt() + 1
@@ -99,6 +102,7 @@ fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modi
                 HudGauge.FOOTPRINT -> FootprintCard(v.footprint!!)
                 HudGauge.WIND -> WindCard(v.wind!!)
                 HudGauge.OVERLAP -> OverlapCard(v.overlap!!)
+                HudGauge.RANGE -> RangeCard(v.range!!)
             }
         } }
     } }
@@ -231,4 +235,24 @@ private fun OverlapCard(o: Overlap) {
         "Front photo overlap about ${o.percent.toInt()} percent, aim ${OverlapGauge.TARGET_PCT.toInt()}$low, photos ${Units.ft(o.spacingM)} apart") {
         Bar((o.percent / 100).toFloat(), c, (OverlapGauge.TARGET_PCT / 100).toFloat())
     }
+}
+
+/** The rangefinder card (Matrice-style RNG): straight-line distance to where the middle of the picture lands and that ground's height. */
+@Composable
+private fun RangeCard(f: TapFix) {
+    val p = LocalPalette.current
+    val src = if (f.ground == TapGround.LIDAR) "USGS" else "FLAT"
+    val asl = f.spotMslM?.let { " · " + Units.ft(it) + " ASL" } ?: ""
+    Card(HudGauge.RANGE, "RANGE · $src · ±" + Units.ft(f.likelyErrorM), Units.distance(f.slantRangeM) + asl, p.text,
+        "Range to the middle of the picture about ${Units.distance(f.slantRangeM)}, ${Units.distance(f.groundRangeM)} across the ground" +
+            (f.spotMslM?.let { ", ground there ${Units.ft(it)} above sea level" } ?: "") +
+            ", likely within ${Units.ft(f.likelyErrorM)}" + if (f.ground == TapGround.FLAT) ", assumes level ground" else ", from USGS ground heights", picture = {
+            Canvas(Modifier.size(34.dp)) {
+                // a small reticle, as the centre cross on the picture
+                val c = Offset(size.width / 2, size.height / 2); val r = size.minDimension / 2 - 3.dp.toPx(); val g = 4.dp.toPx(); val w = 2.dp.toPx()
+                drawCircle(p.area, r, c, style = Stroke(1.5.dp.toPx()))
+                drawLine(p.text, Offset(c.x - r, c.y), Offset(c.x - g, c.y), w); drawLine(p.text, Offset(c.x + g, c.y), Offset(c.x + r, c.y), w)
+                drawLine(p.text, Offset(c.x, c.y - r), Offset(c.x, c.y - g), w); drawLine(p.text, Offset(c.x, c.y + g), Offset(c.x, c.y + r), w)
+            }
+        })
 }
