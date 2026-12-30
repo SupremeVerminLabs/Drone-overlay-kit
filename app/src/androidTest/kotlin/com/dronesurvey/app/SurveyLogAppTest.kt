@@ -232,11 +232,12 @@ class SurveyLogAppTest : DemoAppTestBase() {
         waitFor("export panel opens") { tagShown("survey-export") }
         compose.onNodeWithTag("export-format-kml").assertIsNotEnabled()
         // a clip can go out as subtitles for its video
-        compose.onNodeWithTag("export-format-srt").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("export-format-srt").performScrollTo().performClick(); compose.waitForIdle()
         Ds.shot("survey_8_subtitles")
         checkNoTextCutVertically("export formats")
-        compose.onNodeWithTag("export-format-csv").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("export-location").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("export-format-csv").performScrollTo().performClick(); compose.waitForIdle()
+        // the format chips wrap onto a second row (#172), so the location row can sit below the panel's fold
+        compose.onNodeWithTag("export-location").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("location asks first") { tagShown("survey-location-confirm") }
         Ds.shot("survey_7_location")
         compose.onNodeWithTag("location-keep-private").performClick(); compose.waitForIdle()

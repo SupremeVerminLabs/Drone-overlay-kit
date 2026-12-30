@@ -283,6 +283,9 @@ class FullSurveyAppTest : DemoAppTestBase() {
         compose.onNodeWithTag("ft-0-note").performScrollTo().performTextInput("Air 2, firmware 01.02")
         hideKeyboard(s)
         compose.onNodeWithTag("ft-0-pass").performScrollTo().performClick(); compose.waitForIdle()
+        // on a slow emulator the first tap can land while the keyboard is still closing; tap once more only if nothing was saved
+        runCatching { compose.waitUntil(5_000) { app.flightTests.answers.value.isNotEmpty() } }
+        if (app.flightTests.answers.value.isEmpty()) { compose.onNodeWithTag("ft-0-pass").performScrollTo().performClick(); compose.waitForIdle() }
         waitFor("answer saved") { app.flightTests.answers.value.values.any { it.result == com.dronesurvey.core.CheckResult.PASS && it.note.contains("firmware") } }
         checkNoTextCutVertically("flight tests section")
         Ds.shot("fs_19_flight_test_check")

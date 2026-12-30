@@ -39,7 +39,10 @@ class ElevationOfflineTest {
     private val cacheFile get() = File(Mk.ctx.filesDir, "elevation-cache.json")
     private var scenario: ActivityScenario<MainActivity>? = null
 
-    @Before fun fresh() { Mk.resetApp(); cacheFile.delete() }
+    /** Areas saved in Going offline answer heights with no signal, so one another test left behind would read as "known". */
+    private val offlineDir get() = File(Mk.ctx.filesDir, "offline-heights")
+
+    @Before fun fresh() { Mk.resetApp(); cacheFile.delete(); offlineDir.deleteRecursively() }
 
     @After fun tidy() {
         runCatching { scenario?.close() }
@@ -47,6 +50,7 @@ class ElevationOfflineTest {
         Mk.goOnline()
         Mk.clearKml()
         cacheFile.delete()
+        offlineDir.deleteRecursively()
     }
 
     @Test fun m02_offlineGroundHeightIsNullNotZero() {
