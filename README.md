@@ -91,8 +91,8 @@ whole flight flow. It sends nothing.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).
 - **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per km.
-- **Large text and bright light:** the flight screen fits at Android's 200% font size, and Bright-sun and Night colours
-  keep it readable in sun or in the dark.
+- **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
+  long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
@@ -166,7 +166,8 @@ whole flight flow. It sends nothing.
 ### Phone app: sharing the flight
 
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself
+  to fit the sharing panel.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

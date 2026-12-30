@@ -86,7 +86,9 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                     .selectable(selected = on, role = Role.Tab) { tab = t }.testTag("fs-tab-${t.name.lowercase()}").padding(4.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 15.sp)
+                    // one line: a one-word name in two lines was broken mid-word
+                    com.dronesurvey.app.ui.CutText(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, lineHeight = 15.sp)
                 }
             }
         }
