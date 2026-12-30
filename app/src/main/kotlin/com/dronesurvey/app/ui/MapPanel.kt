@@ -14,6 +14,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -105,6 +115,13 @@ fun MapPanel(
     planes: List<com.dronesurvey.core.Plane> = emptyList(),
     /** Other drones heard through their Remote ID (pink), each with a thin line to its pilot. Drawing only. */
     otherDrones: List<com.dronesurvey.core.RidDrone> = emptyList(),
+    /**
+     * The part of the screen (root px) not covered by the flight column, the right-side rail and the bars: an other drone
+     * whose dot falls outside it, or under one of [edgeKeepOut] (gauges, an open panel), gets a pink stand-in at its edge,
+     * pointing at the hidden dot. Null (the small corner map): no stand-ins.
+     */
+    edgeArea: androidx.compose.ui.geometry.Rect? = null,
+    edgeKeepOut: Collection<androidx.compose.ui.geometry.Rect> = emptyList(),
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -113,6 +130,8 @@ fun MapPanel(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var centred by remember { mutableStateOf(false) }
+    // counts camera moves, so the Remote ID stand-ins follow the map (read only by RidEdgeMarkers)
+    val camMoves = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val movedCb by rememberUpdatedState(onUserMovedMap)
     val tapCb by rememberUpdatedState(onPinTapped)
     val zoneTapCb by rememberUpdatedState(onZoneTapped)
@@ -143,6 +162,8 @@ fun MapPanel(
             m.uiSettings.isAttributionEnabled = true
             m.uiSettings.isLogoEnabled = false
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedCb() }
+            m.addOnCameraMoveListener { camMoves.intValue++ }
+            m.addOnCameraIdleListener { camMoves.intValue++ }
             // tap a pin to make it the target; a tap anywhere else does nothing
             m.addOnMapClickListener { ll ->
                 // while the field mission builder is tapping out points, every tap on the big map goes there
@@ -310,7 +331,64 @@ fun MapPanel(
         map?.uiSettings?.let { it.isScrollGesturesEnabled = interactive; it.isZoomGesturesEnabled = interactive; it.isRotateGesturesEnabled = interactive; it.isTiltGesturesEnabled = interactive }
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
+    androidx.compose.foundation.layout.Box(modifier) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        val area = edgeArea
+        if (area != null && otherDrones.any { it.pos != null }) RidEdgeMarkers(map, camMoves, otherDrones, telemetry.position, area, edgeKeepOut)
+    }
+}
+
+/**
+ * Other drones whose map dot is hidden (under the right-side rail, the flight column, a bar or a gauge, or off the screen):
+ * a pink dot with an arrow at the nearest edge of the open map, pointing at where the drone is. The 4 nearest only.
+ * Drawing only; recomposes on its own as the camera moves, so the map around it doesn't.
+ */
+@Composable
+private fun RidEdgeMarkers(map: MapLibreMap?, camMoves: androidx.compose.runtime.State<Int>, drones: List<com.dronesurvey.core.RidDrone>,
+                           own: LatLon?, area: androidx.compose.ui.geometry.Rect, keepOut: Collection<androidx.compose.ui.geometry.Rect>) {
+    val m = map ?: return
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val sizeDp = 24.dp
+    val s = with(androidx.compose.ui.platform.LocalDensity.current) { sizeDp.toPx() }
+    camMoves.value   // read here: a camera move redraws the stand-ins
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().onGloballyPositioned { val o = it.positionInRoot(); if (origin != o) origin = o }) {
+        val o = origin
+        val a = com.dronesurvey.core.ArLabels.Box(area.left - o.x, area.top - o.y, area.right - o.x, area.bottom - o.y)
+        val taken = ArrayList(keepOut.map { com.dronesurvey.core.ArLabels.Box(it.left - o.x, it.top - o.y, it.right - o.x, it.bottom - o.y) })
+        val near = drones.mapNotNull { d -> d.pos?.let { d to it } }.sortedBy { (_, p) -> own?.let { com.dronesurvey.core.Geo.distanceM(it, p) } ?: 0.0 }.take(4)
+        for ((d, p) in near) {
+            val pt = runCatching { m.projection.toScreenLocation(LatLng(p.lat, p.lon)) }.getOrNull() ?: continue
+            val b = com.dronesurvey.core.ArLabels.edgeSpot(pt.x, pt.y, s, a, taken) ?: continue
+            taken += b
+            val cx = (b.left + b.right) / 2; val cy = (b.top + b.bottom) / 2
+            val dir = kotlin.math.atan2(pt.y - cy, pt.x - cx)
+            val far = own?.let { com.dronesurvey.core.Units.distance(com.dronesurvey.core.Geo.distanceM(it, p)) }
+            RidEdgeMarker(Modifier.offset { androidx.compose.ui.unit.IntOffset(b.left.roundToInt(), b.top.roundToInt()) }.size(sizeDp)
+                .testTag("rid-edge").semantics { contentDescription = listOfNotNull("Other drone", d.id, far?.let { "$it away" }, "this way").joinToString(", ") }, dir)
+        }
+    }
+}
+
+/** The stand-in: the map's pink Remote ID dot with a black edge, and a pink arrow on its rim pointing [dir] (radians, screen). */
+@Composable
+private fun RidEdgeMarker(modifier: Modifier, dir: Float) {
+    val pink = androidx.compose.ui.graphics.Color(0xFFFF6FD8)
+    val black = androidx.compose.ui.graphics.Color.Black
+    androidx.compose.foundation.Canvas(modifier) {
+        val c = center; val half = size.minDimension / 2
+        val r = half * 0.5f
+        val ux = kotlin.math.cos(dir); val uy = kotlin.math.sin(dir)
+        val tip = androidx.compose.ui.geometry.Offset(c.x + ux * half, c.y + uy * half)
+        val base = androidx.compose.ui.geometry.Offset(c.x + ux * (r - 1f), c.y + uy * (r - 1f))
+        val w = half * 0.42f
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(tip.x, tip.y); lineTo(base.x - uy * w, base.y + ux * w); lineTo(base.x + uy * w, base.y - ux * w); close()
+        }
+        drawPath(arrow, black, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() * 1.5f))
+        drawPath(arrow, pink)
+        drawCircle(black, r + 2.dp.toPx(), c)
+        drawCircle(pink, r, c)
+    }
 }
 
 private const val TFR_COLOR = "#FF8A00"

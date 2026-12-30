@@ -50,7 +50,8 @@ fun MavlinkPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             modifier = Modifier.testTag("mavlink-line"))
         Gap(6.dp)
         OutlinedTextField(target, { target = it.take(40) }, Modifier.fillMaxWidth().testTag("mavlink-target"), singleLine = true, enabled = !state.sending,
-            label = { Text("Laptop's address, like 192.168.1.20 (blank: every device on this Wi-Fi)") },
+            label = { Text("Laptop's IP address") },
+            placeholder = { Text("192.168.1.20 or 192.168.1.20:${MavlinkOut.DEFAULT_PORT}") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
         if (parsed == null) Text("Type the laptop's IP address, with :port if it isn't ${MavlinkOut.DEFAULT_PORT}.", color = p.caution, fontSize = 12.sp)

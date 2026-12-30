@@ -715,6 +715,8 @@ private fun FlyScreenBody(app: AppState) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
                     otherDrones = otherDrones,
+                    // an other drone's dot never hides under the rail, the flight column or a gauge: a stand-in shows at the centre's edge
+                    edgeArea = if (mapMain && !clean) arArea else null, edgeKeepOut = arKeep.values,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },

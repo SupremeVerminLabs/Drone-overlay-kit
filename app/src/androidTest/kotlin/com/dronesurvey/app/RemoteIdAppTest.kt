@@ -4,10 +4,12 @@ import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.Pack07
 import com.dronesurvey.core.RemoteId
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,14 @@ class RemoteIdAppTest : DemoAppTestBase() {
         Thread.sleep(3000)   // map tiles
         compose.waitForIdle(); Ds.shot("rid_3_map")
         Ds.log("remote id banner: ${has("Another drone", substring = true)}")
+        // a dot that would sit under the right-side rail shows as a stand-in at the centre's edge, never under the rail
+        val rail = listOf("tilt-scale", "zoom-source").flatMap { tag -> compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes() }
+            .map { it.boundsInRoot }
+        val standIns = compose.onAllNodes(hasTestTag("rid-edge"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        Ds.log("remote id stand-ins: ${standIns.size}, rail parts: ${rail.size}")
+        for (b in standIns) for (r in rail) check(!b.overlaps(r)) { "a Remote ID stand-in $b sits under the rail $r" }
+        val railLeft = compose.onRoot().fetchSemanticsNode().size.width - with(compose.density) { (Pack07.RAIL_W + Pack07.EDGE).toPx() }
+        for (b in standIns) check(b.right <= railLeft + 1f) { "a Remote ID stand-in $b reaches under the rail (from x $railLeft)" }
 
         // switching off stops listening and forgets what was heard
         menu("menu-remote-id"); waitFor("remote-id-panel")
