@@ -123,7 +123,7 @@ dependencies {
 
     implementation(libs.androidx.appcompat)            // DJI layouts use app:srcCompat
     implementation(libs.androidx.constraintlayout)     // and ConstraintLayout attributes
-    implementation(libs.zxing.android.embedded)        // Scan from planner: QR scanner screen (docs/MISSION_TRANSFER.md)
+    implementation(libs.zxing.android.embedded)        // QR scanning, bundled: Scan from planner (docs/MISSION_TRANSFER.md) and second phone pairing
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -132,7 +132,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.zxing.core)                    // second phone: the pairing QR
-    implementation(libs.play.services.code.scanner)    // second phone: scanning it
     implementation(libs.sentry.android.core)           // crash reports, only after the pilot says yes
 
     testImplementation(libs.junit)

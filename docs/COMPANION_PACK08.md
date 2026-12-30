@@ -35,7 +35,7 @@ Astra's pack 08 part 3 (companion, frames M1-M7, S1-S8, C08, C09, `tokens-08-com
 
 ## Second phone
 
-- **S1 / S1a / S1b.** One join page for scan and typed entry. Scan uses Google's code scanner (its own camera screen),
+- **S1 / S1a / S1b.** One join page for scan and typed entry. Scan uses the app's bundled ZXing scanner (its own camera screen; Google's code scanner needed a Play services module download first and was dropped),
   not the pack 08 mission-scan viewfinder, as Astra's note suggests (separate from the continuous mission scanner).
   The four errors (wrong code, can't reach, another phone connected, stopped sharing) are told apart from the main
   phone's own words. The join button reads "Join", not "Join as Sam": the phone's model name is sent as its name.

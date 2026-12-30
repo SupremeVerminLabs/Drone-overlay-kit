@@ -57,8 +57,8 @@ These are enforced on the main phone, never trusted to the second phone:
 1. Main phone: Menu > Tools > **Second phone** > Start sharing. The main phone opens a TCP listener on port 47470
    (the next free port up to 47479 if that is taken) and shows a QR code, plus the address and a 6-digit code under it
    for typing in by hand.
-2. Second phone: Menu > Tools > **Second phone** > Join a main phone > Scan QR (Google's code scanner, no camera
-   permission needed) or type the address and code.
+2. Second phone: Menu > Tools > **Second phone** > Join a main phone > Scan QR (the scanner built into the app,
+   so no Google Play services or download is needed; it asks for the camera the first time) or type the address and code.
 3. The QR holds `dscompanion:1?a=<ip>,<ip>...&p=<port>&c=<6-digit code>&n=<main phone name>`. The second phone tries each
    address in turn (the phone can have Wi-Fi and hotspot addresses at once).
 4. The second phone sends `hello` with the code. A wrong code closes the socket; five wrong codes stop sharing (new code

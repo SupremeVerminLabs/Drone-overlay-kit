@@ -47,7 +47,11 @@ class LowBatteryWatch(private val context: Context, scope: CoroutineScope, telem
             TextToSpeech(context.applicationContext) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
                 if (ttsReady) {
-                    runCatching { tts?.setLanguage(Locale.US) }
+                    // US English first (the warnings are written in it); a phone without that voice downloaded uses its own
+                    // language's voice, then any English one, so the warning is still spoken instead of silently dropped
+                    val ok = { r: Int? -> r != null && r >= TextToSpeech.LANG_AVAILABLE }
+                    if (!listOf(Locale.US, Locale.getDefault(), Locale.ENGLISH).any { l -> ok(runCatching { tts?.setLanguage(l) }.getOrNull()) })
+                        Log.w(TAG, "text-to-speech has no voice downloaded for English or the phone's language")
                     pending?.let { p -> runCatching { tts?.speak(p, TextToSpeech.QUEUE_FLUSH, null, "low-battery") } }
                 } else Log.w(TAG, "no text-to-speech on this phone")
                 pending = null

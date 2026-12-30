@@ -109,7 +109,8 @@ class VoiceNoteRecorder(private val app: AppState, private val scope: CoroutineS
                     val words = runCatching { app.voiceNotes.transcribe(f) }.getOrNull()
                     app.kml.addSpot(pin.first, VoiceNotes.note(words, pin.second, f.name)).join()
                     val name = app.kml.spots().lastOrNull()?.name ?: "My spots"
-                    toast("Voice note pinned as $name" + (words?.let { ": \"" + it.take(60) + "\"" } ?: " (audio only, no text on this phone)"))
+                    toast("Voice note pinned as $name" + (words?.let { ": \"" + it.take(60) + "\"" }
+                        ?: com.dronesurvey.app.data.VoiceNoteStore.noTextWhy?.let { ". $it" } ?: " (audio only, nothing heard)"))
                 }
             }
         }
