@@ -21,18 +21,21 @@ object ArLabels {
     /**
      * How far in from each edge of a [w] x [h] full-screen map the open part is (left, top, right, bottom), so whatever the
      * map fits into it isn't under a control: the centre [area], pushed in past any of [covers] that sit at the side across
-     * the middle of the screen (gauge columns, the Note button). Wide boxes (a panel) and boxes only at the top or bottom
-     * (a label, a card) don't narrow it.
+     * the middle of the screen (gauge columns, the Note button) or wholly in its top or bottom quarter (the demo label, a
+     * card). Wide boxes across the middle (an open panel) don't count.
      */
     fun sidePadding(w: Float, h: Float, area: Box, covers: Collection<Box>): FloatArray {
-        var left = area.left; var right = area.right
+        var left = area.left; var top = area.top; var right = area.right; var bottom = area.bottom
         val midTop = area.top + (area.bottom - area.top) * 0.25f; val midBottom = area.bottom - (area.bottom - area.top) * 0.25f
         val cx = (area.left + area.right) / 2
-        for (c in covers) {
-            if (c.right - c.left > (area.right - area.left) / 2 || c.bottom < midTop || c.top > midBottom) continue
-            if ((c.left + c.right) / 2 < cx) left = maxOf(left, c.right) else right = minOf(right, c.left)
+        for (c in covers) when {
+            c.bottom <= midTop -> top = maxOf(top, c.bottom)
+            c.top >= midBottom -> bottom = minOf(bottom, c.top)
+            c.right - c.left > (area.right - area.left) / 2 -> {}
+            (c.left + c.right) / 2 < cx -> left = maxOf(left, c.right)
+            else -> right = minOf(right, c.left)
         }
-        return floatArrayOf(left, area.top, w - right, h - area.bottom)
+        return floatArrayOf(left, top, w - right, h - bottom)
     }
 }
 

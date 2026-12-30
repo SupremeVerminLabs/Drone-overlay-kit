@@ -307,14 +307,15 @@ fun MapPanel(
         val p = telemetry.position ?: telemetry.home ?: phone ?: return@LaunchedEffect
         // other drones (and their pilots) within 3 km are kept in the open part of a full-screen map, not under the buttons
         val near = otherDrones.flatMap { listOfNotNull(it.pos, it.operator) }.filter { com.dronesurvey.core.Geo.distanceM(p, it) < 3000.0 }
-        val pad = viewPadding?.takeIf { it[0] + it[2] < mapView.width - 80 && it[1] + it[3] < mapView.height - 80 }
+        val pad = viewPadding?.takeIf { it[0] + it[2] < mapView.width - 160 && it[1] + it[3] < mapView.height - 160 }
         if (!centred) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0)); centred = true }
         else if (settings.follow && interactive && near.isNotEmpty() && pad != null) {
             val b = org.maplibre.android.geometry.LatLngBounds.Builder().include(LatLng(p.lat, p.lon))
             near.forEach { b.include(LatLng(it.lat, it.lon)) }
             // at least 300 m across, so two drones side by side don't zoom the map right in
             for (bearing in listOf(0.0, 90.0, 180.0, 270.0)) com.dronesurvey.core.Geo.destination(p, bearing, 150.0).let { b.include(LatLng(it.lat, it.lon)) }
-            m.easeCamera(CameraUpdateFactory.newLatLngBounds(b.build(), pad[0].toInt(), pad[1].toInt(), pad[2].toInt(), pad[3].toInt()), 300)
+            val edge = 24 * ctx.resources.displayMetrics.density   // so a dot isn't drawn right on a button's edge
+            m.easeCamera(CameraUpdateFactory.newLatLngBounds(b.build(), (pad[0] + edge).toInt(), (pad[1] + edge).toInt(), (pad[2] + edge).toInt(), (pad[3] + edge).toInt()), 300)
         }
         else if (settings.follow) m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 300)
     }
