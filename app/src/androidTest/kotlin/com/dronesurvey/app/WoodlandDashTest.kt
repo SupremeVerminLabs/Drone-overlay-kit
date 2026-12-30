@@ -13,7 +13,10 @@ class WoodlandDashTest : DemoAppTestBase() {
         launch()
         compose.onNodeWithTag("video-view-SVS").performClick()
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
-        runCatching { compose.waitUntil(30_000) { has("SIM ", true) } }.onFailure {
+        val t0 = System.currentTimeMillis()
+        runCatching { compose.waitUntil(30_000) { has("SIM ", true) } }.onSuccess {
+            Ds.log("woodland: SIM title after ${System.currentTimeMillis() - t0} ms")   // in the CI log, so a slow scope shows before it times out
+        }.onFailure {
             // say what the scope showed instead ("Terrain unavailable or updating" = the live sample was stale)
             val shown = compose.onAllNodes(hasAnyAncestor(hasTestTag("woodland-scope")), useUnmergedTree = true).fetchSemanticsNodes()
                 .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { t -> t.text } }
