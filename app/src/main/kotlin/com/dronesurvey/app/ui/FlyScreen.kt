@@ -1236,7 +1236,7 @@ private fun FlyScreenBody(app: AppState) {
                 }
                 else if (handoffShown && handoffStep != null) HandoffSheet(handoffStep, hasVideo, panel,
                     onCloseDjiFly = ::closeDjiFly, onUseRemote = useRemote, onDismiss = { handoffDismissed = handoffStep; if (handoffStep == HandoffStep.RESTORED) handoffEpisode = false })
-                else when (sheet) {
+                else OwnMethod { when (sheet) {
                     Sheet.FLIGHT_DETAILS -> FlightDetails(panel, shown, cam,
                         onCamera = { cameraTab=2; sheet=Sheet.CAMERA },
                         onLayers = { mapMain=true; sheet=Sheet.LAYERS },
@@ -1505,7 +1505,7 @@ private fun FlyScreenBody(app: AppState) {
                             onDecline = { app.companion.declineMove(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.NONE, Sheet.OFFLINE -> {}
-                }
+                } }
             }
         }
 
@@ -1539,6 +1539,13 @@ private fun FlyScreenBody(app: AppState) {
         if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
     }
 }
+
+/**
+ * Runs [content] in a lambda of its own, so its code compiles into a separate JVM method. FlyScreenBody's layout
+ * lambda is at the 64 KB limit for one method; its list of sheets runs through this. Adds no layout.
+ */
+@Composable
+private fun OwnMethod(content: @Composable () -> Unit) = content()
 
 /** Tap target over the corner preview: the whole thumbnail is one target, with its name and the expand hint (pack 07 frame 01). */
 /**
