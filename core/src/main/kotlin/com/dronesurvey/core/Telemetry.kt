@@ -135,11 +135,7 @@ class DemoFlight(private val center: LatLon, private val radiusM: Double = 120.0
 object GimbalLimits {
     const val DOWN_DEG = -90.0
     /** Upward limit with DJI's pitch range extension on, for a drone whose gimbal says it supports it; 0 otherwise. */
-    fun upLimit(model: DroneModel, extensionSupported: Boolean): Double = if (!extensionSupported) 0.0 else when (model) {
-        DroneModel.MAVIC_AIR_2 -> 24.0
-        DroneModel.MINI_2, DroneModel.DEMO -> 20.0
-        DroneModel.OTHER -> 0.0
-    }
+    fun upLimit(model: DroneModel, extensionSupported: Boolean): Double = if (!extensionSupported) 0.0 else DroneSpecs.of(model)?.gimbalUpDeg ?: 0.0
     /** The tilt to ask for: [deg] kept inside the range this gimbal allows. */
     fun clamp(deg: Double, upLimitDeg: Double): Double = deg.coerceIn(DOWN_DEG, upLimitDeg.coerceIn(0.0, 30.0))
 }

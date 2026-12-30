@@ -38,6 +38,8 @@ data class Palette(
     val emphasisedBorder: Dp = 1.2.dp,
     /** Flight values in the bottom row, in sp (17 in bright sun). */
     val flightValueSp: Float = 16f,
+    /** Text on a filled danger colour (dark at night, where danger is a bright red). */
+    val onDanger: Color = Color.White,
 ) {
     /** Text on a filled caution, going-home, accent or demo colour (dark, per the pack's foreground rules). */
     val onLight: Color get() = if (brightSun) Color.Black else Color(0xFF06141D)
@@ -58,11 +60,14 @@ data class Palette(
         /**
          * Night colours (Full survey mode, from FieldSurveyCamera's night mode): red on black, so eyes stay used to the dark.
          * Warnings keep their own hues, brighter than the rest. The video and map pictures themselves aren't tinted.
+         * Only rec and danger are saturated reds; the normal "fine" accent and going-home colours are pale rose, so GO / Pass
+         * never read like NO-GO / Fail and ordinary readouts don't look like the amber caution. Danger is bright enough for
+         * small text on black (about 5.7:1) and takes dark text when it is a fill.
          */
         val Night = Day.copy(
             base = Color.Black, surface = Color(0xFF0A0202), raised = Color(0xFF1C0606), soft = Color(0xFF0A0202), selected = Color(0xFF3A0B0B),
-            border = Color(0xFF7A1E1A), text = Color(0xFFFF6A5A), secondary = Color(0xFFB8463E), accent = Color(0xFFFF3B30),
-            goingHome = Color(0xFFFF8A5A), disabledText = Color(0xFF6E2C27), holdTrack = Color(0xFF220707), demo = Color(0xFFFF9A40),
+            border = Color(0xFF7A1E1A), text = Color(0xFFFF6A5A), secondary = Color(0xFFB8463E), accent = Color(0xFFF2A99E),
+            goingHome = Color(0xFFD9B8B0), danger = Color(0xFFFF2D2D), onDanger = Color(0xFF140303), disabledText = Color(0xFF6E2C27), holdTrack = Color(0xFF220707), demo = Color(0xFFFF9A40),
             pending = Color(0xFFE07A6E), preview = Color(0xFFFFA040), area = Color(0xFFFF5A48), holdFill = Color(0xFF5E1212),
             edge = Color(0xFFA0423A), divider = Color(0xFF4A1616), info = Color(0xFF3A1414),
         )
@@ -123,4 +128,15 @@ object MapColors {
     const val HOME = "#086039"
     const val DRONE = "#FFFFFF"
     const val DRONE_CORE = "#007586"
+}
+
+/** Bright-sun and night colours are for opposite light, so turning one on turns the other off. */
+fun setBrightSun(app: com.dronesurvey.app.AppState, on: Boolean) {
+    app.settings.update { it.copy(brightSun = on) }
+    if (on) app.surveyMode.setNight(false)
+}
+
+fun setNightColours(app: com.dronesurvey.app.AppState, on: Boolean) {
+    app.surveyMode.setNight(on)
+    if (on) app.settings.update { it.copy(brightSun = false) }
 }

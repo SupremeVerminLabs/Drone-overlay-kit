@@ -39,7 +39,7 @@ class SurveyModeStore(context: Context) {
     val guide = MutableStateFlow<com.dronesurvey.core.GuideTarget?>(null)
 
     private val _night = MutableStateFlow(prefs.getBoolean("night", false))
-    /** Night colours: red on black for the whole app (Full survey mode › Tools). Kept across restarts. */
+    /** Night colours: red on black for the whole app (Menu › App, and Full survey mode › Tools). Kept across restarts. */
     val night: StateFlow<Boolean> = _night
     fun setNight(on: Boolean) { _night.value = on; prefs.edit().putBoolean("night", on).apply() }
 

@@ -168,7 +168,7 @@ object MissionFormat {
 
         val name = (o["name"] as? String)?.trim()?.take(120)?.ifEmpty { null } ?: "Untitled mission"
         val droneName = (o["drone"] as? String) ?: ""
-        val drone = when (droneName) { "MAVIC_AIR_2" -> DroneModel.MAVIC_AIR_2; "MINI_2" -> DroneModel.MINI_2; else -> null }
+        val drone = DroneModel.entries.firstOrNull { it.known && it.name == droneName }
 
         val to = o["takeoff"] as? Map<*, *> ?: throw MissionException("The mission has no takeoff point.")
         val takeoff = MissionTakeoff(position(to) ?: throw MissionException("The mission's takeoff point has no valid position."), num(to, "groundM", "The takeoff point's ground height"))
@@ -382,7 +382,7 @@ object MissionCheck {
         val fastest = (m.route.map { it.speedMps } + m.settings.speedMps).max()
         if (fastest > SPEED_CAP_MS + 1e-9) w += "The mission asks for up to ${Units.mph(fastest)}. Automated legs are slowed to the app's cap of ${Units.mph(SPEED_CAP_MS)} (3 m/s), so it will take longer than planned."
         if (m.drone == null) w += "The mission was planned for a drone this app doesn't know (${m.droneName.ifEmpty { "none named" }.take(30)}). Photo spacing may not suit your camera."
-        else if (connected != null && (connected == DroneModel.MINI_2 || connected == DroneModel.MAVIC_AIR_2) && connected != m.drone)
+        else if (connected != null && connected.known && connected != m.drone)
             w += "The mission was planned for a ${m.drone.label}, but a ${connected.label} is connected. Photo spacing and overlap were worked out for the other camera."
         val long = m.route.zipWithNext().filter { (a, b) -> Geo.distanceM(a.position, b.position) > LegSupervisor.MAX_LEG_M }
         if (long.isNotEmpty()) w += "${long.size} leg${if (long.size == 1) " is" else "s are"} longer than ${Units.ft(LegSupervisor.MAX_LEG_M)} (first: to waypoint ${long.first().second.index + 1}). " +

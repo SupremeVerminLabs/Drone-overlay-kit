@@ -371,11 +371,7 @@ object DjiDrone : DroneSource {
         if (switch.state == LinkState.HELD) _status.value = if (registered) "Drone disconnected. Plug in the remote and turn on the drone." else _status.value
     }
 
-    private fun modelOf(m: Model?): DroneModel = when (m) {
-        Model.DJI_MINI_2 -> DroneModel.MINI_2
-        Model.MAVIC_AIR_2 -> DroneModel.MAVIC_AIR_2
-        else -> DroneModel.OTHER
-    }
+    private fun modelOf(m: Model?): DroneModel = DroneModel.fromDji(m?.name)
 
     /**
      * The drone dropped while the remote (or the product object) may still be there. Clears every live value, so nothing
@@ -412,7 +408,7 @@ object DjiDrone : DroneSource {
         }
         val model = modelOf(ac.model)
         _status.value = when (model) {
-            DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app is made for Mini 2 and Mavic Air 2; the camera view on the map may be off."
+            DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app knows the Mini 2, Mini SE, Mavic Air 2, Air 2S and Mavic 2; the camera view on the map may be off."
             else -> "Connected to ${model.label}."
         }
         // linked, but the drone's state stays unknown (stateFresh false, no flight commands) until the flight controller reports
@@ -425,9 +421,9 @@ object DjiDrone : DroneSource {
         // Every callback checks its session inside the update, so one from an older link can't overwrite a newer reset.
         ac.flightController?.setStateCallback(FlightControllerState.Callback { st -> onFlightState(s, st, ac.flightController) })
         DjiSticks.attach(ac, s)
-        // AirSense (ADS-B receiver): the Mavic Air 2 has one, the Mini 2 doesn't. Only listens; whether this SDK passes the
-        // Air 2's reports to apps is unconfirmed, so no report shows as "none yet", never as "clear".
-        if (model == DroneModel.MAVIC_AIR_2) runCatching {
+        // AirSense (ADS-B receiver): the Mavic Air 2 and Air 2S have one, the others don't. Only listens; whether this SDK passes
+        // their reports to apps is unconfirmed, so no report shows as "none yet", never as "clear".
+        if (com.dronesurvey.core.DroneSpecs.of(model)?.airSense == true) runCatching {
             ac.flightController?.setASBInformationCallback { info ->
                 val planes = info.airplaneStates.orEmpty().map { a ->
                     com.dronesurvey.core.AirSensePlane(a.code, airSenseLevel(a.warningLevel), a.relativeDirection?.name?.takeIf { it != "UNKNOWN" },
@@ -437,14 +433,14 @@ object DjiDrone : DroneSource {
                 _telemetry.update { if (s != session.get()) it else it.copy(airSense = report) }
             }
         }.onFailure { Log.w(TAG, "AirSense callback", it) }
-        // Obstacle readings for the 3D sensor view (Mavic Air 2: front and back). Only listens: DJI's own braking and avoidance
+        // Obstacle readings for the 3D sensor view (front and back on the Mavic Air 2, Air 2S and Mavic 2). Only listens: DJI's own braking and avoidance
         // settings are never read back or changed here. PerceptionInformation (1-degree distances) is preferred; the older
         // per-sensor sectors fill in only while it is silent. Whether the Air 2 sends either to this app is unconfirmed (FLIGHT_TESTS.md O1-O2).
-        if (model == DroneModel.MAVIC_AIR_2) runCatching {
+        if (com.dronesurvey.core.Obstacles.sensors(model).any { it.dir != com.dronesurvey.core.SensorDir.DOWN }) runCatching {
             val fa = ac.flightController?.flightAssistant
             fa?.setVisualPerceptionInformationCallback(object : CommonCallbacks.CompletionCallbackWith<dji.common.flightcontroller.flightassistant.PerceptionInformation> {
                 override fun onSuccess(p: dji.common.flightcontroller.flightassistant.PerceptionInformation?) {
-                    val scan = com.dronesurvey.core.Obstacles.fromPerception(p?.distances, p?.angleInterval ?: 0f, System.currentTimeMillis()) ?: return
+                    val scan = com.dronesurvey.core.Obstacles.fromPerception(p?.distances, p?.angleInterval ?: 0f, System.currentTimeMillis(), model) ?: return
                     _telemetry.update { if (s != session.get()) it else it.copy(obstacles = scan) }
                 }
                 override fun onFailure(e: DJIError?) { Log.i(TAG, "perception information: ${e?.description}") }

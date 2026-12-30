@@ -87,6 +87,7 @@ object MissionQr {
         if (index < 1 || index > total || total > MAX_PARTS || f.size <= b + 4) return Read.Damaged
         val key = f.copyOfRange(b, b + 4).toHex()
         val slice = f.copyOfRange(b + 4, f.size)
+        if (index == 1 && slice.isNotEmpty() && (slice[0].toInt() and 0xFF) > 1) return Read.Refused(NEWER)
         val name = if (index == 1) header(slice)?.name else null
         return Read.Ok(Part(index, total, key, 0, name, String(slice, Charsets.ISO_8859_1), 2))
     }
@@ -181,6 +182,8 @@ object MissionQr {
     }
 
     private fun unpackV2(stream: ByteArray, key: String): Unpacked {
+        // a body kind this app doesn't know comes from a newer planner: say so, never "scan again" forever
+        if (stream.isNotEmpty() && (stream[0].toInt() and 0xFF) > 1) return Unpacked.Failed(NEWER)
         val h = header(stream) ?: return Unpacked.Failed(FAILED_CHECK)
         if (h.size > MAX_BYTES) return Unpacked.Failed(TOO_BIG)
         if (!h.sha256.startsWith(key)) return Unpacked.Failed(FAILED_CHECK)

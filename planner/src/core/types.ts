@@ -5,7 +5,7 @@ import type { Measured } from "./measured";
 
 export interface LatLon { lat: number; lon: number }
 
-export type DroneKind = "MAVIC_AIR_2" | "MINI_2";
+export type DroneKind = "MAVIC_AIR_2" | "MINI_2" | "AIR_2S" | "MINI_SE" | "MAVIC_2_PRO" | "MAVIC_2_ZOOM";
 
 export type Action =
   | { type: "photo" }
@@ -57,7 +57,7 @@ export interface GridItem extends ItemBase {
   crosshatch: boolean;
   /** 0 (open ground) to 100 (very dense trees). Raises overlap, so photos and lines sit closer together. */
   treeDensityPct: number;
-  /** Photo width in pixels (4000 for 12 MP, 8000 for 48 MP on Mavic Air 2). */
+  /** Photo width in pixels (4000 for 12 MP, 8000 for 48 MP on Mavic Air 2, 5472 for 20 MP). */
   photoWidthPx: number;
   /** Height above the ground of what's being mapped (treetops, roofs), metres. Spacing is worked out at that height,
    *  so the overlap set holds on top of it, where it's lowest; 0 or missing = the ground. */

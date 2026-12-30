@@ -74,7 +74,32 @@ export function readLasHeader(b: Uint8Array): LasHeader {
     o = at + len;
   }
   h.crs = crsFromWkt(wkt) ?? crsFromGeoKeys(keys);
+  // Heights in feet (e.g. NAVD88 height (ftUS)) become metres here, so every reader of the points works in metres.
+  const k = verticalScale(keys, wkt);
+  if (k !== 1) { h.scale[2] *= k; h.offset[2] *= k; h.bounds.minZ *= k; h.bounds.maxZ *= k; }
   return h;
+}
+
+const FT = 0.3048, US_FT = 1200 / 3937;
+
+/** Metres per height unit in the file's map reference: 1 unless the vertical part says feet or US survey feet. */
+export function verticalScale(keys: number[] | null, wkt: string | null): number {
+  if (wkt) {
+    const vert = wkt.split(/VERT_?CS|VERTCRS/i).slice(1).join(" ");
+    if (/US survey foot|foot_us|ftUS/i.test(vert)) return US_FT;
+    if (/\b(foot|feet|ft)\b/i.test(vert)) return FT;
+    if (vert) return 1;
+  }
+  if (keys && keys.length >= 4) {
+    let vert = 0, unit = 0;
+    for (let i = 4; i + 3 < keys.length && i < 4 + keys[3] * 4; i += 4) {
+      if (keys[i] === 4096 && keys[i + 1] === 0) vert = keys[i + 3];
+      if (keys[i] === 4099 && keys[i + 1] === 0) unit = keys[i + 3];
+    }
+    if (unit === 9003 || vert === 6360) return US_FT;
+    if (unit === 9002 || vert === 8228) return FT;
+  }
+  return 1;
 }
 
 export function crsFromEpsg(code: number, vertical: VerticalRef): CloudCrs | null {
@@ -92,7 +117,7 @@ function crsFromGeoKeys(keys: number[] | null): CloudCrs | null {
     if (keys[i] === 3072 && keys[i + 1] === 0) projected = keys[i + 3];
     if (keys[i] === 4096 && keys[i + 1] === 0) vert = keys[i + 3];
   }
-  const v: VerticalRef = vert === 5703 ? "navd88" : "unknown";
+  const v: VerticalRef = vert === 5703 || vert === 6360 || vert === 8228 ? "navd88" : "unknown";
   return projected ? crsFromEpsg(projected, v) ?? { kind: "other", vertical: v, label: `EPSG:${projected} (not read by the planner)` } : null;
 }
 
@@ -103,6 +128,8 @@ function crsFromWkt(wkt: string | null): CloudCrs | null {
   const ids = [...head.matchAll(/(?:AUTHORITY|ID)\[\s*"EPSG"\s*,\s*"?(\d+)"?\s*\]/gi)].map((m) => Number(m[1]));
   for (const id of ids.reverse()) { const c = crsFromEpsg(id, vertical); if (c) return c; }
   const m = /UTM zone (\d{1,2})\s*([NS])/i.exec(head);
+  // a UTM grid in feet isn't the metre grid the planner reads
+  if (m && /UNIT\[\s*"[^"]*(foot|feet)/i.test(head)) return { kind: "other", vertical, label: `UTM zone ${m[1]}${m[2].toUpperCase()} in feet (not read by the planner)` };
   if (m) {
     const zone = Number(m[1]), south = m[2].toUpperCase() === "S", nad = /NAD.?83/i.test(head);
     return { kind: "utm", zone, south, datum: nad ? "NAD83" : "WGS 84", epsg: nad || south ? null : 32600 + zone, vertical, label: `UTM zone ${zone}${south ? "S" : "N"} (${nad ? "NAD83" : "WGS 84"})` };

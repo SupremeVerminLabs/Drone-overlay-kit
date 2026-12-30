@@ -106,7 +106,7 @@ class MissionFeatures(
         val m = _open.value?.mission ?: return
         if (!PowerLineReview.needsAcceptance(m)) return
         _wiresAccepted.value = true
-        log("Power lines: pilot accepted flying under " + m.powerLines.filter { l -> l.crossings.any { PowerLineReview.needsAcceptance(l, it) } }
+        log("Power lines: pilot accepted flying under " + m.powerLines.filter { l -> l.crossings.any { PowerLineReview.needsAcceptance(l, it, PowerLineReview.olderPlanner(m.createdBy)) } }
             .joinToString(", ") { it.name.take(60) } + " (wire height not measured by the pilot).")
         _message.value = null
     }
@@ -141,7 +141,7 @@ class MissionFeatures(
                 runCatching { MissionFormat.parse(saved) }.onSuccess {
                     val sha = sp.getString("sha", null) ?: withContext(Dispatchers.Default) { MissionProgressBook.sha256(saved.toByteArray(Charsets.UTF_8)) }
                     val src = runCatching { MissionSource.valueOf(sp.getString("source", null) ?: "FILE") }.getOrDefault(MissionSource.FILE)
-                    val o = OpenMission(it, sp.getString("file", null) ?: "mission", src, sp.getBoolean("checked", false), sha, sp.getString("libId", null))
+                    val o = OpenMission(it, sp.getString("file", null) ?: "mission", src, sp.getBoolean("checked", false), sha, sp.getString("libId", null), sp.getBoolean("wifi", false))
                     _open.value = o
                     _progress.value = withContext(Dispatchers.IO) { progressStore.load(o.progressKey) }
                 }.onFailure { Log.w(TAG, "saved mission: ${it.message}") }
@@ -191,7 +191,7 @@ class MissionFeatures(
         }
         val libId = libraryId ?: runCatching { library.add(text, m, name, source, checked, sha).id }.onFailure { Log.w(TAG, "library: ${it.message}") }.getOrNull()
         val o = OpenMission(m, name, source, checked, sha, libId, wifiLink)
-        sp.edit().putString("file", name).putString("recentName", name).putString("sha", sha).putString("source", source.name).putBoolean("checked", checked)
+        sp.edit().putString("file", name).putString("recentName", name).putString("sha", sha).putString("source", source.name).putBoolean("checked", checked).putBoolean("wifi", wifiLink)
             .putString("libId", libId).remove("startAt").remove("thenAt").apply()
         startAt = 0; thenAt = -1; _startIndex.value = 0
         _recent.value = name
@@ -220,6 +220,7 @@ class MissionFeatures(
         val id = scan.startRoute(MissionRoute.plan(o.mission, offset), "mission", run.target, run.done)
         if (id == null) { _message.value = scan.message.value ?: "Couldn't start the route."; return false }
         appliedOffsetM = offset
+        _wiresAccepted.value = false // for this flight only: the next start asks again
         // a different start spot means a different spot to check the takeoff against: the check is asked again
         if (run.takeoffIndex != startAt) setTakeoff(TakeoffState())
         startAt = run.takeoffIndex; thenAt = run.then ?: -1; _startIndex.value = startAt
@@ -332,7 +333,7 @@ class MissionFeatures(
         setTakeoff(TakeoffState())
         appliedOffsetM = 0.0
         startAt = 0; thenAt = -1; _startIndex.value = 0
-        sp.edit().remove("session").remove("file").remove("applied").remove("sha").remove("source").remove("checked").remove("libId")
+        sp.edit().remove("session").remove("file").remove("applied").remove("sha").remove("source").remove("checked").remove("wifi").remove("libId")
             .remove("startAt").remove("thenAt").apply()
         scope.launch(Dispatchers.IO) { savedFile.delete() }
         _message.value = null
@@ -433,6 +434,7 @@ class MissionFeatures(
     /** Option B, after its hold: heights used as planned. Overrides only the takeoff check; every lock stays. */
     fun overrideTakeoff() {
         val s = _shift.value ?: run { _message.value = "The drone's position isn't known yet."; return }
+        if (s.underWire) { _message.value = TakeoffCheck.UNDER_WIRE_NO_OVERRIDE; return }
         setTakeoff(TakeoffCheck.decide(TakeoffChoice.OVERRIDE, s))
         log(TakeoffCheck.logLine(_takeoff.value, s))
         _message.value = "Override recorded. " + TakeoffCheck.overrideWarning(s)
