@@ -21,3 +21,13 @@
 .pl-wirehint { margin: 0 0 2px 10px; font-size: 12px; }
 .pl-wirehint.caution { color: var(--warning); }
 .pl-wires { margin-top: 10px; }
+/* Flying under on an estimate: the standing bypass in the danger colour, and the bypass dialog (never one tap). */
+.pl-bypass { margin: 6px 0; padding: 8px 10px; font-size: 13px; border: 1px solid var(--danger); border-left-width: 4px; border-radius: var(--ctrl-radius); background: rgba(255, 107, 107, 0.10); color: var(--text); }
+.pl-bypass strong { color: var(--danger); }
+.pl-bypass-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); }
+.pl-bypass-dialog { width: min(480px, 92vw); padding: 16px 18px; border-radius: 10px; border: 1px solid var(--danger); background: var(--surface, #13202b); color: var(--text); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.pl-bypass-dialog h3 { margin: 0 0 8px; color: var(--danger); font-size: 16px; }
+.pl-bypass-warn { margin: 0 0 10px; padding: 8px 10px; font-size: 13px; line-height: 1.4; border-radius: var(--ctrl-radius); background: rgba(255, 107, 107, 0.10); }
+.pl-bypass-tickrow, .pl-bypass-wordrow { display: block; margin: 8px 0; font-size: 13px; }
+.pl-bypass-wordrow input { margin-left: 6px; width: 140px; text-transform: uppercase; }
+.pl-bypass-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
