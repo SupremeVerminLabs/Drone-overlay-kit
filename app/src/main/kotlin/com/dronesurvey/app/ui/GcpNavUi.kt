@@ -61,6 +61,12 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val points by app.controlPoints.points.collectAsState()
     var averaging by remember { mutableStateOf(false) }
+    // a pilot who skipped the location prompt at start-up gets it again here instead of a dead button
+    val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) { app.phoneGps.start(); averaging = true }
+        else toast("Averaging needs the phone's location. You can allow it in Android's settings for this app.")
+    }
     val averager = remember { PointAverager() }
     var now by remember { mutableStateOf<AveragedPoint?>(null) }
     var id by remember(points) { mutableStateOf(GroundControl.nextId(points).toString()) }
@@ -92,7 +98,8 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
     Gap(6.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!averaging) DsButton("Start averaging", DsIcons.Gps, Modifier.weight(1f).testTag("gcp-start"), style = BtnStyle.ACCENT, enabled = idNum != null, width = null) {
-            if (!app.phoneGps.hasPermission()) toast("The app needs location permission for the phone's GPS.") else averaging = true
+            if (app.phoneGps.hasPermission()) averaging = true
+            else { MainActivity.ownScreenOpen = true; askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
         } else {
             DsButton("Cancel", null, Modifier.weight(1f).testTag("gcp-cancel"), style = BtnStyle.QUIET, width = null) { averaging = false }
             DsButton("Save point", DsIcons.Pin, Modifier.weight(1f).testTag("gcp-save"), style = BtnStyle.ACCENT, enabled = now != null && idNum != null, width = null) {
