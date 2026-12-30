@@ -12,7 +12,7 @@ import { inside, notOnWires, structureGap, type Structure, type XY } from "./str
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 import {
-  DEFAULT_MODEL, estimate, estimateFile, marginOf, parseModel, pilotNoiseOf, producersNear, qualityOf, sheet, sourcesFrom,
+  DRONE_RANGE_M, modelFor, estimate, estimateFile, marginOf, parseModel, pilotNoiseOf, producersNear, qualityOf, sheet, sourcesFrom,
   type Band, type Cause, type Estimate, type Quality, type SignalModel,
 } from "./signal";
 import { calibrationFile, estimator, fullDbOf, knobsOf, modelWith, TUNE } from "./pastFlights";
@@ -95,7 +95,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <label for="sigh3">Sheet height above home<strong id="sighOut3"></strong></label><input id="sigh3" type="range" min="5" max="120" step="5" value="60">
   <label><input type="checkbox" checked id="sigsheet3"> Show where the link reaches at that height</label>
   <div class="row3"><label>Band <select id="sigband3"><option value="">Best of 2.4 and 5.8 GHz</option><option value="2.4">2.4 GHz only</option><option value="5.8">5.8 GHz only</option></select></label>
-  <label>Rules <select id="sigregion3"><option value="FCC">FCC (US), 10 km</option><option value="CE">CE (Europe), 6 km</option></select></label></div>
+  <label>Rules <select id="sigregion3"><option value="FCC">FCC (US), ${DRONE_RANGE_M[o.drone].FCC / 1000} km</option><option value="CE">CE (Europe), ${DRONE_RANGE_M[o.drone].CE / 1000} km</option></select></label></div>
   <p class="hint3"><span style="color:#3fd17a">■ Good</span> 10 dB or more spare　<span style="color:#ffc04a">■ May drop</span>　<span style="color:#ff4a5b">■ Likely lost</span></p>
   <small>INTERFERENCE NEAR THE PATH</small><div id="sigsrc3"></div>
   <p class="hint3"><span style="color:#c38bff">◆ Radio or cell tower</span>　<span style="color:#ff8a3d">◆ Power line</span>　<span style="color:#4dc3ff">◆ Busy area (wifi)</span></p>
@@ -410,7 +410,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   // ---- Signal range: how much of the radio link is left, along the line and on a level sheet ----
   let modelNote = "Using the calibration you opened.",
     fullDb = DEFAULT_FULL_DB;
-  let model: SignalModel = DEFAULT_MODEL,
+  const builtIn = modelFor(o.drone);
+  let model: SignalModel = builtIn,
     signalOn = false,
     working = 0,
     pathRows: Array<{ p: ReturnType<typeof along>[number]; e: Estimate }> = [],
@@ -477,8 +478,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       sh = field("sigsheet").checked ? sheet(model, grid, src, pilot, h, box, 70, b) : null;
     const at = (x: number, y: number) => (grid && groundAt(grid, x, y)) ?? 0;
     world.drawSignal(sh, (v) => qualityOf(model, v), runs, near.map((p) => ({ x: p.x, y: p.y, h: at(p.x, p.y), kind: p.kind })));
-    text("sigmodel", model === DEFAULT_MODEL ? "Using the built-in model." : modelNote);
-    el("sigreset").hidden = model === DEFAULT_MODEL;
+    text("sigmodel", model === builtIn ? "Using the built-in model." : modelNote);
+    el("sigreset").hidden = model === builtIn;
     hud();
   }
   function showTab(sig: boolean) {
@@ -523,7 +524,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       if (!f) return;
       try {
         const t = await f.text();
-        model = parseModel(t);
+        model = parseModel(t, builtIn);
         fullDb = fullDbOf(t);
         modelNote = "Using the calibration you opened.";
         field("sigregion").value = model.region;
@@ -536,7 +537,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     input.click();
   };
   el("sigreset").onclick = () => {
-    model = DEFAULT_MODEL;
+    model = builtIn;
     fullDb = DEFAULT_FULL_DB;
     field("sigregion").value = model.region;
     signal();

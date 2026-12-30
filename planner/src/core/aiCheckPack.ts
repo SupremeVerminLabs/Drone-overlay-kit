@@ -2,6 +2,7 @@
 // files an AI assistant with web access can read, plus a ready-made prompt asking it to check the plan against the local
 // terrain, imagery and real obstacles. Pure: builds the files' text; the screen zips and saves them.
 import type { LatLon, Plan, RouteWaypoint } from "./types";
+import { cameraSpec } from "./camera";
 import type { CrossingReadout } from "./powerLines";
 import { TOP_SOURCE_TEXT } from "./powerLines";
 
@@ -101,7 +102,7 @@ export function powerLinesGeoJson(input: Pick<AiPackInput, "readouts" | "lines">
 /** The prompt for the AI: what the files are, the mission's facts, the crossings in words, then the fixed instructions. */
 export function aiPrompt(input: AiPackInput): string {
   const { plan, route, takeoffGroundM: tg, readouts } = input;
-  const drone = plan.drone === "MINI_2" ? "DJI Mini 2" : "DJI Mavic Air 2";
+  const drone = cameraSpec(plan.drone).label;
   const t = plan.takeoff;
   const lines: string[] = [
     "# Check this drone mission against the real world",
