@@ -170,7 +170,8 @@ class AppState(private val context: Context) {
         linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
             scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
         simLegsAllowed = { settings.settings.value.simLegs },
-        shoot = { i -> linePhoto(i) })
+        shoot = { i -> linePhoto(i) },
+        retraceAllowed = { settings.settings.value.retraceReturn })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
     private fun linePhoto(i: Int) {

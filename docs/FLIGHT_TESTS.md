@@ -813,3 +813,19 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
      Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
+
+## Return along my path (demo first, then DJI's simulator, props off; never a real automated flight yet)
+
+RT1. **Demo:** turn it on (Automated sticks › Return along my path), let the demo drone circle for a minute, then Return home ›
+     Return along my path instead. Arm, start: after the 5-second warning it turns round and follows the circle back, the
+     overlay counting the distance down. STOP hovers it at once.
+RT2. **Simulator, an L-shaped flight:** fly 100 m out, turn 90°, 50 m on with a climb over an imagined tree. The return climbs
+     first where the trail was higher, follows both legs and stops over the take-off point, never lower than flown plus 6 ft.
+RT3. **Simulator, stops:** during a return, nudge a stick (stops at once), weaken the link (stops), and start one with too
+     little battery for the way back (refused with the battery line).
+RT4. **Real drone, recording only:** fly a short loop by hand with the feature on, hover at the end and open Return home ›
+     Return along my path instead. The path length and stretches match what you flew, and the panel refuses to start on a real
+     drone. Nothing is sent.
+RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft in front of the drone on the bench while a
+     return is running in the simulator: it stops with "Obstacle sensors: something … ahead".
+

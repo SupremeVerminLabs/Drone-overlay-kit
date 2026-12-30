@@ -22,6 +22,8 @@ import com.dronesurvey.core.LineSupervisor
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.PilotEdges
 import com.dronesurvey.core.PilotInput
+import com.dronesurvey.core.RetracePath
+import com.dronesurvey.core.RetraceSpec
 import com.dronesurvey.core.ScanPass
 import com.dronesurvey.core.ScanSession
 import com.dronesurvey.core.ScanSpot
@@ -31,6 +33,7 @@ import com.dronesurvey.core.StickMove
 import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.TestMoves
+import com.dronesurvey.core.TrailRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +64,19 @@ data class LineReview(
     val spec: LineSpec,
     /** Empty when the line passes review. */
     val problems: List<String>,
+)
+
+/** Return along my path, as the panel shows it: the way back from here (null with no trail near the drone) and what blocks it. */
+data class RetraceReview(
+    val spec: RetraceSpec?,
+    /** Empty when the return passes review. */
+    val problems: List<String>,
+    val trailPoints: Int,
+    val timeS: Double?,
+    val batteryNeedPct: Double?,
+    /** Why arming for the return can't happen now, and why the return can't start now (null when it can). */
+    val armBlock: String?,
+    val startBlock: String?,
 )
 
 /** What the screen shows about automated sticks. */
@@ -119,6 +135,8 @@ data class AutoSticksView(
     val trace: List<String> = emptyList(),
     val stopShown: Boolean = false,
     val locksSinceLanding: Int = 0,
+    /** Return along my path, while it's switched on (default off). */
+    val retrace: RetraceReview? = null,
 ) {
     /** The panel shows its "on" side while the switch is on or a lockout stands. */
     val on: Boolean get() = enabled || auth.latched
@@ -150,10 +168,17 @@ class AutoSticksController(
     private val simLegsAllowed: () -> Boolean = { false },
     /** Take the photo a fly-through line asks for, for spot n (its result is logged with [record]). */
     private val shoot: (Int) -> Unit = {},
+    /** Return along my path is switched on (default off). The trail is kept either way. */
+    private val retraceAllowed: () -> Boolean = { false },
 ) {
     private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
     private var real = false
     private val guard: AutoStickGuard get() = guards.getValue(real)
+    /** Where each kind of drone flew this flight, for Return along my path. Kept only in memory: a restart starts a new trail. */
+    private val trails = mapOf(true to TrailRecorder(), false to TrailRecorder())
+    private val trail: TrailRecorder get() = trails.getValue(real)
+    private var cachedPlan: RetraceSpec? = null
+    private var retracePlanAt = 0L
 
     private val _view = MutableStateFlow(AutoSticksView())
     val view: StateFlow<AutoSticksView> = _view
@@ -243,6 +268,7 @@ class AutoSticksController(
         val inp = input(n, if (guard.auth != Authority.OFF && guard.auth != Authority.DISARMED) edges else PilotEdges())
         val wasArmed = guard.auth == Authority.ARMED || guard.active
         val out = guard.tick(inp, n)
+        trail.observe(inp.t, n, returning = guard.motion is Motion.Retrace && guard.active)
 
         if (l != null) {
             // virtual sticks on: save the open run first, then ask, then believe only the readback
@@ -453,9 +479,10 @@ class AutoSticksController(
         // virtual sticks may still be on (no readback has shown them off yet). With the feature off and nothing latched, the
         // release keeps being retried in the background without taking over the screen.
         val stopUp = g.stopShown || (vsMaybeOn && (g.enabled || g.auth.latched))
+        val retrace = retraceReview(inp, n)
         if (!g.enabled && !g.auth.latched && !stopUp) {
             _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
-                real = real, trace = trace.toList())
+                real = real, trace = trace.toList(), retrace = retrace)
             return
         }
         val leg = legReview(inp)
@@ -475,8 +502,28 @@ class AutoSticksController(
             handBlock = g.startBlock(Motion.Hand, inp),
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
             returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
-            locksSinceLanding = g.locksSinceLanding,
+            locksSinceLanding = g.locksSinceLanding, retrace = retrace,
         )
+    }
+
+    /** The way back along the trail from where the drone is: worked out at most once a second, or the one running. */
+    private fun retracePlan(t: Telemetry, n: Long, fresh: Boolean = false): RetraceSpec? {
+        (guard.motion as? Motion.Retrace)?.takeIf { guard.active }?.let { return it.spec }
+        val pos = t.position?.takeIf { it.valid } ?: return null
+        if (fresh || n - retracePlanAt >= 1_000) { cachedPlan = RetracePath.plan(trail, pos); retracePlanAt = n }
+        return cachedPlan
+    }
+
+    private fun retraceReview(inp: StickInput, n: Long): RetraceReview? {
+        if (!retraceAllowed()) return null
+        val t = inp.t
+        val s = retracePlan(t, n)
+        val h = t.heightM
+        val m = s?.let { Motion.Retrace(it) }
+        return RetraceReview(s, RetracePath.review(s, t), trail.points.size, s?.let { sp -> h?.let { RetracePath.timeLeftS(sp, 0, it, t.position) } },
+            s?.let { sp -> h?.let { RetracePath.batteryNeedPct(sp, 0, it, t.position) } },
+            armBlock = if (m == null) RetracePath.review(null, t).first() else guard.armBlock(inp, m),
+            startBlock = if (m == null) RetracePath.review(null, t).first() else guard.startBlock(m, inp))
     }
 
     /** Ages rounded down to whole seconds for the screen (the checks themselves use exact ages). */
@@ -540,6 +587,18 @@ class AutoSticksController(
         val inp = input(now())
         val line = lineReview(inp) ?: return "No fly-through line here. Fly to the start of a scan line first.".also { message = it; step0() }
         return guard.start(Motion.Line(line.spec), now(), inp).also { message = it; step0() }
+    }
+    /** Return along my path: arm for it (its own battery rules), then [startRetrace]. Never moves by itself. */
+    fun armRetrace(): String? {
+        val inp = input(now())
+        val s = retracePlan(inp.t, now(), fresh = true) ?: return RetracePath.review(null, inp.t).first().also { message = it; step0() }
+        return guard.arm(now(), inp, Motion.Retrace(s)).also { message = it; if (it == null) link?.armed(true); step0() }
+    }
+    fun startRetrace(): String? {
+        val inp = input(now())
+        // worked out again from where the drone is now, so the run starts from its own hover point
+        val s = retracePlan(inp.t, now(), fresh = true) ?: return RetracePath.review(null, inp.t).first().also { message = it; step0() }
+        return guard.start(Motion.Retrace(s), now(), inp).also { message = it; if (it == null) log("Return along my path: ${s.stretches} stretches, ${com.dronesurvey.core.Units.ft(s.lengthM)}"); step0() }
     }
     /** On-screen sticks (default off): the usual warning first; the sticks stay greyed until the guard is tracking. */
     fun startHand(): String? { screen = StickPositions.CENTRE; return guard.start(Motion.Hand, now(), input(now())).also { message = it; step0() } }

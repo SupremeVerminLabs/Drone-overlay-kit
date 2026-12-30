@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -1222,7 +1222,10 @@ private fun FlyScreenBody(app: AppState) {
                                 toast(err?.let { "$label failed: $it" } ?: "$label: sent" + if (settings.demo) " to the demo drone" else "")
                             }
                         }
-                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = holdWeather, airNotes = holdAir)
+                    }, onCancel = { confirm = null; cmd = CommandState.Ready }, weather = holdWeather, airNotes = holdAir,
+                        // switched on in Automated sticks (default off): the panel says it's stick emulation and can't be perfect
+                        alternative = if (c.action == FlightAction.RETURN_HOME && settings.retraceReturn && cmd !is CommandState.Sending)
+                            "Return along my path instead (stick emulation, test)" to { confirm = null; cmd = CommandState.Ready; sheet = Sheet.RETRACE } else null)
                 } else if (storagePanel && sp != null) SurveyStorageErrorPanel(panel, sp, t.connected && t.recording, storageRetrying,
                     onDismiss = { storageDismissed = sp.sinceMs },
                     onRetry = {
@@ -1422,9 +1425,16 @@ private fun FlyScreenBody(app: AppState) {
                             onStartLine = { app.companion.mainActed(); app.sticks.startLine() },
                             simLegs = settings.simLegs, onSimLegs = { on -> app.settings.update { it.copy(simLegs = on) } },
                             handOn = settings.screenSticks, onHandOn = { on -> app.settings.update { it.copy(screenSticks = on) } },
+                            retraceOn = settings.retraceReturn, onRetraceOn = { on -> app.settings.update { it.copy(retraceReturn = on) } },
                             // the panel closes so the sticks and the overlay's STOP have the screen
                             onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }
+                    Sheet.RETRACE -> com.dronesurvey.app.fork.RetracePanel(panel, sticksView, settings.demo,
+                        onTurnOn = { if (!settings.safetyAcknowledged) { sheet = Sheet.SAFETY; toast("Read the safety notes first.") } else app.sticks.turnOn() },
+                        onArm = { app.sticks.armRetrace() }, onDisarm = { app.sticks.disarm() },
+                        // the panel closes so the overlay's countdown and STOP have the screen
+                        onStart = { app.companion.mainActed(); app.sticks.startRetrace().also { if (it == null) sheet = Sheet.NONE } },
+                        onClose = { sheet = Sheet.NONE })
                     // pack 07 frames 17-20, 32-33: the Missions sheet (import first) and the plan review
                     Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,
                         home = t.home?.takeIf { t.homeSet && t.connected && it.valid }, connected = t.model.takeIf { t.connected },

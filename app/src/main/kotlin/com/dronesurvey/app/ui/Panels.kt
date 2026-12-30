@@ -73,6 +73,8 @@ fun HoldPanel(
     weather: com.dronesurvey.core.WeatherCall? = null,
     /** Temporary restrictions and planes on take-off (text, worth a caution colour). Shown only, like [weather]. */
     airNotes: List<Pair<String, Boolean>> = emptyList(),
+    /** Another way to do this, under the text (Return home: Return along my path, once switched on). Opens its own panel. */
+    alternative: Pair<String, () -> Unit>? = null,
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -114,6 +116,12 @@ fun HoldPanel(
         weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         for ((note, look) in airNotes) Text(note, color = if (look) p.caution else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-air"))
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        alternative?.let { (label, open) ->
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                .clickable(onClick = open).padding(horizontal = 10.dp, vertical = 6.dp).testTag("hold-alternative"), contentAlignment = Alignment.CenterStart) {
+                Text(label, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

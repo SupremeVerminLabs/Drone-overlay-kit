@@ -154,6 +154,8 @@ sealed class Motion(val label: String) {
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
     /** The pilot flies with two on-screen sticks (default off, demo and DJI simulator only, core/ScreenSticks.kt). */
     object Hand : Motion("On-screen sticks")
+    /** Back along the recorded path (default off, demo and DJI simulator only, core/RetracePath.kt). Stick emulation: never perfect. */
+    class Retrace(val spec: RetraceSpec) : Motion("Return along my path")
 }
 
 /** Everything the guard looks at on each tick. Every age is measured by the controller from receipt times, never guessed. */
@@ -238,6 +240,9 @@ class AutoStickGuard(
     private var weakSince = 0L
     private var weakWhileActive = false
     private val progress = LegSupervisor.Progress()
+    private val retrace = RetracePath.Progress()
+    /** What the pilot armed for, when the arm hold was the return's own (its battery rules differ: see [batteryStop]). */
+    private var armedFor: Motion? = null
     /** When the on-screen sticks were last off centre. */
     private var handMovedAt = 0L
 
@@ -270,16 +275,17 @@ class AutoStickGuard(
         if (was.motionCapable && was != Authority.UNKNOWN) note = "Turned off. Releasing virtual sticks."
     }
 
-    fun armBlock(i: StickInput): String? = when {
+    fun armBlock(i: StickInput, forMotion: Motion? = armedFor): String? = when {
         !enabled -> "Automated sticks are off."
         auth == Authority.LAND_FIRST -> "Land, then take off by hand before arming again."
         auth.latched -> "Locked. Clear the lockout first."
         auth != Authority.DISARMED && auth != Authority.CAPTURED -> "Already armed."
-        else -> readiness(i, forStart = false)
+        else -> readiness(i, forStart = false, m = forMotion)
     }
 
-    fun arm(nowMs: Long, i: StickInput): String? {
-        armBlock(i)?.let { return it }
+    fun arm(nowMs: Long, i: StickInput, forMotion: Motion? = null): String? {
+        armedFor = forMotion
+        armBlock(i)?.let { armedFor = null; return it }
         event(AuthEvent.armHoldReady, nowMs)
         armedSince = nowMs; note = null
         return null
@@ -289,7 +295,7 @@ class AutoStickGuard(
     fun startBlock(m: Motion?, i: StickInput): String? = when {
         auth != Authority.ARMED -> when { !enabled -> "Automated sticks are off."; auth.latched -> "Locked."; auth == Authority.DISARMED || auth == Authority.CAPTURED -> "Arm first."; else -> "A move is already under way." }
         m == null -> "Nothing to do."
-        else -> readiness(i, forStart = true) ?: motionBlock(m, i)
+        else -> readiness(i, forStart = true, m = m) ?: motionBlock(m, i)
     }
 
     /** The pilot's start hold, bound to this exact motion: begins the 5-second warning. Nothing is sent during it. */
@@ -404,14 +410,14 @@ class AutoStickGuard(
             Authority.ARMED -> if (nowMs - armedSince > ARM_TIMEOUT_MS) { event(AuthEvent.stop, nowMs); note = "Disarmed after ${ARM_TIMEOUT_MS / 60_000} minutes without a move." }
             Authority.WARN -> if (nowMs - stateSince >= countdownMs) {
                 val m = motion
-                val again = readiness(i, forStart = true) ?: m?.let { motionBlock(it, i) }
+                val again = readiness(i, forStart = true, m = m) ?: m?.let { motionBlock(it, i) }
                 if (again != null) { event(AuthEvent.stop, nowMs); note = "Canceled at the end of the warning: $again" }
                 else event(AuthEvent.fiveSecondsAndValid, nowMs)
             }
             Authority.ENABLING -> if (nowMs - stateSince > ENABLE_DEADLINE_MS) unresolved("The drone didn't confirm virtual sticks on.", nowMs)
             Authority.NEUTRAL -> {
                 if (nowMs - stateSince >= NEUTRAL_MS && neutralAcks >= 2 && stateFresh(i)) {
-                    event(AuthEvent.freshNeutralObserved, nowMs); progress.reset(nowMs, Double.MAX_VALUE)
+                    event(AuthEvent.freshNeutralObserved, nowMs); progress.reset(nowMs, Double.MAX_VALUE); retrace.reset(nowMs)
                 } else if (nowMs - stateSince > NEUTRAL_DEADLINE_MS) revoke("Zero commands weren't answered in time.", nowMs)
             }
             Authority.TRACK -> trackTick(i, nowMs)
@@ -433,6 +439,7 @@ class AutoStickGuard(
                 }
                 is Motion.Nudge -> { event(AuthEvent.stop, nowMs); note = "${m.spec.spotLabel} done. The next move needs its own hold." }
                 Motion.Hand -> { event(AuthEvent.stop, nowMs); note = "On-screen sticks ended after ${ScreenSticks.IDLE_MS / 1000} s untouched. Arm again to fly them." }
+                is Motion.Retrace -> { event(AuthEvent.stop, nowMs); note = "Back at the start of the recorded path, hovering. Land by hand or with Land." }
                 null -> event(AuthEvent.stop, nowMs)
             }
             else -> {}
@@ -462,6 +469,15 @@ class AutoStickGuard(
                 shoot = s.shootSpot
                 when {
                     s.fault != null -> revoke(s.fault, nowMs)
+                    s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
+                }
+            }
+            is Motion.Retrace -> {
+                val s = RetracePath.step(m.spec, i.t, nowMs, stateSince, retrace)
+                legStep = s
+                requested = s.command
+                when {
+                    s.fault != null -> revoke("${s.fault} Hovering: fly back by hand or use Return home.", nowMs)
                     s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
                 }
             }
@@ -556,11 +572,22 @@ class AutoStickGuard(
             !t.flying -> NOT_FLYING
             t.goingHome -> "The drone is returning home (DJI is in control)."
             t.landing || t.landingConfirmationNeeded -> "The drone is landing."
-            t.batteryCritical || t.batteryLow || (t.batteryPct ?: 0) <= STOP_BATTERY -> "Battery ${t.batteryPct ?: "?"}%: time to fly back by hand."
+            batteryStop(t) -> "Battery ${t.batteryPct ?: "?"}%: time to fly back by hand."
             (t.gpsLevel ?: 0) < MIN_GPS_RUNNING -> "GPS too weak to hold position."
             i.flyZoneNotice != null -> "DJI fly-zone notice."
             else -> null
         }
+    }
+
+    /**
+     * The battery level that ends automation. A return along the path is meant for the end of a flight, so it runs past the
+     * usual [STOP_BATTERY] and stops only when critical; its own check keeps enough for the rest plus a reserve (RetracePath).
+     */
+    private fun batteryStop(t: Telemetry): Boolean {
+        val forReturn = if (auth == Authority.ARMED || auth == Authority.DISARMED || auth == Authority.CAPTURED) armedFor is Motion.Retrace else motion is Motion.Retrace
+        if (forReturn)
+            return t.batteryCritical || (t.batteryPct ?: 0) <= FlightSafety.CRITICAL_BATTERY
+        return t.batteryCritical || t.batteryLow || (t.batteryPct ?: 0) <= STOP_BATTERY
     }
 
     private fun planProblem(i: StickInput): String? {
@@ -574,7 +601,7 @@ class AutoStickGuard(
     private fun causeNow(i: StickInput): String? = lostReason(i) ?: hardStop(i)?.takeIf { it != NOT_FLYING } ?: linkProblem(i.t)
 
     /** What must be true to arm or to start a run. */
-    private fun readiness(i: StickInput, forStart: Boolean): String? {
+    private fun readiness(i: StickInput, forStart: Boolean, m: Motion? = null): String? {
         lastT = i.t
         val t = i.t
         if (i.real && !t.simulatorActive) return "Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator."
@@ -586,7 +613,7 @@ class AutoStickGuard(
             up < STABLE_LINK_PCT || down < STABLE_LINK_PCT -> "Remote link must be steady: up $up%, down $down% (needs $STABLE_LINK_PCT% both ways)."
             (t.gpsLevel ?: 0) < MIN_GPS_START -> "Needs strong GPS (level $MIN_GPS_START of 5)."
             (t.heightM ?: 0.0) < MIN_HEIGHT_M -> String.format(Locale.US, "Fly at least %.0f ft up first.", MIN_HEIGHT_M * 3.28084)
-            !forStart && (t.batteryPct ?: 0) <= ARM_BATTERY -> "Battery must be over $ARM_BATTERY% to arm."
+            !forStart && m !is Motion.Retrace && (t.batteryPct ?: 0) <= ARM_BATTERY -> "Battery must be over $ARM_BATTERY% to arm."
             !t.homeSet -> "No home point recorded yet."
             i.failSafe == FailSafe.UNKNOWN -> "Read the drone's signal-loss setting first."
             i.failSafeAgeMs == null || i.failSafeAgeMs > FAILSAFE_FRESH_MS -> "Reading the drone's signal-loss setting again…"
@@ -617,6 +644,10 @@ class AutoStickGuard(
         }
         is Motion.Nudge -> if (i.real && !i.t.simulatorActive) "Second phone moves only fly the demo drone or DJI's simulator in this build." else CoPilot.review(m.spec, i.t).firstOrNull()
         Motion.Hand -> if (i.real && !i.t.simulatorActive) "On-screen sticks only fly the demo drone or DJI's simulator in this build." else null
+        is Motion.Retrace -> when {
+            i.real && !i.t.simulatorActive -> "Return along my path only flies the demo drone or DJI's simulator in this build: it's untested in real flight."
+            else -> RetracePath.review(m.spec, i.t).firstOrNull()
+        }
     }
 
     /** Seconds left in the warning, rounded up, or null outside it. */
@@ -642,6 +673,16 @@ class AutoStickGuard(
         is Motion.Nudge -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) CoPilot.firstCommand(m.spec, lastT.aircraftYawDeg) else null
         // nothing moves until a finger moves a stick
         Motion.Hand -> null
+        is Motion.Retrace -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) {
+            val yaw = lastT.aircraftYawDeg; val pos = lastT.position
+            val err = if (yaw != null && pos != null && m.spec.corners.size > 1) Geo.norm180(Geo.bearingDeg(pos, m.spec.corners[1]) - yaw) else 0.0
+            val dh = m.spec.floors.first() - (lastT.heightM ?: 0.0)
+            when {
+                dh > 1.0 -> StickCommand(upMs = (0.5 * dh).coerceAtMost(LegSupervisor.CLIMB_MS))
+                kotlin.math.abs(err) > LegSupervisor.FACE_DEG + 10 -> StickCommand(yawDegS = err.coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
+                else -> StickCommand(forwardMs = 1.0)
+            }
+        } else null
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {

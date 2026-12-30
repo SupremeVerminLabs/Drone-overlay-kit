@@ -26,8 +26,8 @@ It's free for anyone who wants to use it.
   and on made-up planner sites. [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md) lists every check that still needs a real
   Mavic Air 2 or Mini 2, and the app can walk you through them (Full survey mode › Flight tests). The Air 2S, Mini SE and
   Mavic 2 Pro / Zoom are newer still: they use DJI's published figures and haven't been connected to the app at all yet.
-- **Automated flight features are off by default** and pre-alpha: Automated sticks, on-screen sticks and second-phone
-  moves fly the demo drone and DJI's simulator only until those flight tests pass
+- **Automated flight features are off by default** and pre-alpha: Automated sticks, on-screen sticks, Return along my
+  path and second-phone moves fly the demo drone and DJI's simulator only until those flight tests pass
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
 - Warnings, estimates and checks in the app and planner are advice, not guarantees. Keep the drone in sight, keep DJI Fly
   installed as a backup, and follow your local drone rules (in the US, the FAA's).
@@ -96,6 +96,13 @@ whole flight flow. It sends nothing.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
+- **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
+  tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
+  breadcrumb trail of the flight and flies it back with virtual sticks, nose first, never lower than you flew plus 6 ft,
+  slower at sharp turns and where you flew slowly. It's stick emulation, so it can't be perfect: touching the sticks, a weak
+  link or GPS, too little battery for the rest, drifting 16 ft off the path or a front sensor seeing something within 16 ft
+  stops it and the drone hovers. Demo drone and DJI simulator only, and untested in real flight
+  ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#return-along-my-path-demo-and-dji-simulator-only-off-by-default)).
 
 ![Photos by distance: the line card shows line 1 of 6, the distance left and the speed to keep while the app takes the photos](docs/images/phone-photos-by-distance.jpg)
 
