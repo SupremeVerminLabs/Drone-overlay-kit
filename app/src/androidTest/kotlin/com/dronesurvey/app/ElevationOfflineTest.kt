@@ -73,6 +73,10 @@ class ElevationOfflineTest {
         assertTrue("could not take the emulator off-line", Mk.goOffline())
         Mk.seed("""{"safetyOk":true,"demo":true,"ar":true,"map":{"base":"base:osm","footprint":true,"track":true,"kml":true,"follow":true}}""")
         Mk.writeKml("m02pins1", "M02 pins.kml", KML)
+        // A closing activity from the test before can make a new app state while still online, which looks up and keeps the
+        // home ground height; start this one from nothing now that the emulator is offline.
+        Mk.resetApp(); cacheFile.delete(); offlineDir.deleteRecursively()
+        Mk.log("M02 online before launch: ${Mk.online()}")
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(30_000) {
             Mk.appOrNull()?.source?.value is DemoDrone && compose.onAllNodesWithText("DEMO", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
