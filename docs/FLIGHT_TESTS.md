@@ -789,8 +789,8 @@ N2. **Flight tests in the app:** Full survey mode › Tools › Flight tests lis
 X1. **Lidar ground (PC only):** Mission tab › Ground model › Download…, pick a USGS lidar tile over a place you know, then
     Load. The toast says the cell size; compare a few heights on the height profile with the online tiles (should agree within
     a metre or two in the open). A tile in a state plane grid should say so plainly, not load wrong heights.
-X2. **Match code:** File › Send to phone (any method) and scan: the phone's "Received from planner · Checked" page shows the
-    same six digits as the window's top line. Change the plan, send again: the digits change.
+X2. **Match code:** File › Send to phone › Same Wi-Fi link and scan: the phone's "Received from planner · Checked" page
+    shows the same six digits as the window. Change the plan, send again: the digits change.
 X3. **Override reasons:** override one of your zones, type a reason under it, Send to phone. The phone's review shows
     "Planning exception · No-fly zone "…": … · Your reason: …".
 X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mission, then in the review's progress card press

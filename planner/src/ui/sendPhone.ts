@@ -1,10 +1,10 @@
 // File › Send to phone (docs/MISSION_TRANSFER.md), laid out as Astra's pack 08 frames P03-P09 and P23: the code on the
 // left, the method and its controls on the right, "On your phone" steps, and Change method / Save file / USB / Done
-// along the bottom. After the same review as Save, it sends the exact .dsmission bytes to the DroneSurvey app by one of
+// along the bottom. After the same review as Save, it sends the mission to the DroneSurvey app by one of
 // four methods, picked automatically with the reason shown (the pilot can switch under Change method):
-//  - one QR code holding the whole mission (format DSQ1, no network at all),
-//  - an animated series of numbered codes for bigger missions (DSQ1, no network at all),
-//  - the same-Wi-Fi link: the Windows side shares the file on the PC's private addresses for 10 minutes,
+//  - one QR code holding the whole mission (format DSQ2: packed and compressed, no network at all),
+//  - an animated series of numbered codes for bigger missions (DSQ2, no network at all),
+//  - the same-Wi-Fi link: the Windows side shares the exact file on the PC's private addresses for 10 minutes,
 //  - Save file / USB, with the steps.
 // What each method means and when it's offered lives in core/qrSeries.ts; this file only draws and runs timers.
 import "./sendPhone.css";
@@ -67,7 +67,7 @@ const MAX_CELLS = 60;
 const PHONE_STEPS = [
   "On the ground, open Missions › Scan from planner.",
   "Frame the whole square with the phone's rear camera, from about 2 ft.",
-  "Wait for the file check: the phone shows the same match code as this window. Then review the mission. Nothing flies by itself.",
+  "Wait for the file check, then review the mission. Nothing flies by itself.",
 ];
 
 const perSecond = (rate: number) => rateLabel(rate).replace(" a second", " per second");
@@ -92,7 +92,7 @@ export class SendDialog {
       const one = singleCode(pack);
       const codes = one ? [one] : seriesCodes(pack);
       const opts: MethodOptions = { single: !!one, parts: one ? 1 : codes.length, wifi: !!window.planner };
-      this.show(req, codes, opts, matchCode(pack.sha256));
+      this.show(req, codes, opts);
     } catch (e) {
       window.alert(`Couldn't get the mission ready to send: ${(e as Error).message}\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
     } finally {
@@ -130,15 +130,13 @@ export class SendDialog {
     this.stopSharing();
   }
 
-  private show(req: SendRequest, codes: string[], opts: MethodOptions, match: string): void {
+  private show(req: SendRequest, codes: string[], opts: MethodOptions): void {
     const auto = chooseMethod(opts);
     let current: SendMethod = auto.method;
 
     const facts = h("p", { class: "send-facts-line" },
       h("span", {}, `${req.fileName}.dsmission`),
-      h("span", { class: "send-size", id: "send-facts" }, ` / ${req.spots} spot${req.spots === 1 ? "" : "s"} / ${formatBytes(req.data.length)}${req.drone ? ` / ${req.drone}` : ""}`),
-      h("span", { class: "send-match", id: "send-match", title: "The phone shows the same six digits when it has this exact file. Different digits: it's another mission or another version." },
-        " / Match code ", h("b", {}, match)));
+      h("span", { class: "send-size", id: "send-facts" }, ` / ${req.spots} spot${req.spots === 1 ? "" : "s"} / ${formatBytes(req.data.length)}${req.drone ? ` / ${req.drone}` : ""}`));
     const x = h("button", { type: "button", class: "icon-btn send-x", "aria-label": "Close", title: "Close. A Wi-Fi link stops working." }, icon("close", 22));
     x.addEventListener("click", () => this.close());
 
@@ -352,6 +350,8 @@ export class SendDialog {
     end.addEventListener("click", () => expire("You ended the link, so its code no longer works."));
     content.replaceChildren(
       h("p", { class: "send-live" }, "Sharing · Ends in ", countdown),
+      h("p", { class: "send-match", id: "send-match" }, "Match code ", h("b", {}, matchCode(r.sha256))),
+      h("p", { class: "send-plain" }, "The phone shows the same six digits when it has downloaded this exact file. Different digits mean another mission or another PC's link."),
       h("p", { class: "send-plain" }, "The code holds this PC's private network address and a one-time key. Only this mission is shared, for 10 minutes; several phones can download it in that time."),
       ...(picker ? [picker] : []),
       end,

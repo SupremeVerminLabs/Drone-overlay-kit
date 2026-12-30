@@ -123,14 +123,30 @@ object HandMapping {
         // the arrow points at a place a little ahead on the line, so it brings the drone onto it and along it
         val aim = if (length > 0.1) pointAlong(path, (max(along, 0.0) + 15.0).coerceAtMost(length)) else start
         val yaw = t.gimbalYawDeg ?: t.aircraftYawDeg
+        // height and facing come from the spot the drone is at, not the target: a photo that matched no spot leaves the target
+        // behind, and round a tower or a bend its facing is no longer the drone's
+        val here = spots.minBy { Geo.distanceM(pos, it.position) }
         return LineGuide(at, target.pass, all.size, start, end, bearing, length, along, cross,
             corridorM = max(4.0, spacing * 0.8), spacingM = spacing, speedMs = t.horizontalSpeedMs, maxSpeedMs = maxSpeedMs(spacing, minIntervalS),
-            relBearingDeg = yaw?.let { Geo.norm180(Geo.bearingDeg(pos, aim) - it) }, climbM = t.heightM?.let { target.heightM - it },
+            relBearingDeg = yaw?.let { Geo.norm180(Geo.bearingDeg(pos, aim) - it) }, climbM = t.heightM?.let { here.heightM - it },
             doneOnLine = spots.count { it.index in session.done.keys }, spotsOnLine = spots.size,
-            heightTolM = max(2.5, 0.1 * target.aboveGroundM),
+            heightTolM = heightTolM(all, at, here, spacing),
             // a straight-down photo only turns with the heading; a tilted one (facade, oblique) must face the planned way
-            turnDeg = if (target.pass == ScanPass.NADIR) null else yaw?.let { Geo.norm180(target.yawDeg - it) },
-            tiltDeg = t.gimbalPitchDeg?.let { target.pitchDeg - it }, plannedPitchDeg = target.pitchDeg)
+            turnDeg = if (here.pass == ScanPass.NADIR) null else yaw?.let { Geo.norm180(here.yawDeg - it) },
+            // without a reported tilt gimbalPitchDeg is only the last tilt the app asked for: unknown, so not checked
+            tiltDeg = t.gimbalPitchDeg?.takeIf { t.gimbalPitchReported }?.let { here.pitchDeg - it }, plannedPitchDeg = here.pitchDeg)
+    }
+
+    /**
+     * How far from [spot]'s height still counts as at it: 2.5 m, or a tenth of its height above ground, but under half the
+     * gap to a row straight above or below (another line with a spot within [spacingM] across), so a facade's rows stay apart.
+     */
+    private fun heightTolM(all: List<List<ScanSpot>>, line: Int, spot: ScanSpot, spacingM: Double): Double {
+        val gap = all.filterIndexed { i, _ -> i != line }.flatten()
+            .filter { Geo.distanceM(it.position, spot.position) <= spacingM && abs(it.heightM - spot.heightM) > ROW_STEP_M }
+            .minOfOrNull { abs(it.heightM - spot.heightM) }
+        val tol = max(2.5, 0.1 * spot.aboveGroundM)
+        return if (gap == null) tol else min(tol, 0.45 * gap)
     }
 
     /** The first spot not done on a later line ([forward]) or an earlier one; null when there's none. */
@@ -143,7 +159,7 @@ object HandMapping {
         return null
     }
 
-    /** The spot a distance photo counts for: the nearest one not done on line [line] (an index into [lines]), within [posM]. */
+    /** The spot a distance photo counts for: the nearest one not done on line [line] (an index into [lines]), within [posM] and [heightM] (pass [LineGuide.heightTolM]). */
     fun matchOnLine(session: ScanSession, line: Int, t: Telemetry, posM: Double, heightM: Double = 4.0): ScanSpot? {
         val p = t.position?.takeIf { it.valid } ?: return null
         val h = t.heightM ?: return null
@@ -166,7 +182,7 @@ data class LineGuide(
     /** Positive = climb to the line's height; null when the height isn't known. */
     val climbM: Double?,
     val doneOnLine: Int, val spotsOnLine: Int,
-    /** How far from the line's height still counts as at it: 2.5 m, or a tenth of the height above ground. */
+    /** How far from the line's height still counts as at it: 2.5 m, or a tenth of the height above ground, under half the gap to the next row. */
     val heightTolM: Double = 2.5,
     /** Turn the nose this way (+ = right) to face the planned way; null when the heading doesn't matter or isn't known. */
     val turnDeg: Double? = null,

@@ -163,7 +163,8 @@ private fun ReceivedSheet(modifier: Modifier, open: OpenMission, home: LatLon?, 
             Spacer(Modifier.width(8.dp))
             Text("Received from planner · Checked", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-source"))
         }
-        val match = remember(open.sha256) { com.dronesurvey.core.MissionTransfer.matchCode(open.sha256) }
+        // Only a Wi-Fi download keeps the planner's file byte for byte; a QR code's mission is rewritten (DSQ2), so its hash differs.
+        val match = remember(open.sha256, open.wifiLink) { if (open.wifiLink) com.dronesurvey.core.MissionTransfer.matchCode(open.sha256) else "" }
         if (match.isNotEmpty()) {
             Gap(4.dp)
             Text("Match code $match · the planner's window shows the same digits for this file", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,

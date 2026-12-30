@@ -42,6 +42,8 @@ import kotlinx.coroutines.withContext
 data class OpenMission(
     val mission: Mission, val fileName: String,
     val source: MissionSource = MissionSource.FILE, val checked: Boolean = false, val sha256: String = "", val libraryId: String? = null,
+    /** Downloaded byte for byte over the planner's Wi-Fi link: the received page shows the match code (docs/MISSION_TRANSFER.md). */
+    val wifiLink: Boolean = false,
 ) {
     /** "Received from planner · checked". */
     val sourceWords: String get() = source.label + if (checked) " · checked" else ""
@@ -161,7 +163,7 @@ class MissionFeatures(
      * Opens [text] in the review: read and checked by the same reader whatever it came from, kept in the mission library
      * ([libraryId] when it was opened from there), with the file's saved progress loaded.
      */
-    private suspend fun use(text: String, name: String, source: MissionSource, checked: Boolean = false, libraryId: String? = null) {
+    private suspend fun use(text: String, name: String, source: MissionSource, checked: Boolean = false, libraryId: String? = null, wifiLink: Boolean = false) {
         if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return }
         val m = withContext(Dispatchers.Default) { MissionFormat.parse(text) }
         val sha = withContext(Dispatchers.Default) { MissionProgressBook.sha256(text.toByteArray(Charsets.UTF_8)) }
@@ -170,7 +172,7 @@ class MissionFeatures(
             runCatching { File(dir, "recent.tmp").apply { writeText(text); renameTo(recentFile) } }
         }
         val libId = libraryId ?: runCatching { library.add(text, m, name, source, checked, sha).id }.onFailure { Log.w(TAG, "library: ${it.message}") }.getOrNull()
-        val o = OpenMission(m, name, source, checked, sha, libId)
+        val o = OpenMission(m, name, source, checked, sha, libId, wifiLink)
         sp.edit().putString("file", name).putString("recentName", name).putString("sha", sha).putString("source", source.name).putBoolean("checked", checked)
             .putString("libId", libId).remove("startAt").remove("thenAt").apply()
         startAt = 0; thenAt = -1; _startIndex.value = 0
@@ -349,7 +351,7 @@ class MissionFeatures(
         when (result) {
             is MissionTransfer.Result.Failed -> { _message.value = result.message }
             // size and SHA-256 were checked against the code on the way in
-            is MissionTransfer.Result.Ok -> try { use(result.text, result.fileName, MissionSource.PLANNER, checked = true) } catch (e: MissionException) {
+            is MissionTransfer.Result.Ok -> try { use(result.text, result.fileName, MissionSource.PLANNER, checked = true, wifiLink = true) } catch (e: MissionException) {
                 _message.value = e.message
             } catch (e: Exception) {
                 _message.value = "Couldn't read that mission: ${e.message}"

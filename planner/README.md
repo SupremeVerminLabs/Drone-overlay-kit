@@ -211,7 +211,7 @@ npm run dist:win   # Windows installer (on Windows)
 ```
 
 `src/core/` is pure TypeScript (no DOM), `src/ui/` is the page, `electron/` the Windows shell. Send to phone: the QR
-encoder is `src/core/qr.ts` (written here, no package), the codes that carry the mission itself (format DSQ1: raw
-DEFLATE, base64url, one code or a series, the method pick) `src/core/qrSeries.ts`, the URL rules `src/core/transfer.ts`,
+encoder is `src/core/qr.ts` (written here, no package), the codes that carry the mission itself (format DSQ2: route
+columns, raw DEFLATE, base45 in QR alphanumeric mode, one code or a series, the method pick) `src/core/qrSeries.ts`, the URL rules `src/core/transfer.ts`,
 the small file server `electron/transfer.ts`. Setting `PLANNER_SMOKE=<dir>` runs a scripted smoke test of the built app and writes screenshots and `smoke.json` there (CI does this on Linux and
 Windows).

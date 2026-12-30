@@ -1,0 +1,7 @@
+# DroneSurvey Planner 0.11.10
+
+- **Lidar files as the ground model.** Mission tab › Ground model › Load ground model now takes a lidar point cloud (LAS or LAZ in a UTM zone, like a USGS tile) as well as a GeoTIFF. The points the file marks as ground are averaged into cells of 1 m or more, small gaps under trees and roofs are filled from round them, and the heights are used where the file covers, with the online tiles elsewhere. Download… in the same card now lists USGS lidar tiles too. Files in feet-based state plane grids, or with no ground class, get a plain message.
+- **Wi-Fi match code.** Send to phone › Same Wi-Fi link shows a six-digit match code under the countdown. The phone shows the same digits on "Received from planner · Checked" when it downloaded this exact file (phone build from this release on).
+- **Reasons on overrides.** Overriding one of your zones now keeps a note of which zone and what the route did there, and every override has a box for your own reason. Both go in the mission file and show in the phone's review with the planning exception (phone build from this release on).
+- **Load phone record.** Mission tab › Start from spot › Load phone record… opens a progress file saved on the phone (mission review › progress card › Save) and shows what the phone has done, starting the preview where the phone would resume. Display only: nothing is marked flown in the file.
+- Not tried yet: a real USGS LAZ tile as the ground model, a match code on a real phone, and a progress file from a real flight.

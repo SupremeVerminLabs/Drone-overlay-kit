@@ -1,4 +1,5 @@
-// A small QR code encoder for Send to phone: byte mode, error correction level M, versions 1 to 40, with the usual
+// A small QR code encoder for Send to phone: byte mode (or alphanumeric mode when the text only uses the 45 characters
+// 0-9 A-Z space $ % * + - . / :), error correction level M, versions 1 to 40, with the usual
 // Reed–Solomon error correction, the eight masks and the standard penalty rules (ISO/IEC 18004). Pure TypeScript, no DOM.
 // Written here instead of pulling in a package; test/qr.test.ts checks it against reference symbols and decodes it back.
 
@@ -42,6 +43,31 @@ export function dataCodewordsM(ver: number): number {
 export function byteCapacityM(ver: number): number {
   const headerBits = 4 + (ver <= 9 ? 8 : 16);
   return Math.floor((dataCodewordsM(ver) * 8 - headerBits) / 8);
+}
+
+/** The 45 characters of QR alphanumeric mode, in code order (ISO/IEC 18004 table 5). */
+export const ALNUM_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+/** True when a non-empty text can go in alphanumeric mode (11 bits for two characters instead of 16). */
+export function isAlnum(text: string): boolean {
+  return text.length > 0 && /^[0-9A-Z $%*+\-./:]+$/.test(text);
+}
+
+const alnumCountBits = (ver: number) => (ver <= 9 ? 9 : ver <= 26 ? 11 : 13);
+
+/** Characters of alphanumeric text a version holds at level M. */
+export function alnumCapacityM(ver: number): number {
+  const bits = dataCodewordsM(ver) * 8 - 4 - alnumCountBits(ver);
+  return Math.floor(bits / 11) * 2 + (bits % 11 >= 6 ? 1 : 0);
+}
+
+/** The smallest version (1 to 40) that holds this text at level M, in the mode encodeQr would use; 41 when none does. */
+export function versionFor(text: string): number {
+  const alnum = isAlnum(text);
+  const len = alnum ? text.length : new TextEncoder().encode(text).length;
+  let ver = 1;
+  while (ver <= 40 && (alnum ? alnumCapacityM(ver) : byteCapacityM(ver)) < len) ver++;
+  return ver;
 }
 
 /** Centre positions of the alignment patterns along one axis. */
@@ -105,14 +131,24 @@ export function rsRemainder(data: ArrayLike<number>, degree: number): Uint8Array
 
 // ------------------------------------------------------------------ data codewords
 
-/** The data codewords (mode, count, bytes, terminator, padding) for a version. */
-function dataCodewords(bytes: Uint8Array, ver: number): Uint8Array {
+type Segment = { alnum: false; bytes: Uint8Array } | { alnum: true; text: string };
+
+/** The data codewords (mode, count, data, terminator, padding) for a version. */
+function dataCodewords(seg: Segment, ver: number): Uint8Array {
   const cap = dataCodewordsM(ver);
   const bits: number[] = [];
   const put = (val: number, len: number) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
-  put(0b0100, 4);
-  put(bytes.length, ver <= 9 ? 8 : 16);
-  for (const b of bytes) put(b, 8);
+  if (seg.alnum) {
+    const t = seg.text;
+    put(0b0010, 4);
+    put(t.length, alnumCountBits(ver));
+    for (let i = 0; i + 1 < t.length; i += 2) put(ALNUM_CHARS.indexOf(t[i]) * 45 + ALNUM_CHARS.indexOf(t[i + 1]), 11);
+    if (t.length % 2) put(ALNUM_CHARS.indexOf(t[t.length - 1]), 6);
+  } else {
+    put(0b0100, 4);
+    put(seg.bytes.length, ver <= 9 ? 8 : 16);
+    for (const b of seg.bytes) put(b, 8);
+  }
   put(0, Math.min(4, cap * 8 - bits.length));
   put(0, (8 - (bits.length % 8)) % 8);
   const out = new Uint8Array(cap);
@@ -299,13 +335,20 @@ export interface QrOptions {
   mask?: number;
 }
 
-/** Encodes bytes (or text as UTF-8) as a QR code, byte mode, level M, in the smallest version that fits. */
+/**
+ * Encodes bytes (or text as UTF-8) as a QR code, level M, in the smallest version that fits: alphanumeric mode when a text
+ * only uses its 45 characters, byte mode otherwise.
+ */
 export function encodeQr(input: string | Uint8Array, opts: QrOptions = {}): QrCode {
-  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  const seg: Segment = typeof input === "string" && isAlnum(input)
+    ? { alnum: true, text: input }
+    : { alnum: false, bytes: typeof input === "string" ? new TextEncoder().encode(input) : input };
+  const len = seg.alnum ? seg.text.length : seg.bytes.length;
+  const capOf = seg.alnum ? alnumCapacityM : byteCapacityM;
   let ver = Math.max(1, Math.min(40, opts.minVersion ?? 1));
-  while (ver <= 40 && byteCapacityM(ver) < bytes.length) ver++;
-  if (ver > 40) throw new Error(`Too much to fit in a QR code (${bytes.length} bytes; the most is ${byteCapacityM(40)}).`);
-  const codewords = interleaved(dataCodewords(bytes, ver), ver);
+  while (ver <= 40 && capOf(ver) < len) ver++;
+  if (ver > 40) throw new Error(`Too much to fit in a QR code (${len} ${seg.alnum ? "characters" : "bytes"}; the most is ${capOf(40)}).`);
+  const codewords = interleaved(dataCodewords(seg, ver), ver);
   const base = new Matrix(ver);
   base.drawFunctionPatterns();
   base.drawCodewords(codewords);

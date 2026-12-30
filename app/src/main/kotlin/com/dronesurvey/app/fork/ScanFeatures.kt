@@ -337,7 +337,7 @@ class ScanFeatures(
                 onAutoPhoto()
                 val cur = _session.value ?: return@launch
                 val p = at.position?.takeIf { it.valid } ?: return@launch
-                val m = HandMapping.matchOnLine(cur, g.line, at, posM = g.spacingM * 0.6 + 1.5)
+                val m = HandMapping.matchOnLine(cur, g.line, at, posM = g.spacingM * 0.6 + 1.5, heightM = g.heightTolM)
                 edit { it.withShot(ScanShot(System.currentTimeMillis(), p, at.heightM, at.gimbalYawDeg ?: at.aircraftYawDeg, at.gimbalPitchDeg ?: assumedPitchDeg, m?.index)) }
             }
         }
