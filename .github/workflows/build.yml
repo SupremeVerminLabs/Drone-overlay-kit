@@ -166,7 +166,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # shard 0's three slow classes now take about 24 min after a 6 min build and emulator start (Dec 30 main run hit 30)
+    timeout-minutes: 45
     # A newer push replaces this shard's run for an older one. On main the run in progress finishes (so something always
     # reaches publishing even when merges come fast), and only the newest waiting commit runs next; skipped ones are
     # covered by it, since it holds them.
