@@ -95,6 +95,8 @@ export class World {
   size = 360;
   /** The pilot's chosen area, metres across (0: just round the plan). fit() keeps at least this much ground. */
   areaM = 0;
+  /** Where the pilot moved the chosen area's middle (local metres east, north); null keeps it round the plan. */
+  areaAt: { x: number; y: number } | null = null;
   dirty = true;
   constructor(
     readonly root: HTMLElement,
@@ -135,6 +137,11 @@ export class World {
     const span = box.getSize(new T.Vector3());
     // extent() is size * 1.6 across
     this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6, this.areaM / 1.6);
+    // A moved area is exactly the chosen size, wherever the plan is.
+    if (this.areaM && this.areaAt) {
+      this.origin.set(this.areaAt.x, this.origin.y, -this.areaAt.y);
+      this.size = Math.max(265, this.areaM / 1.6);
+    }
     this.reset();
   }
   /** Moves the overview camera and its orbit centre by the drone's move (local metres east, north, up). */

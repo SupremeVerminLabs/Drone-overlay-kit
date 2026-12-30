@@ -66,7 +66,9 @@ interface Options {
 }
 type Box = { x0: number; y0: number; x1: number; y1: number };
 /** Area sizes (metres across) asked about before loading: a few hundred lidar tiles and a wide building read. */
-const ASK_AREA_M = 2000;
+const ASK_AREA_M = 1000;
+/** How far from home a moved area's middle may go: further, its downloads no longer load alongside the plan's. */
+const MAX_MOVE_M = 5000;
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
 const MAX_ABOVE_HOME_M = 120;
@@ -111,6 +113,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
   <hr><div id="path3"></div>
   <label id="arearow3">Area <select id="area3"><option value="0">Round the plan</option><option value="1000">1 × 1 km</option><option value="2000">2 × 2 km</option><option value="3000">3 × 3 km</option></select></label>
+  <div class="row3" id="moverow3" hidden><button id="move3">Move area</button><button id="moveback3" hidden>Back round the plan</button></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
   <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
@@ -976,6 +979,11 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     fit: () => {
       view(false);
       fit();
+      // A moved area keeps its ground; only the camera turns to the route.
+      if (world.areaAt) {
+        const ps = [{ x: 0, y: 0 }, ...o.base, ...pins, pose], xs = ps.map((p) => p.x), ys = ps.map((p) => p.y);
+        world.follow((Math.min(...xs) + Math.max(...xs)) / 2 - world.areaAt.x, (Math.min(...ys) + Math.max(...ys)) / 2 - world.areaAt.y, 0);
+      }
     },
     refresh,
     spotgo: () => {
@@ -1053,12 +1061,37 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       stage.focus();
     };
   } else el("layerrow").hidden = true;
+  /** Clicking the ground puts the area's middle there (Move area). */
+  let moving = false;
+  function showMove() {
+    el("moverow").hidden = !world.areaM;
+    el("moveback").hidden = !world.areaAt;
+    text("move", moving ? "Click the ground…" : "Move area");
+    if (moving) note("Click the ground where the area's middle should go. Press Move area again to stop.");
+  }
+  function moveArea(at: { x: number; y: number } | null) {
+    const far = at ? Math.hypot(at.x, at.y) / MAX_MOVE_M : 0;
+    world.areaAt = at && far > 1 ? { x: at.x / far, y: at.y / far } : at;
+    moving = false;
+    note(far > 1 ? `The area's middle can be at most ${MAX_MOVE_M / 1000} km from home, so it stopped there.` : "");
+    showMove();
+    fit();
+    refresh();
+    stage.focus();
+  }
+  el("move").onclick = () => {
+    moving = !moving;
+    if (!moving) note("");
+    showMove();
+  };
+  el("moveback").onclick = () => moveArea(null);
   {
     const pick = field("area");
     pick.onchange = () => {
       const was = world.areaM,
         m = Number(pick.value);
       world.areaM = m;
+      if (!m) world.areaAt = null;
       world.fit([...o.base, ...pins, pose]);
       if (m >= ASK_AREA_M && m > was && !confirm(o.describeArea?.(world.extent()) ?? `Load ground, trees, buildings and lines for ${m / 1000} × ${m / 1000} km?`)) {
         world.areaM = was;
@@ -1066,6 +1099,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
         fit();
         return;
       }
+      moving = false;
+      showMove();
       fit();
       refresh();
       stage.focus();
@@ -1162,7 +1197,10 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     if (e.target === world.renderer.domElement) {
       if (dragged(e)) return stage.focus();
       stage.focus();
-      if (!fpv && !inInset(e) && measure.tool) {
+      if (!fpv && !inInset(e) && moving) {
+        const p = world.spot(e);
+        if (p) moveArea(p);
+      } else if (!fpv && !inInset(e) && measure.tool) {
         const p = world.spot(e);
         if (!p) return;
         if (measure.done) Object.assign(measure, { pts: [], done: false }); // a click after a finished measurement starts a new one
