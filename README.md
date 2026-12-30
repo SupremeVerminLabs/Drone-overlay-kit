@@ -87,6 +87,12 @@ whole flight flow. It sends nothing.
   time. You fly with the remote's sticks as normal.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
+- **Rangefinder readout (like a Matrice's laser range):** a Range card gives the straight-line distance to where the
+  centre cross lands, that ground's height above sea level and the likely error, from USGS lidar heights (or level ground
+  without them). Hold the picture to pin the spot. A green **Home** pin also marks the take-off spot on the live video.
+
+![Range card beside the centre cross: 386 ft to the ground in the middle of the picture, 807 ft above sea level, from USGS heights](docs/images/phone-rangefinder.jpg)
+
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).

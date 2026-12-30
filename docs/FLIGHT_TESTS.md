@@ -560,6 +560,11 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+G6. **Range to the centre:** hover with the centre cross on a mark a known distance away (a pole, a tape on the ground, a
+    corner measured on a map). The card's range and ASL height should match within its ± figure. Say whether it read
+    USGS or FLAT, and note how far off it was over a slope.
+G7. **Home point on the video:** fly out 100 m and turn to face the take-off spot. A green Home pin should sit on the spot
+    with the right distance, and turn into an edge chip when the spot is just off the side of the picture.
 
 ## Obstacle sensors in 3D (on the ground first, then one slow hover; Mavic Air 2, then Mini 2)
 
