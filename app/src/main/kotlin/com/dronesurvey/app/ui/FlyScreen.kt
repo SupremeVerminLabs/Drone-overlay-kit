@@ -212,6 +212,7 @@ private fun FlyScreenBody(app: AppState) {
     val missionProgress by app.missions.progress.collectAsState()
     val missionLibrary by app.missions.library.entries.collectAsState()
     val missionStartIndex by app.missions.startIndex.collectAsState()
+    val wiresAccepted by app.missions.wiresAccepted.collectAsState()
     val lowBatteryNow by app.lowBattery.collectAsState()
     // the pilot can hide the drone's low-battery panel; it shows again when the drone moves from countdown to returning
     var lowBatteryHidden by remember { mutableStateOf<com.dronesurvey.core.LowBatteryAlert.Kind?>(null) }
@@ -1457,7 +1458,8 @@ private fun FlyScreenBody(app: AppState) {
                             onClearProgress = { app.missions.clearProgress() }, onSaveToLibrary = { app.missions.saveToLibrary() },
                             onOpenLibrary = { id -> app.missions.clearMessage(); app.missions.openLibrary(id) },
                             onRename = { id, n -> app.missions.library.rename(id, n) }, onSetSaved = { id, on -> app.missions.library.setSaved(id, on) },
-                            onDelete = { id -> app.missions.library.delete(id) }))
+                            onDelete = { id -> app.missions.library.delete(id) },
+                            wiresAccepted = wiresAccepted, onAcceptWires = { app.missions.acceptWires() }))
                     // Scan from planner: the scanner as a centre sheet, so the flight actions, warnings and battery stay in sight
                     Sheet.QR_SCAN -> com.dronesurvey.app.ui.mission.QrScanSheet(panel, qrView,
                         onCode = { qrScan.onScanned(it) }, onStartOver = { qrScan.startOver() }, onKeep = { qrScan.keepCurrent() },

@@ -250,7 +250,7 @@ private fun PlanReview(
                 MButton("Close mission", Modifier.weight(1f).testTag("mission-close"), onClick = onCloseMission)
                 // with saved progress the main button carries on from it; Start from spot and the parts are in the review
                 MButton(resume ?: "Use as guided route", Modifier.weight(1.6f).testTag("mission-start"), kind = MKind.PRIMARY, icon = MIcons.Route,
-                    enabled = session == null, onClick = onUse)
+                    enabled = session == null && (x.wiresAccepted || !com.dronesurvey.core.PowerLineReview.needsAcceptance(m)), onClick = onUse)
             }
         }) {
         // the seven estimates in one row; "Unknown" where the file doesn't say (never zero)
@@ -275,6 +275,8 @@ private fun PlanReview(
         // power line crossings the planner worked out (over, under or not planned), read only (docs/POWER_LINES.md)
         val wires = remember(m) { com.dronesurvey.core.PowerLineReview.lines(m) }
         if (wires.isNotEmpty()) { Gap(6.dp); SurfaceNote(wires, tag = "plan-power-lines", linePrefix = "power-line") }
+        val wiresNeedOk = remember(m) { com.dronesurvey.core.PowerLineReview.needsAcceptance(m) }
+        if (wiresNeedOk && !running) { Gap(6.dp); WireAcceptance(x.wiresAccepted, x.onAcceptWires) }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from

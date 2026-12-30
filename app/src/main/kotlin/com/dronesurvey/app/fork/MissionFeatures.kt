@@ -14,6 +14,7 @@ import com.dronesurvey.core.MissionProgress
 import com.dronesurvey.core.MissionProgressBook
 import com.dronesurvey.core.MissionResume
 import com.dronesurvey.core.MissionSource
+import com.dronesurvey.core.PowerLineReview
 import com.dronesurvey.core.isTurnSpot
 import com.dronesurvey.core.MissionRoute
 import com.dronesurvey.core.MissionTransfer
@@ -90,6 +91,23 @@ class MissionFeatures(
     val open: StateFlow<OpenMission?> = _open
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+
+    /**
+     * The pilot accepted, on this phone, the open mission's under-passes of wires they didn't measure (code check finding 1,
+     * issue 169). Never saved: asked again each time a mission is opened, also after the app restarts.
+     */
+    private val _wiresAccepted = MutableStateFlow(false)
+    val wiresAccepted: StateFlow<Boolean> = _wiresAccepted
+
+    /** The pilot ticked the box and typed the word in the review. */
+    fun acceptWires() {
+        val m = _open.value?.mission ?: return
+        if (!PowerLineReview.needsAcceptance(m)) return
+        _wiresAccepted.value = true
+        log("Power lines: pilot accepted flying under " + m.powerLines.filter { l -> l.crossings.any { PowerLineReview.needsAcceptance(l, it) } }
+            .joinToString(", ") { it.name.take(60) } + " (wire height not measured by the pilot).")
+        _message.value = null
+    }
 
     /** The guided-scan session started from the open mission (its id), so the panel knows the route is running. */
     private val _sessionId = MutableStateFlow(sp.getString("session", null))
@@ -177,6 +195,7 @@ class MissionFeatures(
         _recent.value = name
         _progress.value = withContext(Dispatchers.IO) { progressStore.load(o.progressKey) }
         _open.value = o
+        _wiresAccepted.value = false
         setTakeoff(TakeoffState())
         _message.value = "Opened ${m.name}: ${m.route.size} waypoint${if (m.route.size == 1) "" else "s"}." +
             if (m.skipped.isNotEmpty()) " ${m.skipped.size} action${if (m.skipped.size == 1) " was" else "s were"} skipped." else ""
@@ -191,6 +210,9 @@ class MissionFeatures(
     fun start(from: Int? = null): Boolean {
         val o = _open.value ?: run { _message.value = "Open a mission first."; return false }
         if (running()) return true
+        if (PowerLineReview.needsAcceptance(o.mission) && !_wiresAccepted.value) {
+            _message.value = "Accept the power line under-pass in the review first (tick and type ${PowerLineReview.ACCEPT_WORD})."; return false
+        }
         val offset = TakeoffCheck.offsetM(_takeoff.value, _shift.value)
         val run = MissionResume.plan(o.mission, from ?: MissionResume.resumeFrom(_progress.value), _progress.value)
         val id = scan.startRoute(MissionRoute.plan(o.mission, offset), "mission", run.target, run.done)
@@ -280,7 +302,7 @@ class MissionFeatures(
     /** Closes the mission. Its route, if running, stays in Scan an area until it's ended there. */
     fun close() {
         if (running()) { _message.value = "End the mission's route first (Scan an area › End scan)."; return }
-        _open.value = null; _sessionId.value = null; _progress.value = null
+        _open.value = null; _sessionId.value = null; _progress.value = null; _wiresAccepted.value = false
         setTakeoff(TakeoffState())
         appliedOffsetM = 0.0
         startAt = 0; thenAt = -1; _startIndex.value = 0
