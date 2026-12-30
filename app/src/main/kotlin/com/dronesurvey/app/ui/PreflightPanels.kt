@@ -155,19 +155,21 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
 
 @Composable
 fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: DroneModel, onWeather: () -> Unit, onAirspace: () -> Unit, onClose: () -> Unit,
-    onTfr: () -> Unit = {}, onTraffic: () -> Unit = {}) {
+    onTfr: () -> Unit = {}, onTraffic: () -> Unit = {}, onSensors: () -> Unit = {}) {
     RefreshOnOpen(app)
     WantTraffic(app)
     val p = LocalPalette.current
     val ticks by app.ticks.collectAsState()
     val accepted by app.checkAccepted.collectAsState()
+    val sensors by app.sensors.collectAsState()
     val airspace by app.airspace.saved.collectAsState()
     val tfrs by app.tfrs.saved.collectAsState()
     val planes by app.traffic.saved.collectAsState()
     val here = app.checkPlace()
     val now = nowMs()
     val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, here, now)[0], sunCall(app),
-        TfrCheck.lines(tfrs, here, now)[0], Traffic.lines(planes, here, app.droneAltFt(), now)[0], accepted)
+        TfrCheck.lines(tfrs, here, now)[0], Traffic.lines(planes, here, app.droneAltFt(), now)[0], accepted,
+        com.dronesurvey.core.SensorCheck.summary(com.dronesurvey.core.SensorCheck.rows(sensors, t)))
     CenterPanel("Pre-flight checklist", onClose, modifier.testTag("checklist-panel")) {
         for (i in items) {
             val word = when (i.state) {
@@ -177,9 +179,9 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
             val tag = Modifier.testTag("check-${i.key}")
             // a Check or Unknown row can be accepted: it reads Accepted until its answer changes, and the flight log notes it
             if (i.state in Preflight.ACCEPTABLE) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { CheckRow(i, word, tag, ticks, app, onWeather, onAirspace, onTfr, onTraffic) }
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { CheckRow(i, word, tag, ticks, app, onWeather, onAirspace, onTfr, onTraffic, onSensors) }
                 DsButton("Accept", null, Modifier.testTag("check-accept-${i.key}"), style = BtnStyle.QUIET, width = 96.dp) { app.acceptCheck(i) }
-            } else CheckRow(i, word, tag, ticks, app, onWeather, onAirspace, onTfr, onTraffic)
+            } else CheckRow(i, word, tag, ticks, app, onWeather, onAirspace, onTfr, onTraffic, onSensors)
             Gap(6.dp)
         }
         Line("Advice only. It never blocks take-off. Ticks and accepted rows clear when you take off.", p.secondary, 12)
@@ -188,7 +190,7 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
 
 @Composable
 private fun CheckRow(i: com.dronesurvey.core.CheckItem, word: String, tag: Modifier, ticks: Set<String>, app: AppState,
-                     onWeather: () -> Unit, onAirspace: () -> Unit, onTfr: () -> Unit, onTraffic: () -> Unit) {
+                     onWeather: () -> Unit, onAirspace: () -> Unit, onTfr: () -> Unit, onTraffic: () -> Unit, onSensors: () -> Unit) {
     val p = LocalPalette.current
     when {
         i.byHand -> PanelRow(null, "${i.label}: $word", i.detail, tag, checked = i.state == CheckState.TICKED) { app.ticks.value = if (i.key in ticks) ticks - i.key else ticks + i.key }
@@ -196,6 +198,7 @@ private fun CheckRow(i: com.dronesurvey.core.CheckItem, word: String, tag: Modif
         i.key == "airspace" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onAirspace)
         i.key == "tfr" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onTfr)
         i.key == "traffic" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onTraffic)
+        i.key == "sensors" -> PanelRow(null, "${i.label}: $word", i.detail, tag, onClick = onSensors)
         else -> androidx.compose.foundation.layout.Column(tag) {
             Line("${i.label}: $word", when (i.state) { CheckState.OK -> p.accent; CheckState.LOOK -> p.caution; else -> p.secondary }, bold = true)
             Line(i.detail, p.secondary, 11)
@@ -270,8 +273,10 @@ fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     CenterPanel("Nearby planes", onClose, modifier.testTag("traffic-panel"), footer = {
         DsButton(if (busy) "Checking…" else "Check again", null, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, enabled = !busy && here != null, width = null) { app.refreshTraffic(force = true) }
     }) {
-        Traffic.lines(saved, here, app.droneAltFt(), now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
-        saved?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
+        val lines = Traffic.lines(saved, here, app.droneAltFt(), now)
+        lines.forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
+        // an out-of-date answer already says when it was checked
+        saved?.takeUnless { lines[0].startsWith("Unknown now") }?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
         if (t.connected && t.model == DroneModel.MAVIC_AIR_2) {
@@ -323,6 +328,19 @@ fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         Gap(6.dp)
         Line("Hears other drones' Remote ID over Bluetooth and Wi-Fi and shows them on the map in pink, with a line to their pilot. " +
             "Listening only: your own drone's Remote ID is not changed. Drones without Remote ID don't show, so none heard doesn't mean none there.", p.secondary, 12)
+    }
+}
+
+/** Menu › App › Game controller: which button does what. A paired controller just works; there is nothing to switch on. */
+@Composable
+fun GamepadPanel(modifier: Modifier, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    CenterPanel("Game controller", onClose, modifier.testTag("gamepad-panel")) {
+        Line("Pair a Bluetooth game controller with the phone and its buttons work the camera, like the buttons on the right of the screen.", size = 14)
+        Gap(6.dp)
+        for (l in com.dronesurvey.core.Gamepad.GUIDE) Line(l, size = 14, bold = true)
+        Gap(6.dp)
+        Line("No button flies the drone. Fly with the remote as usual.", p.secondary, 12)
     }
 }
 

@@ -62,6 +62,9 @@ private val Pending = Color(0xFFC5D7E5)
  * What to try if the sticks don't respond after a release (pack 05: this is not verified for Mini 2 or Mavic Air 2, so it's
  * shown as something to try, never as a guaranteed escape).
  */
+/** DJI documents obstacle braking under virtual sticks only for the Phantom 4: said in every warning, never assumed. */
+const val NO_BRAKE = "The drone won't stop for obstacles by itself. Keep the path clear and the drone in sight."
+
 const val ESCAPE = "If the sticks don't respond: press the remote's pause button, then fly by hand. If they still don't respond, " +
     "pilots report that flipping the mode switch away from Normal and back hands the sticks back; that isn't verified for this drone."
 
@@ -167,7 +170,7 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.OFF -> "Off" to null
         Authority.DISARMED -> "On, not armed" to v.note
         Authority.ARMED -> "Armed: you're flying. Nothing moves until you start a move." to v.note
-        Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to what
+        Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to listOfNotNull(what, NO_BRAKE).joinToString(". ")
         Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
         Authority.NEUTRAL -> "Virtual sticks confirmed. Sending zero first." to what
         Authority.TRACK -> "Sending: $what" to v.legStep?.phase
@@ -200,12 +203,13 @@ fun SticksPanel(
     linesOn: Boolean = false, onLinesOn: (Boolean) -> Unit = {}, onStartLine: () -> String? = { null },
     /** On-screen sticks (default off): the switch, and starting a session. */
     handOn: Boolean = false, onHandOn: (Boolean) -> Unit = {}, onStartHand: () -> String? = { null },
+    simLegs: Boolean = false, onSimLegs: (Boolean) -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
         if (!v.on) {
             Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's (or mission's) next spot. " +
-                "This build runs them on the demo drone; axis checks also in DJI's simulator. On a real drone in the air a leg is only shown, never sent.",
+                "This build runs them on the demo drone and in DJI's simulator (legs there only once switched on). On a real drone in the air a leg is only shown, never sent.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
             Text("• It never arms, takes off or moves without your press, and only while the drone is already flying.\n" +
@@ -218,7 +222,7 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs)
     }
 }
 
@@ -262,6 +266,7 @@ private fun SticksPanelOn(
     onStartLeg: () -> String?, onStop: () -> Unit, onClearLock: () -> String?, onSetFailSafe: (FailSafe) -> Unit,
     linesOn: Boolean, onLinesOn: (Boolean) -> Unit, onStartLine: () -> String?,
     handOn: Boolean, onHandOn: (Boolean) -> Unit, onStartHand: () -> String?,
+    simLegs: Boolean, onSimLegs: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
@@ -312,6 +317,9 @@ private fun SticksPanelOn(
                 LocalHold("Hold to arm · 1 s", listOf("arm", v.armBlock == null), enabled = v.armBlock == null) { onArm() }
             }
             v.auth == Authority.ARMED -> {
+                // said before every Hold to start, not only in the countdown after it
+                Text(NO_BRAKE, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("no-brake"))
+                Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("Axis check", mode == 0, false, Modifier.weight(1f)) { mode = 0 }
                     Chip("One leg", mode == 1, false, Modifier.weight(1f), enabled = v.leg != null) { mode = 1 }
@@ -396,6 +404,9 @@ private fun SticksPanelOn(
             // default off: not run in DJI's simulator yet (docs/AUTO_STICKS.md, "On-screen sticks")
             SmallButton(if (handOn) "On-screen sticks: on (test) · tap for off" else "On-screen sticks: off · tap to try in demo", Modifier.fillMaxWidth().testTag("hand-switch")) { onHandOn(!handOn) }
             Gap(6.dp)
+            // default off: no leg has run in DJI's simulator yet (docs/AUTO_STICKS.md, "Legs in DJI's simulator")
+            SmallButton(if (simLegs) "Legs in DJI's simulator: on (test) · tap for off" else "Legs in DJI's simulator: off · tap to allow", Modifier.fillMaxWidth().testTag("sim-legs-switch")) { onSimLegs(!simLegs) }
+            Gap(6.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }
     }
@@ -440,11 +451,12 @@ private fun LegReviewCard(v: AutoSticksView) {
 }
 
 @Composable
-private fun LastSent(v: AutoSticksView) {
+private fun LastSent(v: AutoSticksView, oneLine: Boolean = false) {
     val p = LocalPalette.current
     val text = if (v.lastSubmitted == null) "Last sent: nothing yet"
     else "Last sent: ${describe(v.lastSubmitted)} · ${ago(v.submittedAgoMs)} · answered ${ago(v.answeredAgoMs)}"
-    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center)
+    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
+        maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 /** The drone's own choice when the signal is lost completely: what was asked, and what the drone reads back. */
@@ -497,6 +509,26 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
                 }
                 Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
             }
+        } else if (v.motion == Motion.Hand) {
+            // on-screen sticks: the words beside STOP in one short row, so the sticks below keep the numbers strip clear. Text grows
+            // to the app's tested large font (1.3x) and no further: at Android's 200% this panel would cover the sticks entirely
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.3f))) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // the same red title and escape line as every other run: control unconfirmed is the one state that must stand out.
+                    // The title already counts the warning down ("Warning: 5 s"), so it turns yellow then instead of a second line
+                    Text(title, color = when (v.auth) { Authority.UNKNOWN -> p.danger; Authority.WARN -> PreviewYellow; else -> p.text },
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = if (v.auth == Authority.WARN) Modifier.testTag("sticks-countdown") else Modifier)
+                    if (note != null) Text(note, color = p.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    LastSent(v, oneLine = true)
+                }
+                BigStop(onStop, Modifier.widthIn(min = 122.dp))
+            }
+            }
         } else {
             if (v.auth == Authority.WARN) Text("Moving in ${v.countdownSec ?: 0} s", color = PreviewYellow, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("sticks-countdown"))
@@ -505,11 +537,8 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
             if (v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST) Text(ESCAPE, color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Gap(6.dp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // on-screen sticks have nothing to preview, and the sticks themselves sit below: keep the overlay short
-                if (v.motion != Motion.Hand) {
-                    StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
-                    StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
-                }
+                StickPair("NEXT MOVE", v.preview?.asSticks() ?: StickPositions.CENTRE, PreviewYellow)
+                StickPair("LAST SENT", (v.lastSubmitted ?: StickCommand.ZERO).asSticks(), p.accent)
                 BigStop(onStop, Modifier.widthIn(min = 122.dp))
             }
             LastSent(v)

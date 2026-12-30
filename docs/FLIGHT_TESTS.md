@@ -595,3 +595,160 @@ P3. **Tune:** Tune to them, then fly the same place again another day and compar
     typical error should be close to the tuned one. Note the offset and full-bars figures it settled on.
 P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whether a possible interference ring shows there,
     and whether DJI's own warning shows in "What DJI reported".
+
+## Game controller buttons (on the ground, then one short flight)
+
+K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with the phone. Menu › App › Game controller lists its buttons.
+K2. **Camera:** A takes a photo (or starts / stops video), B switches photo / video, X levels the camera, Y points it straight
+    down, D-pad up / down tilts 10°, LB / RB zoom. Note any controller whose D-pad does nothing.
+K3. **Never flies:** no button moves the drone; the remote's sticks, Return home and Stop work as usual.
+
+## Clip subtitles (one short video; demo first)
+
+T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+    video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
+T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
+    between the subtitles and the picture (the clip log starts when the app sees the camera recording).
+T3. **Private:** without "Include precise location" the subtitles hold no coordinates; with it, each line has lat, lon.
+
+## Live stream (on the ground first, then one short flight; needs mobile data or Wi-Fi on the phone)
+
+L1. **Address:** Menu › Tools › Live stream. Paste a YouTube (or own server) rtmp:// address with the stream key; the field is
+    dotted and "Sends to" hides all but the key's last 4 characters. Start stays grey for a non-rtmp address.
+L2. **Start:** with the drone connected and video on screen, Start streaming. The panel says "Live to …" with kbps and fps
+    within a few seconds, and the stream shows on the service (note the delay). Note what DJI code comes back if it fails.
+L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
+L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
+    stream stopped. Stop streaming ends it on the service too.
+
+## Photo hints in the planner (after a flight; nothing is sent to the drone)
+
+PH1. **Download once:** File › Models › Look over photos › Download the model. Turn the internet off, close and reopen the planner:
+    photos can still be picked and looked over.
+PH2. **Known problems:** fly past things you have already checked by eye (rust, a cracked wall, a puddle, a branch on a wire) and things in
+    good order. Note for each photo which known problems got a hint, which didn't, and how many hints were on nothing. Try 33 ft and 66 ft
+    away: small cracks may need the closer one.
+PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner should stay usable, and Stop should end it within a few seconds.
+PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
+PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
+    problems are unchanged and the hints sit in their own section. Print to PDF too.
+
+## Battery power (demo first, then one short flight on each drone)
+
+E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
+    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
+E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
+    be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
+E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
+    through DJI's SDK and only the pack voltage is shown.
+E4. **Energy used:** after a flight, the flight log's "Battery power" line against the pack's own drop: Wh used should be close to
+    (start % minus end %) × the pack's Wh (Air 2 about 40 Wh, Mini 2 about 17 Wh).
+E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "not sending", tell the developer: DJI's current
+    may be reported differently on that drone.
+
+## Close-up route from a model (demo, then DJI's simulator, props off; never a real automated flight)
+
+CR1. **Planner:** open a build with a building, Measure › Area round it, Make the route. The height it says should match the building.
+     The rings go round it on the map, and no spot is over a tree you can see.
+CR2. **Demo:** open the mission on the phone, use it as a guided route, arm and fly three legs, one of them the drop between rings.
+CR3. **Switch:** with DJI's simulator on and "Legs in DJI's simulator" off, One leg is refused. Turn the switch on and it can be started.
+CR4. **Simulator (Air 2, then Mini 2):** near the planned takeoff, fly the first ring. Note how far the drone drifts off each straight line and how
+     near each spot it stops. Touch a stick, press pause and STOP mid-leg: each ends it.
+CR5. **Simulator stopped mid-leg:** the run ends and locks.
+CR6. **By hand, outdoors:** with the switch still on, One leg is refused in the air. Follow the guided route by hand on the top ring only, and note
+     how far the building really is at four spots (rangefinder or map) against the distance picked.
+
+## Sensor check (demo first, then on the ground, then one hover; Mavic Air 2 first, then Mini 2)
+
+C1. **Demo:** Menu › Flight › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
+    Start walks through "turn it level", "nose down", "Compass calibrated". Check the gimbal says Moves normally; turn on
+    Try a gimbal fault and check again: Stuck or blocked, and the banner shows the gimbal warning with Accept.
+C2. **Readings (ground, each drone):** note what Compass, IMU, Downward sensor and Gimbal say with the drone on open ground,
+    then next to a car. Compass should go from OK to Check or Problem near the car. Note any row that stays Unknown: that
+    reading isn't reaching the app through SDK 4.18 on that drone (the Mini 2 may never report the gimbal's angle).
+C3. **DJI's messages:** if DJI Fly shows a warning (gimbal, compass, IMU), note whether the same text appears under DJI: in
+    the sensor check. Whether these drones send DJI's diagnostics to apps is unconfirmed.
+C4. **Compass calibration:** away from metal, Calibrate compass › Start. Note whether the drone accepts it, whether the screen
+    follows DJI's horizontal and vertical stages, and whether DJI Fly afterwards agrees the compass is fine.
+C5. **IMU and gimbal calibration:** on flat ground, gimbal cover off, each in turn. Note whether the drone accepts it, the
+    sides the IMU asks for, and the percentage shown. The SDK documents these calls, but not for these two drones.
+C6. **Gimbal check:** on the ground, camera pointing at something with detail. It should say Moves normally. Then hold a
+    finger lightly against the camera during the check (gently: don't force it) and note whether it says it strains or is
+    stuck. Note how long the check takes.
+C7. **Hover check:** at 15 ft or higher in calm air, Start hover check, let go of the sticks for 10 s, then fly straight forward
+    for 5 s. Holding position, Holding height, Steady and Flies where it points should read OK. Repeat once in a breeze and
+    note what changes. Compare the downward sensor height with the barometer low over flat ground.
+C8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a few times: the horizon should lean, and the trim
+    should read back. Set it back to where it was.
+
+## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
+
+S1. **Ground:** Menu › Tools › Full survey mode › Job: type a project and job number. Take two photos from the app: the
+    message after each starts P-001, then P-002, and Survey records shows the numbers and the job in each photo's details.
+S2. **Tags:** Tags tab, light two tags, take a photo and a short video: both records carry the tags; turn the tags off and the
+    next photo has none. Search Survey records with "tag:" and the tag name.
+S3. **Timed shot:** with a project set, a Timed shot series in flight: every photo the drone reports gets the next number in
+    order with no repeats. Note any gap or repeat with the drone file names.
+S4. **Places:** Places tab › MGRS. Tap to locate a spot you can walk to; compare the MGRS in the message with a GPS app or
+    a paper map's grid. Repeat with UTM. Exports (CSV, KML, GeoJSON) still have decimal degrees.
+S5. **Exports:** CSV from Survey records has photo_number, project, job_number, surveyor, organisation and tags columns at
+    the end; a spreadsheet opens it with the older columns where they were.
+
+## Measure on picture (demo first, then one hover near things you can measure with a tape)
+
+M1. **Height:** hover 30-40 m up, 40-80 m from a pole, wall or tree you know the height of. Full survey mode › Tools ›
+    Measure on picture, Height: tap its foot, then its top. Note the app's figure and "likely within" against the tape.
+    Try with and without USGS ground heights loaded (Going offline) and on a slope.
+M2. **Distance:** tap two marks on the ground a taped distance apart (say 20 m), first near the bottom of the picture, then
+    near the middle. The figure should sit within its "likely within".
+M3. **Two views:** Two views, tap a fence post, fly 30-60° round it at the same height, New picture, tap the same post.
+    Walk to the pin in My spots and note how far off it is against its 95% circle; note the height above take-off.
+M4. **Refusals:** two views from nearly the same spot, or less than 15° apart, are refused with a reason; a picture frozen
+    with no fresh position or tilt says why it can't be measured.
+M5. **Never flies:** measuring only reads the picture and the drone's state.
+
+## Guide to a spot and repeat a photo (demo first, then one short flight)
+
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Find again › pick it. The card on the flying screen says
+    how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
+Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
+Q3. **Repeat:** take a photo, fly 30 m away, Find again › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+    "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
+Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
+    repeat; without one it shows a camera icon.
+Q5. **Never flies:** the card only reads the drone's state; Stop guiding (the X) hides it.
+
+Q6. **Lost link:** while guiding, switch the remote off (drone on the ground or hovering close by, its own signal-loss
+    setting in charge). Within a second or two the card turns grey and says "link lost, no fresh drone position", never
+    "in place"; it goes back to the live line when the remote is back.
+Q7. **Another take-off spot:** repeat a photo from a flight that took off somewhere else. With the ground heights downloaded for
+    both spots the card's climb should match; without them it says "height unsure" and never "in place". Note which.
+
+## Ground control points and the nav calculator (on the ground)
+
+C1. **Averaging:** lay a printed marker, Full survey mode › Tools › Ground control points, stand on its centre and Start.
+    After two minutes Save. Compare with a known point (a survey mark) or a second phone; note the ± against the real error.
+C2. **Every fix:** the fix count should climb about once a second while you stand still (the phone's GPS asks for every fix
+    while averaging); the screen stays on.
+C3. **points.txt:** Share points.txt, then run `python tools/gcp/find_markers.py find <photos> points.txt` on a flight over
+    the markers. Check that each marker is found and the heights look right (USGS ground heights; 0 with a comment where none).
+C4. **Nav calculator:** from the phone to a spot you can pace out, the distance and bearing should match a compass and your
+    paces; a projected point 500 ft at 90° should land where you'd expect on the map.
+
+## Sites and the survey PDF (on the ground after a flight)
+
+P1. **Site:** Full survey mode › Tools › Sites, make a site, fill in what it is and notes, add the day's photos of it. Fly
+    the same place another day and add those: the summary counts two visits.
+P2. **Mine form:** turn on Mine opening, pick the opening, condition, hazards, sizes (feet) and access; the lines read back
+    as you'd write them in a field book.
+P3. **PDF:** after a field check (so previews are saved), Survey PDF › Make PDF and open it on a PC. Check the cover plan
+    puts the photo spots where they were, the index rows match the drone's file names, the previews sit on the right
+    sheets, and the site page shows the mine form. Letter and A4 both print without anything cut off.
+
+## Night colours and in-app flight tests
+
+N1. **Night colours:** Full survey mode › Tools › Night colours. Every panel turns red on black; warnings stay readable. Check
+    at dusk that nothing white is left that dazzles (the video and map pictures themselves aren't tinted). Bright-sun colours
+    win when both are on.
+N2. **Flight tests in the app:** Full survey mode › Tools › Flight tests lists this file's sections. Answer a few checks with
+    a note, close the app, reopen: the answers are still there. Share results gives a Markdown file with failures first.

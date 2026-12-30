@@ -58,9 +58,9 @@ export interface ModelsBridge {
   onJobStatus(cb: (s: JobStatus) => void): void;
   /** A file from the project's results folder ("rev-N/path"). */
   readResult(rel: string): Promise<OpenedFile | { error: string }>;
-  openFile(kind: "cloud" | "ground" | "control" | "points" | "pano"): Promise<OpenedFile | { error: string } | null>;
+  openFile(kind: "cloud" | "ground" | "control" | "points" | "pano" | "report"): Promise<OpenedFile | { error: string } | null>;
   /** Saves and reads back; sha256 is of what's on disk. */
-  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap" | "kml" | "txt", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
+  saveFile(defaultName: string, kind: "png" | "jpg" | "glb" | "dsreview" | "dsmap" | "kml" | "txt" | "html" | "dxf", data: Uint8Array): Promise<{ name: string; sha256: string; bytes: number } | null>;
   exportAnalysis(revision: number, files: string[], sidecar: string): Promise<{ folder: string; copied: number; bytes: number } | { error: string } | null>;
 }
 
@@ -78,7 +78,22 @@ export interface DownloadsBridge {
   onProgress(cb: (p: { id: string; done: number; total: number | null }) => void): void;
 }
 
+/** Photo hints (docs/PHOTO_HINTS.md): one model, run on this PC. Never rejects. */
+export type HintAnswer = { logits: Float32Array; boxes: Float32Array } | { error: string };
+export interface HintsBridge {
+  /** Whether the model is on this PC. */
+  ready(): Promise<boolean>;
+  /** Downloads the model (one pinned file, checked by SHA-256). Only on the user's click. */
+  get(): Promise<{ error?: string }>;
+  /** Runs the model on one square of a photo (SIDE x SIDE RGBA), one at a time. */
+  look(rgba: Uint8Array): Promise<HintAnswer>;
+  /** Stops a download or a look, and ends the model's process. */
+  stop(): Promise<void>;
+  onProgress(cb: (fraction: number) => void): void;
+}
+
 export interface PlannerBridge {
+  hints?: HintsBridge;
   models?: ModelsBridge;
   downloads?: DownloadsBridge;
   version: string;
@@ -107,6 +122,12 @@ export interface PlannerBridge {
   openPhotos?(title?: string): Promise<{ names: string[]; dropped: number } | null>;
   /** Bytes of photo n from the last openPhotos dialog, or null (too big, or no such photo). */
   readPhoto?(n: number): Promise<Uint8Array | null>;
+  /** A file the app ships for blurring faces and plates (the two detectors and the runtime's wasm), or null. */
+  redactAsset?(name: "centerface.onnx" | "plates.onnx" | "ort-wasm-simd-threaded.wasm"): Promise<Uint8Array | null>;
+  /** Picks a folder to write blurred copies into. null when cancelled. */
+  pickOutputFolder?(): Promise<{ folder: string } | null>;
+  /** Writes one file into the folder picked last, never over an existing file (adds " (2)" and so on). */
+  writeToOutputFolder?(name: string, data: Uint8Array): Promise<{ name: string } | { error: string }>;
   /** Shares these .dsmission bytes on the PC's private network addresses for 10 minutes (one path, random token).
    *  Replaces any send already running. Never rejects; problems come back in error. */
   sendToPhone(name: string, data: Uint8Array): Promise<SendStartResult>;

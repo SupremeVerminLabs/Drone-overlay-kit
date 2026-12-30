@@ -909,6 +909,8 @@ export class Panel {
     tree.title = TREE_TIP;
     tree.append(h("div", { class: "ticks" }, ...["Open", "Light", "Medium", "Dense", "Very dense"].map((t) => h("span", {}, t))));
     out.push(tree);
+    out.push(this.slider({ label: "Treetops or roofs", min: 0, max: 60, step: 1, key: `${it.id}:canopy`, get: () => L().canopyM ?? 0, set: (v) => { const x = L(); if (v < 1) delete x.canopyM; else x.canopyM = Math.round(v); }, unit: "len",
+      note: (v) => (v < 1 ? "Overlap set on the ground" : "Overlap set on top of them"), hint: "How tall the trees or buildings you're mapping are. Photos overlap least on whatever is closest to the camera, so the planner spaces them for that height and the overlap you set holds on the treetops. More photos." }));
     out.push(...gridExtras(this.kit(), it));
 
     const stats = h("dl", { class: "stats" });
@@ -917,10 +919,13 @@ export class Panel {
       stats.append(h("dt", {}, k, hint ? tip(hint) : null), dd);
       return dd;
     };
-    const used = row("Overlap used", "Front and side overlap after the tree density slider is applied.");
+    const used = row("Overlap used", "Front and side overlap after the tree density slider is applied, on the treetops or roofs when their height is set.");
     const photoSp = row("Photo spacing", "Distance between photos along a line.");
     const lineSp = row("Line spacing", "Distance between flight lines.");
     const gsd = row("GSD", "Ground sample distance: the ground size of one pixel. Smaller is sharper.");
+    const topGsd = row("GSD on top", "Detail on the treetops or roofs, which are closer to the camera.");
+    const onGround = row("Overlap on the ground", "With a treetop or roof height set, photos overlap more on the ground below than on top.");
+    const shutter = row("Shutter", "Slowest shutter that keeps the drone's own movement under one pixel of blur on the closest surface, at this grid's speed. Wind and shake add more; set the shutter in DJI Fly or the app's camera settings.");
     const area = row("Area");
     const photos = row("Photos");
     this.syncers.push(() => {
@@ -929,6 +934,10 @@ export class Panel {
       photoSp.textContent = fmtLength(g.photoSpacingM);
       lineSp.textContent = fmtLength(g.lineSpacingM);
       gsd.textContent = fmtGsd(g.gsdCm);
+      topGsd.textContent = g.canopyM > 0 ? fmtGsd(g.topGsdCm) : "same as above";
+      onGround.textContent = g.canopyM > 0 ? `front ${Math.round(g.groundFront)}% · side ${Math.round(g.groundSide)}%` : "same as above";
+      shutter.textContent = g.shutter ? `1/${g.shutter} s or faster` : "too fast to keep sharp: slow down or fly higher";
+      shutter.classList.toggle("bad", !g.shutter);
       area.textContent = fmtArea(g.areaM2);
       photos.textContent = g.photos === null ? (g.error ?? "–") : g.photos.toLocaleString("en-US");
       photos.classList.toggle("bad", g.photos === null);

@@ -12,7 +12,7 @@ What runs where in this build:
 | | Demo drone | DJI simulator (real drone, motors off) | Real drone in the air |
 |---|---|---|---|
 | Axis checks (short timed moves) | Yes | Yes | No (arming is refused) |
-| One leg to a scan spot | Yes | No (shown in shadow) | No (shown in shadow, never sent) |
+| One leg to a scan spot | Yes | Only once switched on (off by default) | No (shown in shadow, never sent) |
 
 Code: `core/StickAuthority.kt` (the 15-state contract, checked against pack 05's 20 traces in `StickAuthorityTest`),
 `core/AutoSticks.kt` (`AutoStickGuard`, the one owner of every state change, `AutoSticksTest`), `core/LegSupervisor.kt` (one
@@ -30,6 +30,11 @@ leg: review, turn, fly, brake, settle), `app/drone/DjiSticks.kt` (the only DJI c
 - The **signal-loss setting** (`ConnectionFailSafeBehavior`: hover, land, return home) can be read and set on Mini 2 and
   Mavic Air 2. The app can't act after the link is lost: the drone's own setting decides. DJI doesn't document how long a
   "hover" lasts before low battery takes over; check in DJI Fly or on the bench.
+- **No obstacle braking under virtual sticks.** DJI's v4 reference documents collision avoidance while virtual sticks are on
+  only for the Phantom 4 (`setVirtualStickAdvancedModeEnabled`). Nothing in this app assumes the Mavic Air 2 or Mini 2 will
+  stop for an obstacle during an automated move (axis checks, legs, fly-through lines, on-screen sticks, second phone moves),
+  and the Mini 2 has no forward or backward sensors at all. Plan every automated path clear of trees, wires and buildings
+  with margin, keep the drone in sight, and be ready on pause. The 5-second warning and the safety notes say this.
 - Whether the RC-N1 reports its stick positions through v4 (`RemoteController.setHardwareStateCallback`) is unconfirmed.
   If it doesn't, the panel shows "not reported" and automation stays off on that remote (pack 05: missing stick data is
   never treated as centred). The manual guide still works.
@@ -80,7 +85,7 @@ Neutral and Braking send zero; every other state sends nothing.
 9. Commands never push down below 16 ft or up past 400 ft; caps 3 m/s (6 m/s on a fly-through line only), 1 m/s up/down, 30°/s turning.
 10. One guard per drone kind: landing the demo drone can't clear a real drone's lockout.
 
-## One leg (demo only)
+## One leg (demo, and DJI's simulator once switched on)
 
 With a guided scan running, the panel's **One leg** card reviews the scan's current spot: spot n of N, pass, distance and climb.
 The straight path plus braking room is sampled every metre against the scan area (widened just enough to take in every spot);
@@ -89,6 +94,19 @@ on a real drone the ground under the spot must be known from lidar. The leg turn
 time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the leg is complete only when the photo at that
 spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
 On a real drone the card shows what the leg would send right now ("Shadow"), and nothing is sent.
+
+### Legs in DJI's simulator (off by default)
+
+Added Dec 29 for close-up routes from the planner; it covers scan spots and planner missions alike. **Never tried in DJI's simulator.** Turn it on
+at the bottom of the Auto sticks panel ("Legs in DJI's simulator"). Every rule above holds: arming, the hold, the 5-second warning, STOP, the
+remote's sticks, pause, one leg per hold. Differences from the demo drone:
+
+- Refused unless the drone itself reports its simulator is running. If the simulator stops during any automated run, the run ends and locks.
+- Lidar ground heights aren't required under a spot, because nothing leaves the table.
+- A real drone in the air still refuses every leg, whatever the switch says.
+
+Simulator steps, props off, after the axis checks pass: a short mission with one leg across and one straight up and down, then a close-up route's first
+ring. Then every stop path mid-leg (stick touch, pause, STOP, cable pulled), and stop the simulator mid-leg.
 
 ## Fly-through lines (demo only, off by default)
 
@@ -151,13 +169,13 @@ and centred until virtual sticks are confirmed on and zero has been sent, so a f
 Simulator steps before any real flight: each stick direction alone at half and full stick; let go mid-move (it should hold);
 touch the remote's sticks mid-move (it should lock and hand back); STOP; pull the cable.
 
-## Planner missions (demo only)
+## Planner missions (demo, and DJI's simulator once switched on)
 
 A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so
 the **One leg** card reviews its next waypoint exactly like a scan spot: spot n of N, distance and climb, plus what the plan
 asks for on arrival. Each waypoint is one leg, one review, one hold. Every rule above is unchanged: off by default, arming and
 starting holds, the 5-second warning and preview, stick-touch stop, the weak-link lockout, hover fallback, Land first, and
-shadow only on a real drone in this build.
+shadow only on a real drone in the air in this build.
 
 - The leg flies at the leg's own walking pace (at most 4.5 mph), whatever speed the file asks for; the 6.7 mph cap,
   2.2 mph vertical and 30°/s turn limits can't be raised by a file.

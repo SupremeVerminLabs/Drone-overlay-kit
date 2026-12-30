@@ -164,12 +164,22 @@ fun MenuPanel(
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
     /** Obstacle sensors: the drone's sensor readings on a 3D drone. */
     onObstacles: () -> Unit = {},
+    /** Sensor check: compass, IMU, gimbal readings, the hover check, DJI's calibrations and the gimbal check. */
+    onSensors: () -> Unit = {},
+    /** Which game controller button does what. */
+    onGamepad: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
+    /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
+    onLiveStream: () -> Unit = {}, liveOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
     acceptedWarnings: Int = 0, onShowAccepted: () -> Unit = {},
+    /** Battery power (opt-in): live watts and a graph of the flight. */
+    powerOn: Boolean = false, onPower: () -> Unit = {},
+    /** Full survey mode: every survey tool in one place, with job info, field tags and coordinate formats (FullSurveyUi.kt). */
+    onFullSurvey: () -> Unit = {}, fullSurveyNote: String? = null,
 ) {
     val p = LocalPalette.current
     var cat by remember { mutableStateOf(MenuCategory.MAP) }
@@ -184,6 +194,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
         )
         MenuCategory.TOOLS -> listOf(
+            MenuItem(DsIcons.Survey, "Full survey mode", fullSurveyNote ?: "Every survey tool, job info, tags", tag = "menu-full-survey", onClick = onFullSurvey),
             MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
             MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
             MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),
@@ -194,6 +205,7 @@ fun MenuPanel(
             MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(
@@ -203,6 +215,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
             if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
+            MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
@@ -210,15 +223,17 @@ fun MenuPanel(
             MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
         )
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
             // what is already saved (or downloading) sits right next to Going offline
-            MenuItem(DsIcons.Down, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
+            MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
             MenuItem(DsIcons.Warn, "Send crash reports", "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
             MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
+            MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
         )
     }
     PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,
@@ -316,7 +331,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Down, "Download maps and ground heights", offlineStatus ?: "USGS lidar heights and map tiles for an area, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
+                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Download, "Going offline", offlineStatus ?: "Save map tiles and USGS ground heights for the area the map shows, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
                 }
             }
             1 -> {
@@ -328,7 +343,7 @@ fun LayersPanel(
                 }
                 Gap(6.dp)
                 // lidar needs signal, so what is saved for offline sits right here
-                if (onOffline != null) { PanelRow(DsIcons.Down, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }
+                if (onOffline != null) { PanelRow(DsIcons.Download, "Going offline", offlineStatus, modifier = Modifier.testTag("layers-offline"), onClick = onOffline); Gap(6.dp) }
                 for (l in MapLayers.lidar) {
                     val on = s.lidarOn.containsKey(l.id)
                     val op = s.lidarOn[l.id] ?: l.defaultOpacity
@@ -409,10 +424,6 @@ fun KmlPanel(
         DsButton("Add a KML or KMZ", DsIcons.Plus, Modifier.fillMaxWidth(), style = BtnStyle.ACCENT, width = null, onClick = onImport)
     }) {
         message?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(8.dp) }
-        if (onOffline != null) {
-            PanelRow(DsIcons.Down, "Download ground heights for the pins", "Going offline · USGS lidar heights so AR pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
-            Gap(8.dp)
-        }
         // My spots: mark where the drone is, or where the middle of the picture meets the ground, for later or for DJI Fly
         Caption("My spots")
         Gap(4.dp)
@@ -460,6 +471,11 @@ fun KmlPanel(
             }
             Gap(6.dp)
         }
+        // Going offline saves the area the map shows (not only the pins), so it says so, under the files it serves
+        if (onOffline != null) {
+            Gap(4.dp)
+            PanelRow(DsIcons.Download, "Going offline", "Save map tiles and USGS ground heights for the area the map shows, so pins sit right with no signal", modifier = Modifier.testTag("kml-offline"), onClick = onOffline)
+        }
     }
 }
 
@@ -482,6 +498,7 @@ fun SafetyPanel(modifier: Modifier, firstTime: Boolean, onOk: () -> Unit) {
 val SAFETY_NOTES = listOf(
     "This is a new, untested app. Fly the first flights low, slow and close, with the DJI Fly app installed as a backup.",
     "You fly with the remote's sticks, as usual. The app only adds takeoff, landing and return home, each behind a hold-to-confirm.",
+    "Automated moves (automated sticks, on-screen sticks, second phone moves, fly-through lines) don't stop for obstacles: DJI documents obstacle braking under app control only for the Phantom 4. Keep the path clear yourself.",
     "Return home and the remote's pause button always work. If anything looks wrong in this app, pause with the remote and fly back with the sticks.",
     "DJI's fly-zone limits (geofencing) stay on and the app shows DJI's zones and warnings. It unlocks a zone only when you ask, signed in to your own DJI account, for zones DJI lets pilots unlock.",
     "Keep the drone where you can see it, under 400 ft, and away from people and airports. In the US, recreational flights need the TRUST certificate and FAA rules apply.",
@@ -546,5 +563,5 @@ private fun UpdateRow(u: com.dronesurvey.app.update.Updater.State, flying: Boole
         is com.dronesurvey.app.update.Updater.State.Ready -> Triple("Install build ${u.build}", if (flying) "Land first: installing restarts the app." else "Android will ask you to confirm.", !flying)
         is com.dronesurvey.app.update.Updater.State.Failed -> Triple("Check for updates", u.message, true)
     }
-    PanelRow(DsIcons.Down, label, sub, enabled = enabled, onClick = onUpdate)
+    PanelRow(DsIcons.Download, label, sub, enabled = enabled, onClick = onUpdate)
 }

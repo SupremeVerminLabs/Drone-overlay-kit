@@ -1,0 +1,7 @@
+# DroneSurvey Planner 0.11.3
+
+- **Larger 3D area:** the Flight studio has a new Area choice under Mission speed: Round the plan (as before), 1 × 1 km, 2 × 2 km or 3 × 3 km. The ground, trees, buildings, power lines, towers and their keep-out bubbles load across the whole square, not only round the route.
+- Before a 2 km or 3 km area loads, the planner says how many USGS lidar height tiles it needs and which parts stay round the plan because one download can't take the whole square: building outlines (about 5 km across at most), lidar height tiles (600 at once) and measured trees from the lidar point clouds (about 2 km across in one read). Farther out, trees are guessed from the lidar height map instead, as the tree notes say.
+- Line of sight, signal range and the clearance colours count every tree and structure across the area, up to 200,000 trees. On a big wooded area only the tallest 20,000 trees are drawn so the view stays smooth; the tree notes say so, and the rest still count. The route check itself is unchanged and still uses every lidar height.
+- Treetops are read at least every 3 m on any area, so a large area doesn't skip trees between lidar cells. The ground mesh gets finer on a large area (about 10 m) and the haze thins so the far side stays visible.
+- Tried on the made-up practice terrain only (made-up buildings and a power line placed far out for the check), not on a real site's downloads.

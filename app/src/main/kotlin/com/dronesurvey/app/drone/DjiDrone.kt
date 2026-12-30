@@ -13,6 +13,9 @@ import android.util.Log
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.DjiSupport
 import com.dronesurvey.core.CamKey
+import com.dronesurvey.core.Calibration
+import com.dronesurvey.core.SensorReadings
+import dji.common.flightcontroller.imu.IMUState
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CameraState
 import com.dronesurvey.core.DroneModel
@@ -101,6 +104,14 @@ object DjiDrone : DroneSource {
         val roll: Double? = null,
     )
     private val gimbal = AtomicReference(GimbalView(0))
+
+    // ---- sensor check: what the compass, IMU, downward sensor and gimbal say, and DJI's diagnostics. Read only. ----
+    private val _sensors = MutableStateFlow(SensorReadings())
+    override val sensors: StateFlow<SensorReadings> = _sensors
+    /** The latest state of each IMU by its index (DJI reports them one at a time). */
+    private val imus = java.util.concurrent.ConcurrentHashMap<Int, IMUState>()
+    private inline fun sensorsOf(s: Int, crossinline change: (SensorReadings) -> SensorReadings) =
+        _sensors.update { if (s != session.get()) it else change(it) }
     @Volatile private var takeoffAtMs: Long = 0
 
     // ---- camera settings (DjiCamera, one per link) ----
@@ -137,6 +148,7 @@ object DjiDrone : DroneSource {
     private fun newSession(): Int {
         val n = session.incrementAndGet()
         gimbal.set(GimbalView(n))
+        _sensors.value = SensorReadings(); imus.clear()
         upLimitDeg = 0.0; upExtensionOn = false
         DjiSticks.detach()
         return n
@@ -495,7 +507,12 @@ object DjiDrone : DroneSource {
             val relYaw = g.yawRelativeToAircraftHeading.toDouble()
             val roll = att.roll.toDouble().takeIf { it.isFinite() }
             gimbal.updateAndGet { v -> if (v.session != s) v else v.copy(reported = true, pitch = pitch, relYaw = relYaw, roll = roll) }
+            sensorsOf(s) { it.copy(gimbalPitchAtStop = g.isPitchAtStop, gimbalRollAtStop = g.isRollAtStop, gimbalYawAtStop = g.isYawAtStop,
+                gimbalOverloaded = g.isMotorOverloaded, gimbalCalibrating = g.isCalibrating, gimbalCalibrationPct = g.calibrationProgress.takeIf { g.isCalibrating },
+                gimbalCalibrationOk = if (g.isCalibrating) null else g.isCalibrationSuccessful.takeIf { v -> v } ?: it.gimbalCalibrationOk,
+                gimbalRollFineTuneDeg = g.rollFineTuneInDegrees.toDouble().takeIf { v -> v.isFinite() }) }
         }
+        bindSensors(s, ac)
         ac.airLink?.let { link ->
             runCatching { link.setUplinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(uplinkPct = q) } } }
             runCatching { link.setDownlinkSignalQualityCallback { q -> _telemetry.update { if (s != session.get()) it else it.copy(downlinkPct = q) } } }
@@ -521,6 +538,43 @@ object DjiDrone : DroneSource {
                 if (f != null && s == session.get()) _mediaFiles.tryEmit(DroneMediaFile(f.fileName ?: "", f.index, SurveyRecords.fileKind(f.mediaType?.name)))
             })
         }.onFailure { Log.w(TAG, "media file callback", it) }
+    }
+
+    /**
+     * Listens to the compass, the IMUs and DJI's diagnostics for the sensor check. Only listens; nothing is sent. Each
+     * listener is set inside runCatching, so a drone (or firmware) without one still links.
+     */
+    private fun bindSensors(s: Int, ac: Aircraft) {
+        val fc = ac.flightController
+        runCatching {
+            fc?.compass?.setCompassStateCallback { st ->
+                val subs = st?.subCompassStates?.filterNotNull().orEmpty()
+                val names = (subs.ifEmpty { listOfNotNull(st) }).mapNotNull { it.sensorState?.name }
+                sensorsOf(s) { it.copy(compass = names) }
+            }
+        }.onFailure { Log.w(TAG, "compass state callback", it) }
+        runCatching { fc?.compass?.setCalibrationStateCallback { c -> sensorsOf(s) { it.copy(compassCalibration = c?.name) } } }
+            .onFailure { Log.w(TAG, "compass calibration callback", it) }
+        runCatching {
+            fc?.setIMUStateCallback { st ->
+                if (st == null) return@setIMUStateCallback
+                val subs = st.subIMUState?.filterNotNull().orEmpty()
+                if (subs.isNotEmpty()) { imus.clear(); subs.forEach { imus[it.index] = it } } else imus[st.index] = st
+                val all = imus.values.toList()
+                val hint = all.firstNotNullOfOrNull { it.multipleOrientationCalibrationHint }
+                sensorsOf(s) { r -> r.copy(gyro = all.mapNotNull { it.gyroscopeState?.name }, accel = all.mapNotNull { it.accelerometerState?.name },
+                    imuCalibration = all.firstOrNull { it.calibrationState == dji.common.flightcontroller.imu.CalibrationState.CALIBRATING }?.calibrationState?.name
+                        ?: all.firstNotNullOfOrNull { it.calibrationState?.name },
+                    imuCalibrationPct = all.firstOrNull { it.calibrationState == dji.common.flightcontroller.imu.CalibrationState.CALIBRATING }?.calibrationProgress,
+                    imuSidesLeft = hint?.orientationsToCalibrate?.map { it.name }) }
+            }
+        }.onFailure { Log.w(TAG, "IMU state callback", it) }
+        runCatching {
+            ac.setDiagnosticsInformationCallback { list ->
+                val d = list.orEmpty().filterNotNull().map { com.dronesurvey.core.DjiDiagnostic(it.type?.name ?: "OTHER", it.code, it.reason.orEmpty(), it.solution.orEmpty()) }
+                sensorsOf(s) { it.copy(diagnostics = d) }
+            }
+        }.onFailure { Log.w(TAG, "diagnostics callback", it) }
     }
 
     private fun bindOcuSync(s: Int, o: dji.sdk.airlink.OcuSyncLink) {
@@ -582,6 +636,9 @@ object DjiDrone : DroneSource {
         val pitch = if (g.reported) g.pitch else g.commandedPitch
         val relYaw = g.relYaw
         val mode = s.flightMode
+        sensorsOf(session0) { r -> r.copy(imuPreheating = s.isIMUPreheating, ultrasonicError = s.doesUltrasonicHaveError(),
+            ultrasonicHeightM = s.ultrasonicHeightInMeters.toDouble().takeIf { s.isUltrasonicBeingUsed && it.isFinite() && it >= 0 },
+            compassError = runCatching { fc?.compass?.hasError() }.getOrNull()) }
         _telemetry.update {
             if (session0 != session.get()) it
             else it.copy(
@@ -719,6 +776,56 @@ object DjiDrone : DroneSource {
 
     @Volatile private var readingPreviews = false
 
+    // ---------------- live stream (DJI's LiveStreamManager: RTMP out from the phone, the drone isn't told anything) ----------------
+
+    private val _liveStream = MutableStateFlow(com.dronesurvey.core.LiveStreamState())
+    override val liveStream: StateFlow<com.dronesurvey.core.LiveStreamState> = _liveStream
+    @Volatile private var streamWatch: kotlinx.coroutines.Job? = null
+
+    override fun startLiveStream(url: String, done: Done) {
+        if (!linked() || !hasLiveVideo) { done("Connect the drone first: the stream sends its live video."); return }
+        val lsm = runCatching { DJISDKManager.getInstance().liveStreamManager }.getOrNull() ?: run { done("This SDK has no live streaming."); return }
+        val shown = com.dronesurvey.core.LiveStream.shown(url)
+        // startStream blocks while it connects to the server
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val result = runCatching {
+                if (lsm.isStreaming) lsm.stopStream()
+                lsm.setAudioMuted(true)   // the phone's microphone stays out of it
+                lsm.setLiveUrl(url.trim())
+                lsm.startStream()
+            }
+            val code = result.getOrNull()
+            val error = when {
+                result.isFailure -> "Live streaming couldn't start (${result.exceptionOrNull()?.javaClass?.simpleName})."
+                code != 0 -> "The stream didn't start (DJI code $code). Check the address and stream key, and the phone's internet."
+                else -> null
+            }
+            _liveStream.value = if (error == null) com.dronesurvey.core.LiveStreamState(streaming = true, to = shown)
+                else com.dronesurvey.core.LiveStreamState(problem = error)
+            if (error == null) watchStream(lsm, shown)
+            main.post { done(error) }
+        }
+    }
+
+    private fun watchStream(lsm: dji.sdk.sdkmanager.LiveStreamManager, shown: String) {
+        streamWatch?.cancel()
+        streamWatch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                val on = runCatching { lsm.isStreaming }.getOrDefault(false)
+                if (!on) { _liveStream.value = com.dronesurvey.core.LiveStreamState(problem = "The stream stopped (the server or the phone's internet dropped it)."); return@launch }
+                _liveStream.value = com.dronesurvey.core.LiveStreamState(true, shown,
+                    runCatching { lsm.liveVideoBitRate.toDouble() }.getOrNull(), runCatching { lsm.liveVideoFps.toDouble() }.getOrNull())
+            }
+        }
+    }
+
+    override fun stopLiveStream() {
+        streamWatch?.cancel(); streamWatch = null
+        runCatching { DJISDKManager.getInstance().liveStreamManager?.stopStream() }.onFailure { Log.w(TAG, "stopStream", it) }
+        _liveStream.value = com.dronesurvey.core.LiveStreamState()
+    }
+
     override fun fetchPhotoPreviews(names: List<String>, onPreview: (name: String, sharpness: Double?) -> Unit, done: Done) {
         val t = _telemetry.value
         if (t.flying || t.motorsOn) { done("Land first: the drone shows its photos to the app only on the ground."); return }
@@ -746,7 +853,8 @@ object DjiDrone : DroneSource {
                         val f = files.firstOrNull { it.fileName.equals(SurveyRecords.baseName(name), ignoreCase = true) }
                         val score = if (f == null) null else runCatching {
                             if (djiCall(20_000) { f.fetchPreview(it) } != null) null
-                            else f.preview?.let { sharpnessOf(it) }.also { f.resetPreview(null) }
+                            // kept for Full survey mode's repeat-a-photo guide (data/PhotoPreviews)
+                            else f.preview?.let { com.dronesurvey.app.data.PhotoPreviews.save(f.fileName, it); sharpnessOf(it) }.also { f.resetPreview(null) }
                         }.getOrNull()
                         main.post { onPreview(name, score) }
                     }
@@ -838,5 +946,27 @@ object DjiDrone : DroneSource {
                 done(e)
             })
         }.onFailure { done(it.message) }
+    }
+
+    override fun startCalibration(c: Calibration, done: Done) {
+        val ac = aircraft ?: run { done("No drone connected."); return }
+        val reply = answerOnce(done)
+        runCatching {
+            when (c) {
+                Calibration.COMPASS -> ac.flightController?.compass?.startCalibration(cb(reply)) ?: reply("This drone didn't offer its compass to the app.")
+                Calibration.IMU -> ac.flightController?.startIMUCalibration(cb(reply)) ?: reply("No flight controller connected.")
+                Calibration.GIMBAL -> ac.gimbal?.startCalibration(cb(reply)) ?: reply("No gimbal connected.")
+            }
+        }.onFailure { reply(it.message ?: "The drone refused.") }
+    }
+
+    override fun stopCalibration(c: Calibration, done: Done) {
+        if (c != Calibration.COMPASS) { done("DJI has no stop for this calibration. Let it finish, or restart the drone."); return }
+        runCatching { aircraft?.flightController?.compass?.stopCalibration(cb(answerOnce(done))) ?: done("No drone connected.") }.onFailure { done(it.message) }
+    }
+
+    override fun fineTuneGimbalRoll(deltaDeg: Double, done: Done) {
+        val g = aircraft?.gimbal ?: run { done("No gimbal connected."); return }
+        runCatching { g.fineTuneRollInDegrees(deltaDeg.toFloat(), cb(answerOnce(done))) }.onFailure { done(it.message) }
     }
 }

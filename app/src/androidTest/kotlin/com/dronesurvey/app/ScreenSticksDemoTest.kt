@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import android.Manifest
@@ -37,7 +39,7 @@ class ScreenSticksDemoTest {
             InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("autosticks", Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
-    private val compose = createAndroidComposeRule<MainActivity>()
+    private val compose = createAndroidComposeRule<MainActivity>(MainEffects.context())
     private val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(setup).around(compose)
 
@@ -96,7 +98,7 @@ class ScreenSticksDemoTest {
 
         // STOP during the warning: nothing sent, disarmed, no lockout
         hold("Hold to start on-screen sticks")
-        waitFor("Moving in", 3_000, "j_failed_warn")
+        waitFor("Warning: ", 3_000, "j_failed_warn")
         compose.onNodeWithTag("screen-stick-right", useUnmergedTree = true).assertExists()
         shot("joy_2_warning")
         compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).performClick()
@@ -111,6 +113,14 @@ class ScreenSticksDemoTest {
         hold("Hold to start on-screen sticks")
         waitFor("Sending: On-screen sticks", 12_000, "j_failed_track")
         shot("joy_3_live")
+        // the sticks sit above the numbers strip and below STOP, so height, speed and STOP stay in sight
+        val strip = compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val stop = compose.onNodeWithTag("sticks-stop", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("screen-stick-left", "screen-stick-right")) {
+            val b = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            check(b.bottom <= strip.top + 1f) { "$tag reaches into the numbers strip: $b vs $strip" }
+            check(!b.overlaps(stop)) { "$tag covers STOP: $b vs $stop" }
+        }
         val stick = compose.onNodeWithTag("screen-stick-right", useUnmergedTree = true)
         stick.performTouchInput {
             // the Box under the label holds the view; its centre is a little below the node's centre

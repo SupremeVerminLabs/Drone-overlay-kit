@@ -201,7 +201,7 @@ private fun PictureRow(p: Palette, m: com.dronesurvey.core.PictureMode, on: Bool
         Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         com.dronesurvey.app.ui.CutText("  " + when (m) {
             com.dronesurvey.core.PictureMode.LIVE -> "The drone's own video, smooth. Needs strong Wi-Fi."
-            com.dronesurvey.core.PictureMode.LIGHT -> "A small picture 4 times a second. Works on weak Wi-Fi."
+            com.dronesurvey.core.PictureMode.LIGHT -> "4 small pictures a second. Weak Wi-Fi is fine."
         }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -396,6 +396,7 @@ fun MoveAskPanel(modifier: Modifier, a: MoveAsk, onFly: () -> String?, onDecline
         Text(if (a.request.dir.turn) "Turns in place." else "The nose stays where it is.", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Text("Worked out from where the drone is when you hold. Flies at ${Units.mph(CoPilot.SPEED_MS)} after the 5 second warning. Your sticks, STOP, or Stop on the second phone end it.",
             color = p.secondary, fontSize = 12.sp)
+        Text(com.dronesurvey.app.fork.NO_BRAKE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Needs automated sticks on. Demo drone and DJI simulator only in this build.", color = p.caution, fontSize = 12.sp)
     }
 }

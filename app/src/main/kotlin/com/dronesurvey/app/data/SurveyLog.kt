@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import com.dronesurvey.app.BuildConfig
 import com.dronesurvey.app.drone.DroneMediaFile
 import com.dronesurvey.core.CaptureKind
+import com.dronesurvey.core.ClipSubtitles
 import com.dronesurvey.core.SurveyClip
 import com.dronesurvey.core.SurveyExport
 import com.dronesurvey.core.SurveyGround
@@ -42,7 +43,9 @@ class SurveyLog(private val context: Context) {
         GEOJSON("geojson", "application/geo+json", "GeoJSON", true),
         // photo positions for photogrammetry programs (core SurveyExport.photoPoses)
         ODM_GEO("geo.txt", "text/plain", "WebODM", true),
-        METASHAPE("metashape.csv", "text/csv", "Metashape", true);
+        METASHAPE("metashape.csv", "text/csv", "Metashape", true),
+        // one clip's flight data as subtitles to sit beside its video (core ClipSubtitles)
+        SUBTITLES("srt", "application/x-subrip", "Subtitles", false);
 
         val photogrammetry: Boolean get() = this == ODM_GEO || this == METASHAPE
     }
@@ -80,6 +83,10 @@ class SurveyLog(private val context: Context) {
 
     /** The ground values the map uses for its footprint, kept up to date by the flying screen. */
     @Volatile var ground: SurveyGround = SurveyGround()
+
+    /** Adds Full survey mode's survey info, photo number and tags to each new record ([SurveyModeStore.stamp]). */
+    // shortcut: a photo taken in the first moment after start, before the saved log is read, can repeat a number; read first if that matters
+    @Volatile var stamp: (SurveyRecord, List<SurveyRecord>) -> SurveyRecord = { r, _ -> r }
 
     /** Test hook for the emulator tests only: every survey write fails as if the phone's storage were full. */
     @Volatile var failWritesForTest = false
@@ -146,9 +153,9 @@ class SurveyLog(private val context: Context) {
 
     /** Saves a record for a capture that just happened, and returns it (for the line shown on screen). */
     fun capture(kind: CaptureKind, t: Telemetry, demo: Boolean, cameraSetting: String?, zoomFactor: Double?): SurveyRecord {
-        val r = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
+        val built = SurveyRecords.build(UUID.randomUUID().toString(), System.currentTimeMillis(), kind, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
             zoomFactor = zoomFactor)
-        synchronized(lock) { all += r; publish() }
+        val r = synchronized(lock) { stamp(built, all).also { all += it; publish() } }
         persist()
         return r
     }
@@ -166,9 +173,9 @@ class SurveyLog(private val context: Context) {
                 SurveyRecords.FileMatch.NewIntervalPhoto -> {
                     // survey saving off: no new records
                     if (!saving) return
-                    all += SurveyRecords.withFile(
+                    all += SurveyRecords.withFile(stamp(
                         SurveyRecords.build(UUID.randomUUID().toString(), now, CaptureKind.PHOTO, t, ground, demo, cameraSetting, BuildConfig.VERSION_NAME,
-                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL), zoomFactor = zoomFactor), f.name, f.index)
+                            extraFlags = listOf(SurveyRecords.FLAG_INTERVAL), zoomFactor = zoomFactor), all), f.name, f.index)
                 }
                 SurveyRecords.FileMatch.Ignore -> return
             }
@@ -206,6 +213,7 @@ class SurveyLog(private val context: Context) {
     /** Whether [format] can hold anything for [scope] with or without location; null when it can, else why not. */
     fun unavailable(scope: Scope, format: Format, includeLocation: Boolean): String? = when {
         format.needsLocation && !includeLocation -> "${format.label} is a map file, so it needs precise location in the copy."
+        format == Format.SUBTITLES && scope !is Scope.Clip -> "Subtitles go with one video: open a clip and export it."
         format.photogrammetry && scope is Scope.Clip -> "${format.label} holds photo positions; a clip has none."
         format.needsLocation && scope is Scope.Clip -> "${format.label} holds photo and video records; use CSV or JSON for a clip's samples."
         else -> null
@@ -227,6 +235,7 @@ class SurveyLog(private val context: Context) {
             Format.JSON -> SurveyExport.json(records, clipList, includeLocation, System.currentTimeMillis(), BuildConfig.VERSION_NAME)
             Format.KML -> SurveyRecords.toKml(records)
             Format.GEOJSON -> SurveyRecords.toGeoJson(records)
+            Format.SUBTITLES -> ClipSubtitles.srt(clipList.single(), includeLocation).also { if (it.isEmpty()) throw IllegalStateException("This clip has no flight data to show.") }
             Format.ODM_GEO, Format.METASHAPE -> {
                 if (SurveyExport.photoPoses(records).isEmpty()) throw IllegalStateException("No photos with a position and the drone's file name yet.")
                 if (format == Format.ODM_GEO) SurveyExport.odmGeo(records) else SurveyExport.metashapeCsv(records)

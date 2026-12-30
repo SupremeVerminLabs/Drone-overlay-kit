@@ -82,6 +82,9 @@ export class World {
   crowns?: T.InstancedMesh;
   trees: Tree[] = [];
   built = new T.Group();
+  /** Power line keep-out bubbles (core/powerLineBubble.ts): see-through boxes, kept apart from built so they aren't picked or shaded. */
+  bubbles = new T.Group();
+  private bubbleLook = new T.MeshBasicMaterial({ color: 0xff6fd8, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false });
   structures: Structure[] = [];
   private looks = Object.fromEntries(
     Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.MeshStandardMaterial({ color: c, flatShading: true, side: T.DoubleSide })]),
@@ -90,6 +93,8 @@ export class World {
   private picture: T.Texture | null = null;
   origin = new T.Vector3();
   size = 360;
+  /** The pilot's chosen area, metres across (0: just round the plan). fit() keeps at least this much ground. */
+  areaM = 0;
   dirty = true;
   constructor(
     readonly root: HTMLElement,
@@ -109,7 +114,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.bubbles, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -128,7 +133,8 @@ export class World {
     const box = new T.Box3().setFromPoints([new T.Vector3(), ...path.map(vec)]);
     box.getCenter(this.origin);
     const span = box.getSize(new T.Vector3());
-    this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6);
+    // extent() is size * 1.6 across
+    this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6, this.areaM / 1.6);
     this.reset();
   }
   /** Moves the overview camera and its orbit centre by the drone's move (local metres east, north, up). */
@@ -143,6 +149,8 @@ export class World {
     this.orbit.target.copy(this.origin);
     this.camera.position.copy(this.origin).addScaledVector(new T.Vector3(0.37, 0.68, 0.83), this.size);
     this.camera.far = Math.max(50000, this.size * 5);
+    // Thinner haze on a large area, so its far side doesn't fade out; the plan-sized view keeps its look.
+    (this.scene.fog as T.FogExp2).density = Math.min(0.00065, 0.24 / this.size);
     this.camera.updateProjectionMatrix();
     this.orbit.update();
     this.dirty = true;
@@ -170,8 +178,8 @@ export class World {
     clear(this.land);
     clear(this.grid);
     clear(this.canopy);
-    const n = 108,
-      width = this.size * 1.6,
+    const width = this.size * 1.6,
+      n = Math.min(360, Math.max(108, Math.ceil(width / 10))), // about 10 m a cell on a large area
       step = width / n;
     const vertices: number[] = [],
       colors: number[] = [],
@@ -195,8 +203,9 @@ export class World {
           if (known[a] && known[b] && known[c] && known[i]) faces.push(a, c, b, c, i, b);
         }
       }
-    const low = Math.min(...heights),
-      span = Math.max(20, Math.max(...heights) - low);
+    // a loop, not Math.min(...): a large area has too many heights to spread into one call
+    const low = heights.reduce((a, h) => Math.min(a, h), Infinity),
+      span = Math.max(20, heights.reduce((a, h) => Math.max(a, h), -Infinity) - low);
     for (const h of heights) {
       const c = new T.Color(0x164047).lerp(new T.Color(0x7b9b65), (h - low) / span);
       colors.push(c.r, c.g, c.b);
@@ -246,7 +255,7 @@ export class World {
     this.dirty = true;
     return { coverage: Math.floor((100 * known.filter(Boolean).length) / known.length) };
   }
-  /** Each tree as a trunk and a cone crown at its height; the pilot's own trees get a white trunk. */
+  /** Each tree as a trunk and a cone crown at its height. Trunks: white the pilot's, brown measured, tan lidar tops, grey guessed. */
   plant(trees: Tree[]) {
     clear(this.canopy);
     this.trees = trees;
@@ -259,6 +268,8 @@ export class World {
     const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial(), trees.length);
     const m = new T.Matrix4(),
       brown = new T.Color(0x6b4a2f),
+      tan = new T.Color(0xc8a46e),
+      grey = new T.Color(0x9aa3ab),
       white = new T.Color(0xf2f2f2);
     trees.forEach((t, i) => {
       const z = -t.y,
@@ -268,7 +279,7 @@ export class World {
       crowns.setMatrixAt(i, m);
       m.makeScale(Math.max(0.3, t.crownM * 0.12), trunkH, Math.max(0.3, t.crownM * 0.12)).setPosition(t.x, t.ground, z);
       trunks.setMatrixAt(i, m);
-      trunks.setColorAt(i, t.mine ? white : brown);
+      trunks.setColorAt(i, t.mine ? white : t.kind === "measured" ? brown : t.kind === "lidarObject" ? tan : grey);
       crowns.setColorAt(i, new T.Color(TREE_COLORS.none));
     });
     this.crowns = crowns;
@@ -284,6 +295,8 @@ export class World {
       if (o instanceof T.Mesh) o.geometry.dispose(); // the shared materials stay
     });
     this.built.clear();
+    this.bubbles.traverse((o) => { if (o instanceof T.Mesh) o.geometry.dispose(); });
+    this.bubbles.clear();
     this.structures = list;
     const wire = Math.max(0.25, this.size / 900);
     list.forEach((s, idx) => {
@@ -312,6 +325,17 @@ export class World {
         const mesh = new T.Mesh(geo, this.looks.none);
         mesh.userData.idx = idx;
         this.built.add(mesh);
+      }
+      // The keep-out bubble: a box along each span, from the lower end's ground up past the line's top by the clearance.
+      const bb = s.bubble;
+      if (bb && s.shape === "line") {
+        for (let i = 1; i < s.pts.length; i++) {
+          const a = s.pts[i - 1], b = s.pts[i], dx = b.x - a.x, dz = -(b.y - a.y), len = Math.hypot(dx, dz);
+          if (len < 0.5) continue;
+          const g0 = Math.min(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0), g1 = Math.max(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0) + bb.topAboveGroundM;
+          const box = new T.BoxGeometry(len, Math.max(1, g1 - g0), bb.halfWidthM * 2).rotateY(Math.atan2(-dz, dx));
+          this.bubbles.add(new T.Mesh(box.translate((a.x + b.x) / 2, (g0 + g1) / 2, -(a.y + b.y) / 2), this.bubbleLook));
+        }
       }
     });
     this.dirty = true;

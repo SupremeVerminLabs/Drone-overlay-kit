@@ -14,6 +14,8 @@ object SurveyExport {
         "height_above_takeoff_m", "height_above_ground_m", "ground_below_m", "camera_heading_deg", "heading_source",
         "gimbal_pitch_deg", "gimbal_pitch_source", "gimbal_roll_deg", "aircraft_yaw_deg", "aircraft_pitch_deg", "aircraft_roll_deg",
         "zoom_factor", "gps_level", "satellites", "drone_model", "camera_setting", "drone_file", "flags", "demo",
+        // Full survey mode (photo number, survey info, field tags); empty for clips and plain records
+        "photo_number", "project", "job_number", "surveyor", "organisation", "tags",
     )
     private val LOCATION_COLUMNS = listOf("lat", "lon", "home_lat", "home_lon")
 
@@ -59,6 +61,9 @@ object SurveyExport {
         "drone_model" to guard(r.droneModel), "camera_setting" to guard(r.cameraSetting ?: ""),
         "drone_file" to guard(r.droneFiles.joinToString(";") { SurveyRecords.baseName(it) }),
         "flags" to r.flags.joinToString(";"), "demo" to r.demo.toString(),
+        "photo_number" to (r.photoNumber?.let { SurveyMode.label(it) } ?: ""), "project" to guard(r.job?.project ?: ""),
+        "job_number" to guard(r.job?.jobNumber ?: ""), "surveyor" to guard(r.job?.surveyor ?: ""), "organisation" to guard(r.job?.organisation ?: ""),
+        "tags" to r.tags.joinToString(";"),
     )
 
     private fun clipFlags(c: SurveyClip): List<String> = buildList {
