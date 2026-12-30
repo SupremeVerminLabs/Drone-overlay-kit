@@ -94,6 +94,12 @@ fun HoldPanel(
                     else -> "Release early to cancel the hold." to p.accent
                 }
                 Text(line, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                // in the footer, so it never sits on a later page of the explanation
+                alternative?.let { (label, open) ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = open).testTag("hold-alternative"), contentAlignment = Alignment.CenterStart) {
+                        Text("$label ›", color = p.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                }
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val anyway = takeoffWarnings(live, weather, airNotes).isNotEmpty()
@@ -116,12 +122,6 @@ fun HoldPanel(
         weather?.reasons?.forEach { Text("Weather: $it", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         for ((note, look) in airNotes) Text(note, color = if (look) p.caution else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("takeoff-air"))
         if (demo) Text("Demo mode: this goes to the pretend drone only.", color = p.demo, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        alternative?.let { (label, open) ->
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-                .clickable(onClick = open).padding(horizontal = 10.dp, vertical = 6.dp).testTag("hold-alternative"), contentAlignment = Alignment.CenterStart) {
-                Text(label, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
