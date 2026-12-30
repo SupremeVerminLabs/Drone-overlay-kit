@@ -95,7 +95,7 @@ fun CameraPanel(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (m in DroneModel.entries.filter { it.known }) {
                         val id = when (m) { DroneModel.MAVIC_AIR_2 -> "air2"; DroneModel.MINI_2 -> "mini2"; else -> m.name.lowercase() }
-                        Chip(m.short, cam.model == m || (m == DroneModel.MAVIC_AIR_2 && !cam.model.known), tag = "campreview-$id") { onPreview(m) }
+                        Chip(if (m == DroneModel.MAVIC_AIR_2) "Mavic Air 2" else m.short, cam.model == m || (m == DroneModel.MAVIC_AIR_2 && !cam.model.known), tag = "campreview-$id") { onPreview(m) }
                     }
                 }
             }
