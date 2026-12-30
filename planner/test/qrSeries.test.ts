@@ -34,7 +34,7 @@ function gridMission(w: number, h: number): Uint8Array {
   return new TextEncoder().encode(serializeMission(buildMissionFile(p, r, estimate(r, C, p.drone, 3), "0.11.9", "2026-12-30T00:00:00Z", 1600)));
 }
 
-/** How many codes the DSQ1 planner (0.11.6) needed: one code to version 25, else slices of 700 base64url characters. */
+/** How many codes the DSQ1 planner (0.11.8 and older) needed: one code to version 25, else slices of 700 base64url characters. */
 async function dsq1Codes(bytes: Uint8Array): Promise<number> {
   const blob = Buffer.from(await deflateRaw(bytes)).toString("base64url");
   const head = 5 + 4 + 1 + 64 + 1 + String(bytes.length).length + 1 + 5 + 1; // DSQ1:1/1:<sha>:<size>:<name>:
