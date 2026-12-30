@@ -104,6 +104,8 @@ whole flight flow. It sends nothing.
   stops it and the drone hovers. Demo drone and DJI simulator only, and untested in real flight
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#return-along-my-path-demo-and-dji-simulator-only-off-by-default)).
 
+![Return along my path on the demo drone: the overlay says it is sending the return, turning to face the path with 817 ft to go, beside a large STOP button](docs/images/phone-return-along-path.jpg)
+
 ![Photos by distance: the line card shows line 1 of 6, the distance left and the speed to keep while the app takes the photos](docs/images/phone-photos-by-distance.jpg)
 
 ### Phone app: maps and AR
