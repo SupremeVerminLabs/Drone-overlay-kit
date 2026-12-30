@@ -41,7 +41,8 @@ shared out of the app (Save a copy, Share), stay. Save or share what you want to
 
 - Main's build job copies the key it signs with into `SIGNING_KEYSTORE_B64` once, while that secret is empty and the
   `SECRETS_TOKEN` secret is set. After the first main build that logs "Saved the signing key", delete `SECRETS_TOKEN`
-  and its GitHub token.
+  and its GitHub token. The token needs the repository permission "Secrets: Read and write" (fine-grained) or the
+  `repo` scope (classic); without it the build only warns and the key stays in the cache.
 - `.github/signing-cert.sha256` holds the SHA-256 of the signing certificate every published build must carry (it's
   public: anyone can read it from the APK). Publish refuses a build signed with anything else. A deliberate key change
   means changing this file in the same pull request, and one uninstall of the app on the phone.

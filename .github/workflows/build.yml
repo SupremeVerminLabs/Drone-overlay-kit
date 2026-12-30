@@ -127,8 +127,12 @@ jobs:
           if [ "$ALREADY" = "true" ]; then echo "SIGNING_KEYSTORE_B64 is set: nothing to save."; exit 0; fi
           if [ -z "$GH_TOKEN" ]; then echo "No SECRETS_TOKEN secret: signing key stays in the cache only."; exit 0; fi
           [ "$CACHE_HIT" = "true" ] || echo "::warning::The cached key was gone, so this build made a new one. Saving it so it can't change again."
-          base64 -w0 app/debug.keystore | gh secret set SIGNING_KEYSTORE_B64 -R "$GITHUB_REPOSITORY"
-          echo "Saved the signing key as SIGNING_KEYSTORE_B64. The SECRETS_TOKEN secret and its token can be deleted now."
+          # A token without the Secrets permission must not stop the build and publish: warn and keep the cached key.
+          if base64 -w0 app/debug.keystore | gh secret set SIGNING_KEYSTORE_B64 -R "$GITHUB_REPOSITORY"; then
+            echo "Saved the signing key as SIGNING_KEYSTORE_B64. The SECRETS_TOKEN secret and its token can be deleted now."
+          else
+            echo "::warning::Couldn't save the signing key: the SECRETS_TOKEN token needs 'Secrets: Read and write' on this repository (docs/SIGNING.md). The key stays in the cache only."
+          fi
 
       - name: Build debug APK
         env:
