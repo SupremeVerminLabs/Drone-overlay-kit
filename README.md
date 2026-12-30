@@ -5,7 +5,7 @@ planner** beside it. Plan grid missions, waypoint routes, orbits, corridors and 
 phone with a QR code, and fly survey and photogrammetry jobs with lidar maps, AR pins, survey logs and pre-flight checks.
 Then turn the photos into 3D models, overhead pictures, contours and volumes on your own PC.
 
-It costs nothing, has no subscription, no account and no "pro" tier. The source code is public on this page.
+It costs nothing, has no subscription, no account and no "pro" tier. It's open source under the MIT licence.
 
 ![The DroneSurvey flight screen in demo mode: Land and Return home buttons, battery-to-home and height cards, camera footprint, gimbal and camera controls, and the numbers strip](docs/images/phone-flight-screen.jpg)
 
@@ -249,6 +249,24 @@ there are unconfirmed. DJI's geofencing is still enforced by the drone itself.
 Every merge to `main` builds the APK on GitHub Actions; once that commit passes the full emulator test suite it's published
 to the releases page and the in-app updater. The planner publishes when `planner/package.json`'s version goes up.
 
-**Keeping this page current:** every pull request that adds or changes a feature adds its line to the feature list above
+## Licence
+
+DroneSurvey's own code is open source under the [MIT licence](LICENSE): use it, change it and share it, free.
+
+Parts made by others keep their own licences and aren't covered by that:
+
+- **DJI Mobile SDK** (fetched by the build, not stored here) is DJI's, under DJI's own terms. Building the app yourself
+  means accepting those terms and getting your own DJI app key.
+- **Bundled in this repo:** the face and number plate models with onnxruntime-web
+  ([planner/public/redact/LICENSES.txt](planner/public/redact/LICENSES.txt)), laz-perf
+  ([planner/public/third-party/](planner/public/third-party/)) and three.js
+  ([planner/src/flight3d/THREE-LICENSE.txt](planner/src/flight3d/THREE-LICENSE.txt)).
+- **Libraries the builds download** (Android, Kotlin, MapLibre, ZXing, Electron and the rest of the Gradle and npm
+  packages) each carry their own licence.
+- **Map and data services** (USGS, FAA, OpenStreetMap, adsb.lol, Copernicus and others) have their own terms and credits.
+
+## Keeping this page current
+
+Every pull request that adds or changes a feature adds its line to the feature list above
 and, for anything you can see, a screenshot in `docs/images/` (demo mode or a made-up site, no real locations or personal
 details, JPEG under about 200 KB).
