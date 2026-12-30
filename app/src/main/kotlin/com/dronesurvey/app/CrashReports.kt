@@ -22,6 +22,8 @@ object CrashReports {
             File(context.cacheDir, "sentry").deleteRecursively()
             return
         }
+        // Local data mode: nothing is sent; reports not sent yet stay on the phone for when it's off again
+        if (com.dronesurvey.app.data.LocalData.on.value) { Sentry.close(); return }
         if (!available || Sentry.isEnabled()) return
         SentryAndroid.init(context) { o ->
             o.dsn = BuildConfig.SENTRY_DSN

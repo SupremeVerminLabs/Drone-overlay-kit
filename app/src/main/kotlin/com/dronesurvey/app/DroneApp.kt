@@ -26,7 +26,9 @@ class DroneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        CrashReports.set(this, com.dronesurvey.app.data.SettingsStore(this).settings.value.crashReports)
+        val s = com.dronesurvey.app.data.SettingsStore(this).settings.value
+        com.dronesurvey.app.data.LocalData.set(s.localData)
+        CrashReports.set(this, s.crashReports)
     }
 
     companion object { lateinit var instance: DroneApp; private set }

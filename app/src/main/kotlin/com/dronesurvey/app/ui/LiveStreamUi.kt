@@ -49,7 +49,9 @@ fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     var url by remember { mutableStateOf(settings.liveUrl) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
-    val bad = LiveStream.problem(url)
+    val localOn by com.dronesurvey.app.data.LocalData.on.collectAsState()
+    val localOff = if (localOn) com.dronesurvey.app.data.LocalData.blocked("Live streaming") else null
+    val bad = localOff ?: LiveStream.problem(url)
     val focus = LocalFocusManager.current
     CenterPanel("Live stream", onClose, modifier.testTag("live-panel"), footer = {
         DsButton(when { state.streaming -> "Stop streaming"; busy -> "Starting…"; else -> "Start streaming" }, null,
@@ -71,7 +73,8 @@ fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             // in landscape the keyboard covers the panel: Done puts it away so Start shows
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
         if (url.isNotBlank()) Text("Sends to " + LiveStream.shown(url), color = p.secondary, fontSize = 12.sp)
-        if (url.isNotBlank() && bad != null) Text(bad, color = p.caution, fontSize = 12.sp)
+        localOff?.let { Text(it, color = p.caution, fontSize = 12.sp, modifier = Modifier.testTag("live-local-data")) }
+        if (url.isNotBlank() && bad != null && localOff == null) Text(bad, color = p.caution, fontSize = 12.sp)
         note?.let { Text(it, color = p.caution, fontSize = 12.sp, modifier = Modifier.testTag("live-note")) }
         Gap(6.dp)
         Text("Paste the server address and stream key your streaming service gives for \"streaming software\", joined with a /. " +
