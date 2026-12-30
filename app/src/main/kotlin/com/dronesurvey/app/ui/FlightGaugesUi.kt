@@ -116,8 +116,9 @@ private fun Card(g: HudGauge, title: String, value: String, valueColor: Color, s
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (picture != null) Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { picture() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(title, color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 12.sp)
-            Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 16.sp)
+            // shrink to fit rather than cut a word or unit off ("FLAT", "ft") at large font
+            FitText(title, p.secondary, 10f)
+            FitText(value, valueColor, 13f)
             under?.invoke()
         }
     }

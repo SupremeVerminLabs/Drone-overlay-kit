@@ -96,9 +96,12 @@ fun ActionButton(
         val measurer = rememberTextMeasurer()
         val base = LocalTextStyle.current
         val textW = constraints.maxWidth - with(LocalDensity.current) { (8.dp + 22.dp + 7.dp + 4.dp).roundToPx() }
-        val labelStyle = base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
+        val labelStyle0 = base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
         val subStyle = base.merge(TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold))
-        val oneLine = measurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width <= textW
+        val fitsOneLine = { st: TextStyle -> measurer.measure(label, st, maxLines = 1, softWrap = false).size.width <= textW }
+        // at large font, a label that only just wraps ("Return home") steps down to 12 sp so its "Hold 1 s" line still shows
+        val labelStyle = labelStyle0.takeIf(fitsOneLine) ?: labelStyle0.merge(TextStyle(fontSize = 12.sp)).takeIf(fitsOneLine) ?: labelStyle0
+        val oneLine = fitsOneLine(labelStyle)
         val bothFit = oneLine && sub != null && with(LocalDensity.current) {
             measurer.measure(label, labelStyle, maxLines = 1).size.height + measurer.measure(sub, subStyle, maxLines = 1).size.height <= (height - 4.dp).toPx()
         }
@@ -331,11 +334,14 @@ fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier
 
 /** Places its children left to right while each fits whole; the ones that don't fit are not placed (not drawn). */
 @Composable
-private fun WholeItemsRow(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds()) { ms, c ->
+private fun WholeItemsRow(modifier: Modifier, gap: Dp, compact: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(listOfNotNull(content, compact), modifier.clipToBounds()) { lists, c ->
         val loose = c.copy(minWidth = 0, minHeight = 0)
-        val ps = ms.map { it.measure(loose.copy(maxWidth = androidx.compose.ui.unit.Constraints.Infinity)) }
         val g = gap.roundToPx()
+        val measure = { ms: List<androidx.compose.ui.layout.Measurable> -> ms.map { it.measure(loose.copy(maxWidth = androidx.compose.ui.unit.Constraints.Infinity)) } }
+        val full = measure(lists[0])
+        // when not every item fits, the shorter [compact] items are used (so fewer drop out)
+        val ps = if (lists.size > 1 && c.maxWidth != androidx.compose.ui.unit.Constraints.Infinity && full.sumOf { it.width + g } - g > c.maxWidth) measure(lists[1]) else full
         val h = ps.maxOfOrNull { it.height } ?: 0
         val w = if (c.maxWidth != androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth else ps.sumOf { it.width + g }
         layout(w, maxOf(h, c.minHeight)) {
@@ -435,18 +441,20 @@ fun StatusBar07(
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly, Missions and Menu off the screen
         // on a narrow phone (or at a large font size) the pills that don't fit whole are left out, last first, instead of being
         // cut in half or pushing DJI Fly, Missions and Menu off the screen; battery comes first so it always shows
-        WholeItemsRow(Modifier.weight(1f), 5.dp) {
+        val pills: @Composable (Boolean) -> Unit = { short ->
             val on = t.connected
             val bat = if (on) t.batteryPct else null
             StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
             val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
             StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
             val gps = if (on && t.stateFresh) t.gpsLevel else null
-            StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
+            // short: the satellite count gives way, so the flight time still fits at a large font size
+            StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; short -> "GPS $gps/5"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
                 when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
-            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
+            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary, Modifier.testTag("status-time"))
             if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
         }
+        WholeItemsRow(Modifier.weight(1f), 5.dp, compact = { pills(true) }) { pills(false) }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
         if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))
         TopTarget(DsIcons.Switch, "DJI Fly", 97.dp, false, onDjiFly, "top-djifly")
