@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -20,9 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.MainActivity
+import com.dronesurvey.core.AircraftRecord
 import com.dronesurvey.core.BatteryRecord
 import com.dronesurvey.core.Flight
 import com.dronesurvey.core.FlightLogFormat
+import com.dronesurvey.core.ServicePart
 import com.dronesurvey.core.Units
 import java.time.Instant
 import java.time.ZoneId
@@ -83,6 +86,7 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
             if (books.isEmpty()) Text("No battery history yet. Demo flights don't count.", color = p.secondary, fontSize = 13.sp)
             for (b in books) { BatteryFacts(b); Gap(10.dp) }
         } else {
+            AircraftFacts(app, onMessage)
             if (flights.isEmpty()) Text("No flights yet. Each one is saved here by itself, on this phone only.", color = p.secondary, fontSize = 13.sp)
             for (x in flights) {
                 PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · still flying, or landing not seen",
@@ -122,4 +126,37 @@ private fun BatteryFacts(b: BatteryRecord) {
     Text("${b.flights.size} flight${if (b.flights.size == 1) "" else "s"}, ${Units.clock(b.totalSec)} in the air", color = p.text, fontSize = 13.sp)
     for (f in b.flights.asReversed()) Text("${time(f.startMs)}: charge cycles ${f.batteryCycles ?: NONE}, life left ${f.batteryLifePct?.let { "$it%" } ?: NONE}, full charge ${f.batteryCapacityMah?.let { "$it mAh" } ?: NONE}",
         color = p.secondary, fontSize = 12.sp)
+}
+
+/** Matrice-style maintenance record per drone: totals, and flight hours since each part was marked serviced. On the phone only. */
+@Composable
+private fun AircraftFacts(app: AppState, onMessage: (String?) -> Unit) {
+    val p = LocalPalette.current
+    val flights by app.flightLog.flights.collectAsState()
+    val serviced by app.flightLog.serviced.collectAsState()
+    val drones = remember(flights) { AircraftRecord.of(flights) }
+    Text("Aircraft", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("aircraft"))
+    if (drones.isEmpty()) { Text("No aircraft record yet. Demo flights don't count.", color = p.secondary, fontSize = 13.sp); Gap(10.dp); return }
+    for (a in drones) {
+        Text(a.drone, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("${a.flights.size} flight${if (a.flights.size == 1) "" else "s"}, %.1f h in the air, ${Units.distance(a.flownM)} flown".format(Locale.US, a.totalSec / 3600.0),
+            color = p.text, fontSize = 13.sp)
+        for (part in ServicePart.entries) {
+            val at = serviced[part.key(a.drone)]
+            val due = a.due(part, at)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${part.label}: %.1f h since ".format(Locale.US, a.hoursSince(at)) + (at?.let { "serviced ${time(it)}" } ?: "the first flight (not marked yet)") +
+                    if (due) " · check due" else "", color = if (due) p.caution else p.secondary, fontSize = 12.sp,
+                    fontWeight = if (due) FontWeight.Bold else null, modifier = Modifier.weight(1f).testTag("aircraft-part"))
+                DsButton("Mark serviced", null, Modifier.testTag("aircraft-mark"), style = BtnStyle.QUIET, width = null) {
+                    app.flightLog.markServiced(part.key(a.drone), System.currentTimeMillis()); onMessage("${part.label} marked serviced.")
+                }
+            }
+        }
+        Gap(10.dp)
+    }
+    Text("Check due after about ${ServicePart.entries.joinToString(", ") { "%.0f h (%s)".format(Locale.US, it.everyH, it.label.lowercase(Locale.US)) }} of flying. " +
+        "Rules of thumb, not DJI figures: DJI publishes no service hours for these drones. Still check propellers before every flight.",
+        color = p.secondary, fontSize = 12.sp)
+    Gap(10.dp)
 }
