@@ -115,25 +115,46 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 v.note?.let { Text(it, color = p.secondary, fontSize = 12.sp) }
             }
             v.peer == null -> {
-                // M2: QR, address and code on the left, the modes on the right
+                // M2: QR and code on the left, the modes on the right; the address on its own line under them
                 val pair = v.pair
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
-                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
+                val pageH = com.dronesurvey.app.ui.LocalSheetPageHeight.current
+                Row(Modifier.testTag("companion-pair-row"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
+                    // the QR takes what one page of the sheet leaves under the code (a fixed 100 dp QR and code overflowed
+                    // the sheet by about 10%), at most 100 dp; before the sheet's first measure it starts small
+                    androidx.compose.ui.layout.Layout({
+                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
                             filterQuality = FilterQuality.None)
-                        else Box(Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
-                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
+                        else Box(Modifier.clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 11.sp, lineHeight = 13.sp, modifier = Modifier.padding(6.dp))
                         }
-                        if (pair != null) Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                            modifier = Modifier.testTag("companion-code"))
+                        // shrinks rather than wrapping "123 456" at a large font
+                        if (pair != null) com.dronesurvey.app.ui.FitText(pair.code.chunked(3).joinToString(" "), p.accent, 20f, minSp = 9f,
+                            align = androidx.compose.ui.text.style.TextAlign.Center, textTag = "companion-code")
+                    }, Modifier.width(104.dp)) { ms, c ->
+                        val gap = 2.dp.roundToPx()
+                        val code = ms.getOrNull(1)?.measure(androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth))
+                        val under = code?.let { it.height + gap } ?: 0
+                        val room = when {
+                            pageH.value.isNaN() -> 72.dp.roundToPx()
+                            pageH.value.isInfinite() -> Int.MAX_VALUE
+                            else -> pageH.roundToPx() - under
+                        }
+                        val side = minOf(100.dp.roundToPx(), c.maxWidth, room).coerceAtLeast(48.dp.roundToPx())
+                        val qr = ms[0].measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+                        val w = c.maxWidth
+                        layout(w, side + under) {
+                            qr.placeRelative((w - side) / 2, 0)
+                            if (code != null) code.placeRelative((w - code.width) / 2, side + gap)
+                        }
                     }
+                    // 32 dp rows so the three fit one page beside the QR
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
-                            color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
+                        for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode, minH = 32.dp) { onMode(m) }
                     }
                 }
+                if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
+                    color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
                 SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
             }
@@ -173,21 +194,22 @@ private fun MovesRow(on: Boolean, onChange: (Boolean) -> Unit) {
 
 /** M2 / M3: a 52 dp mode row with a radio dot, its name and what it adds. */
 @Composable
-private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, onClick: () -> Unit) {
+private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, minH: androidx.compose.ui.unit.Dp = 36.dp, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(shape).background(if (on) p.selected else p.raised)
+    Row(Modifier.fillMaxWidth().heightIn(min = minH).clip(shape).background(if (on) p.selected else p.raised)
         .border(1.5.dp, if (on) p.accent else p.border, shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp)
         .testTag("companion-mode-${m.wire}").semantics(mergeDescendants = true) { contentDescription = m.label + if (on) ", selected" else "" },
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
-        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+        // explicit line heights: the theme's 24 sp line made a row 39 dp at font scale 1.3
+        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         com.dronesurvey.app.ui.CutText("  " + when (m) {
             CompanionMode.VIEW -> "Video, map, pins, paths"
             CompanionMode.SHARED -> "Also tilt and zoom"
             CompanionMode.FULL -> "Also photo, video, mode"
-        }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, color = p.secondary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

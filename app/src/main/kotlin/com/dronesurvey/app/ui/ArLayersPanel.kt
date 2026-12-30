@@ -28,7 +28,7 @@ import java.util.Locale
 private val HUD_ICONS = mapOf(
     com.dronesurvey.core.HudGauge.HOME_BATTERY to DsIcons.Battery, com.dronesurvey.core.HudGauge.ABOVE_GROUND to DsIcons.Terrain,
     com.dronesurvey.core.HudGauge.FOOTPRINT to DsIcons.Camera, com.dronesurvey.core.HudGauge.WIND to DsIcons.Wind,
-    com.dronesurvey.core.HudGauge.OVERLAP to DsIcons.Survey,
+    com.dronesurvey.core.HudGauge.OVERLAP to DsIcons.Survey, com.dronesurvey.core.HudGauge.RANGE to DsIcons.Center,
 )
 private val COMPASS = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 private fun compass(deg: Double): String = COMPASS[(((deg % 360) + 360) % 360 / 45.0 + 0.5).toInt() % 8]
@@ -62,7 +62,7 @@ fun ArLayersPanel(
                 modifier = Modifier.testTag("ar-synthetic-strength"), onClick = onSynthOpacity)
         }
         Gap(6.dp)
-        PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins; off hides every overlay below too",
+        PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins and the home point; off hides every overlay below too",
             modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)
         Gap(6.dp)
         PanelRow(DsIcons.Airport, "Airports", when {

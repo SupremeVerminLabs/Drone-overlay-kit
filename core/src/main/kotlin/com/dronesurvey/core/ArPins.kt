@@ -7,6 +7,15 @@ data class ArPin(val id: String, val name: String, val position: LatLon, val hei
 data class PlacedPin(val pin: ArPin, val screen: ScreenPoint)
 
 object ArPins {
+    const val HOME_ID = "home-point"
+
+    /**
+     * The home point as a green pin on the take-off ground (Matrice-style AR home point), while flying with a home point set.
+     * It comes and goes with "AR on the video" like the other pins; drawing only.
+     */
+    fun homePin(t: Telemetry): ArPin? =
+        t.home?.takeIf { it.valid && t.homeSet && t.flying }?.let { ArPin(HOME_ID, "Home", it, 0.0, true, "#33D17A") }
+
     /**
      * Height of a KML point above the takeoff ground, which is what the drone's own height is measured from.
      * [pinGroundM] and [homeGroundM] are ground heights above sea level (from USGS lidar) when known.
