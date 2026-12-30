@@ -1505,7 +1505,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
-                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
+                        onCamera = { app.companion.cameraButton() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
@@ -1547,7 +1547,7 @@ private fun FlyScreenBody(app: AppState) {
         if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
-            onTakeBack = { app.companion.takeBack() },
+            onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it

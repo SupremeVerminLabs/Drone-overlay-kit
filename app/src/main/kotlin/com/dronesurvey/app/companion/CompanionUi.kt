@@ -82,7 +82,7 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
-                   onTakeBack: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
+                   onCamera: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
                    onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {}) {
     val p = LocalPalette.current
     var picking by remember { mutableStateOf(false) }
@@ -98,7 +98,9 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                         SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = onStart)
                     }
                     else -> {
-                        if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onTakeBack)
+                        if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onCamera)
+                        else if (v.peer != null && v.mode.camera) SpButton("Give camera control", DsIcons.Video, Modifier.weight(1f).testTag("companion-give"),
+                            kind = if (v.cameraAsked) SpKind.PRIMARY else SpKind.NORMAL, onClick = onCamera)
                         StopButton(Modifier.weight(1f), onStop)
                     }
                 }
@@ -144,7 +146,8 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                     Text(listOf(v.delayMs?.let { String.format(Locale.US, "%.1f s delay", it / 1000.0) } ?: "— delay",
                         v.fps?.let { String.format(Locale.US, "%.0f fps", it) } ?: "— fps").joinToString(" · "), color = p.secondary, fontSize = 13.sp, maxLines = 1)
                 }
-                v.why?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
+                (if (v.holder == CameraHolder.MAIN && v.cameraAsked) "${v.peer} asks for the camera. It only gets it when you tap Give camera control."
+                else v.suggestion?.takeIf { v.holder == CameraHolder.MAIN }?.let { "${v.peer} suggests: $it" } ?: v.why)?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
                 if (!picking) SpButton("Change mode  /  ${v.mode.label}", SpIcons.Sliders, Modifier.fillMaxWidth().testTag("companion-change-mode")) { picking = true }
                 else for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m); picking = false }
                 if (!pickingPicture) SpButton("Picture  /  ${v.picture.label}" + if (v.pictureNow != null && v.pictureNow != v.picture) " (sending ${v.pictureNow.label.lowercase()})" else "",
@@ -346,10 +349,12 @@ private fun PathThumb(points: List<LatLon>, modifier: Modifier) {
 
 /**
  * M4 / M4b: "2nd phone · Watching" in the flying screen's centre column; while the second phone holds the camera it turns
- * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card.
+ * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card. The second
+ * phone's camera ask or latest suggestion shows here as one quiet line with "Give camera control" beside it; nothing else
+ * of it goes over the video. [onCamera] takes the camera back, or gives it.
  */
 @Composable
-fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpen: () -> Unit) {
+fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
     if (v.peer == null) return
     val shape = RoundedCornerShape(8.dp)
@@ -358,6 +363,8 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
         val (text, fill, fg, border) = when {
             v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
+            v.mode.camera && v.cameraAsked -> Quad4("2nd phone asks for the camera", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
+            v.mode.camera && v.suggestion != null -> Quad4("2nd phone suggests: ${v.suggestion}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             else -> Quad4("2nd phone · Watching", p.base.copy(alpha = 0.9f), p.accent, p.accent)
         }
@@ -366,7 +373,12 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
             Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(17.dp), tint = fg)
             com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
-        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onTakeBack)
+        if (!second && v.mode.camera && (v.cameraAsked || v.suggestion != null)) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f))
+            .border(1.5.dp, SuggestPurple, shape).clickable(onClick = onCamera).padding(horizontal = 10.dp).testTag("companion-chip-give"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(DsIcons.Video, null, Modifier.size(17.dp), tint = p.text)
+            Text("Give camera control", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onCamera)
             .padding(horizontal = 10.dp).testTag("companion-chip-takeback"), verticalAlignment = Alignment.CenterVertically) {
             Icon(DsIcons.Hand, null, Modifier.size(17.dp), tint = p.text)
             Text("Tap to take camera back", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))

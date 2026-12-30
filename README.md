@@ -165,8 +165,11 @@ whole flight flow. It sends nothing.
 
 ### Phone app: sharing the flight
 
-- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path. It has no
+  sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+- **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
+  once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
+  while the pilot moves the camera. The pilot takes it back with one tap.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
