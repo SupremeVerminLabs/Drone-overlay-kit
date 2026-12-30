@@ -18,7 +18,7 @@ import org.json.JSONObject
  * One answer looked up on the internet for a place (weather, airspace). The last good answer is kept on the phone with the
  * time and place it was for, so it can be shown with its age. A failed lookup never replaces it; it sets [problem].
  */
-class WebCheck<T : Any>(context: Context, name: String, private val parse: (String) -> T?, private val fetch: suspend (LatLon) -> String) {
+class WebCheck<T : Any>(context: Context, private val name: String, private val parse: (String) -> T?, private val fetch: suspend (LatLon) -> String) {
     private val file = File(context.filesDir, "$name.json")
     private val _saved = MutableStateFlow(load())
     val saved: StateFlow<Saved<T>?> = _saved
@@ -36,6 +36,8 @@ class WebCheck<T : Any>(context: Context, name: String, private val parse: (Stri
     /** Main thread. */
     suspend fun refresh(at: LatLon) {
         if (_busy.value) return
+        // nothing is fetched; the last saved answer stays, with its age
+        LocalData.blocked(com.dronesurvey.core.LocalDataMode.lookupName(name))?.let { _problem.value = it; return }
         _busy.value = true
         try {
             val body = withContext(Dispatchers.IO) { fetch(at) }

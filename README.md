@@ -174,12 +174,19 @@ whole flight flow. It sends nothing.
 
 ### Phone app: sharing the flight
 
-- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself
-  to fit the sharing panel.
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path. It has no
+  sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the
+  sharing panel.
+- **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
+  once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
+  while the pilot moves the camera. The pilot takes it back with one tap.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
+- **Local data mode (off by default):** one switch in Menu › App, like DJI Pilot 2's on the Matrice 30, for client sites
+  that must stay private. It stops the app's own internet use: weather, FAA airspace and TFRs, nearby planes, map tiles,
+  lidar heights, updates, crash reports and the live stream. Maps and heights already saved on the phone keep working,
+  and each feature says it's off because of Local data mode. DJI's SDK still talks to DJI.
 
 ### Windows planner: planning
 

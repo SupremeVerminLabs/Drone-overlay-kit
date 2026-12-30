@@ -100,6 +100,10 @@ data class HostView(
     val movesAllowed: Boolean = false,
     /** The move waiting for the pilot's hold, or null. */
     val move: MoveAsk? = null,
+    /** The second phone asked for the camera; the pilot hasn't given it. */
+    val cameraAsked: Boolean = false,
+    /** The second phone's latest camera ask while it doesn't hold the camera, as a quiet line for the pilot ("tilt to -30°"). */
+    val suggestion: String? = null,
 )
 
 /**
@@ -134,10 +138,10 @@ class CompanionHost(private val app: AppState) {
     }
 
     init {
-        // the remote's gimbal wheel counts as the pilot taking the camera back
+        // the remote's gimbal wheel counts as the pilot moving the camera: the second phone's asks pause, it keeps the camera
         scope.launch {
             app.telemetry.collect { t ->
-                if (handoff.gimbalReport(t.gimbalPitchDeg, t.gimbalPitchReported, SystemClock.elapsedRealtime())) cameraChanged()
+                if (handoff.gimbalReport(t.gimbalPitchDeg, t.gimbalPitchReported, SystemClock.elapsedRealtime())) link?.let { busyToast(it) }
             }
         }
     }
@@ -369,7 +373,7 @@ class CompanionHost(private val app: AppState) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
         }
-        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, move = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
+        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, move = null, cameraAsked = false, suggestion = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
         scope.launch { delay(10_000); _view.update { v -> if (v.peer == null) v.copy(lostBanner = null) else v } }
     }
 
@@ -383,12 +387,10 @@ class CompanionHost(private val app: AppState) {
     }
 
     /**
-     * Any camera or flight command from this phone (FlyScreen calls this before each). Takes the camera back from the second
-     * phone at once (safety rule 2). Cheap when nobody is joined.
+     * Any camera or flight command from this phone (FlyScreen calls this before each). The second phone keeps the camera if
+     * the pilot gave it, but its asks are dropped while the pilot is moving the camera (safety rule 2). Cheap when nobody is joined.
      */
-    fun mainActed() {
-        if (handoff.mainActed(SystemClock.elapsedRealtime())) cameraChanged()
-    }
+    fun mainActed() = handoff.mainActed(SystemClock.elapsedRealtime())
 
     /** The pilot's picture choice. Picking Live stream again gives a second phone that failed one more try. */
     fun setPicture(m: PictureMode) {
@@ -396,15 +398,41 @@ class CompanionHost(private val app: AppState) {
         if (m == PictureMode.LIVE) link?.liveFailed = false
     }
 
-    fun takeBack() { handoff.mainActed(SystemClock.elapsedRealtime(), "Main pilot took the camera."); cameraChanged() }
+    /** The pilot tapped Give camera control: works once the camera is still; why not goes to the pilot as a note. */
+    fun give() {
+        val no = handoff.give(SystemClock.elapsedRealtime())
+        if (no != null) note(no) else link?.let { toast(it, "The pilot gave you the camera.") }
+        cameraChanged()
+    }
+
+    fun takeBack() { handoff.takeBack(); cameraChanged() }
+
+    /** The one camera button on the panel and the chip: take the camera back, or give it. */
+    fun cameraButton() = if (handoff.holder == CameraHolder.SECOND) takeBack() else give()
 
     /** The app left the screen: the second phone loses the camera (it can still watch). */
-    fun appLeft() { if (handoff.holder == CameraHolder.SECOND) { handoff.mainActed(SystemClock.elapsedRealtime(), "The main phone left the app. The camera is back on it."); cameraChanged() } }
+    fun appLeft() { if (handoff.takeBack("The main phone left the app. The camera is back on it.")) cameraChanged() }
 
     private fun cameraChanged() {
         val v = handoff.view
-        _view.update { it.copy(holder = v.holder, why = v.why) }
+        _view.update { it.copy(holder = v.holder, why = v.why, cameraAsked = v.asked, suggestion = if (v.holder == CameraHolder.SECOND) null else it.suggestion) }
         sendCamera()
+    }
+
+    private var suggestJob: Job? = null
+    /** A quiet line for the pilot, gone after 8 s; never applied to the drone. */
+    private fun suggest(text: String) {
+        _view.update { it.copy(suggestion = text) }
+        suggestJob?.cancel()
+        suggestJob = scope.launch { delay(8_000); _view.update { it.copy(suggestion = null) } }
+    }
+
+    private var lastBusyToastMs = Long.MIN_VALUE / 2
+    /** "The pilot is moving the camera", at most every 3 s so a held wheel doesn't fill the second phone's screen. */
+    private fun busyToast(l: Link) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBusyToastMs < 3_000) return
+        lastBusyToastMs = now; toast(l, CameraHandoff.BUSY)
     }
 
     private fun sendCamera() { val v = handoff.view; sendAll(CompanionWire.msg("camera", "holder" to if (v.holder == CameraHolder.SECOND) "second" else "main", "why" to v.why)) }
@@ -414,6 +442,15 @@ class CompanionHost(private val app: AppState) {
     private fun note(text: String) = _view.update { it.copy(note = text, noteSeq = it.noteSeq + 1) }
 
     // ---------------------------------------------------------------- the second phone's messages
+
+    /** What the second phone asked for, in a few words for the pilot. */
+    private fun suggestionText(ask: CameraAsk, m: Map<String, Any?>, deg: Double?): String = when (ask) {
+        CameraAsk.TILT -> "tilt to ${deg?.let { Math.round(it) } ?: "?"}°"
+        CameraAsk.ZOOM -> "zoom ${Msg.str(m, "value")?.take(12).orEmpty()}".trim()
+        CameraAsk.PHOTO -> "take a photo"
+        CameraAsk.RECORD -> if (Msg.bool(m, "on") == false) "stop video" else "start video"
+        CameraAsk.MODE -> if (Msg.str(m, "mode") == "photo") "photo mode" else "video mode"
+    }
 
     private fun ageMs(l: Link, m: Map<String, Any?>): Long? {
         val sent = Msg.num(m, "ms")?.toLong() ?: return null
@@ -434,7 +471,7 @@ class CompanionHost(private val app: AppState) {
                 if (sent != null) _view.update { it.copy(delayMs = ((System.currentTimeMillis() - sent) / 2).coerceAtLeast(0)) }
             }
             "ping" -> { ageMs(l, m); send(l, CompanionWire.msg("pong", "echo" to Msg.num(m, "ms"))) }
-            "take" -> { val why = handoff.take(now); if (why != null) toast(l, why); cameraChanged() }
+            "take" -> { toast(l, handoff.ask()); cameraChanged() }
             "release" -> { handoff.release(); cameraChanged() }
             "bye" -> drop("${l.name} left. All control is back on this phone.", bye = false)
             "live_fail" -> {
@@ -445,7 +482,13 @@ class CompanionHost(private val app: AppState) {
                 val ask = CameraAsk.of(type) ?: return
                 val deg = if (ask == CameraAsk.TILT) Msg.num(m, "deg")?.let { GimbalLimits.clamp(it, t.gimbalUpLimitDeg) } ?: return else null
                 val no = handoff.allow(ask, now, ageMs(l, m), deg)
-                if (no != null) { if (no != "Too fast.") toast(l, no); return }
+                when (no) {
+                    null -> {}
+                    CameraHandoff.TOO_FAST -> return
+                    CameraHandoff.NOT_GIVEN -> { suggest(suggestionText(ask, m, deg)); return }
+                    CameraHandoff.BUSY -> { busyToast(l); return }
+                    else -> { toast(l, no); return }
+                }
                 val fail: (String?) -> Unit = { e -> if (e != null) toast(l, e) }
                 when (ask) {
                     CameraAsk.TILT -> { app.scan.assumedPitchDeg = deg!!; src.setGimbalPitch(deg, fail) }

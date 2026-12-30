@@ -67,7 +67,6 @@ import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
 import com.dronesurvey.core.Units
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 /*
  * The second phone's screen (docs/COMPANION.md), after Astra's pack 08 companion frames S1-S8: join a main phone, then
@@ -207,9 +206,6 @@ private fun WatchView(app: AppState, v: ClientView) {
     LaunchedEffect(v.noteSeq) { if (v.note != null) { note = v.note; delay(4_000); if (note == v.note) note = null } }
     var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { delay(500); now = android.os.SystemClock.elapsedRealtime() } }
-    // the wait before the camera can be asked for again, counted from when the pilot took it (the main phone has the last word)
-    var revokedAt by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(v.holder) { revokedAt = if (v.holder == CameraHolder.MAIN && v.why != null) android.os.SystemClock.elapsedRealtime() else null }
 
     when (page) {
         Page.PIN -> { PinPage(app, v) { sent -> page = Page.WATCH; if (sent) note = "Pin sent to the pilot. It stays on your map." }; return }
@@ -219,6 +215,8 @@ private fun WatchView(app: AppState, v: ClientView) {
     }
 
     val hasCam = v.mode.camera && v.holder == CameraHolder.SECOND
+    // in a camera mode the controls always work: until the pilot gives the camera they reach the pilot as suggestions
+    val canSend = v.mode.camera
     Box(Modifier.fillMaxSize()) {
         // ---- the video, behind everything ----
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
@@ -242,7 +240,8 @@ private fun WatchView(app: AppState, v: ClientView) {
                         when {
                             hasCam -> SpChip("You have the camera", DsIcons.Video, Modifier.width(248.dp).testTag("companion-has-camera"), tint = p.onLight, border = p.accent, fill = p.accent)
                             !v.mode.camera -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
-                            else -> {}
+                            // S4: one small button, not a card over the video; the pilot decides on the main phone
+                            else -> SpButton("Ask pilot for camera", DsIcons.Camera, Modifier.width(236.dp).testTag("companion-take")) { client.takeCamera() }
                         }
                     }
                     val age = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
@@ -251,8 +250,8 @@ private fun WatchView(app: AppState, v: ClientView) {
                     }
                     SpChip(ageText, DsIcons.Video, Modifier.testTag("companion-frame-age"), tint = if (stale) p.caution else p.text, border = if (stale) p.caution else null)
                 }
-                if (hasCam) SpChip(if (v.mode.shutter) "Tilt, zoom, photo and video" else "Tilt and zoom only", DsIcons.Info,
-                    Modifier.align(Alignment.TopCenter).padding(top = 58.dp).offset(x = 60.dp))
+                if (canSend) SpChip(if (!hasCam) "Camera taps go to the pilot as suggestions" else if (v.mode.shutter) "Tilt, zoom, photo and video" else "Tilt and zoom only",
+                    DsIcons.Info, Modifier.align(Alignment.TopCenter).padding(top = 58.dp).offset(x = 60.dp).testTag("companion-camera-hint"))
 
                 // ---- left: mini map, Drop pin, Suggest path ----
                 val scan = ScanMapData(area = emptyList(), closed = false, drone = t.position, route = v.path?.request?.points.orEmpty(),
@@ -281,48 +280,28 @@ private fun WatchView(app: AppState, v: ClientView) {
                 if (v.mode.camera) {
                     Row(Modifier.align(Alignment.TopEnd).padding(top = 50.dp, end = 8.dp)) {
                         Box(contentAlignment = Alignment.Center) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP), modifier = Modifier.graphicsLayer { alpha = if (hasCam) 1f else 0.45f }) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP), modifier = Modifier.graphicsLayer { alpha = if (hasCam) 1f else 0.8f }) {
                                 TiltScale(t.gimbalPitchDeg, t.gimbalPitchReported, t.gimbalUpLimitDeg)
                                 val pitch = t.gimbalPitchDeg ?: 0.0
                                 RailColumn(Pack07.TILT_KEYS_W) {
-                                    RailCell(DsIcons.Up, null, "Tilt up", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(GimbalLimits.clamp(pitch + 10, t.gimbalUpLimitDeg), force = true) }
+                                    RailCell(DsIcons.Up, null, "Tilt up", Pack07.TILT_KEYS_W, enabled = canSend) { client.tilt(GimbalLimits.clamp(pitch + 10, t.gimbalUpLimitDeg), force = true) }
                                     RailDivider()
-                                    RailCell(DsIcons.Level, null, "Level", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(0.0, force = true) }
+                                    RailCell(DsIcons.Level, null, "Level", Pack07.TILT_KEYS_W, enabled = canSend) { client.tilt(0.0, force = true) }
                                     RailDivider()
-                                    RailCell(DsIcons.Down, null, "Tilt down", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(GimbalLimits.clamp(pitch - 10, t.gimbalUpLimitDeg), force = true) }
+                                    RailCell(DsIcons.Down, null, "Tilt down", Pack07.TILT_KEYS_W, enabled = canSend) { client.tilt(GimbalLimits.clamp(pitch - 10, t.gimbalUpLimitDeg), force = true) }
                                     RailDivider()
-                                    RailCell(DsIcons.Nadir, null, "Point straight down", Pack07.TILT_KEYS_W, enabled = hasCam) { client.tilt(-90.0, force = true) }
+                                    RailCell(DsIcons.Nadir, null, "Point straight down", Pack07.TILT_KEYS_W, enabled = canSend) { client.tilt(-90.0, force = true) }
                                 }
                                 if (v.mode.shutter) {
                                     val photo = t.cameraMode == CameraMode.PHOTO
-                                    CameraColumn(photo, t.recording, hasCam, onShutter = { if (photo) client.shoot() else client.record(!t.recording) }, onSwitch = { client.cameraMode(!photo) })
+                                    CameraColumn(photo, t.recording, canSend, onShutter = { if (photo) client.shoot() else client.record(!t.recording) }, onSwitch = { client.cameraMode(!photo) })
                                 }
                             }
-                            if (!hasCam) LockBadge()
                         }
                     }
-                    ZoomSteps(v.zoomSteps, v.zoom, hasCam, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
+                    ZoomSteps(v.zoomSteps, v.zoom, canSend, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
                     if (hasCam) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
                         .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
-                }
-
-                // ---- the pilot has the camera (S4, S4b) ----
-                if (v.mode.camera && !hasCam) {
-                    val wait = revokedAt?.let { (5 - (now - it) / 1000.0).coerceAtLeast(0.0) }
-                    val took = v.why != null
-                    Column(Modifier.align(Alignment.Center).width(390.dp).clip(RoundedCornerShape(10.dp)).background(p.base.copy(alpha = 0.94f))
-                        .border(1.5.dp, if (took) p.caution else p.border, RoundedCornerShape(10.dp)).padding(14.dp).testTag("companion-camera-card"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(DsIcons.Hand, null, Modifier.size(22.dp), tint = if (took) p.caution else p.text)
-                            Text(if (took) "Main pilot took the camera" else "The pilot's phone has the camera", color = if (took) p.caution else p.text,
-                                fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-                        }
-                        val line = listOfNotNull(v.why, wait?.takeIf { it > 0.2 }?.let { "Try again in ${it.roundToInt().coerceAtLeast(1)} s." }).joinToString(" ")
-                        if (line.isNotEmpty()) Text(line, color = p.text, fontSize = 13.sp)
-                        SpButton("Take camera", DsIcons.Camera, Modifier.fillMaxWidth().testTag("companion-take"),
-                            kind = if ((wait ?: 0.0) > 0.2) SpKind.NORMAL else SpKind.PRIMARY) { client.takeCamera() }
-                    }
                 }
 
                 v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
