@@ -27,6 +27,11 @@ export interface PowerLinePlan {
    * measurements). Only "manual" plans under the line without a bypass.
    */
   bottomSource?: BottomSource;
+  /**
+   * The pilot typed a lowest wire but hasn't said how they know it yet (the card's "How do you know?" asks). Stored with
+   * bottomSource "estimate", so every reader (older planners, the drone app) treats it as an estimate until they choose.
+   */
+  bottomSourceUnset?: true;
   /** With bottomSource "lidar": the survey and the year it was flown, and how many classified wire points it had. */
   lidarSurvey?: string;
   lidarYear?: number;
@@ -93,6 +98,27 @@ export function underAllowed(plan: PowerLinePlan | undefined, lidarDefault = fal
   const trust = bottomTrustOf(plan, lidarDefault);
   if (trust == null) return false;
   return trust !== "estimate" || !!plan?.bypass?.confirmedAt;
+}
+
+/**
+ * After the pilot types (or clears) a lowest wire in the card: a bypass was for one value, a typed value isn't the
+ * lidar's any more, and a first value has no source until they pick one in "How do you know?" (an estimate meanwhile,
+ * never measured by default).
+ */
+export function lowestWireTyped(p: PowerLinePlan): void {
+  delete p.bypass;
+  if (p.bottomAglM == null) { delete p.bottomSource; delete p.bottomSourceUnset; }
+  else if (p.bottomSource == null) { p.bottomSource = "estimate"; p.bottomSourceUnset = true; }
+  else if (p.bottomSource === "lidar") p.bottomSource = "estimate";
+  delete p.lidarSurvey; delete p.lidarYear; delete p.lidarPoints; delete p.lidarMeasured;
+}
+
+/** The pilot picked how they know the lowest wire in "How do you know?". */
+export function bottomSourceChosen(p: PowerLinePlan, v: BottomSource): void {
+  p.bottomSource = v;
+  delete p.bottomSourceUnset;
+  delete p.bypass;
+  if (v !== "lidar") { delete p.lidarSurvey; delete p.lidarYear; delete p.lidarPoints; delete p.lidarMeasured; }
 }
 
 /** The plain reason a plan under an estimated lowest wire is refused without a bypass. */
@@ -605,14 +631,18 @@ export function crossingReadouts(
     }
     const failure = mode !== "warn" ? failures.find((x) => x.obstacleId === c.obstacleId && distanceM(x.at, c.at) < 3) : undefined;
     if (failure) ok = false;
-    // The stretch flown under the line: the run of spots at the crossing's planned height either side of it.
+    // The stretch flown under the line: the spots at the crossing's planned height either side of it, but only within
+    // the span the planner sets for this crossing (applyPowerLinePlans), so a route that was already flat there marks
+    // just the spots it added or moved, never the whole mission.
     let underFrom: number | null = null, underTo: number | null = null;
     if (mode === "under" && !failure && a.index >= 0) {
       const level = alt;
-      let i = c.fromIndex;
-      while (i - 1 >= 0 && Math.abs(route[i - 1].altM - level) < 0.05) i--;
-      let j = c.toIndex;
-      while (j + 1 < route.length && Math.abs(route[j + 1].altM - level) < 0.05) j++;
+      const reach = (bufferForObstacle(ob, opts.bufferM) + SPAN_EXTRA_M) / Math.sin(rad(c.angleDeg)) + 1;
+      const atLevel = (k: number) => Math.abs(route[k].altM - level) < 0.05;
+      let i = c.fromIndex, di = distanceM(c.at, route[i]);
+      while (i - 1 >= 0 && atLevel(i - 1) && di + distanceM(route[i], route[i - 1]) <= reach) { di += distanceM(route[i], route[i - 1]); i--; }
+      let j = c.toIndex, dj = distanceM(c.at, route[j]);
+      while (j + 1 < route.length && atLevel(j + 1) && dj + distanceM(route[j], route[j + 1]) <= reach) { dj += distanceM(route[j], route[j + 1]); j++; }
       if (Math.abs(route[c.fromIndex].altM - level) < 0.05 && Math.abs(route[c.toIndex].altM - level) < 0.05) { underFrom = i; underTo = j; }
     } else if (mode === "under" && !failure) { underFrom = -1; underTo = c.toIndex; }
     const lidarBottom = h.bottomSource === "lidar";
@@ -768,6 +798,7 @@ export function parsePowerLinePlans(v: unknown, opts: { keepBypass?: boolean } =
       // know never reads as measured.
       const bs = o.bottomSource;
       p.bottomSource = bs === "lidar" || bs === "estimate" || bs === "manual" ? bs : bs === undefined || bs === null ? "manual" : "estimate";
+      if (p.bottomSource === "estimate" && o.bottomSourceUnset === true) p.bottomSourceUnset = true;
       if (p.bottomSource === "lidar") {
         if (typeof o.lidarSurvey === "string" && o.lidarSurvey.trim()) p.lidarSurvey = o.lidarSurvey.trim().slice(0, 120);
         if (typeof o.lidarYear === "number" && Number.isInteger(o.lidarYear) && o.lidarYear > 1990 && o.lidarYear < 2200) p.lidarYear = o.lidarYear;

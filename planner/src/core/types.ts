@@ -229,7 +229,7 @@ export interface MissionSettings {
    */
   powerLinePlans?: Record<string, {
     mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number;
-    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; lidarPoints?: number;
+    bottomSource?: "manual" | "lidar" | "estimate"; bottomSourceUnset?: true; lidarSurvey?: string; lidarYear?: number; lidarPoints?: number;
     lidarMeasured?: boolean; bypass?: { confirmedAt: string };
   }>;
   /**

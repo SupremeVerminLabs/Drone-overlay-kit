@@ -1,4 +1,4 @@
-# DroneSurvey Planner 0.11.7
+# DroneSurvey Planner 0.11.9
 
 - **Lidar files as the ground model.** Mission tab › Ground model › Load ground model now takes a lidar point cloud (LAS or LAZ in a UTM zone, like a USGS tile) as well as a GeoTIFF. The points the file marks as ground are averaged into cells of 1 m or more, small gaps under trees and roofs are filled from round them, and the heights are used where the file covers, with the online tiles elsewhere. Download… in the same card now lists USGS lidar tiles too. Files in feet-based state plane grids, or with no ground class, get a plain message.
 - **Match code.** Send to phone shows a six-digit match code in its top line. The phone shows the same digits on "Received from planner · Checked" when it has this exact file (phone build from this release on).
