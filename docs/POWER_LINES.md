@@ -163,8 +163,9 @@ flight log line too ("Under <line> on lidar wire points treated as measured (sur
 Also asked (Dec 30 review): a "measured" wire in a file from planner 0.11.7 or older, or from another tool (those planners
 saved a typed guess as measured), and any mission whose power line section is damaged, a dropped crossing included. The
 acceptance lasts one start: after the route ends, the next start asks again. On a route with an under-pass, the takeoff
-check asks for a decision when the takeoff ground differs from the plan by more than 1 m or isn't known, and can't be
-overridden, because the clearance below the wire is measured from the planned takeoff's ground.
+check asks for a decision when the takeoff ground differs from the plan by more than 1 m (not 5 m), and can't be
+overridden, because the clearance below the wire is measured from the planned takeoff's ground. When either ground height
+isn't known the check can't tell, so it says nothing, as on any other route.
 
 ## Treat lidar wire points as measured (added Dec 30)
 

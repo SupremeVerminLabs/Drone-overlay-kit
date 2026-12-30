@@ -32,7 +32,7 @@ data class TakeoffShift(
     val groundDiffM: Double?,
     /**
      * The mission flies under a power line: the planner's clearance below the wire is measured from the planned takeoff's
-     * ground, so any known difference, or an unknown one, needs a decision, and the override is refused.
+     * ground, so a known difference over 1 m needs a decision, and the override is refused.
      */
     val underWire: Boolean = false,
 ) {
@@ -40,8 +40,7 @@ data class TakeoffShift(
     val offsetM: Double get() = -(groundDiffM ?: 0.0)
     val needsDecision: Boolean
         get() = horizontalM > TakeoffCheck.MAX_HORIZONTAL_M ||
-            if (underWire) groundDiffM == null || abs(groundDiffM) > TakeoffCheck.UNDER_WIRE_GROUND_DIFF_M
-            else groundDiffM != null && abs(groundDiffM) > TakeoffCheck.MAX_GROUND_DIFF_M
+            (groundDiffM != null && abs(groundDiffM) > if (underWire) TakeoffCheck.UNDER_WIRE_GROUND_DIFF_M else TakeoffCheck.MAX_GROUND_DIFF_M)
 }
 
 enum class TakeoffChoice { NONE, FLY_TO_FIRST, OVERRIDE }
