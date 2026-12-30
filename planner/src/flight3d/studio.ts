@@ -8,7 +8,7 @@ import type { DroneKind } from "../core/types";
 import { bareTop, clearanceOf, findTrees, mergeTrees, pathGap, shownAt, withMine, MAX_TREES_COUNTED, MAX_TREES_SHOWN, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
 import { SURFACE_STEP_M } from "../core/surface";
-import { inside, notOnWires, structureGap, type Structure } from "./structures";
+import { inside, notOnWires, structureGap, type Structure, type XY } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 import {
@@ -280,7 +280,17 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     // Roofs read as tall points in the lidar: a "tree" inside a building outline is the building.
     // Wires and towers read as tall points too: a "tree" in a power line's corridor or at a tower is the line itself
     // (drawing only; the surface heights and route checks still use all of the lidar).
-    const notRoof = (t: Tree) => !roofs.some((r) => inside(t, r));
+    // Outlines bucketed by 50 m cell, so a large area's many trees each test only the few roofs near them.
+    const CELL = 50, near = new Map<string, XY[][]>();
+    for (const r of roofs) {
+      const xs = r.map((p) => p.x), ys = r.map((p) => p.y);
+      for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++)
+        for (let j = Math.floor(Math.min(...ys) / CELL); j <= Math.floor(Math.max(...ys) / CELL); j++) {
+          const k = `${i},${j}`;
+          near.get(k)?.push(r) ?? near.set(k, [r]);
+        }
+    }
+    const notRoof = (t: Tree) => !near.get(`${Math.floor(t.x / CELL)},${Math.floor(t.y / CELL)}`)?.some((r) => inside(t, r));
     // Never coarser than 3/4 of the lidar height map's 4 m cells, so a large area still reads every cell for treetops.
     const guesses = notOnWires(findTrees(o.sample, b, Math.max(2, Math.min(SURFACE_STEP_M * 0.75, (b.x1 - b.x0) / 300))).filter(notRoof), built);
     // Point-cloud trees the survey classed as vegetation stay even under a line or over a roof edge: they're measured.
