@@ -732,6 +732,27 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.modelsProjectFile = await fs.stat(path.join(outDir, "models-project", "project.json")).then(() => true, () => false);
       await js("document.getElementById('models-dialog')?.close(), true");
     }
+    // Flight studio side panel, both tabs, top and bottom. Pictures only (printed in the CI log), so nothing here fails the run.
+    try {
+      await js("document.getElementById('btn-flight3d')?.click(); true");
+      await wait(9000);
+      result.studioOpen = await js<boolean>("!!document.querySelector('#flight3d aside')");
+      if (result.studioOpen) {
+        await shot("50-studio-flight-top.png");
+        await js("(() => { const a = document.querySelector('#flight3d aside'); a.scrollTop = a.scrollHeight; return true; })()");
+        await wait(400);
+        await shot("51-studio-flight-bottom.png");
+        result.studioPanelHeight = await js<number>("document.querySelector('#flight3d aside').scrollHeight");
+        await js("document.getElementById('tabsignal3')?.click(); document.querySelector('#flight3d aside').scrollTop = 0; true");
+        await wait(800);
+        await shot("52-studio-signal.png");
+        result.studioSignalHeight = await js<number>("document.querySelector('#flight3d aside').scrollHeight");
+        await js("document.getElementById('close3')?.click(); true");
+        await wait(500);
+      }
+    } catch (e) {
+      result.studioError = String(e);
+    }
   } catch (e) {
     errors.push(`smoke error: ${(e as Error).stack ?? e}`);
   }
