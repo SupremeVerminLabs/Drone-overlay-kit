@@ -447,7 +447,7 @@ fun StatusBar07(
             val gps = if (on && t.stateFresh) t.gpsLevel else null
             StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
                 when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
-            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
+            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary, Modifier.testTag("status-time"))
             if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
         }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
@@ -478,10 +478,13 @@ fun RecPill(sec: Int, modifier: Modifier = Modifier) {
 private fun TopTarget(icon: ImageVector, label: String, width: Dp, open: Boolean, onClick: () -> Unit, tag: String, accent: Boolean = false) {
     val p = LocalPalette.current
     val fg = if (accent || open) p.accent else p.text
-    Row(Modifier.width(width).fillMaxHeight().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp))
-        .background(if (open) p.selected else Color.Transparent).clickable(onClick = onClick).testTag(tag),
+    // at a large font size the three top buttons drop their icons and fit their words, so the status pills (flight time
+    // included) keep their room; they stay full height and at least 48 dp wide
+    val large = LocalDensity.current.fontScale > 1.15f
+    Row((if (large) Modifier.widthIn(min = 48.dp) else Modifier.width(width)).fillMaxHeight().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp))
+        .background(if (open) p.selected else Color.Transparent).clickable(onClick = onClick).testTag(tag).let { if (large) it.padding(horizontal = 6.dp) else it },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Icon(icon, null, Modifier.padding(end = 7.dp).size(20.dp), tint = fg)
+        if (!large) Icon(icon, null, Modifier.padding(end = 7.dp).size(20.dp), tint = fg)
         Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
