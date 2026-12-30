@@ -102,14 +102,17 @@ class WireAcceptDemoTest {
         compose.onNodeWithTag("wire-accept", useUnmergedTree = true).performScrollTo(); idle(400)
         shot("wire_1_accept_needed")
 
-        compose.onNodeWithTag("wire-accept-tick", useUnmergedTree = true).performClick(); idle(300)
-        compose.onNodeWithTag("wire-accept-button", useUnmergedTree = true).assertIsNotEnabled()
-        compose.onNodeWithTag("wire-accept-word", useUnmergedTree = true).performTextInput("bypass"); idle(300)
+        // the sheet scrolls under its footer buttons: bring each control into view before touching it
+        compose.onNodeWithTag("wire-accept-tick", useUnmergedTree = true).performScrollTo().performClick(); idle(300)
+        compose.onNodeWithTag("wire-accept-button", useUnmergedTree = true).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("wire-accept-word", useUnmergedTree = true).performScrollTo().performTextInput("bypass"); idle(300)
+        compose.onNodeWithTag("wire-accept-button", useUnmergedTree = true).performScrollTo(); idle(300)
+        shot("wire_2_ticked_and_typed")
         compose.onNodeWithTag("wire-accept-button", useUnmergedTree = true).performClick(); idle()
         compose.waitUntil(5_000) { hasTag("wire-accepted") }
         compose.onNodeWithTag("mission-start", useUnmergedTree = true).assertIsEnabled()
         compose.onNodeWithTag("wire-accepted", useUnmergedTree = true).performScrollTo(); idle(400)
-        shot("wire_2_accepted")
+        shot("wire_3_accepted")
 
         // opening the mission again asks again
         Ds.app().missions.openText(underMission(home), "Under the wire.dsmission")
