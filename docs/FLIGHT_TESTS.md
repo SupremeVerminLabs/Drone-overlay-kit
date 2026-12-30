@@ -560,6 +560,11 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+G6. **Range to the centre:** hover with the centre cross on a mark a known distance away (a pole, a tape on the ground, a
+    corner measured on a map). The card's range and ASL height should match within its ± figure. Say whether it read
+    USGS or FLAT, and note how far off it was over a slope.
+G7. **Home point on the video:** fly out 100 m and turn to face the take-off spot. A green Home pin should sit on the spot
+    with the right distance, and turn into an edge chip when the spot is just off the side of the picture.
 
 ## Obstacle sensors in 3D (on the ground first, then one slow hover; Mavic Air 2, then Mini 2)
 
@@ -796,6 +801,15 @@ X3. **Override reasons:** override one of your zones, type a reason under it, Se
 X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mission, then in the review's progress card press
     Save and send the file to the PC. Planner: open the same mission, Start from spot › Load phone record…: it shows the same
     "Done: spots …" and starts the preview at the phone's Resume spot. A record for another mission (other spot count) is refused.
+
+## Maintenance records (on the ground, after a few real flights; nothing is sent to the drone)
+
+K1. **Totals:** Menu › Flight › Flight log, Aircraft at the top. Each drone you flew (demo flights left out) shows its flights,
+    hours in the air and distance flown. Compare the hours with the flight list and with DJI Fly's own flight record.
+K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new ones. Its line restarts at 0.0 h and gives
+    today's date; the other parts keep counting. Close and reopen the app: the date is still there.
+K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
+    rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 

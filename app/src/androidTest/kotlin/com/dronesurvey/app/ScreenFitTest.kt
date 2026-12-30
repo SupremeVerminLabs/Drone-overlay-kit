@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 /**
  * Walks every menu row in demo mode, opens its panel, then each of the panel's tabs and pages, and checks that no button,
  * switch or other tappable thing runs off the 780 x 360 dp screen or is cut off by its panel, and no text is sliced at the
- * top or bottom. Nothing here is written per feature, so panels added later are checked too once they are in the menu.
+ * top or bottom, and no row or tab name wraps onto a second line. Nothing here is written per feature, so panels added later are checked too once they are in the menu.
  * Demo mode only: nothing here can reach a drone.
  */
 @RunWith(AndroidJUnit4::class)
@@ -122,6 +122,7 @@ class ScreenFitTest : DemoAppTestBase() {
             }
         }
         checkNoTextCutVertically(where)
+        checkRowLabelsOneLine(where)
         // every screen gets a picture (printed into the CI log), numbered in the order the walk opens them
         shots++
         Ds.shot("fit_%02d_".format(shots) + where.replace(Regex("[^A-Za-z0-9]+"), "_").take(60) + if (problems.size > before) "_PROBLEM" else "")
