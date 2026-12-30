@@ -453,7 +453,7 @@ private fun FlyScreenBody(app: AppState) {
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
-    val liveState by source.liveStream.collectAsState()
+    val liveState by DjiDrone.liveStream.collectAsState()   // the real drone's: it keeps streaming if demo mode is switched on
     val mavlinkState by app.mavlink.state.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
@@ -808,12 +808,13 @@ private fun FlyScreenBody(app: AppState) {
                 // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
                 if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first, onAccept = { app.acceptWarning(banner) }) { showAllWarnings = !showAllWarnings }
             }
-            // Clean keeps the battery and REC in sight (frame 03)
+            // Clean keeps the battery, REC and LIVE in sight (frame 03)
             if (clean) Row(Modifier.align(Alignment.TopEnd).padding(top = Pack07.EDGE, end = Pack07.EDGE).testTag("clean-status"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val bat = if (t.connected) t.batteryPct else null
                 StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
                 if (t.connected && t.recording) RecPill(t.recordingSec)
+                if (liveState.streaming) LiveBadge()
             }
 
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----
