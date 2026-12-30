@@ -12,7 +12,7 @@ before and after the line so the drone crosses at a safe height, and every check
 - A line's top or bottom that no data gives is **unknown**, never clear. An unknown top uses the planner's high default
   for that kind of line (25 to 50 m by voltage). An unknown bottom can't be planned under at all. Going under plans
   normally only on the pilot's own measured height of the lowest wire at the crossing; an estimate (typed, or from lidar
-  wire points) needs a deliberate bypass (below).
+  wire points) needs a deliberate bypass (below), unless the pilot chose to treat lidar wire points as measured.
 - Going under is a separate, explicit choice for each line, made in the planner, with the clearance shown.
 - Missing ground height at a crossing blocks that crossing's plan (the crossing stays a warning).
 - The drone app's locks, holds, speed and height limits are unchanged. Nothing in a file can lift them.
@@ -142,6 +142,32 @@ entry's `bottomSource` can be `manual`, `lidar` or `estimate`. A crossing planne
 (typed or lidar).
 The drone app shows such a crossing in red in the mission review and writes a line to its flight log when it flies
 that stretch ("Under <line> on an estimated wire height (bypass)").
+
+## Treat lidar wire points as measured (added Dec 30)
+
+A pilot who trusts the USGS lidar for a line can skip the typed BYPASS for it. Off by default.
+
+- **Mission default:** Power lines card > "Treat lidar wire points as measured" (`settings.powerLineLidarMeasured: true`;
+  missing = off). It covers every line whose lowest wire came from lidar wire points.
+- **Per line:** the card's "Lidar wire points" choice: Default, Measured or Needs bypass (`settings.powerLinePlans[id]
+  .lidarMeasured`: `true`, `false` or missing = the default). A line's own choice wins over the default either way.
+- **Needs at least 3 classified wire points** (`MIN_LIDAR_MEASURED_POINTS`), so one stray point never counts as measured.
+  "Use as estimated lowest wire" now stores the find's point count (`lidarPoints`); a lidar lowest wire with no count,
+  or fewer than 3, still needs a bypass and says why.
+- When it applies, Fly under opens with no bypass. The leg still shows the lidar source, the survey year and the point
+  count, in the card's crossing row and as an info line in the checks. Lidar older than 5 years keeps its caution.
+- Unchanged: the pilot's own measurement always counts as measured; a typed estimate always needs a bypass; the keep-out
+  bubble is the same as for a bypassed under-pass (its bottom is the lidar height − the under margin).
+- Like a bypass, neither the default nor a line's choice is read from an opened mission file (the planner's own autosave
+  and undo keep them), so whoever flies a passed-on file decides for themselves.
+- A lowest-wire source this planner doesn't know (anything but `manual`, `lidar`, `estimate`) now reads as an estimate,
+  never as measured. A missing source with a height still reads as an older measurement.
+
+File (top-level `powerLines[]`): each line gets `bottomTrust`: `"measured"` (`bottomSource` manual), `"lidar-measured"`
+(lidar treated as measured, with enough points) or `"estimate"` (anything else), or `null` with no lowest wire. Lidar
+lines also carry `lidarPoints`. A crossing flown under on lidar treated as measured gets `lidarMeasured: true` (never
+together with `bypass: true`). Readers should go by `bottomTrust` and treat any other value, or a missing one with a
+`bottomAglM`, as an estimate.
 
 ## AI check pack
 

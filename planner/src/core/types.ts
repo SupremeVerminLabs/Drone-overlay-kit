@@ -222,12 +222,19 @@ export interface MissionSettings {
   /**
    * Power line crossings (core/powerLines.ts, docs/POWER_LINES.md): the pilot's choice for each crossed line, by obstacle
    * id: fly "over" or "under" it, or "warn" (only the warning, as without a plan). topAglM / bottomAglM are heights
-   * above the ground at the crossing, metres; flying under needs bottomAglM, and a bypass unless bottomSource is "manual".
+   * above the ground at the crossing, metres; flying under needs bottomAglM, and a bypass unless bottomSource is "manual"
+   * or it's "lidar" treated as measured (lidarMeasured, else powerLineLidarMeasured, with enough lidarPoints).
    */
   powerLinePlans?: Record<string, {
     mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number;
-    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; bypass?: { confirmedAt: string };
+    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; lidarPoints?: number;
+    lidarMeasured?: boolean; bypass?: { confirmedAt: string };
   }>;
+  /**
+   * "Treat lidar wire points as measured": the default for every line whose lowest wire came from lidar wire points.
+   * Missing = off. Like a bypass, kept only by the planner's own autosave and undo, never read from an opened file.
+   */
+  powerLineLidarMeasured?: boolean;
   /** Flying under a line: how far below its lowest wire, metres. Missing = 5. */
   powerLineUnderMarginM?: number;
   /** Flying under a line: the least height above the ground along the stretch, metres. Missing = 5. */

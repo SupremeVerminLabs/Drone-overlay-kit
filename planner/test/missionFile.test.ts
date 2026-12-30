@@ -137,7 +137,7 @@ describe("power line crossings in the file", () => {
     const { route, est } = build(p);
     const entry = {
       id: "osm:way/1", name: "Power line", pts: [T, destination(T, 90, 100)], topAglM: 25, topSource: "osm-default" as const,
-      bottomAglM: 12.35, bottomSource: "manual" as const, bubbleHalfWidthM: 32, voltageKv: null, crossings: [],
+      bottomAglM: 12.35, bottomSource: "manual" as const, bottomTrust: "measured" as const, bubbleHalfWidthM: 32, voltageKv: null, crossings: [],
     };
     const file = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, [entry]) as unknown as Record<string, unknown>;
     expect((file.settings as Record<string, unknown>).powerLinePlans).toEqual(p.settings.powerLinePlans);
