@@ -1,6 +1,8 @@
 package com.dronesurvey.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -26,6 +28,21 @@ class MavlinkOutTest {
         assertEquals("fe1e0501011800ca5b070000000098c030176076f9b7b4ed1200ffffffff260228230312872f",
             hex(MavlinkOut.gps(Telemetry(position = p, velE = 5.5, gpsLevel = 4, satellites = 18), 123456000, 1240.5, 5)))
         assertNull(MavlinkOut.position(Telemetry(), 0, null, 0))
+    }
+
+    @Test fun nothingIsLiveWithoutAFreshLink() {
+        assertTrue(MavlinkOut.live(Telemetry(connected = true, stateFresh = true)))
+        assertFalse(MavlinkOut.live(Telemetry(connected = true, stateFresh = false)))
+        assertFalse(MavlinkOut.live(Telemetry(connected = false, stateFresh = true)))
+    }
+
+    @Test fun seaLevelHeightIsZeroWhenUnknownNotTheTakeOffHeight() {
+        val t = Telemetry(position = p, heightM = 60.5)
+        fun int(b: ByteArray, at: Int) = java.nio.ByteBuffer.wrap(b, at, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+        val pos = MavlinkOut.position(t, 0, null, 0)!!
+        assertEquals(0, int(pos, 6 + 12))          // alt (MSL): unknown
+        assertEquals(60500, int(pos, 6 + 16))      // relative_alt: above take-off
+        assertEquals(0, int(MavlinkOut.gps(t, 0, null, 0), 6 + 16))
     }
 
     @Test fun batteryCurrentIsSentAsDrawWhicheverSignDjiUses() {

@@ -15,6 +15,12 @@ object MavlinkOut {
     const val SYSTEM_ID = 1
     const val COMPONENT_ID = 1   // the autopilot, so ground stations show it as a vehicle
 
+    /**
+     * Only a live, fresh link is sent. While the drone's updates stop, nothing goes out (no heartbeat either), so the ground
+     * station shows its own "lost communication" instead of a drone that looks connected and frozen in place.
+     */
+    fun live(t: Telemetry): Boolean = t.connected && t.stateFresh
+
     /** X.25 CRC-16/MCRF4XX, MAVLink's checksum, over [bytes] then the message's [extra] byte. */
     fun crc(bytes: ByteArray, from: Int, to: Int, extra: Int): Int {
         var c = 0xFFFF
@@ -45,12 +51,15 @@ object MavlinkOut {
     fun heartbeat(t: Telemetry, seq: Int) = frame(0, 50, seq, buf(9).putInt(0).put(2).put(0)
         .put(((if (t.motorsOn) 0x80 else 0) or 0x01).toByte()).put((if (t.flying) 4 else 3).toByte()).put(3).array())
 
-    /** GLOBAL_POSITION_INT, or null without a position. [altAmslM]: height above sea level when the ground at home is known. */
+    /**
+     * GLOBAL_POSITION_INT, or null without a position. [altAmslM]: height above sea level when the ground at home is known;
+     * without it the sea-level field is 0 (unknown), never the height above take-off, which a ground station would read as MSL.
+     */
     fun position(t: Telemetry, bootMs: Long, altAmslM: Double?, seq: Int): ByteArray? {
         val p = t.position?.takeIf { it.valid } ?: return null
         val rel = t.heightM ?: 0.0
         return frame(33, 104, seq, buf(28).putInt(bootMs.toInt()).putInt((p.lat * 1e7).roundToInt()).putInt((p.lon * 1e7).roundToInt())
-            .putInt(((altAmslM ?: rel) * 1000).roundToInt()).putInt((rel * 1000).roundToInt())
+            .putInt(((altAmslM ?: 0.0) * 1000).roundToInt()).putInt((rel * 1000).roundToInt())
             .putShort((t.velN * 100).roundToInt().toShort()).putShort((t.velE * 100).roundToInt().toShort()).putShort((t.velD * 100).roundToInt().toShort())
             .putShort((t.aircraftYawDeg?.let { (Geo.norm360(it) * 100).roundToInt() % 36000 } ?: 65535).toShort()).array())
     }
@@ -67,17 +76,20 @@ object MavlinkOut {
         .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0)
         .put((t.batteryPct ?: -1).coerceIn(-1, 100).toByte()).array())
 
-    /** VFR_HUD: ground speed, heading, height above take-off and climb, as a ground station's main gauges show them. */
+    /**
+     * VFR_HUD: ground speed, heading, height and climb, as a ground station's main gauges show them. The height is above
+     * take-off (MAVLink defines it as above sea level), so the ground station's altitude gauge reads like the app's own.
+     */
     fun vfrHud(t: Telemetry, seq: Int): ByteArray = frame(74, 20, seq, buf(20).putFloat(t.horizontalSpeedMs.toFloat()).putFloat(t.horizontalSpeedMs.toFloat())
         .putFloat((t.heightM ?: 0.0).toFloat()).putFloat((-t.velD).toFloat())
         .putShort((t.aircraftYawDeg?.let { Geo.norm360(it).roundToInt() % 360 } ?: 0).toShort()).putShort(0).array())
 
-    /** GPS_RAW_INT: fix (3D once DJI's GPS level is 3 or more) and satellites. */
+    /** GPS_RAW_INT: fix (3D once DJI's GPS level is 3 or more) and satellites. Sea-level height 0 (unknown) without [altAmslM]. */
     fun gps(t: Telemetry, epochUs: Long, altAmslM: Double?, seq: Int): ByteArray {
         val p = t.position?.takeIf { it.valid }
         val fix = when { p == null -> 1; (t.gpsLevel ?: 0) >= 3 -> 3; else -> 2 }
         return frame(24, 24, seq, buf(30).putLong(epochUs).putInt(p?.let { (it.lat * 1e7).roundToInt() } ?: 0).putInt(p?.let { (it.lon * 1e7).roundToInt() } ?: 0)
-            .putInt(((altAmslM ?: t.heightM ?: 0.0) * 1000).roundToInt()).putShort(-1).putShort(-1)
+            .putInt(((altAmslM ?: 0.0) * 1000).roundToInt()).putShort(-1).putShort(-1)
             .putShort((t.horizontalSpeedMs * 100).roundToInt().coerceIn(0, 65534).toShort())
             .putShort((if (t.horizontalSpeedMs > 0.3) (Geo.norm360(Geo.deg(kotlin.math.atan2(t.velE, t.velN))) * 100).roundToInt() % 36000 else 65535).toShort())
             .put(fix.toByte()).put((t.satellites ?: 255).coerceIn(0, 255).toByte()).array())

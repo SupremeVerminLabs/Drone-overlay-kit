@@ -17,10 +17,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Sends the drone's telemetry as MAVLink over UDP (core/MavlinkOut.kt) to a laptop on the same Wi-Fi: position, attitude,
- * gauges and GPS five times a second, heartbeat and battery once a second. Send only: the socket is never read.
+ * gauges and GPS five times a second, heartbeat and battery once a second, and nothing at all while the drone's link is lost
+ * or stale. Send only: the socket is never read.
  */
 class MavlinkSender(private val scope: CoroutineScope, private val telemetry: () -> Telemetry, private val altAmslM: () -> Double?) {
-    data class State(val sending: Boolean = false, val to: String? = null, val packets: Long = 0, val problem: String? = null)
+    /** [paused]: sending is on, but the drone's link isn't live, so nothing is going out until it is (MavlinkOut.live). */
+    data class State(val sending: Boolean = false, val to: String? = null, val packets: Long = 0, val problem: String? = null, val paused: Boolean = false)
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -43,7 +45,9 @@ class MavlinkSender(private val scope: CoroutineScope, private val telemetry: ()
                         val t = telemetry()
                         val now = System.currentTimeMillis()
                         val alt = altAmslM()
-                        val frames = buildList {
+                        val live = MavlinkOut.live(t)
+                        // a lost link sends nothing, so the laptop shows "lost communication" instead of a frozen drone
+                        val frames = if (!live) emptyList() else buildList {
                             if (tick % 5 == 0) { add(MavlinkOut.heartbeat(t, seq++)); add(MavlinkOut.sysStatus(t, seq++)) }
                             MavlinkOut.position(t, now - boot, alt, seq++)?.let { add(it) }
                             add(MavlinkOut.attitude(t, now - boot, seq++))
@@ -52,7 +56,7 @@ class MavlinkSender(private val scope: CoroutineScope, private val telemetry: ()
                         }
                         for (f in frames) { socket.send(DatagramPacket(f, f.size, to, port)); sent++ }
                         seq = seq and 0xFF
-                        if (tick % 5 == 0) _state.value = State(true, "$host:$port", sent)
+                        if (tick % 5 == 0 || _state.value.paused == live) _state.value = State(true, "$host:$port", sent, paused = !live)
                         tick++
                         delay(200)
                     }
