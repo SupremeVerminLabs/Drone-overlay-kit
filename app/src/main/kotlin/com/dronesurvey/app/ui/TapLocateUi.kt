@@ -3,6 +3,7 @@ package com.dronesurvey.app.ui
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -17,6 +18,7 @@ import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -84,4 +86,17 @@ fun locateAndPin(
         toast("Pinned " + app.surveyMode.coords(fix.position) + ", likely within " + Units.distance(fix.likelyErrorM) +
             if (fix.ground == TapGround.FLAT) " (level ground guess)" else "")
     }
+}
+
+/**
+ * The rangefinder gauge's reading: where the middle of the picture meets the ground, worked out twice a second while [on]
+ * (flying, gauge switched on), else null. The same sum as holding the picture's centre; reads the drone's state only.
+ */
+@Composable
+fun rememberCentreRange(on: Boolean, read: suspend () -> TapFix?): TapFix? {
+    val latest = rememberUpdatedState(read)
+    return produceState<TapFix?>(null, on) {
+        value = null
+        while (on) { value = latest.value(); delay(500) }
+    }.value
 }

@@ -11,10 +11,11 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
 - **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
   live video** (with ground heights from USGS lidar so pins sit at the right height).
 - **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON, or the photo positions for mapping programs (a WebODM / OpenDroneMap geo.txt, or a Metashape reference CSV, heights above sea level from the lidar ground). Never uploaded.
-- **Flight gauges:** five small cards at the sides of the flying screen, each switched in Menu › Camera overlays › Flight gauges:
+- **Flight gauges:** six small cards at the sides of the flying screen, each switched in Menu › Camera overlays › Flight gauges:
   battery needed to get home (DJI's own figure when the drone sends one, else a rough estimate with a spare), height above
   the lidar ground below with a 400 ft mark, the camera footprint's size and shape (level ground), the wind arrow from the
-  drone's lean, and front photo overlap while taking mapping photos. All are the phone's estimates: they show nothing on the
+  drone's lean, front photo overlap while taking mapping photos, and a rangefinder card (like a Matrice's laser
+  range) with the distance and ground height where the middle of the picture lands. All are the phone's estimates: they show nothing on the
   ground, and DJI's own low-battery return, fly zones, Remote ID and failsafes are untouched.
 - **Field check after landing:** Menu › Survey records › Field check shows which parts of the planned area (the open
   mission's grid area or the guided scan's, else the outline round the day's photos) fewer than two sharp photos cover,
@@ -64,7 +65,7 @@ An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a
   of the photo spots, an index, two photo sheets to a page (with the field check's saved previews) and a page per site.
   **Night colours** turn the app red on black, and **Flight tests** walks through docs/FLIGHT_TESTS.md (built into the
   app) with Pass, Fail or Skip and a note for each check, shared as a Markdown report.
-- **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
+- **Small touches:** an arrow pointing home in the bottom strip, a green Home pin on the video where the drone took off, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
 
 ## Why DJI Mobile SDK 4.18
 

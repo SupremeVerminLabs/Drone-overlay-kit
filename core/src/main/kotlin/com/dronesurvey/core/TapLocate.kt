@@ -23,7 +23,14 @@ data class TapFix(
     val lookDownDeg: Double,
     val ground: TapGround,
     val likelyErrorM: Double,
+    /** How far the camera is above the spot (straight up), for the straight-line range. */
+    val heightAboveSpotM: Double = 0.0,
+    /** The spot's ground height above sea level, when the camera's own height above sea level is known. */
+    val spotMslM: Double? = null,
 ) {
+    /** Straight-line distance from the camera to the spot, as a laser rangefinder would read it. */
+    val slantRangeM: Double get() = hypot(groundRangeM, heightAboveSpotM)
+
     /** One line for the pin's note in My spots and for the screen. */
     fun note(demo: Boolean = false, how: String = "tapped on the video"): String =
         "$how, " + Units.distance(groundRangeM) + " from the drone, likely within " + Units.distance(likelyErrorM) +
@@ -78,13 +85,14 @@ object TapLocate {
 
         if (cameraMslM != null && cameraMslM.isFinite() && groundMsl != null) {
             march(pose.position, ue, un, drop, cameraMslM, groundMsl)?.let { (r, g) ->
-                return fix(pose.position, ue, un, r, cameraMslM - g, lookDown, TapGround.LIDAR, tiltErr, HEIGHT_ERROR_LIDAR_M)
+                return fix(pose.position, ue, un, r, cameraMslM - g, lookDown, TapGround.LIDAR, tiltErr, HEIGHT_ERROR_LIDAR_M, g)
             }
         }
         if (lookDown < MIN_FLAT_LOOK_DOWN_DEG) return null
         val r = pose.heightM / drop
         if (r > MAX_RANGE_M) return null
-        return fix(pose.position, ue, un, r, pose.heightM, lookDown, TapGround.FLAT, tiltErr, HEIGHT_ERROR_FLAT_M)
+        return fix(pose.position, ue, un, r, pose.heightM, lookDown, TapGround.FLAT, tiltErr, HEIGHT_ERROR_FLAT_M,
+            cameraMslM?.takeIf { it.isFinite() }?.minus(pose.heightM))
     }
 
     /** Ground range and ground height where the ray first goes below the ground, or null if the heights run out first. */
@@ -109,14 +117,14 @@ object TapLocate {
     }
 
     private fun fix(origin: LatLon, ue: Double, un: Double, r: Double, heightAboveHitM: Double, lookDownDeg: Double,
-                    ground: TapGround, tiltErrDeg: Double, heightErrM: Double): TapFix {
+                    ground: TapGround, tiltErrDeg: Double, heightErrM: Double, spotMslM: Double?): TapFix {
         val th = Geo.rad(lookDownDeg)
         val h = heightAboveHitM.coerceAtLeast(0.5)
         val across = r * Geo.rad(COMPASS_ERROR_DEG)
         val alongTilt = h / (sin(th) * sin(th)) * Geo.rad(tiltErrDeg)
         val alongHeight = heightErrM / tan(th)
         val err = sqrt(GPS_ERROR_M * GPS_ERROR_M + across * across + alongTilt * alongTilt + alongHeight * alongHeight)
-        return TapFix(Geo.fromEastNorth(origin, ue * r, un * r), r, lookDownDeg, ground, roundUp(err))
+        return TapFix(Geo.fromEastNorth(origin, ue * r, un * r), r, lookDownDeg, ground, roundUp(err), heightAboveHitM, spotMslM)
     }
 
     /** A ray straight down (or any ray when the camera looks down at 90°): the spot under the drone. */
@@ -124,7 +132,7 @@ object TapLocate {
         if (d.u >= 0) return null
         val tiltErr = if (tiltReported) TILT_REPORTED_ERROR_DEG else TILT_COMMANDED_ERROR_DEG
         val err = sqrt(GPS_ERROR_M * GPS_ERROR_M + (pose.heightM * Geo.rad(tiltErr)).let { it * it })
-        return TapFix(pose.position, 0.0, 90.0, TapGround.FLAT, roundUp(err))
+        return TapFix(pose.position, 0.0, 90.0, TapGround.FLAT, roundUp(err), pose.heightM)
     }
 
     /** Rounds an error up to a figure that doesn't claim more than it knows: whole metres to 10, then 5s, then 10s. */

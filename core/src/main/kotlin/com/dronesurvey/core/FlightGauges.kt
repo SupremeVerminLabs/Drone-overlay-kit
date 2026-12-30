@@ -16,7 +16,8 @@ enum class HudGauge(val label: String, val detail: String) {
     ABOVE_GROUND("Height above ground", "Over the lidar ground below, with a 400 ft mark"),
     FOOTPRINT("Camera footprint", "Size and shape of the ground in the picture, level ground"),
     WIND("Wind arrow", "From how the drone leans while it hovers still"),
-    OVERLAP("Photo overlap", "Front overlap while taking mapping photos");
+    OVERLAP("Photo overlap", "Front overlap while taking mapping photos"),
+    RANGE("Range to the centre", "Like a rangefinder: distance and ground height where the middle of the picture lands (USGS heights, else level ground)");
 
     companion object { fun of(s: String?): HudGauge? = entries.firstOrNull { it.name == s } }
 }

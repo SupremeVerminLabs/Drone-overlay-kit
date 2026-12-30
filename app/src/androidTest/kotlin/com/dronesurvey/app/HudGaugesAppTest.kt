@@ -31,6 +31,8 @@ class HudGaugesAppTest : DemoAppTestBase() {
         for (g in listOf(HudGauge.HOME_BATTERY, HudGauge.ABOVE_GROUND, HudGauge.FOOTPRINT, HudGauge.WIND))
             check(waitTag(gauge(g))) { "${g.label} isn't on the flying screen" }
         check(tagged(gauge(HudGauge.OVERLAP)).isEmpty()) { "overlap shows without mapping photos" }
+        // the rangefinder card: where the middle of the picture lands (level ground in the demo when no USGS tiles load)
+        check(waitTag(gauge(HudGauge.RANGE), 10_000)) { "the range card isn't on the flying screen" }
         compose.waitForIdle(); Ds.shot("hud_1_flying")
 
         // inside the window, clear of each other, the flight column and the rail
