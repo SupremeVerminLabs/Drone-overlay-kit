@@ -73,7 +73,7 @@ DSQ2 (planner 0.11.9 on):
   head, inflates (refusing more than 5 MB out or more than the size promised), checks the size and SHA-256, unpacks a packed
   body and writes it out as ordinary mission JSON (refusing anything that would come to more than 5 MB), then opens it in
   the same review. The text the phone keeps is that JSON, not the planner's file byte for byte (same values; a whole
-  number written 3.0 reads 3). An older app reading a DSQ2 code says it's from a newer planner and to update the app.
+  number written 3.0 reads 3). An app from before PR 192 (build 831 and older) doesn't know DSQ2: it counts each code as one that didn't read cleanly ("Skipped N codes..."), so update the app. A body kind newer than this app knows says it's from a newer planner.
 
 DSQ1 (planner 0.11.8 and older), still read by the phone:
 

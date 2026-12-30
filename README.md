@@ -1,6 +1,7 @@
-# DroneSurvey: a free mapping and mission app for the DJI Mavic Air 2 and Mini 2
+# DroneSurvey: a free mapping and mission app for DJI Mavic Air 2, Mini 2, Air 2S, Mini SE and Mavic 2 drones
 
-DroneSurvey is a free Android flight app for the **DJI Mavic Air 2** and **DJI Mini 2**, with a free **Windows mission
+DroneSurvey is a free Android flight app for the **DJI Mavic Air 2** and **DJI Mini 2**, now also the **DJI Air 2S**,
+**DJI Mini SE** and **DJI Mavic 2 Pro / Zoom** (see [Supported drones](#supported-drones)), with a free **Windows mission
 planner** beside it. Plan grid missions, waypoint routes, orbits, corridors and facade scans on the PC, send them to the
 phone with a QR code, and fly survey and photogrammetry jobs with lidar maps, AR pins, survey logs and pre-flight checks.
 Then turn the photos into 3D models, overhead pictures, contours and volumes on your own PC.
@@ -23,13 +24,32 @@ It's free for anyone who wants to use it.
 
 - **Nothing here has flown on a real drone yet.** Everything is built and tested in demo mode, in automated emulator tests
   and on made-up planner sites. [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md) lists every check that still needs a real
-  Mavic Air 2 or Mini 2, and the app can walk you through them (Full survey mode › Flight tests).
+  Mavic Air 2 or Mini 2, and the app can walk you through them (Full survey mode › Flight tests). The Air 2S, Mini SE and
+  Mavic 2 Pro / Zoom are newer still: they use DJI's published figures and haven't been connected to the app at all yet.
 - **Automated flight features are off by default** and pre-alpha: Automated sticks, on-screen sticks and second-phone
   moves fly the demo drone and DJI's simulator only until those flight tests pass
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
 - Warnings, estimates and checks in the app and planner are advice, not guarantees. Keep the drone in sight, keep DJI Fly
   installed as a backup, and follow your local drone rules (in the US, the FAA's).
 - This is an independent project. It isn't made, endorsed or supported by DJI.
+
+## Supported drones
+
+All of these use DJI Mobile SDK 4.18 and the same app. The camera footprint, photo detail (GSD), wind and battery figures,
+gimbal range and obstacle sensors follow DJI's published specs for each one. Anything a drone doesn't have is hidden or
+says so, never shown as working.
+
+| Drone | Camera the app plans with | Obstacle sensors shown | Notes |
+|-------|---------------------------|------------------------|-------|
+| DJI Mavic Air 2 | 1/2" 48 MP sensor, 12 MP photos, 84° | front, back, down | the main test drone; AirSense planes |
+| DJI Mini 2 | 1/2.3" 12 MP, 83° | down only | the Mini 2's SDK limits are listed below |
+| DJI Air 2S | 1" 20 MP, 22 mm, 88°, 3:2 photos | front, back, down (its upward sensor isn't shown) | AirSense planes; DJI's SDK gives apps no fly-zone data for it, so the fly-zone panel says it couldn't read them (the drone's own geofencing still works); 5.4K video isn't in the app's list |
+| DJI Mini SE | 1/2.3" 12 MP, 83° | down only (no obstacle avoidance) | Wi-Fi link, so no OcuSync signal figures; video up to 2.7K |
+| DJI Mavic 2 Pro | 1" 20 MP Hasselblad, 28 mm, 77°, 3:2 photos | front, back, down (sides only work in DJI's Tripod and ActiveTrack) | gimbal up to +30° |
+| DJI Mavic 2 Zoom | 1/2.3" 12 MP, 24-48 mm | as the Mavic 2 Pro | footprint drawn at 24 mm; the app doesn't drive the optical zoom |
+
+Not supported yet: Phantom 4 Pro V2 (planned next), and Mini 3, Mini 3 Pro and Mini 4 Pro, which need DJI's newer SDK.
+Mini 4K, Mini 2 SE, Air 3 / 3S, Mavic 3 and Mavic 4 can't be flown by any app other than DJI's own.
 
 ## Install
 
@@ -67,6 +87,12 @@ whole flight flow. It sends nothing.
   time. You fly with the remote's sticks as normal.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
+- **Rangefinder readout (like a Matrice's laser range):** a Range card gives the straight-line distance to where the
+  centre cross lands, that ground's height above sea level and the likely error, from USGS lidar heights (or level ground
+  without them). Hold the picture to pin the spot. A green **Home** pin also marks the take-off spot on the live video.
+
+![Range card beside the centre cross: 386 ft to the ground in the middle of the picture, 807 ft above sea level, from USGS heights](docs/images/phone-rangefinder.jpg)
+
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).
@@ -235,7 +261,7 @@ More detail on every planner feature: [planner/README.md](planner/README.md).
 
 ## Why DJI Mobile SDK 4.18
 
-DJI's Mobile SDK v5 only supports newer aircraft. The Mini 2 and Mavic Air 2 are supported by **Mobile SDK v4**, whose
+DJI's Mobile SDK v5 only supports newer aircraft. The Mini 2, Mavic Air 2, Air 2S, Mini SE and Mavic 2 are supported by **Mobile SDK v4**, whose
 last version is 4.18. These drones can't take uploaded waypoint missions through the SDK, so missions here are either
 flown by hand with the app's guidance or, once tested, one reviewed automated move at a time.
 

@@ -148,7 +148,7 @@ object FieldPlanner {
 
     /** Footprint of one straight-down photo from [aglM] up: across the long side and the short side. */
     fun footprintM(aglM: Double, drone: DroneModel): Pair<Double, Double> {
-        val fov = CameraFov.of(if (drone == DroneModel.MINI_2) DroneModel.MINI_2 else DroneModel.MAVIC_AIR_2, CameraMode.PHOTO)
+        val fov = CameraFov.of(if (drone.known) drone else DroneModel.MAVIC_AIR_2, CameraMode.PHOTO)
         val h = max(0.0, aglM)
         return (2 * h * fov.tanHalfH) to (2 * h * fov.tanHalfV)
     }

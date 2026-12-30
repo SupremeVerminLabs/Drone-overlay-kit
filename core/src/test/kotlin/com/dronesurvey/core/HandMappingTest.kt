@@ -169,6 +169,17 @@ class HandMappingTest {
         assertNotNull(HandMapping.matchOnLine(lone, 0, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 55.0), posM = 7.5, heightM = g.heightTolM))
     }
 
+    @Test fun aSlopedGridsNextLineIsntARowAbove() {
+        // 3 lines 4 m apart up a slope, 3 m higher each line, 10 m between photos; then the same rows stacked as a facade
+        fun rows(northStepM: Double, pass: ScanPass) = (0 until 3).flatMap { r -> (0..4).map { c ->
+            spot(r * 5 + c, Geo.fromEastNorth(origin, c * 10.0, r * northStepM), 30.0 + 3 * r, pass = pass).copy(line = r, aboveGroundM = 25.0) } }
+        val tol = { spots: List<ScanSpot>, north: Double ->
+            HandMapping.guide(ScanSession("g", 0, plan.copy(spots = spots)).copy(target = 7),
+                at(Geo.fromEastNorth(origin, 20.0, north), h = 33.0).copy(aircraftYawDeg = 0.0), 2.0)!!.heightTolM }
+        assertEquals(2.5, tol(rows(4.0, ScanPass.NADIR), 4.0), 1e-9)
+        assertEquals(1.35, tol(rows(0.0, ScanPass.WAYPOINT), 0.0), 1e-9)
+    }
+
     @Test fun tiltTheDroneDoesntReportIsntChecked() {
         val spots = (0..4).map { c -> spot(c, Geo.fromEastNorth(origin, c * 10.0, 0.0), 10.0, yaw = 0.0, pitch = 0.0) }
         val s = ScanSession("t", 0, plan.copy(spots = spots))

@@ -111,7 +111,7 @@ object CamLabels {
         "PHOTO_PANORAMA" to "Panorama", "PHOTO_HYPER_LAPSE" to "Hyperlapse",
         "VIDEO_NORMAL" to "Normal", "VIDEO_HDR" to "HDR video", "SLOW_MOTION" to "Slow motion",
         "JPEG" to "JPEG", "RAW_AND_JPEG" to "JPEG + RAW", "RAW" to "RAW only",
-        "RATIO_4_3" to "4:3", "RATIO_16_9" to "16:9",
+        "RATIO_4_3" to "4:3", "RATIO_3_2" to "3:2", "RATIO_16_9" to "16:9",
         "NONE" to "Normal", "D_CINELIKE" to "D-Cinelike", "HLG" to "HLG",
         "H264" to "H.264", "H265" to "H.265", "MP4" to "MP4", "MOV" to "MOV",
         "PROGRAM" to "Auto", "MANUAL" to "Manual",
@@ -207,11 +207,17 @@ object CameraProfiles {
         else -> 2
     }
 
-    /** The profile used for a model: the demo drone and unknown aircraft use the Mavic Air 2's (the primary test drone). */
-    private fun isMini2(model: DroneModel) = model == DroneModel.MINI_2
+    /**
+     * The profile used for a model. The Mini 2 and Mini SE share the small one (the Mini SE's own list, which DJI's camera
+     * capabilities narrow further, is shorter still); everything else, the demo drone and unknown aircraft included, uses the
+     * Mavic Air 2's (the primary test drone). Only the Air 2 has the 48 MP mode.
+     */
+    private fun isMini2(model: DroneModel) = model == DroneModel.MINI_2 || model == DroneModel.MINI_SE
+    private fun has48Mp(model: DroneModel) = model == DroneModel.MAVIC_AIR_2 || model == DroneModel.OTHER || model == DroneModel.DEMO
+    private fun notOn(model: DroneModel) = if (model == DroneModel.MINI_2) NOT_MINI2 else "The ${model.short} doesn't have this."
 
     /** Why a whole setting doesn't exist on this drone, by spec sheet. */
-    fun missing(model: DroneModel, key: CamKey): String? = if (isMini2(model) && key == CamKey.BURST_COUNT) NOT_MINI2 else null
+    fun missing(model: DroneModel, key: CamKey): String? = if (isMini2(model) && key == CamKey.BURST_COUNT) notOn(model) else null
 
     /** The spec-sheet options for [key], given the other current values (some lists depend on the video mode or format). */
     /**
@@ -232,6 +238,8 @@ object CameraProfiles {
 
     fun options(model: DroneModel, key: CamKey, values: Map<CamKey, String>, mode: CameraMode = CameraMode.VIDEO): List<CamOption> {
         val mini = isMini2(model)
+        val notHere = notOn(model)
+        val name = model.short
         return when (key) {
             CamKey.ZOOM -> {
                 val (max, why) = zoomLimit(values, mode)
@@ -239,63 +247,67 @@ object CameraProfiles {
             }
             CamKey.PHOTO_MODE -> listOf(
                 CamOption("PHOTO_SINGLE", "Single"),
-                CamOption("PHOTO_HIGH_RESOLUTION", "48 MP").no(if (mini) NOT_MINI2 else null),
-                CamOption("PHOTO_SMART", "SmartPhoto").no(if (mini) NOT_MINI2 else null),
-                CamOption("PHOTO_HDR", "HDR").no(if (mini) NOT_MINI2 else null),
-                CamOption("PHOTO_HYPER_LIGHT", "HyperLight").no(if (mini) NOT_MINI2 else null),
+                CamOption("PHOTO_HIGH_RESOLUTION", "48 MP").no(if (!has48Mp(model)) notHere else null),
+                CamOption("PHOTO_SMART", "SmartPhoto").no(if (mini) notHere else null),
+                CamOption("PHOTO_HDR", "HDR").no(if (mini) notHere else null),
+                CamOption("PHOTO_HYPER_LIGHT", "HyperLight").no(if (mini) notHere else null),
                 CamOption("PHOTO_AEB", "AEB"),
-                CamOption("PHOTO_BURST", "Burst").no(if (mini) NOT_MINI2 else null),
+                CamOption("PHOTO_BURST", "Burst").no(if (mini) notHere else null),
                 CamOption("PHOTO_INTERVAL", "Timed shot"),
-                CamOption("PHOTO_PANORAMA", "Panorama").no(if (mini) NOT_IN_SDK_MINI2 else DRONE_MOVES),
+                CamOption("PHOTO_PANORAMA", "Panorama").no(if (mini) (if (model == DroneModel.MINI_2) NOT_IN_SDK_MINI2 else "DJI's SDK can't do this on the $name. Use DJI Fly for it.") else DRONE_MOVES),
                 CamOption("PHOTO_HYPER_LAPSE", "Hyperlapse").no(DRONE_MOVES),
             )
             CamKey.PHOTO_FORMAT -> opts(key, "JPEG", "RAW_AND_JPEG", "RAW").map { if (it.id == "RAW") it.no(SPEC_FORMATS) else it }
-            CamKey.ASPECT -> opts(key, "RATIO_4_3", "RATIO_16_9")
+            CamKey.ASPECT -> if (model.photoAspect == 1.5) opts(key, "RATIO_3_2", "RATIO_16_9") else opts(key, "RATIO_4_3", "RATIO_16_9")
             CamKey.BURST_COUNT -> opts(key, "BURST_COUNT_3", "BURST_COUNT_5", "BURST_COUNT_7")
-            CamKey.AEB_COUNT -> opts(key, "AEB_COUNT_3", "AEB_COUNT_5").map { if (mini && it.id == "AEB_COUNT_5") it.no("The Mini 2 takes 3 AEB frames.") else it }
+            CamKey.AEB_COUNT -> opts(key, "AEB_COUNT_3", "AEB_COUNT_5").map { if (mini && it.id == "AEB_COUNT_5") it.no("The $name takes 3 AEB frames.") else it }
             CamKey.INTERVAL_SEC -> {
                 val minSec = minIntervalSec(model, values)
                 opts(key, *intervalSteps.toTypedArray()).map { if (it.id.toInt() < minSec) it.no("Needs at least $minSec s with the current format.") else it }
             }
             CamKey.VIDEO_MODE -> listOf(
                 CamOption("VIDEO_NORMAL", "Normal"),
-                CamOption("VIDEO_HDR", "HDR video").no(if (mini) NOT_MINI2 else null),
-                CamOption("SLOW_MOTION", "Slow motion").no(if (mini) NOT_MINI2 else null),
+                CamOption("VIDEO_HDR", "HDR video").no(if (mini) notHere else null),
+                CamOption("SLOW_MOTION", "Slow motion").no(if (mini) notHere else null),
             )
             CamKey.RES_FPS -> opts(key, *resFps(model, values[CamKey.VIDEO_MODE] ?: "VIDEO_NORMAL").toTypedArray())
-            CamKey.COLOR -> listOf(CamOption("NONE", "Normal"), CamOption("D_CINELIKE", "D-Cinelike").no(if (mini) NOT_MINI2 else null))
-            CamKey.CODEC -> listOf(CamOption("H264", "H.264"), CamOption("H265", "H.265").no(if (mini) "The Mini 2 records H.264 only." else null))
-            CamKey.VIDEO_FORMAT -> listOf(CamOption("MP4", "MP4"), CamOption("MOV", "MOV").no(if (mini) "The Mini 2 records MP4 only." else null))
+            CamKey.COLOR -> listOf(CamOption("NONE", "Normal"), CamOption("D_CINELIKE", "D-Cinelike").no(if (mini) notHere else null))
+            CamKey.CODEC -> listOf(CamOption("H264", "H.264"), CamOption("H265", "H.265").no(if (mini) "The $name records H.264 only." else null))
+            CamKey.VIDEO_FORMAT -> listOf(CamOption("MP4", "MP4"), CamOption("MOV", "MOV").no(if (mini) "The $name records MP4 only." else null))
             CamKey.EXPOSURE_MODE -> opts(key, "PROGRAM", "MANUAL")
-            CamKey.ISO -> opts(key, *isoSteps.toTypedArray()).map { if (mini && (it.id == "ISO_6400" || it.id == "ISO_12800")) it.no("The Mini 2 goes up to ISO 3200.") else it }
+            CamKey.ISO -> opts(key, *isoSteps.toTypedArray()).map { if (mini && (it.id == "ISO_6400" || it.id == "ISO_12800")) it.no("The $name goes up to ISO 3200.") else it }
             CamKey.SHUTTER -> opts(key, *shutterSteps.toTypedArray()).map {
-                if (mini && (CamLabels.shutterSeconds(it.id) ?: 0.0) > 4.0) it.no("The Mini 2's longest shutter is 4 s.") else it
+                if (mini && (CamLabels.shutterSeconds(it.id) ?: 0.0) > 4.0) it.no("The $name's longest shutter is 4 s.") else it
             }
             CamKey.EV -> opts(key, *evSteps.toTypedArray())
             CamKey.WB -> opts(key, "AUTO", "SUNNY", "CLOUDY", "INDOOR_INCANDESCENT", "INDOOR_FLUORESCENT", "WATER_SURFACE", "CUSTOM")
             CamKey.WB_KELVIN -> opts(key, *kelvinSteps.toTypedArray())
             CamKey.METERING -> opts(key, "CENTER", "AVERAGE", "SPOT")
             CamKey.AE_LOCK, CamKey.HISTOGRAM -> opts(key, CamKey.OFF, CamKey.ON)
-            CamKey.STORAGE -> listOf(CamOption("SDCARD", "SD card"), CamOption("INTERNAL_STORAGE", "Internal").no(if (mini) "The Mini 2 has no internal storage." else null))
+            CamKey.STORAGE -> listOf(CamOption("SDCARD", "SD card"), CamOption("INTERNAL_STORAGE", "Internal").no(if (mini) "The $name has no internal storage." else null))
             CamKey.ANTI_FLICKER -> opts(key, "AUTO", "MANUAL_50HZ", "MANUAL_60HZ")
             CamKey.VIDEO_STANDARD -> opts(key, "NTSC", "PAL")
         }
     }
 
     /** Resolution and frame rate pairs by video mode, from DJI's spec sheets. */
-    fun resFps(model: DroneModel, videoMode: String): List<String> = if (isMini2(model)) {
+    fun resFps(model: DroneModel, videoMode: String): List<String> = if (model == DroneModel.MINI_SE) {
+        // the Mini SE tops out at 2.7K
+        rf("2720x1530", fps24to30) + rf("1920x1080", fps24to60)
+    } else if (isMini2(model)) {
         rf("3840x2160", fps24to30) + rf("2720x1530", fps24to60) + rf("1920x1080", fps24to60)
     } else when (videoMode) {
+        // shortcut: the Air 2S's 5.4K and the Mavic 2's own steps aren't listed; the drone's own list shows what it takes. Add them once a real one reports its ids.
         "SLOW_MOTION" -> rf("1920x1080", listOf("FRAME_RATE_120_FPS", "FRAME_RATE_240_FPS"))
         "VIDEO_HDR" -> rf("3840x2160", fps24to30) + rf("2688x1512", fps24to30) + rf("1920x1080", fps24to30)
         else -> rf("3840x2160", fps24to60) + rf("2688x1512", fps24to60) + rf("1920x1080", fps24to60)
     }
 
     /** Values the demo drone starts with, and what the panel shows before a real drone answers. */
-    @Suppress("UNUSED_PARAMETER") fun defaults(model: DroneModel): Map<CamKey, String> = mapOf(
-        CamKey.PHOTO_MODE to "PHOTO_SINGLE", CamKey.PHOTO_FORMAT to "JPEG", CamKey.ASPECT to "RATIO_4_3", CamKey.BURST_COUNT to "BURST_COUNT_3",
+    fun defaults(model: DroneModel): Map<CamKey, String> = mapOf(
+        CamKey.PHOTO_MODE to "PHOTO_SINGLE", CamKey.PHOTO_FORMAT to "JPEG", CamKey.ASPECT to if (model.photoAspect == 1.5) "RATIO_3_2" else "RATIO_4_3", CamKey.BURST_COUNT to "BURST_COUNT_3",
         CamKey.AEB_COUNT to "AEB_COUNT_3", CamKey.INTERVAL_SEC to "5", CamKey.VIDEO_MODE to "VIDEO_NORMAL",
-        CamKey.RES_FPS to "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS",
+        CamKey.RES_FPS to if (model == DroneModel.MINI_SE) "RESOLUTION_2720x1530|FRAME_RATE_29_DOT_970_FPS" else "RESOLUTION_3840x2160|FRAME_RATE_29_DOT_970_FPS",
         CamKey.COLOR to "NONE", CamKey.CODEC to "H264", CamKey.VIDEO_FORMAT to "MP4", CamKey.EXPOSURE_MODE to "PROGRAM", CamKey.ISO to "ISO_100",
         CamKey.SHUTTER to "SHUTTER_SPEED_1_500", CamKey.EV to "N_0_0", CamKey.WB to "AUTO", CamKey.WB_KELVIN to "5500", CamKey.METERING to "CENTER",
         CamKey.ZOOM to "1", CamKey.AE_LOCK to CamKey.OFF, CamKey.STORAGE to "SDCARD", CamKey.HISTOGRAM to CamKey.OFF, CamKey.ANTI_FLICKER to "AUTO", CamKey.VIDEO_STANDARD to "NTSC",

@@ -589,7 +589,7 @@ class CompanionHost(private val app: AppState) {
         val t = app.telemetry.value
         val home = t.home ?: return "The drone has no home point yet."
         val pitch = (t.gimbalPitchDeg ?: -30.0).coerceIn(-90.0, 0.0)
-        val drone = if (t.model == DroneModel.MINI_2 || t.model == DroneModel.MAVIC_AIR_2) t.model else DroneModel.MAVIC_AIR_2
+        val drone = if (t.model.known) t.model else DroneModel.MAVIC_AIR_2
         val draft = FieldDraft(
             mode = FieldMode.WAYPOINTS, name = "Path from ${r.from}".take(40), drone = drone, takeoff = home,
             waypoints = r.points.map { FieldPoint(it, aglM = r.aglM, headingDeg = null, gimbalPitchDeg = pitch, photo = false) },

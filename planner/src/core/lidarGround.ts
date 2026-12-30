@@ -44,7 +44,8 @@ export function groundGridFromCloud(c: PointCloud, cellM = 1): GeoTiffGrid {
     sum[k] += c.xyz[i * 3 + 2]; cnt[k]++;
   }
   let data: Float32Array = new Float32Array(width * height);
-  for (let k = 0; k < data.length; k++) data[k] = cnt[k] ? sum[k] / cnt[k] + oz : NaN;
+  // the same sanity range as the GeoTIFF reader: anything outside it is no data, never a height
+  for (let k = 0; k < data.length; k++) { const v = cnt[k] ? sum[k] / cnt[k] + oz : NaN; data[k] = v >= -1000 && v <= 10000 ? v : NaN; }
   for (let pass = 0; pass < FILL_PASSES; pass++) data = fillGaps(data, width, height);
   const nad = crs.datum === "NAD83";
   return {

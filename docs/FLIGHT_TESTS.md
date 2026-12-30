@@ -560,6 +560,11 @@ G3. **Above ground:** over a slope, compare the card with the height DJI Fly or 
 G4. **Footprint:** camera straight down at 60 m, the card's size against two marks on the ground a known distance apart.
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
+G6. **Range to the centre:** hover with the centre cross on a mark a known distance away (a pole, a tape on the ground, a
+    corner measured on a map). The card's range and ASL height should match within its ± figure. Say whether it read
+    USGS or FLAT, and note how far off it was over a slope.
+G7. **Home point on the video:** fly out 100 m and turn to face the take-off spot. A green Home pin should sit on the spot
+    with the right distance, and turn into an edge chip when the spot is just off the side of the picture.
 
 ## Obstacle sensors in 3D (on the ground first, then one slow hover; Mavic Air 2, then Mini 2)
 
@@ -807,3 +812,20 @@ L2. **Nothing fetched:** Flight weather, Airspace, Temporary restrictions and Ne
     still shows its tiles and heights; an area never saved stays blank.
 L3. **DJI untouched, then off again:** with the drone connected, DJI's fly zones and warnings still show and the app still
     registers. Turn it off: Check again works again within a few seconds and the map loads new tiles.
+
+## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
+
+DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
+     "Other DJI aircraft". Survey planning, missions and the camera panel name the same drone.
+DM2. **Footprint:** hover at 100 ft over ground you can pace out, camera straight down. The map's footprint matches what the
+     video shows at the edges (Air 2S and Mavic 2 Pro: a 3:2 shape; Mini SE and Mavic 2 Zoom at 24 mm: 4:3).
+DM3. **Gimbal up:** with DJI's pitch extension on, tilt fully up. The app allows +24° (Air 2S), +20° (Mini SE) or +30°
+     (Mavic 2), and the drone agrees.
+DM4. **Camera settings:** open the camera panel. Settings the drone doesn't have say so with its name (for example "The Air 2S
+     doesn't have this." on 48 MP); the drone's own list of options wins over DJI's spec sheet.
+DM5. **Obstacle view:** on the ground, hold a board in front of and behind the Air 2S or Mavic 2. The 3D sensor view shows it on
+     the right side, at about the right distance. The Mini SE shows only the ground below.
+DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns filled (Wi-Fi link) and no AirSense line. The
+     Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
+DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
+     drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).

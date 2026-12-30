@@ -1,5 +1,5 @@
-// Radio link estimate for the 3D studio: how much spare signal the drone's link (DJI OcuSync 2.0 on the Air 2 and
-// Mini 2, 2.4 and 5.8 GHz) should have at a point, and what eats into it. Pure (no three.js), so tests can run it.
+// Radio link estimate for the 3D studio: how much spare signal the drone's link (DJI OcuSync, O3 or Enhanced Wi-Fi,
+// 2.4 and 5.8 GHz) should have at a point, and what eats into it. Pure (no three.js), so tests can run it.
 // Local metres as in sight.ts: x east, y north, heights above home. Docs: planner/docs/SIGNAL_MODEL.md.
 //
 // Model, per band, in dB:
@@ -11,6 +11,7 @@
 // It is an estimate: the knobs below are rules of thumb until flights calibrate them.
 import type { SightGrid, P } from "./sight";
 import type { Structure } from "./structures";
+import type { DroneKind } from "../core/types";
 
 export type Band = "2.4" | "5.8";
 export const BANDS: Band[] = ["2.4", "5.8"];
@@ -21,7 +22,7 @@ export interface SignalModel {
   format: "dronesurvey-signal-model";
   version: 1;
   region: Region;
-  /** DJI's one-way range, unobstructed and free of interference, by region (Air 2 and Mini 2 spec sheets), metres. */
+  /** DJI's one-way range, unobstructed and free of interference, by region (the drone's spec sheet, DRONE_RANGE_M), metres. */
   rangeM: Record<Region, number>;
   /** Frequency the losses are worked out at, GHz. */
   freqGHz: Record<Band, number>;
@@ -64,12 +65,27 @@ export const DEFAULT_MODEL: SignalModel = {
   listWithinM: 300,
 };
 
-/** A model from JSON: missing knobs take the defaults; a wrong format or a non-number knob throws. */
-export function parseModel(text: string): SignalModel {
+/** DJI's published range per drone and region, metres (Mini SE's is its Enhanced Wi-Fi link). */
+export const DRONE_RANGE_M: Record<DroneKind, Record<Region, number>> = {
+  MAVIC_AIR_2: { FCC: 10000, CE: 6000 },
+  MINI_2: { FCC: 10000, CE: 6000 },
+  AIR_2S: { FCC: 12000, CE: 8000 },
+  MINI_SE: { FCC: 4000, CE: 2000 },
+  MAVIC_2_PRO: { FCC: 8000, CE: 5000 },
+  MAVIC_2_ZOOM: { FCC: 8000, CE: 5000 },
+};
+
+/** The built-in model for a drone: DEFAULT_MODEL with that drone's published range. */
+export function modelFor(drone: DroneKind): SignalModel {
+  return { ...DEFAULT_MODEL, rangeM: { ...(DRONE_RANGE_M[drone] ?? DEFAULT_MODEL.rangeM) } };
+}
+
+/** A model from JSON: missing knobs take base's values (the defaults); a wrong format or a non-number knob throws. */
+export function parseModel(text: string, base: SignalModel = DEFAULT_MODEL): SignalModel {
   const j = JSON.parse(text);
   if (!j || j.format !== "dronesurvey-signal-model") throw new Error("Not a signal model file.");
   if (j.version !== 1) throw new Error(`Signal model version ${j.version} isn't known to this planner.`);
-  const m = structuredClone(DEFAULT_MODEL);
+  const m = structuredClone(base);
   if (j.region !== undefined) {
     if (j.region !== "FCC" && j.region !== "CE") throw new Error("region must be FCC or CE.");
     m.region = j.region;

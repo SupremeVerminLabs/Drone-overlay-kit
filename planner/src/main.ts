@@ -48,7 +48,7 @@ import { cameraImportText, importCameraPhotos } from "./ui/cameraImport";
 import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
 import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
-import { cameraSpec } from "./core/camera";
+import { cameraSpec, isDroneKind } from "./core/camera";
 import { bbox, distanceM, type BBox } from "./core/geo";
 import { validArea } from "./core/areaDownloads";
 import { openAreaDownloads } from "./ui/areaDownloads";
@@ -595,10 +595,11 @@ function updateToolButtons(): void {
 
 droneSel.value = store.plan.drone;
 droneSel.addEventListener("change", () => {
-  const v = droneSel.value === "MINI_2" ? "MINI_2" : "MAVIC_AIR_2";
+  const v = isDroneKind(droneSel.value) ? droneSel.value : "MAVIC_AIR_2";
+  const spec = cameraSpec(v);
   store.change((p) => {
     p.drone = v;
-    for (const it of p.items) if (it.type === "grid" && v === "MINI_2") it.photoWidthPx = 4000;
+    for (const it of p.items) if (it.type === "grid" && !spec.photoWidthOptions.includes(it.photoWidthPx)) it.photoWidthPx = spec.defaultPhotoWidthPx;
   }, "other");
 });
 

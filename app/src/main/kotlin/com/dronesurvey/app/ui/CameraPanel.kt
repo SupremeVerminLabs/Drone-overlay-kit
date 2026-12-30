@@ -80,7 +80,7 @@ fun CameraPanel(
         when {
             !demo && !cam.linked -> Text("No camera linked: these are DJI's listed settings; they fill in from the drone when it connects.",
                 color = p.caution, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            !demo && cam.model == DroneModel.OTHER -> Text("Made for the Mini 2 and Air 2; this drone may refuse some settings.", color = p.caution, fontSize = 11.sp)
+            !demo && cam.model == DroneModel.OTHER -> Text("This drone isn't one the app knows; it may refuse some settings.", color = p.caution, fontSize = 11.sp)
         }
         val group = CamGroup.entries[tab]
         for (s in CameraBook.view(cam, group, recording)) SettingRow(s, cam.linked || demo, onSet, onInfo)

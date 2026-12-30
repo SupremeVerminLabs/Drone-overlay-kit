@@ -476,6 +476,9 @@ private fun FlyScreenBody(app: AppState) {
         com.dronesurvey.core.SensorCheck.warnings(sensorReadings, t)
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
+    val centreRange = rememberCentreRange(shown.stateFresh && t.flying && com.dronesurvey.core.HudGauge.RANGE.name !in settings.hudOff) {
+        locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM).first
+    }
     val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
         val agl = com.dronesurvey.core.AboveGroundGauge.of(t, settings.map.takeoffAboveGroundM, homeGround, groundBelow)
         GaugeValues(
@@ -485,6 +488,7 @@ private fun FlyScreenBody(app: AppState) {
             wind = com.dronesurvey.core.WindGauge.of(windAloft, t, airNow),
             overlap = if (zoomNow == null) null else com.dronesurvey.core.OverlapGauge.of(t, agl?.meters, fov, surveyRecords,
                 cam.values[CamKey.INTERVAL_SEC]?.toDoubleOrNull(), airNow),
+            range = centreRange,
         )
     }
     SideEffect {
@@ -748,7 +752,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain && !clean) PreviewTap("pip-map", "Show the map full screen", if (switching || !t.connected) "Last map" else "Map") { mapMain = true }
             }
             Box((if (mapMain) previewMod.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin) else emptyList(),
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
                     view = view,
@@ -1269,7 +1273,9 @@ private fun FlyScreenBody(app: AppState) {
                             else { app.setDemo(!settings.demo); sheet = Sheet.NONE }
                         },
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
-                        onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
+                        onToggleSun = { setBrightSun(app, !settings.brightSun) },
+                        night = app.surveyMode.night.collectAsState().value && !settings.brightSun,
+                        onToggleNight = { setNightColours(app, !app.surveyMode.night.value || settings.brightSun) },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,

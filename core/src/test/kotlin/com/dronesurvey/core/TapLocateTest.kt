@@ -82,4 +82,25 @@ class TapLocateTest {
         assertEquals(15.0, TapLocate.roundUp(11.0), 0.0)
         assertEquals(60.0, TapLocate.roundUp(51.0), 0.0)
     }
+
+    @Test fun rangefinderReadsStraightLineDistanceAndSpotHeight() {
+        // level ground: 60 m up looking 30° down, the slant range is 60 / sin 30° = 120 m
+        val flat = TapLocate.locate(CameraPose(home, 60.0, 0.0, -30.0), fov, 0.5, 0.5, true, cameraMslM = 260.0, groundMsl = { null })!!
+        assertEquals(120.0, flat.slantRangeM, 0.5)
+        assertEquals(200.0, flat.spotMslM!!, 0.01)
+        // on the hill the spot's ground height is the hill's there
+        val ground: (LatLon) -> Double? = { p -> 200.0 + maxOf(0.0, Geo.toEastNorth(home, p).second) * 0.1 }
+        val hill = TapLocate.locate(CameraPose(home, 100.0, 0.0, -20.0), fov, 0.5, 0.5, true, cameraMslM = 300.0, groundMsl = ground)!!
+        assertEquals(200.0 + hill.groundRangeM * 0.1, hill.spotMslM!!, 0.3)
+        assertEquals(kotlin.math.hypot(hill.groundRangeM, 300.0 - hill.spotMslM!!), hill.slantRangeM, 0.01)
+        // straight down: the range is the height
+        assertEquals(50.0, TapLocate.locate(CameraPose(home, 50.0, 0.0, -90.0), fov, 0.5, 0.5, true)!!.slantRangeM, 0.01)
+    }
+
+    @Test fun homePinOnlyWhileFlyingWithAHomePoint() {
+        val t = Telemetry(home = home, homeSet = true, flying = true)
+        assertEquals(home, ArPins.homePin(t)!!.position)
+        assertNull(ArPins.homePin(t.copy(flying = false)))
+        assertNull(ArPins.homePin(t.copy(homeSet = false)))
+    }
 }

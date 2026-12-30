@@ -73,7 +73,7 @@ private fun MRow(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) ->
 
 private fun minutes(s: Double): String = if (s < 60) String.format(Locale.US, "%.0f s", s) else String.format(Locale.US, "%.0f min", s / 60.0)
 
-private fun droneName(m: DroneModel?, raw: String) = when (m) { DroneModel.MINI_2 -> "DJI Mini 2"; DroneModel.MAVIC_AIR_2 -> "DJI Mavic Air 2"; else -> raw.ifEmpty { "Not named" } }
+private fun droneName(m: DroneModel?, raw: String) = m?.takeIf { it.known }?.label ?: raw.ifEmpty { "Not named" }
 
 /**
  * Open mission (feature fork): pick a `.dsmission` file from the Windows planner, then review it before anything can fly:

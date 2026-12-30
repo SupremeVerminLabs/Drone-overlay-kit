@@ -139,11 +139,13 @@ object HandMapping {
 
     /**
      * How far from [spot]'s height still counts as at it: 2.5 m, or a tenth of its height above ground, but under half the
-     * gap to a row straight above or below (another line with a spot within [spacingM] across), so a facade's rows stay apart.
+     * gap to a row straight above or below (another line with a spot stacked over it, within 1.5 m or 0.3 [spacingM] across), so
+     * a facade's rows stay apart. A terrain-following grid's next line up a slope is beside it, not above, and doesn't count.
      */
     private fun heightTolM(all: List<List<ScanSpot>>, line: Int, spot: ScanSpot, spacingM: Double): Double {
+        val stackedM = min(1.5, 0.3 * spacingM)
         val gap = all.filterIndexed { i, _ -> i != line }.flatten()
-            .filter { Geo.distanceM(it.position, spot.position) <= spacingM && abs(it.heightM - spot.heightM) > ROW_STEP_M }
+            .filter { Geo.distanceM(it.position, spot.position) <= stackedM && abs(it.heightM - spot.heightM) > ROW_STEP_M }
             .minOfOrNull { abs(it.heightM - spot.heightM) }
         val tol = max(2.5, 0.1 * spot.aboveGroundM)
         return if (gap == null) tol else min(tol, 0.45 * gap)
