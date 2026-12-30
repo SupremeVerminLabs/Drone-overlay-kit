@@ -2,12 +2,14 @@
 // lowest wire with where each came from, the clearance as planned, and the pilot's choice to fly over or under it.
 // Flying under stays off until a lowest wire is entered. Only the pilot's own measurement plans normally; an estimate
 // (typed, or the lowest lidar wire point) needs a deliberate bypass (a dialog with a tick and the word BYPASS typed),
-// shown in red while it stands. An opened mission file never brings a bypass with it.
+// shown in red while it stands. An opened mission file never brings a bypass with it. "Treat lidar wire points as
+// measured" (a mission default plus a choice per line, off by default) lets a lidar lowest wire with enough points plan
+// under without the bypass; it's never read from an opened file either.
 // Every change goes through the store, so it recomputes and can be undone like any other setting.
 import "./powerLines.css";
 import type { LatLon } from "../core/types";
 import type { BottomSource, CrossingReadout, PowerLinePlan, PowerLinePlanMode } from "../core/powerLines";
-import { BYPASS_WARNING_TEXT, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M, NESC_REFERENCE_TEXT, TOP_SOURCE_TEXT, bottomSourceOf, isEstimateSource, underAllowed } from "../core/powerLines";
+import { BYPASS_WARNING_TEXT, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M, MIN_LIDAR_MEASURED_POINTS, NESC_REFERENCE_TEXT, TOP_SOURCE_TEXT, bottomSourceOf, bottomTrustOf, lidarFacts, lidarMeasuredWanted, lidarRefusedText, underAllowed } from "../core/powerLines";
 import type { Computed } from "./compute";
 import type { Store } from "./state";
 import { btn, h, tip } from "./dom";
@@ -24,7 +26,8 @@ export function clearanceText(r: CrossingReadout): string {
   const c = fmtEntry("len", Math.abs(r.clearanceM));
   if (r.plan === "under") {
     const agl = r.droneAglM != null ? `, ${fmtEntry("len", r.droneAglM)} above the ground` : "";
-    return `${legName(r)}: under it, ${c} ${r.clearanceM >= 0 ? "below" : "ABOVE"} the lowest wire${agl}.`;
+    const lidar = r.lidarMeasured ? ` Lowest wire from lidar wire points, treated as measured: ${lidarFacts(r)}.` : "";
+    return `${legName(r)}: under it, ${c} ${r.clearanceM >= 0 ? "below" : "ABOVE"} the lowest wire${agl}.${lidar}`;
   }
   const where = r.clearanceM >= 0 ? `${c} above the top` : `${c} BELOW the top`;
   return `${legName(r)}: ${r.plan === "over" ? "over it, " : ""}${where}.`;
@@ -64,7 +67,7 @@ export class PowerLinesCard {
     const rs = c.powerLines ?? [];
     const s = this.store.plan.settings;
     const wh = this.wireHints;
-    const key = JSON.stringify([rs.map((r) => [r.obstacleId, r.at, r.plan, r.clearanceM, r.droneAglM, r.ok, r.reason, r.heights, r.bubble, wh?.result(r.obstacleId, r.at)]), s.powerLinePlans, s.powerLineUnderMarginM, s.powerLineUnderFloorM, entryUnit("len"), wh?.status, wh?.message]);
+    const key = JSON.stringify([rs.map((r) => [r.obstacleId, r.at, r.plan, r.clearanceM, r.droneAglM, r.ok, r.reason, r.heights, r.bubble, wh?.result(r.obstacleId, r.at)]), s.powerLinePlans, s.powerLineLidarMeasured, s.powerLineUnderMarginM, s.powerLineUnderFloorM, entryUnit("len"), wh?.status, wh?.message]);
     if (key === this.key) return;
     // Don't rebuild under the pilot's cursor; the next change after they leave the box redraws it.
     if (this.root.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === "INPUT" && (document.activeElement as HTMLInputElement).type === "number") return;
@@ -80,9 +83,12 @@ export class PowerLinesCard {
       h("p", { class: "note" }, "Each power line or cable the route crosses. Choose to fly over or under it instead of only getting a warning: plain spots are added either side and every check runs again. Heights come from map data, lidar or your own measurement; thin wires and newer lines can be missing from the data."),
     ];
     let anyUnder = false;
+    const lidarDefault = s.powerLineLidarMeasured === true;
     for (const [id, g] of groups) {
       const plan = s.powerLinePlans?.[id];
       const mode: PowerLinePlanMode = plan?.mode ?? "warn";
+      const trust = bottomTrustOf(plan, lidarDefault);
+      const needsBypass = trust === "estimate";
       if (mode === "under") anyUnder = true;
       const h0 = g[0].heights;
       const top = g.reduce((m, r) => (r.heights.topAglM > m.heights.topAglM ? r : m), g[0]).heights;
@@ -90,15 +96,16 @@ export class PowerLinesCard {
         h("li", { class: top.topKnown ? "" : "assumed" }, `Top: ${fmtEntry("len", top.topAglM)} above the ground (${TOP_SOURCE_TEXT[top.topSource]})`
           + (top.topSource === "manual" ? `. The data says ${fmtEntry("len", top.dataTopAglM)} (${TOP_SOURCE_TEXT[top.dataTopSource]}).` : ".")),
         h0.bottomAglM != null
-          ? h("li", { class: isEstimateSource(h0.bottomSource) ? "unknown" : "" }, `Lowest wire: ${fmtEntry("len", h0.bottomAglM)} above the ground (${bottomWords(h0.bottomSource, plan)}).`)
+          ? h("li", { class: needsBypass ? "unknown" : "" }, `Lowest wire: ${fmtEntry("len", h0.bottomAglM)} above the ground (${bottomWords(h0.bottomSource, plan, trust)}).`)
           : h("li", { class: "unknown" }, `Lowest wire: ${NESC_REFERENCE_TEXT}`),
       );
       // The keep-out bubble (core/powerLineBubble.ts): what the route check holds the drone out of around this line.
       const tallest = g.reduce((m, r) => ((r.bubble.topMslM ?? -Infinity) > (m.bubble.topMslM ?? -Infinity) ? r : m), g[0]);
       const len = (m: number) => fmtEntry("len", m);
+      const floorSrc = trust === "lidar-measured" ? "lidar-measured" as const : tallest.heights.bottomSource;
       facts.append(
-        h("li", { class: "pl-bubble" }, bubbleText(tallest.bubble, tallest.heights.groundM, len, tallest.heights.bottomSource)),
-        h("li", { class: "note" }, bubbleWhyText(tallest.bubble, len, tallest.heights.bottomSource)),
+        h("li", { class: "pl-bubble" }, bubbleText(tallest.bubble, tallest.heights.groundM, len, floorSrc)),
+        h("li", { class: "note" }, bubbleWhyText(tallest.bubble, len, floorSrc)),
       );
       const rows = h("div", { class: "pl-rows" });
       const year = new Date().getFullYear();
@@ -107,17 +114,17 @@ export class PowerLinesCard {
         rows.append(row);
         // Lidar wire points: a hint in its own neutral style, never coloured as clear.
         const res = wh?.result(r.obstacleId, r.at);
-        const hint = wireHintText(res, year, len);
+        const hint = wireHintText(res, year, len, lidarMeasuredWanted(plan, lidarDefault));
         if (hint) {
           const p = h("p", { class: `note pl-wirehint${hint.caution ? " caution" : ""}` }, hint.text);
           if (res && res.kind === "found") {
             p.append(" ", btn("Use as estimated lowest wire", () => this.setPlan(id, (pl) => {
-              pl.bottomAglM = res.lowestAglM; pl.bottomSource = "lidar"; pl.lidarSurvey = res.source;
+              pl.bottomAglM = res.lowestAglM; pl.bottomSource = "lidar"; pl.lidarSurvey = res.source; pl.lidarPoints = res.points;
               if (res.year != null) pl.lidarYear = res.year; else delete pl.lidarYear;
               delete pl.bypass;
               // An estimate can't leave a plan under the line without a new bypass.
-              if (pl.mode === "under" && !underAllowed(pl)) pl.mode = "warn";
-            }), "secondary small", "Fill the lowest wire with this lidar estimate. Flying under on it still needs a bypass; measure the wire on site to plan under it normally."));
+              if (pl.mode === "under" && !underAllowed(pl, lidarDefault)) pl.mode = "warn";
+            }), "secondary small", "Fill the lowest wire with this lidar find. Flying under on it needs a bypass, unless you treat lidar wire points as measured; measuring the wire on site always plans normally."));
           }
           rows.append(p);
         }
@@ -130,7 +137,7 @@ export class PowerLinesCard {
         const inp = h("input", { type: "radio", name, value: m, checked: mode === m, disabled });
         inp.addEventListener("change", () => {
           if (!inp.checked) return;
-          if (m === "under" && !underAllowed(plan)) {
+          if (m === "under" && !underAllowed(plan, lidarDefault)) {
             // An estimated lowest wire: the bypass dialog decides; Cancel puts the choice back.
             this.key = "";
             askBypass();
@@ -144,19 +151,22 @@ export class PowerLinesCard {
       const choice = h("div", { class: "pl-choices", role: "radiogroup", "aria-label": `How to cross the ${g[0].name}` },
         radio("warn", "Warn only"),
         radio("over", "Fly over"),
-        radio("under", plan && isEstimateSource(bottomSourceOf(plan)) && !plan.bypass ? "Fly under (bypass)" : "Fly under", noBottom && mode !== "under",
-          noBottom ? "Enter the lowest wire at the crossing first." : isEstimateSource(bottomSourceOf(plan)) && !plan?.bypass ? "The lowest wire is an estimate: flying under needs a bypass." : ""),
+        radio("under", needsBypass && !plan?.bypass ? "Fly under (bypass)" : "Fly under", noBottom && mode !== "under",
+          noBottom ? "Enter the lowest wire at the crossing first." : needsBypass && !plan?.bypass ? "The lowest wire is an estimate: flying under needs a bypass." : ""),
       );
       // A standing bypass is always shown, in red, with a way to remove it.
       const src0 = bottomSourceOf(plan);
-      const bypassRow = mode === "under" && plan?.bypass && isEstimateSource(src0)
+      const refused = lidarRefusedText(plan, lidarDefault);
+      const bypassRow = mode === "under" && trust === "lidar-measured"
+        ? h("p", { class: "note pl-lidarmeasured" }, `Under on lidar wire points treated as measured (${plan?.lidarSurvey ?? "survey not named"}, ${plan?.lidarYear ?? "year not given"}, ${plan?.lidarPoints} points). No bypass needed; the mission and the drone app's flight log mark it lidar-measured. Lidar can miss thin lower wires.`)
+        : mode === "under" && plan?.bypass && needsBypass
         ? h("div", { class: "pl-bypass", role: "alert" },
           h("strong", {}, src0 === "lidar" ? "Under by bypass: lidar estimate of the wire height" : "Under by bypass: estimated wire height"),
           ` (you confirmed it ${new Date(plan.bypass.confirmedAt).toLocaleString()}). The real wire can be lower. `,
           btn("Remove bypass", () => this.setPlan(id, (p) => { delete p.bypass; if (p.mode === "under") p.mode = "warn"; }), "secondary small", "Back to Warn only"))
-        : mode === "under" && isEstimateSource(src0)
+        : mode === "under" && needsBypass
           // Under on an estimate with no bypass: an opened file (a bypass is never kept from one) or a changed height.
-          ? h("p", { class: "note caution" }, "Not planned under: this lowest wire is an estimate and there's no bypass. A mission file never brings a bypass with it, so make your own or measure the wire on site. ",
+          ? h("p", { class: "note caution" }, refused ? `Not planned under: ${refused} ` : "Not planned under: this lowest wire is an estimate and there's no bypass. A mission file never brings a bypass with it, so make your own or measure the wire on site. ",
             btn("Make a bypass", () => askBypass(), "secondary small", "Fly under this line on the estimated height"))
           : h("span");
       const num = (val: number | undefined, label: string, set: (p: PowerLinePlan, v: number | undefined) => void, k: string, help: string) => {
@@ -170,11 +180,12 @@ export class PowerLinesCard {
             if (k === "bottom") {
               // A bypass was for one estimate: a new value needs a new one. A typed value isn't the lidar's any more.
               delete p.bypass;
-              if (p.bottomAglM == null) { delete p.bottomSource; delete p.lidarSurvey; delete p.lidarYear; }
-              else if (p.bottomSource === "lidar" || p.bottomSource == null) { p.bottomSource = p.bottomSource === "lidar" ? "estimate" : "manual"; delete p.lidarSurvey; delete p.lidarYear; }
+              if (p.bottomAglM == null) delete p.bottomSource;
+              else if (p.bottomSource === "lidar" || p.bottomSource == null) { p.bottomSource = p.bottomSource === "lidar" ? "estimate" : "manual"; }
+              delete p.lidarSurvey; delete p.lidarYear; delete p.lidarPoints; delete p.lidarMeasured;
             }
             // Removing the lowest wire, or making it an estimate, can't leave a plan under the line.
-            if (p.mode === "under" && !underAllowed(p)) p.mode = "warn";
+            if (p.mode === "under" && !underAllowed(p, lidarDefault)) p.mode = "warn";
           }, `pl:${k}:${id}`);
         });
         return h("div", { class: "field half" }, h("label", {}, label, " ", tip(help)), h("div", { class: "box" }, inp, h("span", { class: "unit" }, unit)));
@@ -191,7 +202,7 @@ export class PowerLinesCard {
         const sel = h("select", { "aria-label": `How do you know the lowest wire of the ${g[0].name}?` },
           h("option", { value: "manual", selected: src === "manual" }, "Measured"),
           h("option", { value: "estimate", selected: src === "estimate" }, "Estimate"),
-          ...(src === "lidar" ? [h("option", { value: "lidar", selected: true }, "Lidar estimate")] : []),
+          ...(src === "lidar" ? [h("option", { value: "lidar", selected: true }, "Lidar")] : []),
         ) as HTMLSelectElement;
         sel.addEventListener("change", () => {
           const v = sel.value as BottomSource;
@@ -199,11 +210,27 @@ export class PowerLinesCard {
           this.setPlan(id, (p) => {
             p.bottomSource = v;
             delete p.bypass;
-            if (v !== "lidar") { delete p.lidarSurvey; delete p.lidarYear; }
-            if (p.mode === "under" && !underAllowed(p)) p.mode = "warn";
+            if (v !== "lidar") { delete p.lidarSurvey; delete p.lidarYear; delete p.lidarPoints; delete p.lidarMeasured; }
+            if (p.mode === "under" && !underAllowed(p, lidarDefault)) p.mode = "warn";
           });
         });
-        inputs.append(h("div", { class: "field half" }, h("label", {}, "How do you know? ", tip("Measured: you measured it on site. Estimate: a guess or the code minimum. Lidar estimate: the lowest lidar wire point, often above the real lowest wire. Flying under an estimate needs a bypass.")), h("div", { class: "box" }, sel)));
+        inputs.append(h("div", { class: "field half" }, h("label", {}, "How do you know? ", tip("Measured: you measured it on site. Estimate: a guess or the code minimum. Lidar: the lowest lidar wire point, often above the real lowest wire. Flying under an estimate needs a bypass, unless it's lidar you treat as measured.")), h("div", { class: "box" }, sel)));
+        if (src === "lidar") {
+          // This line's own choice; "default" follows the mission setting below.
+          const cur = plan.lidarMeasured === true ? "yes" : plan.lidarMeasured === false ? "no" : "default";
+          const lsel = h("select", { "aria-label": `Treat the lidar wire points of the ${g[0].name} as measured?` },
+            h("option", { value: "default", selected: cur === "default" }, `Default (${lidarDefault ? "on" : "off"})`),
+            h("option", { value: "yes", selected: cur === "yes" }, "Measured"),
+            h("option", { value: "no", selected: cur === "no" }, "Needs bypass"),
+          ) as HTMLSelectElement;
+          lsel.addEventListener("change", () => {
+            this.setPlan(id, (p) => {
+              if (lsel.value === "yes") p.lidarMeasured = true; else if (lsel.value === "no") p.lidarMeasured = false; else delete p.lidarMeasured;
+              if (p.mode === "under" && !underAllowed(p, lidarDefault)) p.mode = "warn";
+            });
+          });
+          inputs.append(h("div", { class: "field half" }, h("label", {}, "Lidar wire points ", tip(`Default follows "Treat lidar wire points as measured" below. Measured: flying under on this lidar find needs no bypass (it needs at least ${MIN_LIDAR_MEASURED_POINTS} wire points). The leg still shows the survey, its year and the point count, and the mission marks it lidar-measured. Your own measurement always counts as measured; a typed estimate always needs a bypass.`)), h("div", { class: "box" }, lsel)));
+        }
       }
       kids.push(h("div", { class: "pl-line", "data-line": id },
         h("h4", {}, g[0].name, g.length > 1 ? ` (crossed ${g.length} times)` : ""),
@@ -231,6 +258,22 @@ export class PowerLinesCard {
         h("p", { class: "note" }, "The drone comes down only once it's over the spot before the line, and climbs again only once it's over the spot after it. GPS height can drift a few feet: keep the margins generous, and watch the drone."),
       ));
     }
+    // The mission default for lidar wire points; shown once any line uses one, or while it's on.
+    const anyLidar = Object.values(s.powerLinePlans ?? {}).some((p) => bottomSourceOf(p) === "lidar");
+    if (anyLidar || lidarDefault || wh) {
+      const box = h("input", { type: "checkbox", checked: lidarDefault, "aria-label": "Treat lidar wire points as measured" }) as HTMLInputElement;
+      box.addEventListener("change", () => {
+        const on = box.checked;
+        this.store.change((p) => {
+          if (on) p.settings.powerLineLidarMeasured = true; else delete p.settings.powerLineLidarMeasured;
+          // Turning it off can't leave a line under on lidar alone.
+          for (const pl of Object.values(p.settings.powerLinePlans ?? {})) if (pl.mode === "under" && !underAllowed(pl, on)) pl.mode = "warn";
+        }, "panel");
+      });
+      kids.push(h("div", { class: "pl-lidar-default" },
+        h("label", { class: "pl-choice" }, box, " Treat lidar wire points as measured", " ", tip(`The default for every line in this mission whose lowest wire came from lidar wire points (each line can choose otherwise). On: flying under on a lidar find with at least ${MIN_LIDAR_MEASURED_POINTS} points needs no typed BYPASS. Off by default. Your own measurement always counts as measured; a typed estimate still needs a bypass, and the keep-out bubble is the same. A mission file never brings this setting with it.`)),
+      ));
+    }
     // Lidar wire points (docs/POWER_LINES.md): only on request, since it reads point clouds around every crossing.
     if (wh) {
       const busy = wh.status === "loading";
@@ -246,9 +289,9 @@ export class PowerLinesCard {
 }
 
 /** Where the lowest wire came from, in plain words. */
-function bottomWords(src: BottomSource | null, plan: PowerLinePlan | undefined): string {
+function bottomWords(src: BottomSource | null, plan: PowerLinePlan | undefined, trust: ReturnType<typeof bottomTrustOf> = null): string {
   if (src === "estimate") return "your estimate, not measured";
-  if (src === "lidar") return `lidar estimate, not measured${plan?.lidarSurvey ? `, ${plan.lidarSurvey}` : ""}${plan?.lidarYear ? `, ${plan.lidarYear}` : ""}`;
+  if (src === "lidar") return `lidar wire points, ${trust === "lidar-measured" ? "treated as measured" : "an estimate"}${plan?.lidarSurvey ? `, ${plan.lidarSurvey}` : ""}${plan?.lidarYear ? `, ${plan.lidarYear}` : ""}${plan?.lidarPoints != null ? `, ${plan.lidarPoints} point${plan.lidarPoints === 1 ? "" : "s"}` : ""}`;
   return "your measurement";
 }
 

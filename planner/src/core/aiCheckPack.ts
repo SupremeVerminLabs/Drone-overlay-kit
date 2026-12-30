@@ -55,7 +55,7 @@ export function crossingsCsv(rs: CrossingReadout[]): string {
     r.name, r.obstacleId, legName(r), r7(r.at.lat), r7(r.at.lon), r.plan, r1(r.heights.groundM), r1(r.heights.topAglM),
     TOP_SOURCE_TEXT[r.heights.topSource], r1(r.heights.topMslM), r1(r.heights.bottomAglM),
     bottomSourceWords(r), r1(r.heights.bottomMslM), r1(r.droneMslM),
-    r1(r.clearanceM), r.ok ? "yes" : "no", [r.bypass ? "BYPASS: flies under on an estimated wire height" : "", r.reason ?? ""].filter(Boolean).join("; "),
+    r1(r.clearanceM), r.ok ? "yes" : "no", [r.bypass ? "BYPASS: flies under on an estimated wire height" : "", r.lidarMeasured ? "LIDAR-MEASURED: flies under on lidar wire points the pilot treats as measured" : "", r.reason ?? ""].filter(Boolean).join("; "),
   ]);
   return [head, ...rows].map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n";
 }
@@ -130,7 +130,7 @@ export function aiPrompt(input: AiPackInput): string {
     const bottom = h.bottomAglM != null ? `${ftm(h.bottomAglM)} (${bottomSourceWords(r)})` : "not measured";
     const drone2 = r.droneMslM != null ? `drone at ${Math.round(r.droneMslM)} m above sea level` : "drone height unknown";
     const clear = r.clearanceM == null ? "clearance unknown" : r.plan === "under" ? `${ftm(r.clearanceM)} below the lowest wire` : `${ftm(r.clearanceM)} above the top`;
-    lines.push(`- ${r.name} (${r.obstacleId}), ${legName(r)}, at ${r7(r.at.lat)}, ${r7(r.at.lon)}: ${plan2}. Top ${ftm(h.topAglM)} above the ground (${TOP_SOURCE_TEXT[h.topSource]}); lowest wire ${bottom}; ${drone2}, ${clear}.${r.bypass ? " BYPASS: the pilot chose to fly under on an estimated wire height; check this crossing most carefully." : ""}${r.reason ? ` Not planned: ${r.reason}` : ""}`);
+    lines.push(`- ${r.name} (${r.obstacleId}), ${legName(r)}, at ${r7(r.at.lat)}, ${r7(r.at.lon)}: ${plan2}. Top ${ftm(h.topAglM)} above the ground (${TOP_SOURCE_TEXT[h.topSource]}); lowest wire ${bottom}; ${drone2}, ${clear}.${r.bypass ? " BYPASS: the pilot chose to fly under on an estimated wire height; check this crossing most carefully." : ""}${r.lidarMeasured ? " LIDAR-MEASURED: the pilot treats the lidar wire points as a measured lowest wire (no bypass); lidar can miss thin lower wires, so check this crossing carefully." : ""}${r.reason ? ` Not planned: ${r.reason}` : ""}`);
   }
   lines.push("", "## What to check", "", AI_CHECK_INSTRUCTIONS, "");
   return lines.join("\n");
@@ -152,7 +152,7 @@ export function aiCheckPackFiles(input: AiPackInput): Record<string, string> {
 function bottomSourceWords(r: CrossingReadout): string {
   switch (r.heights.bottomSource) {
     case "manual": return "pilot's measurement";
-    case "lidar": return `lidar wire points, an estimate not a measurement${r.lidarSurvey ? ` (${r.lidarSurvey}${r.lidarYear ? `, ${r.lidarYear}` : ""})` : ""}`;
+    case "lidar": return `lidar wire points, ${r.bottomTrust === "lidar-measured" ? "treated as measured by the pilot" : "an estimate not a measurement"}${r.lidarSurvey ? ` (${r.lidarSurvey}${r.lidarYear ? `, ${r.lidarYear}` : ""}${r.lidarPoints != null ? `, ${r.lidarPoints} points` : ""})` : ""}`;
     case "estimate": return "pilot's estimate, not measured";
     default: return "not measured";
   }
