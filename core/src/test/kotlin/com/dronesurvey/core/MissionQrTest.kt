@@ -316,4 +316,10 @@ class MissionQrTest {
         assertEquals("1-3, 5, 9-12", MissionQr.missingText(listOf(1, 2, 3, 5, 9, 10, 11, 12)))
         assertEquals("1, 3 and more", MissionQr.missingText(listOf(1, 3, 5, 7), max = 2))
     }
+
+    @Test fun aBodyKindFromANewerPlannerSaysUpdateTheApp() {
+        assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read(v2Code("{}".toByteArray(), 2)))
+        assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read(v2Code("{}".toByteArray(), 200)))
+        assertTrue(MissionQr.read(v2Code("{}".toByteArray(), 1)) is MissionQr.Read.Ok)
+    }
 }
