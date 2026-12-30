@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, parsePowerLinePlans, powerLinesForFile, underAllowed,
+  applyPowerLinePlans, bottomSourceChosen, bottomTrustOf, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, lowestWireTyped, parsePowerLinePlans, powerLinesForFile, underAllowed,
   type PowerLineOptions, type PowerLinePlan,
 } from "../src/core/powerLines";
 import { checkObstacles, DEFAULT_OBSTACLE_OPTIONS } from "../src/core/obstacles";
@@ -446,5 +446,74 @@ describe("flying under: measured, or a deliberate bypass", () => {
     expect(own.lid.bypass).toEqual({ confirmedAt: "2026-12-29T20:00:00.000Z" });
     expect(own.bad.bypass).toBeUndefined();
     expect(own.man.bypass).toBeUndefined();
+  });
+});
+
+describe("code check 9: the stretch marked under a line is only the planner's own span", () => {
+  const measured: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "manual" };
+  const marks = (r: RouteWaypoint[]) => {
+    const res = applyPowerLinePlans(r, null, flat, 800, [line()], plans({ "osm:way/1": measured }), opts);
+    expect(res.failures).toHaveLength(0);
+    const ro = crossingReadouts(res.route, null, flat, 800, [line()], plans({ "osm:way/1": measured }), opts, res.failures)[0];
+    return { route: res.route, from: ro.underFromIndex!, to: ro.underToIndex! };
+  };
+  it("a route already flat at the under-pass height marks just the spots either side, not Spot 1 to N", () => {
+    // 9 m = 14 m lowest wire - 5 m margin: the whole mission already sits at the planned height.
+    const flatRoute = route([0, 50, 100, 200, 250, 300].map((n) => ({ p: at(n, 10), alt: 9 })));
+    const { route: r, from, to } = marks(flatRoute);
+    expect(r.every((w) => Math.abs(w.altM - 9) < 1e-6)).toBe(true);
+    expect(to - from).toBe(1);
+    expect(r[from].added).toBe("powerline");
+    expect(r[to].added).toBe("powerline");
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeLessThan(r.length - 1);
+  });
+  it("a lowered stretch with a spot inside it marks the added spots and the one inside", () => {
+    const r0 = route([0, 100, 140, 200, 300].map((n) => ({ p: at(n, 10), alt: 20 })));
+    const { route: r, from, to } = marks(r0);
+    expect(r[from].added).toBe("powerline");
+    expect(r[to].added).toBe("powerline");
+    expect(to - from).toBe(2);
+    for (let k = from; k <= to; k++) expect(r[k].altM).toBeCloseTo(9, 5);
+    expect(r[from - 1].altM).toBe(20);
+    expect(r[to + 1].altM).toBe(20);
+  });
+});
+
+describe("code check 10: a typed lowest wire never defaults to measured", () => {
+  it("a first typed value has no source chosen and counts as an estimate until one is picked", () => {
+    const p: PowerLinePlan = { mode: "warn", bottomAglM: 14 };
+    lowestWireTyped(p);
+    expect(p).toMatchObject({ bottomSource: "estimate", bottomSourceUnset: true });
+    expect(bottomTrustOf(p)).toBe("estimate");
+    expect(underAllowed({ ...p, mode: "under" })).toBe(false);
+    const res = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { ...p, mode: "under" } }), opts);
+    expect(res.failures[0].reason).toMatch(/needs a measured lowest wire/);
+    // The drone app and older planners read the file's source as an estimate too.
+    const ro = crossingReadouts(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { ...p, mode: "under" } }), opts, res.failures);
+    expect(powerLinesForFile(ro, [line()])[0]).toMatchObject({ bottomSource: "estimate", bottomTrust: "estimate" });
+    // Picking Measured in "How do you know?" plans normally.
+    bottomSourceChosen(p, "manual");
+    expect(p.bottomSourceUnset).toBeUndefined();
+    expect(underAllowed({ ...p, mode: "under" })).toBe(true);
+    // A source once chosen stays when the value is edited; clearing it clears both.
+    p.bottomAglM = 13; lowestWireTyped(p);
+    expect(p.bottomSource).toBe("manual");
+    delete p.bottomAglM; lowestWireTyped(p);
+    expect(p.bottomSource).toBeUndefined();
+    expect(p.bottomSourceUnset).toBeUndefined();
+  });
+  it("typing over a lidar find is an estimate; the choice survives a save, and older plans still read as measured", () => {
+    const l: PowerLinePlan = { mode: "warn", bottomAglM: 12, bottomSource: "lidar", lidarSurvey: "S", lidarPoints: 9 };
+    lowestWireTyped(l);
+    expect(l).toEqual({ mode: "warn", bottomAglM: 12, bottomSource: "estimate" });
+    const parsed = parsePowerLinePlans({
+      unset: { mode: "warn", bottomAglM: 12, bottomSource: "estimate", bottomSourceUnset: true },
+      odd: { mode: "warn", bottomAglM: 12, bottomSource: "manual", bottomSourceUnset: true },
+      old: { mode: "under", bottomAglM: 12 },
+    })!;
+    expect(parsed.unset.bottomSourceUnset).toBe(true);
+    expect(parsed.odd).toEqual({ mode: "warn", bottomAglM: 12, bottomSource: "manual" });
+    expect(parsed.old.bottomSource).toBe("manual");
   });
 });
