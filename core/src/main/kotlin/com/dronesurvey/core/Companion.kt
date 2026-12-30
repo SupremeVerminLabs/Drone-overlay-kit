@@ -44,7 +44,8 @@ sealed class CompanionFrame {
  * older second phone never sees a type it doesn't know.
  */
 object CompanionWire {
-    const val PROTOCOL = 1
+    /** 2: the link is TLS, pinned to the main phone's key (docs/COMPANION.md, "Pairing"). */
+    const val PROTOCOL = 2
     const val DEFAULT_PORT = 47470
     const val LAST_PORT = 47479
     const val MAX_PAYLOAD = 512 * 1024
@@ -119,12 +120,22 @@ object Msg {
     }
 }
 
-/** What the QR on the main phone holds: its addresses, port, the one-time code and its name. */
-data class PairInfo(val addresses: List<String>, val port: Int, val code: String, val name: String) {
-    fun toQr(): String = "dscompanion:${CompanionWire.PROTOCOL}?a=${addresses.joinToString(",")}&p=$port&c=$code&n=${enc(name)}"
+/**
+ * How to reach a main phone: what its QR holds, and what it hands out over Bluetooth and the local network.
+ * [code] is the one-time code (QR and typed only; empty when the phone was found nearby, so the pilot is asked instead).
+ * [fp] is the SHA-256 of the main phone's TLS certificate, [ssid]/[pass] the Wi-Fi it opened itself when it had none.
+ */
+data class PairInfo(val addresses: List<String>, val port: Int, val code: String, val name: String,
+                    val fp: String? = null, val ssid: String? = null, val pass: String? = null, val wpa3: Boolean = false) {
+    fun toQr(): String = "dscompanion:${CompanionWire.PROTOCOL}?a=${addresses.joinToString(",")}&p=$port&c=$code&n=${enc(name)}" +
+        (fp?.let { "&f=$it" } ?: "") + (if (ssid != null && pass != null) "&s=${enc(ssid)}&w=${enc(pass)}" + (if (wpa3) "&k=3" else "") else "")
+
+    /** The same without the one-time code: what the main phone tells phones nearby. */
+    fun nearby(): PairInfo = copy(code = "")
 
     companion object {
-        /** Reads a scanned QR. Null for anything that isn't a DroneSurvey pairing code with at least one private address. */
+        /** Reads a scanned QR (or what a main phone nearby handed out). Null for anything that isn't a DroneSurvey pairing code
+         *  this version understands, with at least one private address or its own Wi-Fi. */
         fun fromQr(text: String): PairInfo? {
             val t = text.trim()
             if (!t.startsWith("dscompanion:")) return null
@@ -134,10 +145,17 @@ data class PairInfo(val addresses: List<String>, val port: Int, val code: String
             val q = rest.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
             val addrs = q["a"]?.split(',')?.map { it.trim() }?.filter { Pairing.isPrivateIpv4(it) }?.take(4).orEmpty()
             val port = q["p"]?.toIntOrNull()?.takeIf { it in CompanionWire.DEFAULT_PORT..CompanionWire.LAST_PORT } ?: return null
-            val code = q["c"]?.takeIf { Pairing.isCode(it) } ?: return null
-            if (addrs.isEmpty()) return null
-            return PairInfo(addrs, port, code, dec(q["n"] ?: "").take(40))
+            val code = q["c"].orEmpty().takeIf { it.isEmpty() || Pairing.isCode(it) } ?: return null
+            val fp = q["f"]?.lowercase()?.takeIf { f -> f.length == 64 && f.all { it in '0'..'9' || it in 'a'..'f' } }
+            val ssid = q["s"]?.let { dec(it) }?.takeIf { it.length in 1..32 }
+            val pass = q["w"]?.let { dec(it) }?.takeIf { it.length in 8..63 }
+            if (addrs.isEmpty() && (ssid == null || pass == null)) return null
+            return PairInfo(addrs, port, code, dec(q["n"] ?: "").take(40), fp, ssid?.takeIf { pass != null }, pass?.takeIf { ssid != null }, q["k"] == "3")
         }
+
+        /** An older main phone's QR: the app on one of the two phones needs updating. */
+        fun olderVersion(text: String): Boolean = text.trim().removePrefix("dscompanion:").substringBefore('?').toIntOrNull()?.let { it < CompanionWire.PROTOCOL } == true &&
+            text.trim().startsWith("dscompanion:")
 
         /** Typed in by hand: "192.168.43.1" or "192.168.43.1:47471", and the code. */
         fun typed(address: String, code: String): PairInfo? {
@@ -160,6 +178,11 @@ object Pairing {
     /** A fresh 6-digit code (leading zeros kept). */
     fun newCode(): String = String.format(Locale.ROOT, "%06d", rnd.nextInt(1_000_000))
     fun isCode(s: String): Boolean = s.length == 6 && s.all { it in '0'..'9' }
+    /** A random key the main phone gives a second phone the pilot allowed, so it joins again without asking. */
+    fun newKey(): String = ByteArray(16).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    /** Compares two keys in constant time; a missing key never matches. */
+    fun sameKey(a: String?, b: String?): Boolean = a != null && b != null && a.isNotEmpty() &&
+        java.security.MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
     /** Wrong codes before sharing stops and a new code is needed. */
     const val MAX_WRONG_CODES = 5
 

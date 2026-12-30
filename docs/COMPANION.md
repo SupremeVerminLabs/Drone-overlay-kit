@@ -54,27 +54,68 @@ These are enforced on the main phone, never trusted to the second phone:
 
 ## Pairing
 
-1. Main phone: Menu > Tools > **Second phone** > Start sharing. The main phone opens a TCP listener on port 47470
-   (the next free port up to 47479 if that is taken) and shows a QR code, plus the address and a 6-digit code under it
-   for typing in by hand.
-2. Second phone: Menu > Tools > **Second phone** > Join a main phone > Scan QR (the scanner built into the app,
-   so no Google Play services or download is needed; it asks for the camera the first time) or type the address and code.
-3. The QR holds `dscompanion:1?a=<ip>,<ip>...&p=<port>&c=<6-digit code>&n=<main phone name>`. The second phone tries each
-   address in turn (the phone can have Wi-Fi and hotspot addresses at once).
-4. The second phone sends `hello` with the code. A wrong code closes the socket; five wrong codes stop sharing (new code
-   needed). One second phone at a time; a new one is refused until the first leaves.
+### Joining by itself (no typing, no QR)
 
-Both phones must be on the same Wi-Fi, or the second phone on the main phone's hotspot. The main phone keeps using USB for
-the remote, so its Wi-Fi is free. Only private IPv4 addresses (10.x, 172.16-31.x, 192.168.x) are offered or accepted.
+1. Main phone: Menu > Tools > **Second phone** > Start sharing. The first time it asks for Bluetooth and Nearby devices.
+   It then shows itself to phones nearby in two ways at once:
+   - **Same network:** an mDNS service `_dscompanion._tcp` (Android's NSD), with its key fingerprint in the TXT record.
+     Works on a shared Wi-Fi, and on the main phone's own hotspot when the router or phone passes mDNS.
+   - **Bluetooth LE:** it advertises service `6b0d1a52-3f4e-4c1a-9d57-5e0c0f2a7d10`; one readable value
+     (`6b0d1a53-…`) holds the same text as the QR **without the one-time code**: addresses, port, name, key fingerprint
+     and, when it opened one, its own Wi-Fi's name and password.
+2. **No Wi-Fi at all:** when the main phone has no private address at Start sharing (no Wi-Fi, no hotspot), it opens its
+   own Wi-Fi with Android's local-only hotspot (no internet is shared, the name and password are random each time). The name
+   and password go out over Bluetooth and in the QR, and show under the QR for typing into Settings as a last resort.
+3. Second phone: Menu > Tools > **Second phone** > Join a main phone. It looks over mDNS and Bluetooth while that screen is
+   open and lists each main phone it finds with a **Join** button. If it finds exactly one that it has joined before, it
+   joins straight away.
+   - Same network: it connects at once.
+   - Main phone's own Wi-Fi: Android shows one **Connect** prompt (WifiNetworkSpecifier, Android 10 and later); the link's
+     sockets are made on that Wi-Fi, which has no internet, so the second phone's mobile data keeps working for maps.
+4. **The pilot allows each new phone once.** A phone that joins this way has no code, so the main phone shows
+   "**<phone> wants to join as the second phone**" with **Allow** and **Decline** on the Second phone panel (and on the chip
+   on the flying screen). It waits a minute, then counts as declined. One phone asks at a time. Allow gives that phone a
+   random key; next time it joins without asking. **Forget allowed phones** on the panel (before sharing) clears them all.
 
-**Security note.** The link is plain TCP on the local network, not encrypted. The 6-digit code keeps out a phone that
-didn't scan the QR; anyone who can sniff that Wi-Fi could watch the video. The second phone can't fly the drone in any
-mode, and a path still needs the pilot's tap, so the worst a stranger on the same Wi-Fi could do is watch, or move the
-camera in a camera mode until the pilot taps anything. Use your own hotspot in the field.
+### QR and typed code (fallbacks)
+
+1. The panel still shows a QR code, plus the address and a 6-digit code under it.
+2. Second phone: **Scan QR** (the scanner built into the app, so no Google Play services or download is needed; it asks
+   for the camera the first time) or type the address and code. A correct code joins without the pilot's Allow, and the
+   phone is remembered as allowed.
+3. The QR holds `dscompanion:2?a=<ip>,<ip>...&p=<port>&c=<6-digit code>&n=<main phone name>&f=<key fingerprint>`, plus
+   `&s=<Wi-Fi name>&w=<password>` (and `&k=3` for WPA3 only) while it has its own Wi-Fi. The second phone tries each address
+   in turn, then the main phone's own Wi-Fi. A `dscompanion:1` QR is from an older app: update both phones.
+4. A wrong code closes the socket; five wrong codes stop sharing (new code needed). One second phone at a time; a new one is
+   refused until the first leaves.
+
+The main phone listens on TCP port 47470 (the next free port up to 47479 if that is taken) and keeps using USB for the
+remote, so its Wi-Fi is free. Only private IPv4 addresses (10.x, 172.16-31.x, 192.168.x) are offered or accepted.
+
+### Security
+
+- **The link is TLS.** The main phone has one EC key in the Android keystore and a self-signed certificate made with it.
+  The second phone trusts it only by its SHA-256 fingerprint, from the QR, Bluetooth or mDNS. A different key ends the join
+  with "That isn't the main phone it said it was". Video, telemetry and every command are encrypted.
+- What Bluetooth and mDNS hand out lets a phone reach the main phone, never in: joining still needs the pilot's Allow, a
+  remembered key or the code. The own-Wi-Fi password is readable by anyone in Bluetooth range for that reason; it only
+  gets them onto a Wi-Fi with no internet.
+- Limits: a typed address has no fingerprint, so that first join trusts whatever key answers (and remembers it). Someone
+  who fakes the mDNS or Bluetooth answer could stand in the middle of a first join; the pilot would still see a phone asking
+  to join. The QR is the strongest way. Reinstalling the main phone's app makes a new key: allowed phones ask again.
+- As before, the second phone can't fly the drone in any mode and a path still needs the pilot's tap.
+
+### Not built: Wi-Fi and Bluetooth at the same time
+
+Sharing the load over Wi-Fi and Bluetooth together isn't worth it. Bluetooth LE moves about 0.1 to 0.2 MB a second in
+practice; the live stream alone needs 1 to 2 MB a second, so Bluetooth would add a few percent at best and add delay. A
+Bluetooth backup line for Stop when Wi-Fi drops adds little either: losing the link for 3 seconds already returns every
+control to the pilot (rule 3), and a co-pilot move only flies while the pilot holds. Bluetooth is used to find the main
+phone and hand over its Wi-Fi, nothing more.
 
 ## Transport
 
-One TCP connection. Each message is a frame: 1 byte type, 4 bytes big-endian length, then the payload (max 512 KB).
+One TLS connection over TCP (see Security). Each message is a frame: 1 byte type, 4 bytes big-endian length, then the payload (max 512 KB).
 
 - Type `J` (JSON, UTF-8): control messages, below.
 - Type `V` (video): one JPEG (Light picture).
@@ -85,10 +126,11 @@ Messages (JSON, `t` is the type):
 
 | Direction | `t` | Fields |
 |---|---|---|
-| 2nd → main | `hello` | `code`, `name`, `version`, `live` (1: can decode the live stream) |
+| 2nd → main | `hello` | `code` (empty when found nearby), `name`, `version`, `live` (1: can decode the live stream), `id` (this phone's own random id), `key` (from an earlier Allow, or none) |
+| main → 2nd | `asking` | `main`: the pilot is being asked to allow this phone; the answer (`welcome` or `refused`) follows within a minute |
 | main → 2nd | `picture` | `mode`: `live`, `light` or `none`, `why`, `w`, `h` (the stream's size) |
 | 2nd → main | `live_fail` | `why`: the live stream couldn't be shown; the main phone switches to the light picture |
-| main → 2nd | `welcome` / `refused` | `mode`, `main` (name) / `why` |
+| main → 2nd | `welcome` / `refused` | `mode`, `main` (name), `key` (keep it to join again without asking) / `why` |
 | main → 2nd | `tel` | 5 times a second: position, height, home, yaw, gimbal tilt, speed, battery, GPS, link, flying, recording, camera mode, zoom, drone model; `au` the automated move running (its name) or null, `mv` moves allowed |
 | main → 2nd | `mode` | `mode`: `view`, `shared`, `full` |
 | main → 2nd | `camera` | `holder`: `main` or `second`, `why` (e.g. "Main pilot took the camera") |

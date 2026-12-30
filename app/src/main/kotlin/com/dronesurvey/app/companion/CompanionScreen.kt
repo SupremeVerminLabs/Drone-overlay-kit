@@ -109,9 +109,29 @@ private fun JoinView(app: AppState, v: ClientView) {
     val kind = if (local != null) JoinProblem.OTHER else joinProblem(v.error)
     val scanner = QrScan.rememberScanner(onCode = { text ->
         val pair = PairInfo.fromQr(text)
-        if (pair == null) local = "That QR code isn't a DroneSurvey main phone's code."
-        else { local = null; address = "${pair.addresses.first()}:${pair.port}"; code = pair.code; client.connect(pair) }
+        if (pair == null) local = if (PairInfo.olderVersion(text)) "That main phone's app is older than this one. Update the app on both phones." else "That QR code isn't a DroneSurvey main phone's code."
+        else { local = null; address = pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: ""; code = pair.code; client.connect(pair) }
     }, onError = { local = it })
+    // main phones nearby (same Wi-Fi or Bluetooth): looked for while this screen is open; Bluetooth needs its permissions
+    val found by client.found.collectAsState()
+    var btProblem by remember { mutableStateOf<String?>(null) }
+    val btAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        client.stopLooking(); btProblem = client.startLooking()
+    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val need = if (android.os.Build.VERSION.SDK_INT >= 31) listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+            else listOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        if (need.all { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) btProblem = client.startLooking()
+        else { btProblem = client.startLooking(); runCatching { btAsk.launch(need.toTypedArray()) } }
+        onDispose { client.stopLooking() }
+    }
+    // one main phone found that this phone joined before: join it straight away (once per visit to this screen)
+    var autoJoined by remember { mutableStateOf(false) }
+    LaunchedEffect(found) {
+        val only = found.singleOrNull()
+        if (!autoJoined && only != null && client.knows(only.pair) && !v.connecting && !v.connected && v.error == null) { autoJoined = true; client.connect(only.pair) }
+    }
     Column(Modifier.fillMaxSize()) {
         // header: < Tools | Join a main phone | SECOND PHONE
         Row(Modifier.fillMaxWidth().height(56.dp).windowInsetsPadding(WindowInsets.displayCutout).padding(end = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -126,6 +146,24 @@ private fun JoinView(app: AppState, v: ClientView) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 22.dp, vertical = 14.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SpLabel("Main phones nearby")
+            if (found.isEmpty()) Text("Looking… On the main phone tap Start sharing. It shows up here on the same Wi-Fi, or over Bluetooth when there's no Wi-Fi." +
+                (btProblem?.let { " Bluetooth isn't looking: $it." } ?: ""), color = p.secondary, fontSize = 13.sp, modifier = Modifier.testTag("companion-looking"))
+            found.forEachIndexed { i, f ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.surface).border(1.dp, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("companion-found"), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(SpIcons.Phone, null, Modifier.size(20.dp), tint = p.accent)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(f.pair.name.ifBlank { "Main phone" }, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(f.via + (if (f.via == MainPhoneFinder.VIA_BT && f.pair.ssid != null) " · it opened its own Wi-Fi" else "") +
+                            if (client.knows(f.pair)) " · joins straight away" else " · the pilot taps Allow", color = p.secondary, fontSize = 12.sp, maxLines = 2)
+                    }
+                    SpButton("Join", SpIcons.Wifi, Modifier.width(110.dp).testTag("companion-found-join-$i"), kind = SpKind.PRIMARY, enabled = !v.connecting) {
+                        local = null; client.connect(f.pair)
+                    }
+                }
+            }
+            SpLabel("Or scan its QR, or type its address and code")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1.45f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SpLabel("Address and port")
@@ -141,7 +179,9 @@ private fun JoinView(app: AppState, v: ClientView) {
                 }
             }
             when {
-                v.connecting -> SpCard("Connecting…", "Trying ${address.ifBlank { "the main phone" }}.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
+                v.waiting -> SpCard("Waiting for the pilot", "Tap Allow on ${v.main ?: "the main phone"} to let this phone join. It's remembered after that.", SpIcons.Phone, p.accent,
+                    Modifier.fillMaxWidth().testTag("companion-waiting"))
+                v.connecting -> SpCard("Connecting…", v.step ?: "Trying ${address.ifBlank { "the main phone" }}.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
                 problem != null -> SpCard(when (kind) {
                     JoinProblem.WRONG_CODE -> "Wrong code"
                     JoinProblem.UNREACHABLE -> "Can't reach the main phone"
@@ -151,7 +191,7 @@ private fun JoinView(app: AppState, v: ClientView) {
                     else -> "Can't join"
                 }, problem + if (kind == JoinProblem.STOPPED) " Ask the pilot to start sharing again for a new code." else "",
                     DsIcons.Warn, p.caution, Modifier.fillMaxWidth().testTag("companion-error"))
-                else -> SpCard("Use a trusted network", "Video is unencrypted. Only one second phone can connect.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
+                else -> SpCard("Encrypted link", "Only one second phone at a time. The pilot allows each new phone once.", SpIcons.Wifi, p.accent, Modifier.fillMaxWidth())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SpButton("Scan QR", SpIcons.Qr, Modifier.weight(0.8f).testTag("companion-scan")) {
@@ -164,7 +204,7 @@ private fun JoinView(app: AppState, v: ClientView) {
                     if (pair == null) local = "Type the address (like 192.168.43.1:47470) and the 6-digit code from the main phone." else { local = null; client.connect(pair) }
                 }
             }
-            Text("On the main phone: Menu › Tools › Second phone › Start sharing. Same Wi-Fi on both phones, or join its hotspot. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone, but the pilot can let it ask for short moves.",
+            Text("On the main phone: Menu › Tools › Second phone › Start sharing. With no Wi-Fi it opens its own, and this phone joins it by itself. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone, but the pilot can let it ask for short moves.",
                 color = p.secondary, fontSize = 12.sp)
         }
     }
@@ -184,7 +224,7 @@ private fun LostView(app: AppState, v: ClientView) {
                 Text("Lost the main phone", color = p.caution, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
             Text(v.error ?: "The link dropped.", color = p.text, fontSize = 14.sp)
-            Text("All control is back on the main phone. Reconnect uses the same address and code; the camera stays with the pilot until you ask again.",
+            Text("All control is back on the main phone. Reconnect joins the same main phone again without asking the pilot; the camera stays with the pilot until you ask again.",
                 color = p.secondary, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SpButton("Leave", DsIcons.Close, Modifier.weight(1f)) { client.leave() }

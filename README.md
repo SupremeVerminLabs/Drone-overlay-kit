@@ -177,6 +177,11 @@ whole flight flow. It sends nothing.
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
   path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself
   to fit the sharing panel.
+- **Second phone joins by itself:** no typing and no QR. The second phone finds the main phone on the same Wi-Fi or over
+  Bluetooth and lists it with a Join button; with no Wi-Fi around, the main phone opens its own and the second phone joins
+  it with one Android prompt. The pilot taps Allow once per new phone, and the link is encrypted (TLS pinned to the main
+  phone's key). QR and typed code stay as fallbacks.
+  ![Second phone asking to join: Allow or Decline on the main phone](docs/images/phone-second-phone-ask.jpg)
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

@@ -191,9 +191,9 @@ class AppState(private val context: Context) {
     val lowBattery: StateFlow<com.dronesurvey.core.LowBatteryAlert?> get() = lowBatteryWatch.alert
     // ---- second phone (docs/COMPANION.md): sharing this phone's flight, or watching another phone's ----
     /** This phone as the main phone: shares video and telemetry, lends the camera, takes pins and suggested paths. Never flies. */
-    val companion = com.dronesurvey.app.companion.CompanionHost(this)
+    val companion = com.dronesurvey.app.companion.CompanionHost(this, context)
     /** This phone as the second phone: watches another phone's flight. */
-    val companionClient = com.dronesurvey.app.companion.CompanionClient()
+    val companionClient = com.dronesurvey.app.companion.CompanionClient(context)
 
     init {
         // photos by distance (core/HandMapping.kt): the scan asks for single photos; the pilot flies

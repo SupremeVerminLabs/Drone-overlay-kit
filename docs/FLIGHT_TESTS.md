@@ -827,3 +827,24 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
      Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
+
+## Second phone joining by itself (two real phones on the ground; no drone needed)
+
+Both phones on the same app build. Note each result and how long the join took.
+
+E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Tools › Second phone › Start sharing (allow Bluetooth
+    and Nearby devices). Second phone: Join a main phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
+    Join: the main phone shows "<phone> wants to join" with Allow / Decline. Allow: video and numbers appear.
+E2. **Remembered:** Leave on the second phone, then open Join a main phone again. It joins straight away with no Allow.
+E3. **No Wi-Fi (the field case):** turn Wi-Fi off on both phones (mobile data can stay on). Start sharing: the main phone
+    says it opened its own Wi-Fi and shows its name under the QR. Second phone: it shows up as "Bluetooth · it opened its
+    own Wi-Fi". Tap Join, tap Connect on Android's prompt: it joins. Check the second phone's map tiles still load over
+    mobile data, and note the live stream's frame rate and delay against the same-Wi-Fi run.
+E4. **Main phone's own hotspot on:** with the main phone's normal hotspot on and the second phone joined to it, does it show
+    as "Same Wi-Fi" (mDNS through the hotspot)? If not, does the Bluetooth entry still join?
+E5. **Decline and forget:** Decline once: the second phone says the pilot didn't allow it. Then Forget allowed phones
+    (panel, before sharing): the next join asks again.
+E6. **Fallbacks:** Bluetooth off on the second phone: the QR still joins (and works on the main phone's own Wi-Fi too).
+    Typed address and code still join on the same Wi-Fi.
+E7. **Range and drop:** walk the second phone away until the link drops: the main phone says it lost the second phone and
+    keeps all control. Walk back and tap Reconnect: it joins without asking.

@@ -6,7 +6,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.core.CameraHolder
+import com.dronesurvey.core.CompanionFrame
 import com.dronesurvey.core.CompanionMode
+import com.dronesurvey.core.CompanionWire
+import com.dronesurvey.core.Msg
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.PairInfo
 import org.junit.Test
@@ -47,8 +50,34 @@ class CompanionDemoTest : DemoAppTestBase() {
         compose.runOnUiThread { app.companionClient.connect(pair.copy(code = if (pair.code == "000000") "111111" else "000000")) }
         waitFor("wrong code refused") { app.companionClient.view.value.error?.contains("Wrong code") == true }
 
-        // second side: join with the QR's text, as a scan would give it
-        compose.runOnUiThread { app.companionClient.connect(PairInfo.fromQr(pair.toQr())!!) }
+        // a phone that found this one nearby (no code) asks the pilot; Decline refuses it. Over TLS pinned to the QR's key.
+        check(pair.fp?.length == 64) { "no key fingerprint in the pairing info" }
+        val answers = java.util.Collections.synchronizedList(mutableListOf<String>())
+        Thread {
+            runCatching {
+                val a = pair.addresses.first()
+                val (s, _) = com.dronesurvey.app.companion.LinkTls.client(java.net.Socket(a, pair.port), a, pair.port, pair.fp)
+                val o = java.io.DataOutputStream(java.io.BufferedOutputStream(s.getOutputStream())); val i = java.io.DataInputStream(java.io.BufferedInputStream(s.getInputStream()))
+                CompanionWire.write(o, CompanionWire.msg("hello", "code" to "", "name" to "Test phone", "id" to "test-${System.nanoTime()}", "live" to 0)); o.flush()
+                repeat(2) { (CompanionWire.read(i) as? CompanionFrame.Json)?.let { f -> answers += f.type + ":" + (Msg.str(f.msg, "why") ?: "") } }
+                s.close()
+            }.onFailure { answers += "error:${it.message}" }
+        }.start()
+        waitFor("the pilot is asked") { app.companion.view.value.asking == "Test phone" }
+        compose.waitForIdle(); Thread.sleep(800)
+        Ds.shot("companion_easy_01_pilot_asked")
+        check(tagged("companion-ask").isNotEmpty()) { "no Allow / Decline card for the pilot" }
+        compose.onNodeWithTag("companion-ask-decline").performClick()
+        waitFor("declined phone refused") { answers.any { it.startsWith("refused") } }
+        Ds.log("declined phone got: $answers")
+        check(answers.firstOrNull()?.startsWith("asking") == true) { "the phone wasn't told to wait for the pilot: $answers" }
+
+        // second side: join as a phone found nearby would (no code); the pilot allows it
+        compose.runOnUiThread { app.companionClient.connect(pair.nearby()) }
+        waitFor("second side waits for the pilot") { app.companionClient.view.value.waiting }
+        compose.waitForIdle(); Thread.sleep(800)
+        Ds.shot("companion_easy_02_second_waiting")
+        compose.runOnUiThread { app.companion.answer(true) }
         waitFor("joined") { app.companionClient.view.value.connected && app.companion.view.value.peer != null }
         waitFor("telemetry and a drawn video frame") { app.companionClient.view.value.let { it.telemetry.position != null && it.frame != null } }
         compose.waitForIdle(); Thread.sleep(1500)
@@ -97,6 +126,28 @@ class CompanionDemoTest : DemoAppTestBase() {
         compose.runOnUiThread { app.companion.setMode(CompanionMode.SHARED) }
         compose.runOnUiThread { app.companionClient.leave() }
         waitFor("main side saw the second side leave") { app.companion.view.value.peer == null && app.companion.view.value.holder == CameraHolder.MAIN }
+
+        // allowed once: the same phone joins again without asking
+        compose.runOnUiThread { app.companionClient.connect(pair.nearby()) }
+        waitFor("allowed phone joins again") { app.companionClient.view.value.connected && app.companion.view.value.peer != null }
+        check(app.companion.view.value.asking == null) { "the pilot was asked again for a phone already allowed" }
+        compose.runOnUiThread { app.companionClient.leave() }
+        waitFor("left again") { app.companion.view.value.peer == null }
+
+        // forgotten: the QR with its one-time code still joins without asking
+        compose.runOnUiThread { app.companion.forgetPhones(); app.companionClient.connect(PairInfo.fromQr(pair.toQr())!!) }
+        waitFor("joined with the QR") { app.companionClient.view.value.connected && app.companion.view.value.peer != null }
+        check(app.companion.view.value.asking == null) { "the pilot was asked for a phone with the code" }
+        compose.runOnUiThread { app.companionClient.leave() }
+        waitFor("left after the QR join") { app.companion.view.value.peer == null }
+
+        // the join screen looks for main phones nearby (mDNS on the emulator's network; no Bluetooth there)
+        compose.runOnUiThread { app.companionClient.open() }
+        runCatching { compose.waitUntil(15_000) { app.companionClient.found.value.isNotEmpty() } }
+        compose.waitForIdle(); Thread.sleep(800)
+        Ds.log("join screen found: " + app.companionClient.found.value.joinToString { "${it.pair.name} via ${it.via}" })
+        Ds.shot("companion_easy_03_join_screen")
+        compose.runOnUiThread { app.companionClient.leave() }
         compose.runOnUiThread { app.companion.stop() }
         assertNoProblems("CompanionDemoTest")
     }

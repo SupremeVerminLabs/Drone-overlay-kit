@@ -83,8 +83,20 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
                    onTakeBack: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
-                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {}) {
+                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {},
+                   onAnswer: (Boolean) -> Unit = {}, onForget: () -> Unit = {}) {
     val p = LocalPalette.current
+    // Bluetooth (so phones nearby find this one) and Nearby devices (its own Wi-Fi) are asked for at Start sharing; a no
+    // only turns that way off, the QR and code still work
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { onStart() }
+    val startSharing = {
+        val need = buildList {
+            if (android.os.Build.VERSION.SDK_INT >= 31) { add(android.Manifest.permission.BLUETOOTH_ADVERTISE); add(android.Manifest.permission.BLUETOOTH_CONNECT) }
+            if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+        }.filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (need.isEmpty() || runCatching { ask.launch(need.toTypedArray()) }.isFailure) onStart()
+    }
     var picking by remember { mutableStateOf(false) }
     var pickingPicture by remember { mutableStateOf(false) }
     val title = when { v.peer != null -> "Second phone · ${v.peer}"; v.sharing -> "Waiting for a second phone"; else -> "Second phone" }
@@ -95,7 +107,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 when {
                     !v.sharing -> {
                         SpButton("Join a main phone", null, Modifier.weight(1f).testTag("companion-join"), onClick = onJoin)
-                        SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = onStart)
+                        SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = startSharing)
                     }
                     else -> {
                         if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onTakeBack)
@@ -109,11 +121,21 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 // M1
                 Text("Share video, pins and proposed paths.", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("The pilot keeps all flight controls.", color = p.secondary, fontSize = 14.sp)
-                Text("Unencrypted link. Use a trusted Wi-Fi or hotspot.", color = p.caution, fontSize = 14.sp)
+                Text("Encrypted link. Phones nearby find this one by themselves; you allow each new one once.", color = p.secondary, fontSize = 14.sp)
+                if (v.remembered > 0) SpButton("Forget ${v.remembered} allowed phone" + if (v.remembered == 1) "" else "s", null, Modifier.fillMaxWidth().testTag("companion-forget"), onClick = onForget)
                 for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m) }
                 v.note?.let { Text(it, color = p.secondary, fontSize = 12.sp) }
             }
             v.peer == null -> {
+                // a phone that found this one nearby asks to join: Allow lets it in and remembers it
+                if (v.asking != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.accent, RoundedCornerShape(8.dp)).padding(10.dp)
+                    .testTag("companion-ask"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${v.asking} wants to join as the second phone", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SpButton("Decline", null, Modifier.weight(1f).testTag("companion-ask-decline")) { onAnswer(false) }
+                        SpButton("Allow", SpIcons.Phone, Modifier.weight(1.3f).testTag("companion-ask-allow"), kind = SpKind.PRIMARY) { onAnswer(true) }
+                    }
+                }
                 // M2: QR and code on the left, the modes on the right; the address on its own line under them
                 val pair = v.pair
                 val pageH = com.dronesurvey.app.ui.LocalSheetPageHeight.current
@@ -152,7 +174,8 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                         for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode, minH = 32.dp) { onMode(m) }
                     }
                 }
-                if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
+                if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") +
+                    (if (pair.ssid != null) " · its own Wi-Fi ${pair.ssid}, password ${pair.pass}" else " · phones nearby find it by themselves"),
                     color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
             }
@@ -373,11 +396,12 @@ private fun PathThumb(points: List<LatLon>, modifier: Modifier) {
 @Composable
 fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    if (v.peer == null) return
+    if (v.peer == null && v.asking == null) return
     val shape = RoundedCornerShape(8.dp)
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val second = v.holder == CameraHolder.SECOND
         val (text, fill, fg, border) = when {
+            v.asking != null -> Quad4("${v.asking} asks to join", p.base.copy(alpha = 0.9f), p.accent, p.accent)
             v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
             v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
