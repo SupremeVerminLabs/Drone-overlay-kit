@@ -9,7 +9,7 @@ import org.junit.Test
 import java.util.Base64
 import java.util.zip.Deflater
 
-/** Scan from planner without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ1): reading codes, collecting a series, unpacking. */
+/** Scan from planner without Wi-Fi (docs/MISSION_TRANSFER.md, formats DSQ1 and DSQ2): reading codes, collecting a series, unpacking. */
 class MissionQrTest {
     private val sample = MissionQrTest::class.java.getResource("/missions/sample.dsmission")!!.readBytes()
     /** Made by the planner's own code (planner/src/core/qrSeries.ts, CompressionStream "deflate-raw") from sample.dsmission. */
@@ -41,7 +41,7 @@ class MissionQrTest {
         val r = MissionQr.read(plannerSeries[1]) as MissionQr.Read.Ok
         assertEquals(2, r.part.index)
         assertEquals(2, r.part.total)
-        assertEquals(MissionTransfer.sha256Hex(sample), r.part.sha256)
+        assertEquals(MissionTransfer.sha256Hex(sample), r.part.key)
         assertEquals(sample.size, r.part.size)
         assertEquals("Bottle-Hill", r.part.name)
         assertEquals("Bottle-Hill.dsmission", r.part.fileName)
@@ -51,7 +51,8 @@ class MissionQrTest {
     @Test fun refusesOtherCodesAndNewerFormats() {
         assertEquals(MissionQr.Read.Refused(MissionQr.NOT_OURS), MissionQr.read("hello"))
         assertEquals(MissionQr.Read.Refused(MissionQr.NOT_OURS), MissionQr.read("https://example.com"))
-        assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read("DSQ2:1/1:abc"))
+        assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read("DSQ3:1/1:abc"))
+        assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read("DSQ3ABC."))
         assertEquals(MissionQr.Read.Refused(MissionQr.NEWER), MissionQr.read("DSQ10:anything"))
         val sha = "ab".repeat(32)
         assertEquals(MissionQr.Read.Refused(MissionQr.TOO_BIG), MissionQr.read("DSQ1:1/1:$sha:${MissionQr.MAX_BYTES + 1}:m:AAAA"))
@@ -197,7 +198,116 @@ class MissionQrTest {
         val e = c.offer(head + (if (chunk[0] == 'A') 'B' else 'A') + chunk.drop(1))
         assertEquals(MissionQrCollector.Event.Failed(MissionQr.FAILED_CHECK), e)
         assertEquals(0, c.have)
-        assertEquals(null, c.sha256)
+        assertEquals(null, c.key)
+    }
+
+    // ---------------- DSQ2 ----------------
+
+    private val grid = MissionQrTest::class.java.getResource("/missions/grid.dsmission")!!.readText()
+    /** Made by the planner's own code (planner/src/core/qrSeries.ts) from grid.dsmission (packed body), series at version 10. */
+    private val gridCodes = MissionQrTest::class.java.getResource("/missions/grid.dsq2.txt")!!.readText().split("\n").filter { it.isNotEmpty() }
+    /** The planner's single code for sample.dsmission (plain body: packing didn't make it smaller). */
+    private val sampleCode = MissionQrTest::class.java.getResource("/missions/sample.dsq2.txt")!!.readText().trimEnd('\n')
+
+    private val b45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ ${'$'}%*+-./:"
+    private fun base45(b: ByteArray): String = buildString {
+        var i = 0
+        while (i < b.size) {
+            if (i + 1 < b.size) { var n = (b[i].toInt() and 0xff) * 256 + (b[i + 1].toInt() and 0xff); repeat(3) { append(b45[n % 45]); n /= 45 } }
+            else { val n = b[i].toInt() and 0xff; append(b45[n % 45]); append(b45[n / 45]) }
+            i += 2
+        }
+    }
+    private fun deflate(bytes: ByteArray): ByteArray {
+        val d = Deflater(Deflater.DEFAULT_COMPRESSION, true); d.setInput(bytes); d.finish()
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(8192)
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf))
+        d.end(); return out.toByteArray()
+    }
+    /** One DSQ2 code holding [body] of [kind], built the way the planner does (sizes under 128 kept to one byte). */
+    private fun v2Code(body: ByteArray, kind: Int, name: String = "Ridge"): String {
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(body)
+        val size = java.io.ByteArrayOutputStream().apply { var n = body.size; while (n >= 0x80) { write((n and 0x7f) or 0x80); n = n ushr 7 }; write(n) }.toByteArray()
+        val stream = byteArrayOf(kind.toByte()) + size + byteArrayOf(name.length.toByte()) + name.toByteArray() + sha + deflate(body)
+        return "DSQ2" + base45(byteArrayOf(1, 1) + sha.copyOf(4) + stream) + "."
+    }
+
+    @Test fun readsTheirShape() {
+        val first = (MissionQr.read(gridCodes[0]) as MissionQr.Read.Ok).part
+        assertEquals(1, first.index); assertEquals(gridCodes.size, first.total); assertEquals(2, first.version)
+        assertEquals(8, first.key.length)
+        assertEquals("Grid-100-m", first.name)
+        val second = (MissionQr.read(gridCodes[1]) as MissionQr.Read.Ok).part
+        assertEquals(null, second.name) // only part 1 carries the name
+        assertEquals(first.key, second.key)
+        // a scanner that adds a line break or trims doesn't matter: the code ends with "."
+        assertTrue(MissionQr.read(gridCodes[1] + "\n") is MissionQr.Read.Ok)
+        for (t in listOf("DSQ2", "DSQ2.", gridCodes[1].dropLast(1), gridCodes[1].take(9) + "a" + gridCodes[1].drop(10), gridCodes[1].dropLast(2) + ".", "DSQ2GGW.",
+            "DSQ2" + base45(byteArrayOf(2, 1, 1, 2, 3, 4, 9)) + ".", "DSQ2" + base45(byteArrayOf(1, 1, 1, 2, 3, 4)) + "."))
+            assertEquals(t, MissionQr.Read.Damaged, MissionQr.read(t))
+    }
+
+    @Test fun unpacksThePlannersPackedSeriesInAnyOrder() {
+        val c = MissionQrCollector()
+        val order = gridCodes.indices.reversed().toList()
+        var last: MissionQrCollector.Event? = null
+        for (i in order) { last = c.offer(gridCodes[i]); if (i == order[1]) assertEquals(MissionQrCollector.Event.Repeat, c.offer(gridCodes[i])) }
+        val d = done(last!!)
+        assertEquals("Grid-100-m.dsmission", d.fileName)
+        assertEquals("Grid-100-m", c.name)
+        // the same JSON as the file the planner saved, written out as ordinary mission JSON
+        assertEquals(MissionJson.parse(grid), MissionJson.parse(d.text))
+        val m = MissionFormat.parse(d.text)
+        assertEquals(MissionFormat.parse(grid).route, m.route)
+    }
+
+    @Test fun unpacksThePlannersPlainSingleCode() {
+        val d = done(MissionQrCollector().offer(sampleCode))
+        assertEquals("Bottle-Hill.dsmission", d.fileName)
+        // the same values; the planner writes a whole number like 3.0 as 3, so compare numbers as numbers
+        fun norm(v: Any?): Any? = when (v) { is Number -> v.toDouble(); is Map<*, *> -> v.mapValues { norm(it.value) }; is List<*> -> v.map(::norm); else -> v }
+        assertEquals(norm(MissionJson.parse(String(sample, Charsets.UTF_8))), norm(MissionJson.parse(d.text)))
+    }
+
+    @Test fun aDsq1AndADsq2CodeAreDifferentMissions() {
+        val c = MissionQrCollector()
+        c.offer(plannerSeries[0])
+        assertTrue(c.offer(gridCodes[0]) is MissionQrCollector.Event.Progress) // one part in: starts over
+        assertEquals(2, (MissionQr.read(gridCodes[0]) as MissionQr.Read.Ok).part.version)
+        assertEquals(1, c.have)
+    }
+
+    @Test fun aChangedDsq2PartFailsItsCheck() {
+        val c = MissionQrCollector()
+        for (i in 0 until gridCodes.size - 1) c.offer(gridCodes[i])
+        val last = gridCodes.last()
+        // swap one base45 character deep in the slice for another that still decodes
+        val at = last.length - 6
+        val changed = last.substring(0, at) + (if (last[at] == '0') '1' else '0') + last.substring(at + 1)
+        val e = c.offer(changed)
+        assertTrue("$e", e == MissionQrCollector.Event.Failed(MissionQr.FAILED_CHECK) || e == MissionQrCollector.Event.Skipped)
+        assertFalse(c.complete)
+    }
+
+    @Test fun packedNumberColumnsAreExact() {
+        val body = """{"route":{"~t":["lat","n","h"],"c":[{"~d":[7,389012000,345,3655]},{"~d":[0,0,1,1]},[null,61.2,"x"]]}}"""
+        val d = done(MissionQrCollector().offer(v2Code(body.toByteArray(), 1)))
+        assertEquals(mapOf("route" to listOf(mapOf("lat" to 38.9012, "n" to 0L, "h" to null), mapOf("lat" to 38.9012345, "n" to 1L, "h" to 61.2),
+            mapOf("lat" to 38.9016, "n" to 2L, "h" to "x"))), MissionJson.parse(d.text))
+        // whole numbers stay whole, as the planner's file writes them
+        val w = done(MissionQrCollector().offer(v2Code("""{"a":{"~t":["v"],"c":[{"~d":[1,600,1,-1]}]}}""".toByteArray(), 1)))
+        assertEquals(mapOf("a" to listOf(mapOf("v" to 60L), mapOf("v" to 60.1), mapOf("v" to 60L))), MissionJson.parse(w.text))
+    }
+
+    @Test fun aBadOrHugePackedBodyIsRefused() {
+        for (bad in listOf("""{"a":{"~t":["x","y"],"c":[[1,2]]}}""", """{"a":{"~t":["x"],"c":[[1],[2]]}}""", """{"a":{"~d":[8,1]}}""", """{"a":{"~d":[0,1.5]}}""", "not json"))
+            assertEquals(bad, MissionQrCollector.Event.Failed(MissionQr.FAILED_CHECK), MissionQrCollector().offer(v2Code(bad.toByteArray(), 1)))
+        // a few hundred kB that would unpack to far more than 5 MB: a long key repeated on every one of many rows
+        val key = "k".repeat(2000)
+        val bomb = """{"a":{"~t":["$key"],"c":[{"~d":[0,0${",0".repeat(150_000)}]}]}}"""
+        assertEquals(MissionQrCollector.Event.Failed(MissionQr.TOO_BIG), MissionQrCollector().offer(v2Code(bomb.toByteArray(), 1)))
+        // a plain body comes back as it was
+        assertEquals("hello", done(MissionQrCollector().offer(v2Code("hello".toByteArray(), 0))).text)
     }
 
     @Test fun missingPartsReadShort() {

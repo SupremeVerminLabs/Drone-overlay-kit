@@ -1,0 +1,613 @@
+{
+  "format": "dronesurvey-mission",
+  "version": 1,
+  "name": "New mission",
+  "createdBy": "DroneSurvey Planner 0.11.6",
+  "createdAt": "2026-12-30T00:00:00Z",
+  "drone": "MAVIC_AIR_2",
+  "takeoff": {
+    "lat": 40,
+    "lon": -105,
+    "groundM": 1600
+  },
+  "settings": {
+    "speedMps": 3,
+    "terrainFollow": true,
+    "elevationSource": "AWS Terrain Tiles (USGS 3DEP in the US)",
+    "finishAction": "hover",
+    "maxLegM": 95,
+    "ignoredObstacles": [],
+    "obstacleBufferM": 30,
+    "obstacleClearanceM": 15,
+    "safeStartM": null
+  },
+  "estimate": {
+    "distanceM": 602,
+    "flightTimeS": 999,
+    "photos": 32,
+    "batteries": 1
+  },
+  "route": [
+    {
+      "index": 0,
+      "lat": 40.0004946,
+      "lon": -105.0005328,
+      "altM": 60.57,
+      "aglM": 60,
+      "groundM": 1579.8,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 1,
+      "lat": 40.0003533,
+      "lon": -105.0005328,
+      "altM": 58.19,
+      "aglM": 60,
+      "groundM": 1577.42,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 2,
+      "lat": 40.000212,
+      "lon": -105.0005328,
+      "altM": 59.34,
+      "aglM": 60,
+      "groundM": 1578.58,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 3,
+      "lat": 40.0000707,
+      "lon": -105.0005328,
+      "altM": 63.82,
+      "aglM": 60,
+      "groundM": 1583.06,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 4,
+      "lat": 39.9999293,
+      "lon": -105.0005328,
+      "altM": 70.84,
+      "aglM": 60,
+      "groundM": 1590.07,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 5,
+      "lat": 39.999788,
+      "lon": -105.0005328,
+      "altM": 79.15,
+      "aglM": 60,
+      "groundM": 1598.38,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 6,
+      "lat": 39.9996467,
+      "lon": -105.0005328,
+      "altM": 87.27,
+      "aglM": 60,
+      "groundM": 1606.51,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 7,
+      "lat": 39.9995054,
+      "lon": -105.0005328,
+      "altM": 93.78,
+      "aglM": 60,
+      "groundM": 1613.02,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 8,
+      "lat": 39.9995054,
+      "lon": -105.0001776,
+      "altM": 88.13,
+      "aglM": 60,
+      "groundM": 1607.36,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 9,
+      "lat": 39.9996467,
+      "lon": -105.0001776,
+      "altM": 81.62,
+      "aglM": 60,
+      "groundM": 1600.85,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 10,
+      "lat": 39.999788,
+      "lon": -105.0001776,
+      "altM": 73.49,
+      "aglM": 60,
+      "groundM": 1592.72,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 11,
+      "lat": 39.9999293,
+      "lon": -105.0001776,
+      "altM": 65.18,
+      "aglM": 60,
+      "groundM": 1584.42,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 12,
+      "lat": 40.0000707,
+      "lon": -105.0001776,
+      "altM": 58.17,
+      "aglM": 60,
+      "groundM": 1577.4,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 13,
+      "lat": 40.000212,
+      "lon": -105.0001776,
+      "altM": 53.69,
+      "aglM": 60,
+      "groundM": 1572.92,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 14,
+      "lat": 40.0003533,
+      "lon": -105.0001776,
+      "altM": 52.54,
+      "aglM": 60,
+      "groundM": 1571.77,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 15,
+      "lat": 40.0004946,
+      "lon": -105.0001776,
+      "altM": 54.91,
+      "aglM": 60,
+      "groundM": 1574.15,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 16,
+      "lat": 40.0004946,
+      "lon": -104.9998224,
+      "altM": 53.27,
+      "aglM": 60,
+      "groundM": 1572.5,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 17,
+      "lat": 40.0003533,
+      "lon": -104.9998224,
+      "altM": 50.89,
+      "aglM": 60,
+      "groundM": 1570.12,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 18,
+      "lat": 40.000212,
+      "lon": -104.9998224,
+      "altM": 52.04,
+      "aglM": 60,
+      "groundM": 1571.28,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 19,
+      "lat": 40.0000707,
+      "lon": -104.9998224,
+      "altM": 56.52,
+      "aglM": 60,
+      "groundM": 1575.76,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 20,
+      "lat": 39.9999293,
+      "lon": -104.9998224,
+      "altM": 63.54,
+      "aglM": 60,
+      "groundM": 1582.77,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 21,
+      "lat": 39.999788,
+      "lon": -104.9998224,
+      "altM": 71.84,
+      "aglM": 60,
+      "groundM": 1591.08,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 22,
+      "lat": 39.9996467,
+      "lon": -104.9998224,
+      "altM": 79.97,
+      "aglM": 60,
+      "groundM": 1599.21,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 23,
+      "lat": 39.9995054,
+      "lon": -104.9998224,
+      "altM": 86.48,
+      "aglM": 60,
+      "groundM": 1605.71,
+      "speedMps": 3,
+      "headingDeg": 180,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 24,
+      "lat": 39.9995054,
+      "lon": -104.9994672,
+      "altM": 89.64,
+      "aglM": 60,
+      "groundM": 1608.87,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 25,
+      "lat": 39.9996467,
+      "lon": -104.9994672,
+      "altM": 83.13,
+      "aglM": 60,
+      "groundM": 1602.36,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 26,
+      "lat": 39.999788,
+      "lon": -104.9994672,
+      "altM": 75,
+      "aglM": 60,
+      "groundM": 1594.24,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 27,
+      "lat": 39.9999293,
+      "lon": -104.9994672,
+      "altM": 66.7,
+      "aglM": 60,
+      "groundM": 1585.93,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 28,
+      "lat": 40.0000707,
+      "lon": -104.9994672,
+      "altM": 59.68,
+      "aglM": 60,
+      "groundM": 1578.91,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 29,
+      "lat": 40.000212,
+      "lon": -104.9994672,
+      "altM": 55.2,
+      "aglM": 60,
+      "groundM": 1574.43,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 30,
+      "lat": 40.0003533,
+      "lon": -104.9994672,
+      "altM": 54.05,
+      "aglM": 60,
+      "groundM": 1573.28,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    },
+    {
+      "index": 31,
+      "lat": 40.0004946,
+      "lon": -104.9994672,
+      "altM": 56.43,
+      "aglM": 60,
+      "groundM": 1575.66,
+      "speedMps": 3,
+      "headingDeg": 0,
+      "gimbalPitchDeg": -90,
+      "actions": [
+        {
+          "type": "photo"
+        }
+      ],
+      "item": 0
+    }
+  ],
+  "plan": {
+    "items": [
+      {
+        "id": "grid-1-4sc8f",
+        "name": "Area grid 1",
+        "type": "grid",
+        "aglM": 60,
+        "speedMps": 3,
+        "gimbalPitchDeg": -90,
+        "frontOverlapPct": 75,
+        "sideOverlapPct": 65,
+        "angleDeg": 0,
+        "marginM": 5,
+        "crosshatch": false,
+        "treeDensityPct": 0,
+        "photoWidthPx": 4000,
+        "polygon": [
+          {
+            "lat": 39.9995503,
+            "lon": -105.000587
+          },
+          {
+            "lat": 39.9995503,
+            "lon": -104.999413
+          },
+          {
+            "lat": 40.0004497,
+            "lon": -104.999413
+          },
+          {
+            "lat": 40.0004497,
+            "lon": -105.000587
+          }
+        ]
+      }
+    ]
+  }
+}
