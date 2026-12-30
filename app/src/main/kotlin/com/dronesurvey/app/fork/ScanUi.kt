@@ -165,8 +165,14 @@ private fun acres(m2: Double) = String.format(Locale.US, "%.2f acres", m2 * FT *
 private fun acresShort(m2: Double) = String.format(Locale.US, "%.2f AC", m2 * FT * FT / SQ_FT_PER_ACRE)
 private fun ftv(m: Double) = "${(m * FT).roundToInt()}"
 private fun dateTime(ms: Long) = SimpleDateFormat("MMM d · h:mm a", Locale.US).format(Date(ms))
-private fun modelName(m: DroneModel) = if (m == DroneModel.MINI_2) "Mini 2" else "Mavic Air 2"
-private fun modelShort(m: DroneModel) = if (m == DroneModel.MINI_2) "Mini 2" else "Air 2"
+private fun modelName(m: DroneModel) = if (m.known) m.label.removePrefix("DJI ") else "Mavic Air 2"
+private fun modelShort(m: DroneModel) = if (m.known) m.short else "Air 2"
+/** The next drone to plan for, in the order the app lists them; the photo width follows the camera unless it was changed. */
+private fun ScanSettings.nextModel(): ScanSettings {
+    val all = DroneModel.entries.filter { it.known }
+    val next = all[(all.indexOf(model) + 1) % all.size]
+    return copy(model = next, imageWidthPx = if (imageWidthPx == model.photoWidthPx) next.photoWidthPx else imageWidthPx)
+}
 
 /** Which part of the scan panel is showing. */
 private enum class ScanView { MAIN, SHAPES, PAST }
@@ -309,7 +315,7 @@ fun ScanPanel(
         Two({ RowCard(DsIcons.Video, "Video capture", it, checked = settings.capture == ScanCapture.VIDEO) {
                 onSettings { s -> s.copy(capture = if (s.capture == ScanCapture.VIDEO) ScanCapture.PHOTOS else ScanCapture.VIDEO) } } },
             { RowCard(DsIcons.Drone, modelName(settings.model), it) {
-                onSettings { s -> s.copy(model = if (s.model == DroneModel.MINI_2) DroneModel.MAVIC_AIR_2 else DroneModel.MINI_2) } } })
+                onSettings { s -> s.nextModel() } } })
         if (plan != null) { Gap(12.dp); PlanSummary(plan, terrainStatus) }
         Gap(8.dp)
         Line("You fly every spot with the sticks. The app points the way, counts the photos and never moves the drone.")

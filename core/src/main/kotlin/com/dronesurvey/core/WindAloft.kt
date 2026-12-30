@@ -46,10 +46,9 @@ object WindAloft {
         val b = (y1 / v1 - y2 / v2) / (v1 - v2)
         return Fit(y1 / v1 - b * v1, b, maxOf(t1Deg, t2Deg))
     }
-    private val AIR_2 = fit(19.0, 35.0, 12.0, 20.0)
-    // the demo drone uses the Mini 2's figures
-    private val MINI_2 = fit(16.0, 40.0, 10.0, 25.0)
-    private fun fitFor(m: DroneModel) = when (m) { DroneModel.MAVIC_AIR_2 -> AIR_2; DroneModel.MINI_2, DroneModel.DEMO -> MINI_2; DroneModel.OTHER -> null }
+    // from each drone's top speed and tilt in its fastest and normal modes (DroneSpecs); the demo drone uses the Mini 2's
+    private val fits = DroneModel.entries.associateWith { m -> DroneSpecs.of(m)?.let { fit(it.fastMs, it.fastTiltDeg, it.normalMs, it.normalTiltDeg) } }
+    private fun fitFor(m: DroneModel) = fits[m]
 
     fun supported(m: DroneModel) = fitFor(m) != null
 
@@ -57,6 +56,8 @@ object WindAloft {
     fun speedMs(tiltDeg: Double, m: DroneModel): Double? {
         val f = fitFor(m) ?: return null
         val y = tan(Geo.rad(tiltDeg.coerceIn(0.0, f.maxTiltDeg)))
+        // a nearly straight-line fit (the Mini SE's) has b close to 0, where the quadratic form loses its digits
+        if (kotlin.math.abs(f.b) < 1e-6) return y / f.a
         return (-f.a + sqrt(f.a * f.a + 4 * f.b * y)) / (2 * f.b)
     }
 

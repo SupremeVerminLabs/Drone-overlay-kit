@@ -11,7 +11,7 @@ enum class SensorDir { FRONT, BACK, DOWN }
 
 /**
  * One of the drone's obstacle sensors: where it looks (bearing clockwise from the nose), how wide and tall its view is, and how
- * far it reads. Figures are DJI's published specs for the Mavic Air 2 and Mini 2.
+ * far it reads. Figures are DJI's published specs for each drone.
  */
 data class ObstacleSensor(
     val dir: SensorDir, val label: String, val bearingDeg: Double, val hFovDeg: Double, val vFovDeg: Double,
@@ -63,6 +63,16 @@ object Obstacles {
     private val AIR2_FRONT = ObstacleSensor(SensorDir.FRONT, "Front", 0.0, 71.0, 56.0, 0.35, 22.0)
     private val AIR2_BACK = ObstacleSensor(SensorDir.BACK, "Back", 180.0, 57.0, 44.0, 0.37, 23.6)
     private val DOWN_TOF = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.1, 8.0)
+    // Air 2S: forward 0.38-23.8 m, 72 x 58 deg; backward 0.37-23.4 m, 57 x 44 deg; downward ToF 0.1-8 m (its upward sensor isn't read).
+    private val AIR2S_FRONT = ObstacleSensor(SensorDir.FRONT, "Front", 0.0, 72.0, 58.0, 0.38, 23.8)
+    private val AIR2S_BACK = ObstacleSensor(SensorDir.BACK, "Back", 180.0, 57.0, 44.0, 0.37, 23.4)
+    // Mavic 2: forward 0.5-20 m, 40 x 70 deg; backward 0.5-16 m, 60 x 77 deg; downward 0.5-11 m. Its side sensors only work in
+    // Tripod and ActiveTrack, and its upward one isn't read.
+    private val MAVIC2_FRONT = ObstacleSensor(SensorDir.FRONT, "Front", 0.0, 40.0, 70.0, 0.5, 20.0)
+    private val MAVIC2_BACK = ObstacleSensor(SensorDir.BACK, "Back", 180.0, 60.0, 77.0, 0.5, 16.0)
+    private val MAVIC2_DOWN = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.5, 11.0)
+    // Mini SE: downward vision only, 0.5-10 m. DJI says it has no obstacle avoidance.
+    private val MINI_SE_DOWN = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.5, 10.0)
 
     /** DJI's own furthest detection (beyond the precise range); readings past it are noise. */
     const val MAX_DETECT_M = 47.2
@@ -82,6 +92,9 @@ object Obstacles {
     fun sensors(model: DroneModel): List<ObstacleSensor> = when (model) {
         DroneModel.MAVIC_AIR_2, DroneModel.DEMO -> listOf(AIR2_FRONT, AIR2_BACK, DOWN_TOF)
         DroneModel.MINI_2 -> listOf(DOWN_TOF)
+        DroneModel.AIR_2S -> listOf(AIR2S_FRONT, AIR2S_BACK, DOWN_TOF)
+        DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> listOf(MAVIC2_FRONT, MAVIC2_BACK, MAVIC2_DOWN)
+        DroneModel.MINI_SE -> listOf(MINI_SE_DOWN)
         DroneModel.OTHER -> emptyList()
     }
 
@@ -179,7 +192,7 @@ object Obstacles {
                     nowMs - downAtMs !in 0..STALE_MS -> "Down: no recent reading"
                     downState == DownTof.ERROR -> "Down: sensor error, no reading"
                     downState == DownTof.NOT_IN_USE -> "Down: sensor not in use, no reading"
-                    downM != null -> "Down: ${fmt(downM)} (time-of-flight, reads up to ${fmt(s.maxM)})"
+                    downM != null -> "Down: ${fmt(downM)} (${if (s === DOWN_TOF) "time-of-flight" else "downward sensor"}, reads up to ${fmt(s.maxM)})"
                     else -> "Down: no reading"
                 }
                 else -> when (state(scan, s, nowMs)) {
@@ -189,7 +202,9 @@ object Obstacles {
                 }
             }
         } + when (model) {
-            DroneModel.MINI_2 -> "The Mini 2 has no forward, backward or side obstacle sensors. Only the ground below is measured."
+            DroneModel.MINI_2, DroneModel.MINI_SE -> "The ${model.short} has no forward, backward or side obstacle sensors. Only the ground below is measured."
+            DroneModel.AIR_2S -> "Not sensed on the Air 2S: left and right. Its upward sensor isn't shown."
+            DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> "Not sensed on the Mavic 2 in normal flight: left and right (DJI uses its side sensors only in Tripod and ActiveTrack). Its upward sensor isn't shown."
             else -> "Not sensed on the Mavic Air 2: up, left and right."
         } + listOfNotNull(sidesNote(scan))
     }

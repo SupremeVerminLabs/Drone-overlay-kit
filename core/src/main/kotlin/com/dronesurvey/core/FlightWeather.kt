@@ -39,11 +39,9 @@ data class WeatherCall(val verdict: Verdict, val reasons: List<String>) {
 object FlightWeather {
     const val WIND_LIMIT_MS = 10.5
     const val WIND_CAUTION_MS = WIND_LIMIT_MS * 0.7
-    /** DJI gives the Mavic Air 2 29 to 38 km/h; its lower end (8.0 m/s) is used, below the Mini 2's 10.7 m/s. */
-    const val AIR_2_WIND_LIMIT_MS = 8.0
 
-    /** The drone's wind limit: the Air 2's lower figure for it, [WIND_LIMIT_MS] for the Mini 2 and anything else. */
-    fun windLimitMs(model: DroneModel): Double = if (model == DroneModel.MAVIC_AIR_2) AIR_2_WIND_LIMIT_MS else WIND_LIMIT_MS
+    /** The drone's wind limit: the low end of DJI's figure for it (DroneSpecs), [WIND_LIMIT_MS] for a drone the app doesn't know. */
+    fun windLimitMs(model: DroneModel): Double = DroneSpecs.of(model)?.windLimitMs ?: WIND_LIMIT_MS
     const val MAX_AGE_MS = 60 * 60_000L
     const val MAX_MOVE_M = 10_000.0
     private const val THREE_MILES_M = 4828.0
@@ -87,8 +85,8 @@ object FlightWeather {
         else w.rainPct?.let { r -> if (r >= 60) no += "Rain likely (${r.toInt()}%)." else if (r >= 30) care += "Rain possible (${r.toInt()}%)." }
         if (code == 45 || code == 48) care += "Fog."
         w.tempC?.let { c ->
-            // like the rest of the app, an unknown drone is treated as a Mini 2, which has the narrower range
-            val low = if (model == DroneModel.MAVIC_AIR_2) -10.0 else 0.0
+            // like the rest of the app, an unknown drone gets the narrower range (0 C)
+            val low = DroneSpecs.of(model)?.lowTempC ?: 0.0
             if (c < low || c > 40.0) care += "${temp(c)} is outside the drone's range (${temp(low)} to ${temp(40.0)})."
             else if (c < 5.0) care += "Cold (${temp(c)}): the battery won't last as long."
         }
