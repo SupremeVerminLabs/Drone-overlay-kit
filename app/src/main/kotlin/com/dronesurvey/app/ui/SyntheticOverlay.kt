@@ -45,6 +45,7 @@ private val UNKNOWN = Color(0xFFFFB74D)
 private val WIRE = Color(0xFFFF7043)
 private val ROUTE = Color(0xFF70F2DF)
 private val HOME = Color(0xFF66BB6A)
+private val BUBBLE = Color(0xFFE040FB)
 
 /**
  * The synthetic view (docs/SYNTHETIC_VIEW.md): the ground, power lines, route and home drawn from map data in the camera's
@@ -53,7 +54,10 @@ private val HOME = Color(0xFF66BB6A)
  */
 @Composable
 fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int) {
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val density = dens.density
+    // power line labels follow the phone's font size (up to 200%), and are shortened with "…" rather than run off screen
+    val fs = dens.fontScale.coerceIn(1f, 2f)
     val k = (opacityPct.coerceIn(10, 100)) / 100f
     val full = opacityPct >= 100
     val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 13f * density; typeface = Typeface.DEFAULT_BOLD }
@@ -61,6 +65,8 @@ fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int
     val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEB081522.toInt() }
     val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF526D81.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
     val warnEdge = Paint(edge).apply { color = 0xFFFF5252.toInt(); strokeWidth = 2.5f * density }
+    val wireLabel = android.text.TextPaint(label).apply { textSize = 13f * density * fs }
+    val wireSub = android.text.TextPaint(small).apply { textSize = 11f * density * fs }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
@@ -114,6 +120,9 @@ fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int
                     }
                     SynthKind.WIRE_BOTTOM -> drawPath(path, WIRE, style = Stroke(2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 7f * density))))
                     SynthKind.TOWER -> drawPath(path, WIRE.copy(alpha = 0.8f), style = Stroke(1.8f * density))
+                    // the keep-out bubble round a power line: dashed magenta edges, distinct from the orange wires
+                    SynthKind.BUBBLE_TOP -> drawPath(path, BUBBLE, style = Stroke(2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f * density, 8f * density))))
+                    SynthKind.BUBBLE_BOTTOM -> drawPath(path, BUBBLE.copy(alpha = 0.6f), style = Stroke(1.5f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * density, 6f * density))))
                 }
             }
             val nc = drawContext.canvas.nativeCanvas
@@ -141,14 +150,17 @@ fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int
             for (l in f.labels) {
                 val x = l.x * w; val y = l.y * h
                 if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue
-                val tw = maxOf(label.measureText(l.text), l.sub?.let { small.measureText(it) } ?: 0f) + 20f * density
-                val th = (if (l.sub == null) 26f else 40f) * density
+                val fit = maxOf(40f * density, w - 28f * density)
+                val text = android.text.TextUtils.ellipsize(l.text, wireLabel, fit, android.text.TextUtils.TruncateAt.END).toString()
+                val sub = l.sub?.let { android.text.TextUtils.ellipsize(it, wireSub, fit, android.text.TextUtils.TruncateAt.END).toString() }
+                val tw = maxOf(wireLabel.measureText(text), sub?.let { wireSub.measureText(it) } ?: 0f) + 20f * density
+                val th = (if (sub == null) 26f else 40f) * density * fs
                 val r = RectF((x - tw / 2).coerceIn(4f, maxOf(4f, w - tw - 4f)), (y - th - 14f * density).coerceIn(4f, maxOf(4f, h - th - 4f)), 0f, 0f)
                 r.right = r.left + tw; r.bottom = r.top + th
                 nc.drawRoundRect(r, 5f * density, 5f * density, box)
                 nc.drawRoundRect(r, 5f * density, 5f * density, if (l.warn) warnEdge else edge)
-                nc.drawText(l.text, r.left + 10f * density, r.top + 17f * density, label)
-                l.sub?.let { nc.drawText(it, r.left + 10f * density, r.top + 32f * density, small) }
+                nc.drawText(text, r.left + 10f * density, r.top + 17f * density * fs, wireLabel)
+                sub?.let { nc.drawText(it, r.left + 10f * density, r.top + 32f * density * fs, wireSub) }
             }
         }
     }

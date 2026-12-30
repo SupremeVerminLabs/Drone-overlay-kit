@@ -41,4 +41,18 @@ describe("power line keep-out bubble", () => {
     expect(bubbleText(bubbleAt(line(), null, null, 15, null), null)).toMatch(/isn't known/);
     expect(bubbleWhyText(bubbleWidth(line()))).toMatch(/treated as 230 kV/);
   });
+  it("words a raised floor by where the lowest wire came from, in the pilot's units", () => {
+    const u = bubbleAt(line({ voltageKv: 115 }), 840, 815, 15, { bottomWireMslM: 826, marginM: 5 });
+    const m = (x: number) => `${Math.round(x)} m`;
+    expect(bubbleText(u, 815, m, "manual")).toBe("Keep out: 25 m either side, from 6 m (your measured lowest wire less your margin) up to 40 m above the ground.");
+    expect(bubbleText(u, 815, m, "estimate")).toMatch(/your estimate of the lowest wire \(bypassed\)/);
+    expect(bubbleText(u, 815, m, "lidar")).toMatch(/the lidar estimate of the lowest wire \(bypassed\)/);
+    expect(bubbleText(u, 815, m, "lidar")).not.toMatch(/measured|ft/);
+    // The why-line never says the bubble reaches the ground when its floor was raised.
+    expect(bubbleWhyText(u, m, "lidar")).not.toMatch(/reaches the ground/);
+    expect(bubbleWhyText(u, m, "lidar")).toMatch(/real wire can be lower/);
+    expect(bubbleWhyText(u, m, "manual")).toMatch(/your own measurement/);
+    expect(bubbleWhyText(bubbleAt(line(), 840, 815, 15, null), m)).toMatch(/reaches the ground/);
+    expect(bubbleWhyText(bubbleWidth(line({ voltageKv: 115 })), m)).not.toMatch(/ft/);
+  });
 });

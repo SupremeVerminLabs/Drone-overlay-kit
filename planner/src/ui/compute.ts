@@ -21,7 +21,7 @@ import { checkZones, zoneWarnings, ZONE_DISCLAIMER, type ZoneConflict } from "..
 import { defaultPartTimeS, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
 import { APP_MAX_LEG_M } from "../core/warnings";
 import {
-  applyPowerLinePlans, crossingReadouts, effectiveObstacles, powerLinesForFile, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M,
+  applyPowerLinePlans, crossingReadouts, effectiveObstacles, powerLinesForFile, underAllowed, OLD_LIDAR_YEARS, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M,
   TOP_SOURCE_TEXT, type CrossingReadout, type PowerLineFileEntry, type PowerLineOptions,
 } from "../core/powerLines";
 import { bufferForObstacle } from "../core/powerLineBubble";
@@ -275,7 +275,7 @@ export function computeMission(
     const plans = s.powerLinePlans ?? {};
     const checked = effectiveObstacles(obstacles, powerLines.filter((r) => Object.hasOwn(plans, r.obstacleId)));
     const underLines: Record<string, { bottomAglM: number; marginM: number }> = {};
-    for (const [id, p] of Object.entries(plans)) if (p.mode === "under" && p.bottomAglM != null && p.bottomAglM > 0) underLines[id] = { bottomAglM: p.bottomAglM, marginM: plOpts.underMarginM };
+    for (const [id, p] of Object.entries(plans)) if (p.mode === "under" && p.bottomAglM != null && p.bottomAglM > 0 && underAllowed(p)) underLines[id] = { bottomAglM: p.bottomAglM, marginM: plOpts.underMarginM };
     conflicts = checkObstacles(route, plan.takeoff, elev, takeoffGroundM, checked, {
       horizontalBufferM: s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM,
       verticalClearanceM: s.obstacleClearanceM ?? DEFAULT_OBSTACLE_OPTIONS.verticalClearanceM,
@@ -284,7 +284,7 @@ export function computeMission(
       // Each power line's keep-out bubble when it's wider than the buffer (core/powerLineBubble.ts); never narrower.
       bufferFor: (ob) => bufferForObstacle(ob, s.obstacleBufferM ?? DEFAULT_OBSTACLE_OPTIONS.horizontalBufferM),
     });
-    warnings.push(...powerLineWarnings(powerLines, plRes?.added ?? 0, obstaclesMode, plOpts));
+    warnings.push(...powerLineWarnings(powerLines, plRes?.added ?? 0, obstaclesMode, plOpts, nowYear));
     warnings.push(...obstacleWarnings(conflicts, obstacles, route, takeoffGroundM != null));
     // An override still applies, but if the conflict it was set for has changed, ask the pilot to look again.
     const names = new Map(obstacles.map((o) => [o.id, o.name]));
@@ -381,7 +381,7 @@ export function computeMission(
 const ftOf = (m: number) => `${Math.round(m * 3.28084)} ft (${Math.round(m)} m)`;
 
 /** Warnings about power line crossings: plans that couldn't be made, measured tops under the data, and planned clearances. */
-export function powerLineWarnings(rs: CrossingReadout[], added: number, obstaclesMode: boolean, o: PowerLineOptions): Warning[] {
+export function powerLineWarnings(rs: CrossingReadout[], added: number, obstaclesMode: boolean, o: PowerLineOptions, nowYear = new Date().getFullYear()): Warning[] {
   const out: Warning[] = [];
   const at = (r: CrossingReadout) => (r.toIndex >= 0 ? r.toIndex : undefined);
   const name = (r: CrossingReadout) => r.name.charAt(0).toLowerCase() + r.name.slice(1);
@@ -397,7 +397,18 @@ export function powerLineWarnings(rs: CrossingReadout[], added: number, obstacle
       out.push({ level: "info", waypoint: at(r), text: `Crosses over the ${name(r)} ${ftOf(r.clearanceM)} above its top (${TOP_SOURCE_TEXT[h.topSource]}).` });
     } else if (r.plan === "under" && r.ok && r.clearanceM != null) {
       const agl = r.droneAglM != null ? `, ${ftOf(r.droneAglM)} above the ground` : "";
-      out.push({ level: "info", waypoint: at(r), text: `Crosses under the ${name(r)} ${ftOf(r.clearanceM)} below your measured lowest wire${agl}.` });
+      const what = h.bottomSource === "estimate" ? "your estimated lowest wire (bypassed)" : h.bottomSource === "lidar" ? "the lidar estimate of the lowest wire (bypassed)" : "your measured lowest wire";
+      out.push({ level: "info", waypoint: at(r), text: `Crosses under the ${name(r)} ${ftOf(r.clearanceM)} below ${what}${agl}.` });
+      if (r.bypass) {
+        const leg = r.underFromIndex != null && r.underToIndex != null
+          ? `${r.underFromIndex < 0 ? "Takeoff" : `Spot ${r.underFromIndex + 1}`} to ${r.underToIndex + 1}`
+          : r.fromIndex < 0 ? `Takeoff to spot ${r.toIndex + 1}` : `Spot ${r.fromIndex + 1} to ${r.toIndex + 1}`;
+        out.push({ level: "caution", waypoint: at(r), text: `${leg} flies under the ${name(r)} on an estimated wire height (bypass you confirmed). The real wire can be lower; watch the drone and be ready to take over.` });
+      }
+      if (h.bottomSource === "lidar") {
+        const age = r.lidarYear != null ? nowYear - r.lidarYear : null;
+        if (age == null || age > OLD_LIDAR_YEARS) out.push({ level: "caution", waypoint: at(r), text: `The lowest wire for the ${name(r)} comes from lidar ${r.lidarYear != null ? `flown in ${r.lidarYear} (${age} years old)` : "with no year given"}: wires sag lower in summer heat and lines get rebuilt. Check it on site.` });
+      }
       if (obstaclesMode) out.push({ level: "caution", waypoint: at(r), text: `Under the ${name(r)}, the lidar sees the wires themselves, so trees and brush there aren't checked against the lidar. Look at the stretch under the line yourself before flying.` });
     } else if (r.plan !== "warn" && !r.ok) {
       out.push({ level: "danger", waypoint: at(r), text: `The crossing ${r.plan} the ${name(r)} doesn't keep your margin as planned (${r.clearanceM == null ? "a height there isn't known" : `${ftOf(r.clearanceM)} ${r.plan === "over" ? "above the top" : "below the lowest wire"}, ${r.plan === "over" ? `wanted ${ftOf(o.clearanceM)}` : `wanted ${ftOf(o.underMarginM)} and ${ftOf(o.underFloorM)} above the ground`}`}).` });

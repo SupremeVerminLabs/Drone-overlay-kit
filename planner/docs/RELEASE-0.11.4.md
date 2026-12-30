@@ -1,0 +1,8 @@
+# DroneSurvey Planner 0.11.4
+
+- **Flying under a power line: measured, or a deliberate bypass.** Next to a line's lowest wire you now say how you know it: Measured or Estimate. Only a height you measured on site plans under the line straight away. An estimate is refused until you make a bypass: a red dialog explains why the real wire can be lower, and needs a tick ("I've looked at this line myself") and the word BYPASS typed. While it stands, the card shows "Under by bypass" in red with a Remove bypass button, the checks list a caution for that stretch, the saved mission marks the crossing as a bypass, and the AI check pack points it out.
+- **Lidar wire points count as an estimate.** Under a lidar find, Use as estimated lowest wire fills in the lowest wire point, but lidar often misses thin lower wires and may have been flown when the wires hung higher, so flying under on it needs a bypass too. Old surveys still get a caution.
+- **An opened mission never arrives bypassed.** A bypass isn't read from a mission file, so a plan from someone else opens with its estimate, the crossing stays unplanned with the reason, and you make your own bypass if you want to fly under. Your own autosave and undo keep yours.
+- The keep-out lines in the Power lines card now use your unit setting (feet or metres) and say where a raised floor's wire height came from: your measurement, your estimate (bypassed) or the lidar estimate (bypassed).
+- Plans saved before this read their lowest wire as measured.
+- Not tried yet: the bypass dialog on screen, and the lidar wire search against real USGS point clouds.

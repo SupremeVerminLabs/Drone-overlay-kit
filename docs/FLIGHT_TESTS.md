@@ -63,6 +63,14 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 12. Fly toward rising ground at a safe height: the "Ground ... below the drone" note should come before it's close.
 13. With a mission that crosses a power line open, hover where you can see the line: the drawn wire should sit on the real
     one, and the review's Power lines lines should match what the planner showed.
+14. Same mission, from well outside the line: the dashed magenta keep-out edges should sit either side of the real line at
+    about the review's "Keep-out bubble" width. Don't fly into the bubble to test the red note; check it in demo mode
+    instead (open the mission, pick a demo takeoff beside the line).
+15. On the bench, open a mission whose planner marked a crossing **under by bypass** (an estimated wire height): the
+    review shows a red "BYPASS" line first among the power lines, and in the fog view the line's label starts "BYPASS: est.
+    wire" with a red edge near it, and stays on screen with the phone's largest font size. In demo mode, fly the demo drone past that crossing, land, and open
+    Menu › Flight log: that flight lists "Under ... on an estimated wire height (bypass)" once, with the time and place.
+    Don't fly a real bypass under a line to test this.
 
 ## Switching between DJI Fly and DroneSurvey
 

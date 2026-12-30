@@ -201,7 +201,7 @@ object MissionFormat {
         val pois = MissionExtras.pois(o["pois"], skipped)
         val zones = MissionExtras.zones(o["zones"], skipped)
         val parts = MissionExtras.parts(o["parts"], route.size, skipped)
-        val (powerLines, linesNote) = MissionPowerLines.readChecked(o["powerLines"])
+        val (powerLines, linesNote) = MissionPowerLines.readChecked(o["powerLines"], route.size)
         if (linesNote != null) skipped += linesNote
         return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
             pois, zones, parts, (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
