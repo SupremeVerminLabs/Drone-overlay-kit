@@ -90,11 +90,56 @@ class VoiceNoteStore(private val context: Context) {
          * one), so nothing is sent off the phone. Null when there is none, it heard nothing, or it took too long.
          */
         suspend fun onDeviceText(context: Context, wav: File): String? {
-            if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return null
+            noTextWhy = when {
+                Build.VERSION.SDK_INT < 33 -> "Text from voice notes needs Android 13 or newer, so only the audio is kept."
+                !SpeechRecognizer.isOnDeviceRecognitionAvailable(context) ->
+                    "This phone has no offline speech-to-text, so only the audio is kept. Installing \"Speech Services by Google\" from the Play Store adds it."
+                else -> speechPack(context)
+            }
+            if (noTextWhy != null) return null
             return withTimeoutOrNull(20_000) {
                 withContext(Dispatchers.Main) { recognise(context, wav) }
             }
         }
+
+        /** Why the last note got no text, for the pilot; null when the phone could try (it may still have heard nothing). */
+        @Volatile var noTextWhy: String? = null
+
+        /**
+         * Makes sure the phone's offline speech pack for its language is there. When it isn't, asks Android to download it (no
+         * screen, no account; Android fetches it in the background) and says so. Null when the pack is ready or the phone
+         * wouldn't say, in which case the recognizer just tries.
+         */
+        @SuppressLint("NewApi")
+        private suspend fun speechPack(context: Context): String? = withTimeoutOrNull(3_000) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    val sr = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull()
+                    if (sr == null) { cont.resume(null); return@suspendCancellableCoroutine }
+                    fun done(why: String?) { runCatching { sr.destroy() }; if (cont.isActive) cont.resume(why) }
+                    val lang = java.util.Locale.getDefault().toLanguageTag()
+                    fun has(list: List<String>) = list.any { it.equals(lang, true) } ||
+                        list.any { it.substringBefore('-').equals(lang.substringBefore('-'), true) }
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+                    cont.invokeOnCancellation { runCatching { sr.destroy() } }
+                    runCatching {
+                        sr.checkRecognitionSupport(intent, context.mainExecutor, object : android.speech.RecognitionSupportCallback {
+                            override fun onSupportResult(r: android.speech.RecognitionSupport) = done(when {
+                                has(r.installedOnDeviceLanguages) -> null
+                                has(r.pendingOnDeviceLanguages) -> PACK_DOWNLOADING
+                                has(r.supportedOnDeviceLanguages) -> { runCatching { sr.triggerModelDownload(intent) }; PACK_DOWNLOADING }
+                                else -> "The phone's offline speech-to-text doesn't cover its language ($lang), so only the audio is kept."
+                            })
+                            override fun onError(error: Int) = done(null)
+                        })
+                    }.onFailure { done(null) }
+                }
+            }
+        }
+
+        const val PACK_DOWNLOADING = "Android is downloading its offline speech pack, so this note has audio only. Later notes get text once it's in (Wi-Fi helps)."
 
         @SuppressLint("NewApi")
         private suspend fun recognise(context: Context, wav: File): String? = suspendCancellableCoroutine { cont ->

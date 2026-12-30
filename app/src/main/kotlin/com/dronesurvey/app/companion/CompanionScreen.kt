@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -103,12 +102,16 @@ fun CompanionScreen(app: AppState) {
 private fun JoinView(app: AppState, v: ClientView) {
     val client = app.companionClient
     val p = LocalPalette.current
-    val ctx = LocalContext.current
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var local by remember { mutableStateOf<String?>(null) }
     val problem = local ?: v.error
     val kind = if (local != null) JoinProblem.OTHER else joinProblem(v.error)
+    val scanner = QrScan.rememberScanner(onCode = { text ->
+        val pair = PairInfo.fromQr(text)
+        if (pair == null) local = "That QR code isn't a DroneSurvey main phone's code."
+        else { local = null; address = "${pair.addresses.first()}:${pair.port}"; code = pair.code; client.connect(pair) }
+    }, onError = { local = it })
     Column(Modifier.fillMaxSize()) {
         // header: < Tools | Join a main phone | SECOND PHONE
         Row(Modifier.fillMaxWidth().height(56.dp).windowInsetsPadding(WindowInsets.displayCutout).padding(end = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,11 +156,7 @@ private fun JoinView(app: AppState, v: ClientView) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SpButton("Scan QR", SpIcons.Qr, Modifier.weight(0.8f).testTag("companion-scan")) {
                     MainActivity.ownScreenOpen = true
-                    QrScan.scan(ctx, onCode = { text ->
-                        val pair = PairInfo.fromQr(text)
-                        if (pair == null) local = "That QR code isn't a DroneSurvey main phone's code."
-                        else { local = null; address = "${pair.addresses.first()}:${pair.port}"; code = pair.code; client.connect(pair) }
-                    }, onError = { local = it })
+                    scanner.launch(QrScan.options)
                 }
                 SpButton(if (v.error != null && local == null) "Try again" else "Join", SpIcons.Phone, Modifier.weight(1.2f).testTag("companion-connect"),
                     kind = SpKind.PRIMARY, enabled = !v.connecting) {

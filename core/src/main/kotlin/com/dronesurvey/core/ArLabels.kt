@@ -17,4 +17,25 @@ object ArLabels {
         val left = (x - w / 2).coerceIn(area.left, maxOf(area.left, area.right - w))
         return listOf(Box(left, y - gap - h, left + w, y - gap), Box(left, y + gap, left + w, y + gap + h)).firstOrNull { free(it, area, blocks) }
     }
+
+    /**
+     * How far in from each edge of a [w] x [h] full-screen map the open part is (left, top, right, bottom), so whatever the
+     * map fits into it isn't under a control: the centre [area], pushed in past any of [covers] that sit at the side across
+     * the middle of the screen (gauge columns, the Note button) or wholly in its top or bottom quarter (the demo label, a
+     * card). Wide boxes across the middle (an open panel) don't count.
+     */
+    fun sidePadding(w: Float, h: Float, area: Box, covers: Collection<Box>): FloatArray {
+        var left = area.left; var top = area.top; var right = area.right; var bottom = area.bottom
+        val midTop = area.top + (area.bottom - area.top) * 0.25f; val midBottom = area.bottom - (area.bottom - area.top) * 0.25f
+        val cx = (area.left + area.right) / 2
+        for (c in covers) when {
+            c.bottom <= midTop -> top = maxOf(top, c.bottom)
+            c.top >= midBottom -> bottom = minOf(bottom, c.top)
+            c.right - c.left > (area.right - area.left) / 2 -> {}
+            (c.left + c.right) / 2 < cx -> left = maxOf(left, c.right)
+            else -> right = minOf(right, c.left)
+        }
+        return floatArrayOf(left, top, w - right, h - bottom)
+    }
 }
+

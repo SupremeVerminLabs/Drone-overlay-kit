@@ -47,6 +47,30 @@ function ribbon(parent: T.Group, path: Pose[], color: number, r: number) {
     ),
   );
 }
+/**
+ * One triangle-list geometry (positions only: the materials are flat-shaded or unlit) from many parts, and which part
+ * index each vertex came from. The parts are disposed.
+ */
+function merge(parts: Array<{ geo: T.BufferGeometry; idx: number }>): { geo: T.BufferGeometry; idxOf: Uint32Array } {
+  const flat = parts.map(({ geo, idx }) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    return { pos: g.getAttribute("position").array as ArrayLike<number>, g, idx };
+  });
+  const n = flat.reduce((a, f) => a + f.pos.length / 3, 0),
+    pos = new Float32Array(n * 3),
+    idxOf = new Uint32Array(n);
+  let v = 0;
+  for (const f of flat) {
+    pos.set(f.pos, v * 3);
+    idxOf.fill(f.idx, v, v + f.pos.length / 3);
+    v += f.pos.length / 3;
+    f.g.dispose();
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+  return { geo, idxOf };
+}
 export type Sample = (x: number, y: number) => SurfacePoint;
 /** Crown colours by how far the flight line passes above the top. */
 export const TREE_COLORS: Record<Clearance, number> = { clear: 0x5fbf60, close: 0xffc04a, below: 0xff5b4a, none: 0x3f8f55 };
@@ -86,15 +110,17 @@ export class World {
   bubbles = new T.Group();
   private bubbleLook = new T.MeshBasicMaterial({ color: 0xff6fd8, transparent: true, opacity: 0.1, side: T.DoubleSide, depthWrite: false });
   structures: Structure[] = [];
-  private looks = Object.fromEntries(
-    Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.MeshStandardMaterial({ color: c, flatShading: true, side: T.DoubleSide })]),
-  ) as Record<Clearance, T.MeshStandardMaterial>;
+  /** All structures share one mesh coloured per vertex (thousands of buildings as separate meshes was most of a frame). */
+  private builtLook = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide });
+  private builtColors = Object.fromEntries(Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.Color(c)])) as Record<Clearance, T.Color>;
   terrain?: T.Mesh;
   private picture: T.Texture | null = null;
   origin = new T.Vector3();
   size = 360;
   /** The pilot's chosen area, metres across (0: just round the plan). fit() keeps at least this much ground. */
   areaM = 0;
+  /** Where the pilot moved the chosen area's middle (local metres east, north); null keeps it round the plan. */
+  areaAt: { x: number; y: number } | null = null;
   dirty = true;
   constructor(
     readonly root: HTMLElement,
@@ -135,6 +161,11 @@ export class World {
     const span = box.getSize(new T.Vector3());
     // extent() is size * 1.6 across
     this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6, this.areaM / 1.6);
+    // A moved area is exactly the chosen size, wherever the plan is.
+    if (this.areaM && this.areaAt) {
+      this.origin.set(this.areaAt.x, this.origin.y, -this.areaAt.y);
+      this.size = Math.max(265, this.areaM / 1.6);
+    }
     this.reset();
   }
   /** Moves the overview camera and its orbit centre by the drone's move (local metres east, north, up). */
@@ -261,9 +292,10 @@ export class World {
     this.trees = trees;
     this.crowns = undefined;
     if (!trees.length) return;
-    // Unit shapes, scaled per tree: crown cone over the top 70% of the height, trunk below it.
-    const crownGeo = new T.ConeGeometry(1, 1, 8).translate(0, 0.5, 0);
-    const trunkGeo = new T.CylinderGeometry(0.5, 0.5, 1, 6).translate(0, 0.5, 0);
+    // Unit shapes, scaled per tree: crown cone over the top 70% of the height, trunk below it. No end caps (the crown's
+    // underside and the trunk's ends are hidden from above): 20 triangles a tree instead of 40.
+    const crownGeo = new T.ConeGeometry(1, 1, 8, 1, true).translate(0, 0.5, 0);
+    const trunkGeo = new T.CylinderGeometry(0.5, 0.5, 1, 6, 1, true).translate(0, 0.5, 0);
     const crowns = new T.InstancedMesh(crownGeo, new T.MeshStandardMaterial({ flatShading: true }), trees.length);
     const trunks = new T.InstancedMesh(trunkGeo, new T.MeshStandardMaterial(), trees.length);
     const m = new T.Matrix4(),
@@ -298,18 +330,19 @@ export class World {
     this.bubbles.traverse((o) => { if (o instanceof T.Mesh) o.geometry.dispose(); });
     this.bubbles.clear();
     this.structures = list;
+    const parts: Array<{ geo: T.BufferGeometry; idx: number }> = [], boxes: T.BufferGeometry[] = [];
     const wire = Math.max(0.25, this.size / 900);
     list.forEach((s, idx) => {
-      const parts: T.BufferGeometry[] = [];
+      const add = (geo: T.BufferGeometry) => parts.push({ geo, idx });
       const low = Math.min(...s.grounds),
         high = Math.max(...s.grounds) + s.heightM;
       if (s.shape === "polygon") {
         const shape = new T.Shape(s.pts.map((p) => new T.Vector2(p.x, p.y)));
-        parts.push(new T.ExtrudeGeometry(shape, { depth: Math.max(0.5, high - low), bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0));
+        add(new T.ExtrudeGeometry(shape, { depth: Math.max(0.5, high - low), bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0));
       } else {
         s.pts.forEach((p, i) => {
           const g = s.grounds[i] ?? 0;
-          parts.push(new T.CylinderGeometry(0.5, 0.8, s.heightM, 6).translate(p.x, g + s.heightM / 2, -p.y));
+          add(new T.CylinderGeometry(0.5, 0.8, s.heightM, 6).translate(p.x, g + s.heightM / 2, -p.y));
         });
         for (let i = 1; i < s.pts.length; i++) {
           const a = new T.Vector3(s.pts[i - 1].x, (s.grounds[i - 1] ?? 0) + s.heightM, -s.pts[i - 1].y),
@@ -318,13 +351,8 @@ export class World {
           if (len < 0.01) continue;
           const seg = new T.CylinderGeometry(wire, wire, len, 4).rotateX(Math.PI / 2);
           seg.lookAt(b.clone().sub(a));
-          parts.push(seg.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+          add(seg.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
         }
-      }
-      for (const geo of parts) {
-        const mesh = new T.Mesh(geo, this.looks.none);
-        mesh.userData.idx = idx;
-        this.built.add(mesh);
       }
       // The keep-out bubble: a box along each span, from the lower end's ground up past the line's top by the clearance.
       const bb = s.bubble;
@@ -334,15 +362,35 @@ export class World {
           if (len < 0.5) continue;
           const g0 = Math.min(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0), g1 = Math.max(s.grounds[i - 1] ?? 0, s.grounds[i] ?? 0) + bb.topAboveGroundM;
           const box = new T.BoxGeometry(len, Math.max(1, g1 - g0), bb.halfWidthM * 2).rotateY(Math.atan2(-dz, dx));
-          this.bubbles.add(new T.Mesh(box.translate((a.x + b.x) / 2, (g0 + g1) / 2, -(a.y + b.y) / 2), this.bubbleLook));
+          boxes.push(box.translate((a.x + b.x) / 2, (g0 + g1) / 2, -(a.y + b.y) / 2));
         }
       }
     });
+    if (parts.length) {
+      const { geo, idxOf } = merge(parts);
+      geo.setAttribute("color", new T.Float32BufferAttribute(new Float32Array(idxOf.length * 3), 3));
+      const mesh = new T.Mesh(geo, this.builtLook);
+      mesh.userData.idxOf = idxOf;
+      this.built.add(mesh);
+      this.shadeBuilt([]);
+    }
+    if (boxes.length) this.bubbles.add(new T.Mesh(merge(boxes.map((geo) => ({ geo, idx: 0 }))).geo, this.bubbleLook));
     this.dirty = true;
   }
   /** Colours the structures, one entry per raised structure. */
   shadeBuilt(classes: Clearance[]) {
-    this.built.children.forEach((o) => ((o as T.Mesh).material = this.looks[classes[o.userData.idx as number] ?? "none"]));
+    const mesh = this.built.children[0] as T.Mesh | undefined;
+    if (!mesh) return;
+    const idxOf = mesh.userData.idxOf as Uint32Array,
+      color = mesh.geometry.getAttribute("color") as T.BufferAttribute,
+      arr = color.array as Float32Array;
+    for (let v = 0; v < idxOf.length; v++) {
+      const c = this.builtColors[classes[idxOf[v]] ?? "none"];
+      arr[v * 3] = c.r;
+      arr[v * 3 + 1] = c.g;
+      arr[v * 3 + 2] = c.b;
+    }
+    color.needsUpdate = true;
     this.dirty = true;
   }
   /** Colours the crowns, one entry per planted tree. */
@@ -476,7 +524,7 @@ export class World {
     if (!h) return null;
     if (this.dots.includes(h.object as T.Mesh)) return { pin: this.dots.indexOf(h.object as T.Mesh) };
     if (h.object === this.crowns && h.instanceId != null) return { tree: h.instanceId };
-    if (h.object.userData.idx != null) return { built: h.object.userData.idx as number };
+    if (h.object.userData.idxOf && h.face) return { built: (h.object.userData.idxOf as Uint32Array)[h.face.a] };
     return { ground: { x: h.point.x, y: -h.point.z } };
   }
   /** The spot under the mouse on the nearest thing (ground, a tree or a building), with its height. */
@@ -566,7 +614,7 @@ export class World {
     this.orbit.dispose();
     [this.land, this.grid, this.canopy, this.routes, this.marks, this.marker, this.aim].forEach(clear);
     this.built.traverse((o) => o instanceof T.Mesh && o.geometry.dispose());
-    Object.values(this.looks).forEach((m) => m.dispose());
+    this.builtLook.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

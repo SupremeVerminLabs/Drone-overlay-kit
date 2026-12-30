@@ -561,6 +561,32 @@ G4. **Footprint:** camera straight down at 60 m, the card's size against two mar
 G5. **Overlap:** Timed shot looking straight down: the card reads "at this speed", then "last 2 photos" once the survey log
     has two photos; check it against the overlap the mapping program reports for the same photos.
 
+## Obstacle sensors in 3D (on the ground first, then one slow hover; Mavic Air 2, then Mini 2)
+
+The app only listens to DJI's obstacle readings; it never changes DJI's braking or avoidance settings.
+
+O1. **Does the Air 2 send them?** Drone on, props off, on a table. Menu › Flight › Obstacle sensors. Hold a hand 1 m in front of
+    the nose: Front should read about 1 m and a red slice appear ahead. If Front stays "no reading from the drone yet", the SDK
+    isn't passing them to this app; note it.
+O2. **Which source:** the app prefers DJI's 1-degree perception data and falls back to the older sectors. With the hand moving
+    slowly left to right, the slice should follow smoothly (perception) or jump in a few steps (sectors). Note which.
+O3. **Left and right, for each source:** hand at the nose's right, then left, then behind on each side. The slice must be on
+    the same side in the 3D view (drag it to look from behind), and the Front/Back line must say the same side.
+    - Sectors (slice jumps in steps): if the back slices are swapped, the back sensor's sector order is backwards
+      (core/Obstacles.kt fromSectors). Once right, set `SECTORS_BACK_SIDES_CONFIRMED = true`.
+    - Perception (slice follows smoothly): the app assumes DJI's first value is the nose and the angle grows clockwise (to the
+      right); DJI's v4 pages contradict each other on this. Hand at the nose's right must give a slice and "right of the nose"
+      on the right; if it shows on the left, the direction is backwards (core/Obstacles.kt fromPerception). Hand straight
+      behind must give a slice behind, not in front. Once right, set `PERCEPTION_SIDES_CONFIRMED = true`.
+    Until then the panel says left and right aren't confirmed for that source.
+O4. **Distances:** a wall at 2, 5 and 10 m, measured with a tape: compare Front and Back with the tape.
+O5. **Down:** in a hover at about 2 m, Down should match the height. Climb slowly past 8 m and note what it says there:
+    "sensor not in use" (DJI stops using it), "no reading", or a height. It must never say "nothing within". Same on the Mini 2,
+    whose panel should show only the downward cone.
+O6. **Flight screen card:** turn on "Show on the flight screen"; the small 3D drone sits above the left gauges and opens the
+    panel when tapped. It must never cover the flight buttons. Switch the remote's link off (or walk out of range): within a few
+    seconds the card's readings go grey and read "–" (or the card goes away), with no coloured slices left.
+
 ## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
 
 D1. **Switch:** Menu › Flight › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
@@ -609,6 +635,9 @@ L2. **Start:** with the drone connected and video on screen, Start streaming. Th
 L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
 L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
     stream stopped. Stop streaming ends it on the service too.
+L5. **Badge:** while streaming, a red LIVE badge stays in the top bar in Standard, Survey and Clean, over open panels, and beside REC
+    while recording, with the battery still showing. It goes within a few seconds of the stream stopping. Landed, switch demo mode on while streaming:
+    the badge stays, and Menu › Tools › Live stream still stops it.
 
 ## Photo hints in the planner (after a flight; nothing is sent to the drone)
 

@@ -86,7 +86,7 @@ export class WireHints {
  * (feet by default). The lowest classified point is only an upper bound on the lowest wire, so the line calls it an
  * estimate: using it to fly under still needs a bypass.
  */
-export function wireHintText(r: WireHintResult | undefined, nowYear: number, len: (m: number) => string = (m) => `${Math.round(m * 3.28084)} ft`): { text: string; caution: boolean } | null {
+export function wireHintText(r: WireHintResult | undefined, nowYear: number, len: (m: number) => string = (m) => `${Math.round(m * 3.28084)} ft`, treatedAsMeasured = false): { text: string; caution: boolean } | null {
   if (!r) return null;
   if (r.kind === "none") return { text: `Lidar wire points: ${r.reason}`, caution: false };
   const age = r.year != null ? nowYear - r.year : null;
@@ -94,7 +94,9 @@ export function wireHintText(r: WireHintResult | undefined, nowYear: number, len
   const old = age == null || age > 5;
   return {
     text: `Lidar wire points (${r.source}, ${when}): lowest ${len(r.lowestAglM)}, highest ${len(r.highestAglM)} above the ground, from ${r.points} point${r.points === 1 ? "" : "s"}.`
-      + " An estimate only: lidar often misses thin lower wires, so the real lowest wire can hang lower than this. Flying under on it needs a bypass."
+      + (treatedAsMeasured
+        ? " You treat lidar wire points as measured, but lidar often misses thin lower wires, so the real lowest wire can hang lower than this."
+        : " An estimate only: lidar often misses thin lower wires, so the real lowest wire can hang lower than this. Flying under on it needs a bypass.")
       + (old ? " The survey is old or undated: wires sag lower in summer heat and lines get rebuilt." : ""),
     caution: old,
   };

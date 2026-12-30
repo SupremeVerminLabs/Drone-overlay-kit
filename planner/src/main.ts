@@ -1075,6 +1075,7 @@ scheduleCompute(0, true);
       const {canopyNear}=await import("./flight3d/trees");
       const {mercator,unMercator,eptCorridorFits,sweepRows}=await import("./core/ept");
       const {MAX_SURFACE_FETCHES,surfaceBox,surfacePadM,tileRange}=await import("./core/surfaceLoad");
+      const {MAX_TILES_PER_PREFETCH}=await import("./core/elevation");
       const {MAX_BUILDINGS_SPAN_DEG}=await import("./core/osmObstacles");
       runCompute();
       const plan=store.plan;
@@ -1118,20 +1119,28 @@ scheduleCompute(0, true);
       };
       const treeMargin=Math.max(30,s.surfaceBufferM??0);
       let lastLoad:[import("./flight3d/path").Pose[],{x0:number;y0:number;x1:number;y1:number}|undefined]|null=null,eptArea="",eptFailedKey="",tilesArea="",tilesFailedKey="",areaNote="";
-      /** What loading a 3D view area takes: its corners, lidar tile count, and whether buildings and point clouds fit one read. */
-      const areaPlan=(b:{x0:number;y0:number;x1:number;y1:number})=>{
-        const corners=[[b.x0,b.y0],[b.x1,b.y0],[b.x1,b.y1],[b.x0,b.y1]].map(([x,y])=>fromLocal(home,{x,y}));
-        const count=tileRange(surfaceBox(corners,treeMargin)!).count,bb=bbox(corners,150)!;
+      /**
+       * What loading a 3D view area takes, with the plan's points (pts) too, since each loader reads one box round both
+       * (a moved area can sit away from the plan): its corners, lidar tile count, whether buildings and point clouds fit one read.
+       */
+      const areaPlan=(b:{x0:number;y0:number;x1:number;y1:number},pts:LatLon[])=>{
+        const corners=[[b.x0,b.y0],[b.x1,b.y0],[b.x1,b.y1],[b.x0,b.y1]].map(([x,y])=>fromLocal(home,{x,y})),wide=[...pts,...corners];
+        const count=tileRange(surfaceBox(wide,treeMargin)!).count,bb=bbox(wide,150)!;
         const pad=surfacePadM(treeMargin),rows=sweepRows(b,pad*1.8).map(q=>fromLocal(home,q));
-        return {key:JSON.stringify(b),corners,tiles:{count,ok:count<=MAX_SURFACE_FETCHES},
+        return {key:JSON.stringify(b),corners,wide,tiles:{count,ok:count<=MAX_SURFACE_FETCHES},
           buildingsOk:bb.east-bb.west<=MAX_BUILDINGS_SPAN_DEG&&bb.north-bb.south<=MAX_BUILDINGS_SPAN_DEG,
-          rows,rowsFit:eptCorridorFits([home,...basePts,...rows],pad)};
+          // Ground tiles for plan and area together; past the limit the map's own ground loader would stop, so the area loads alone.
+          groundOk:tileRange(bbox(wide,150)!,terrain.cache.zoom).count<=MAX_TILES_PER_PREFETCH,
+          rows,rowsFit:eptCorridorFits([...pts,...rows],pad),
+          away:!(b.x0<=0&&b.x1>=0&&b.y0<=0&&b.y1>=0)};
       };
+      const planPts=(path:import("./flight3d/path").Pose[])=>[home,...basePts,...path.map(p=>fromLocal(home,p))];
       function loadAround(path:import("./flight3d/path").Pose[],area?:{x0:number;y0:number;x1:number;y1:number}){
         lastLoad=[path,area];
-        const pts=[home,...basePts,...path.map(p=>fromLocal(home,p))],a=area?areaPlan(area):null;
-        const wide=a?[...pts,...a.corners]:pts;
-        terrain.request(wide);
+        const pts=planPts(path),a=area?areaPlan(area,pts):null;
+        const wide=a?a.wide:pts;
+        // The plan's own ground tiles are already in memory from the map, so a far area can load on its own.
+        terrain.request(a&&!a.groundOk?a.corners:wide);
         surfaceLoader.request(pts,s.surfaceBufferM,above);
         // Each loader takes the whole area only where one load can: past its limit it stays round the plan.
         const across=a?[...pts,...a.rows]:pts,rows=a&&eptFailedKey!==a.key&&eptCorridorFits(across,surfacePadM(treeMargin))?across:pts;
@@ -1156,12 +1165,14 @@ scheduleCompute(0, true);
         at:(x,y)=>fromLocal(home,{x,y}),
         refresh:loadAround,
         describeArea:area=>{
-          const a=areaPlan(area),km=((area.x1-area.x0)/1000).toFixed(1).replace(/\.0$/,"");
-          return [`Load ground, trees, buildings and power lines for ${km} × ${km} km round the plan?`,
+          const a=areaPlan(area,planPts(lastLoad?.[0]??[])),km=((area.x1-area.x0)/1000).toFixed(1).replace(/\.0$/,"");
+          return [`Load ground, trees, buildings and power lines for ${km} × ${km} km ${a.away?"away from":"round"} the plan?`,
             a.tiles.ok?`That's about ${a.tiles.count.toLocaleString("en-US")} USGS lidar height tiles to download, plus building outlines and power lines.`
               :`That needs ${a.tiles.count.toLocaleString("en-US")} lidar height tiles, more than the ${MAX_SURFACE_FETCHES} that load at once, so tree heights stay round the plan.`,
             a.buildingsOk?"":"Building outlines stay round the plan: OpenStreetMap is asked for about 5 km across at most.",
-            a.rowsFit?"":"Measured trees from the lidar point clouds stay along the plan (one point-cloud read is about 2 km across at most); farther out, trees are guessed from the lidar height map and still count in every check.",
+            // Real reads of 1 × 1 km (Portland, Boulder, Asheville surveys, Dec 2026) took 230 to 370 MB.
+            a.rowsFit?`Measured trees come from USGS lidar point clouds: about ${Math.round(((area.x1-area.x0)/1000)**2*300)} MB more, which can take several minutes on slower internet.`
+              :"Measured trees from the lidar point clouds stay along the plan (one point-cloud read is about 2 km across at most); farther out, trees are guessed from the lidar height map and still count in every check.",
           ].filter(Boolean).join("\n\n");
         },
         structures:()=>{

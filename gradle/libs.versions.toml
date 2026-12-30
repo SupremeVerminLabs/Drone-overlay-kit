@@ -21,9 +21,8 @@ appcompat = "1.7.0"
 constraintlayout = "2.2.1"
 # Scan from planner: the QR scanner screen (Apache 2; brings com.google.zxing:core)
 zxingEmbedded = "4.3.0"
-# second phone pairing (docs/COMPANION.md): QR drawing, and Google's code scanner (no camera permission)
+# second phone pairing (docs/COMPANION.md): drawing the QR (scanning it uses zxing-android-embedded above)
 zxing = "3.5.3"
-codeScanner = "16.1.0"
 # crash reports (docs/PREFLIGHT.md): the core module only, so session replay and native crash handling aren't in the app at all
 sentry = "8.69.1"
 
@@ -36,7 +35,6 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
-play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
 
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry" }
 

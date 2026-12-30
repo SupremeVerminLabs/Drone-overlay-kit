@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -453,7 +453,7 @@ private fun FlyScreenBody(app: AppState) {
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
-    val liveState by source.liveStream.collectAsState()
+    val liveState by DjiDrone.liveStream.collectAsState()   // the real drone's: it keeps streaming if demo mode is switched on
     val mavlinkState by app.mavlink.state.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
@@ -702,7 +702,9 @@ private fun FlyScreenBody(app: AppState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(p.base)) {
+    // the screen's size, for the full-screen map's open part (viewPadding)
+    var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val col = leftColumn(maxHeight, sorted.isNotEmpty(), flightActionCount(t, switching) + (if (legStopShown) 1 else 0), mapMain)
@@ -715,6 +717,10 @@ private fun FlyScreenBody(app: AppState) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
                     otherDrones = otherDrones,
+                    viewPadding = if (mapMain) arArea?.let { a ->
+                        val box = { r: androidx.compose.ui.geometry.Rect -> com.dronesurvey.core.ArLabels.Box(r.left, r.top, r.right, r.bottom) }
+                        com.dronesurvey.core.ArLabels.sidePadding(rootSize.width.toFloat(), rootSize.height.toFloat(), box(a), arKeep.values.map(box)).toList()
+                    } else null,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
@@ -808,12 +814,13 @@ private fun FlyScreenBody(app: AppState) {
                 // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
                 if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first, onAccept = { app.acceptWarning(banner) }) { showAllWarnings = !showAllWarnings }
             }
-            // Clean keeps the battery and REC in sight (frame 03)
+            // Clean keeps the battery, REC and LIVE in sight (frame 03)
             if (clean) Row(Modifier.align(Alignment.TopEnd).padding(top = Pack07.EDGE, end = Pack07.EDGE).testTag("clean-status"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val bat = if (t.connected) t.batteryPct else null
                 StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
                 if (t.connected && t.recording) RecPill(t.recordingSec)
+                if (liveState.streaming) LiveBadge()
             }
 
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----
@@ -1091,8 +1098,12 @@ private fun FlyScreenBody(app: AppState) {
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
                 val noteShown = (t.connected && !sticksUp) || voiceRec.recording
                 val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
-                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - leftTop, rightBottom - rightTop)
-                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep).testTag("hud-left"))
+                // the 3D obstacle sensor card (Menu > Flight > Obstacle sensors, off by default) takes the top of the left column
+                val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
+                val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
+                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, rightBottom - rightTop)
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"))
             }
 
@@ -1271,7 +1282,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         powerOn = settings.powerTab, onPower = { sheet = Sheet.POWER },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onObstacles = { sheet = Sheet.OBSTACLES }, onSensors = { sheet = Sheet.SENSORS },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onMavlink = { sheet = Sheet.MAVLINK }, mavlinkOn = mavlinkState.sending,
@@ -1285,6 +1296,7 @@ private fun FlyScreenBody(app: AppState) {
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS })
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.OBSTACLES -> ObstaclePanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
@@ -1785,7 +1797,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
  * 60 x 48 dp for a glove. The full summary and the mode go to TalkBack; a tap opens the camera settings, as in DJI Fly.
  */
 @Composable
-private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
     val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }
