@@ -1,7 +1,7 @@
 // Lidar wire points near power line crossings (docs/POWER_LINES.md, "Lidar wire hint"): on the pilot's request, reads the
 // USGS 3DEP point clouds in small windows around each crossing (the same worker and hosts as the above-obstacles
-// fallback) and keeps what the classified wire points (ASPRS 13, 14) say. Display only: nothing here changes the route,
-// fills in a wire height or counts as clear.
+// fallback) and keeps what the classified wire points (ASPRS 13, 14) say. Nothing here changes the route or counts as
+// clear; the pilot may copy the lowest point into the lowest wire, where it stays an estimate that needs a bypass.
 import { eptFromJson, wireHint, type EptGridJson, type WireHintResult } from "../core/ept";
 import type { CrossingReadout, LidarWireHint } from "../core/powerLines";
 import type { Obstacle } from "../core/obstacleTypes";
@@ -81,17 +81,21 @@ export class WireHints {
   }
 }
 
-/** The card's line for one crossing's hint (feet), or null when not looked for. */
-export function wireHintText(r: WireHintResult | undefined, nowYear: number): { text: string; caution: boolean } | null {
+/**
+ * The card's line for one crossing's hint, or null when not looked for. len formats a length in the pilot's units
+ * (feet by default). The lowest classified point is only an upper bound on the lowest wire, so the line calls it an
+ * estimate: using it to fly under still needs a bypass.
+ */
+export function wireHintText(r: WireHintResult | undefined, nowYear: number, len: (m: number) => string = (m) => `${Math.round(m * 3.28084)} ft`): { text: string; caution: boolean } | null {
   if (!r) return null;
   if (r.kind === "none") return { text: `Lidar wire points: ${r.reason}`, caution: false };
-  const ft = (m: number) => Math.round(m * 3.28084);
   const age = r.year != null ? nowYear - r.year : null;
   const when = r.year != null ? `${r.year}, ${age} year${age === 1 ? "" : "s"} old` : "year not given";
   const old = age == null || age > 5;
   return {
-    text: `Lidar wire points (${r.source}, ${when}): lowest ${ft(r.lowestAglM)} ft, highest ${ft(r.highestAglM)} ft above the ground, from ${r.points} point${r.points === 1 ? "" : "s"}. Hint only: not used for planning.`
-      + (old ? " The survey is old or undated: wires sag lower in summer heat and lines get rebuilt, so the real wire can be lower." : ""),
+    text: `Lidar wire points (${r.source}, ${when}): lowest ${len(r.lowestAglM)}, highest ${len(r.highestAglM)} above the ground, from ${r.points} point${r.points === 1 ? "" : "s"}.`
+      + " An estimate only: lidar often misses thin lower wires, so the real lowest wire can hang lower than this. Flying under on it needs a bypass."
+      + (old ? " The survey is old or undated: wires sag lower in summer heat and lines get rebuilt." : ""),
     caution: old,
   };
 }

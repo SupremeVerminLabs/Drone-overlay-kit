@@ -115,7 +115,8 @@ class PowerLinesTest {
         val bubble = r.first { it.text.startsWith("Keep-out bubble, Power line:") }
         assertTrue(bubble.text, bubble.text.contains("110 ft either side, from the ground up to 141 ft above the ground"))
         val hint = r.first { it.text.startsWith("Lidar wire points") }
-        assertTrue(hint.text, hint.text.startsWith("Lidar wire points (CA_NoCAL_2018, 2018): lowest 31 ft, highest 89 ft above the ground. Hint only"))
+        assertTrue(hint.text, hint.text.startsWith("Lidar wire points (CA_NoCAL_2018, 2018): lowest 31 ft, highest 89 ft above the ground. An estimate only"))
+        assertFalse(hint.text, hint.text.contains("not used for planning"))
         assertEquals(SurfaceTone.UNKNOWN, hint.tone)
         assertEquals(PowerLineReview.LIMITS_TEXT, r.last().text)
     }
@@ -158,9 +159,16 @@ class PowerLinesTest {
     @Test fun aLowestWireFromLidarNamesItsSurvey() {
         val l = MissionPowerLine("x", "Line", listOf(LatLon(38.9, -120.8), LatLon(38.91, -120.8)), 25.0, "tower", 9.4, "lidar", emptyList(),
             lidarSurvey = "CA_NoCAL_2018", lidarYear = 2018)
-        assertEquals("lowest wire from lidar (CA_NoCAL_2018, 2018), 31 ft up", PowerLineReview.bottomWords(l))
+        assertEquals("lidar estimate (CA_NoCAL_2018, 2018), 31 ft up, not measured", PowerLineReview.bottomWords(l))
         val c = PowerLineCrossing(LatLon(38.905, -120.8), 0, 1, 800.0, 825.0, 809.4, PowerLinePlan.UNDER, 804.0, 5.4, true)
-        assertTrue(PowerLineReview.crossingLine(l, c).text.contains("(lowest wire from lidar (CA_NoCAL_2018, 2018), 31 ft up)"))
+        assertTrue(PowerLineReview.crossingLine(l, c).text.contains("(lidar estimate (CA_NoCAL_2018, 2018), 31 ft up, not measured)"))
+        // under on lidar with the pilot's bypass: red, and the bubble's raised floor says it stands on the lidar estimate
+        val b = c.copy(bypass = true, bubbleTopMslM = 840.0, bubbleBottomMslM = 804.4, groundM = 800.0)
+        assertEquals(SurfaceTone.DANGER, PowerLineReview.crossingLine(l, b).tone)
+        val bubble = PowerLineReview.bubbleLine(l.copy(crossings = listOf(b))).text
+        assertTrue(bubble, bubble.contains("(under the lidar estimate of the lowest wire, bypassed)"))
+        assertFalse(bubble, bubble.contains("measured"))
+        assertTrue(PowerLineReview.bubbleLine(l.copy(bottomSource = "manual", crossings = listOf(b.copy(bypass = false)))).text.contains("(under your measured lowest wire)"))
         assertEquals("measured 31 ft up", PowerLineReview.bottomWords(l.copy(bottomSource = "manual")))
         assertEquals("measured 31 ft up", PowerLineReview.bottomWords(l.copy(bottomSource = null)))
     }

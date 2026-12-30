@@ -409,7 +409,8 @@ object SyntheticView {
             }
         }
         // is the drone inside it? within the half-width and below its top (unknown ground under it counts as inside)
-        var bubbleWords = ""
+        // the line's state for its label, most important first (kept short: the label must fit over the video)
+        var state: String? = null
         var inside = false
         var bypassNear = false
         nearestSegment(rel, 0.0, 0.0)?.let { k ->
@@ -427,12 +428,12 @@ object SyntheticView {
             inside = d < half && (bubbleTop == null || droneMsl < bubbleTop) && !underPass
             // a planned under-pass that stands on an estimated wire height (the planner's bypass) near the drone
             bypassNear = line.crossings.any { c -> c.bypass && Geo.toEastNorth(pos, c.position).let { (e, n) -> hypot(e, n) <= BYPASS_NEAR_M + half } }
-            bubbleWords = when {
-                inside -> " · INSIDE keep-out bubble"
-                bypassNear -> " · under by bypass · wire height estimated"
-                d < half && underPass -> " · under the measured wire"
-                d < half -> " · above the keep-out bubble"
-                else -> " · keep out ±${Units.ft(half)}"
+            state = when {
+                inside -> "INSIDE KEEP-OUT"
+                bypassNear -> "BYPASS: est. wire"
+                d < half && underPass -> if (line.bottomSource == "manual") "under measured wire" else "under est. wire"
+                d < half -> "above keep-out"
+                else -> "keep out ±${Units.ft(half)}"
             }
             if (inside) notes += SynthNote(SynthLevel.DANGER, "Inside the keep-out bubble of ${line.name.take(32)}: " +
                 (if (bubbleTop != null) "climb ${Units.ft(bubbleTop - droneMsl)} or " else "") + "move ${Units.ft(half - d)} away from the line.")
@@ -450,9 +451,11 @@ object SyntheticView {
         val dist = hypot(le, ln)
         if (dist > input.rangeM || !cam.proj(le, ln, topMsl - tk)) return
         val diff = topMsl - droneMsl
-        val sub = (if (abs(diff) < 1.0) "top level with you" else if (diff > 0) "top ${Units.ft(diff)} above you" else "top ${Units.ft(-diff)} below you") +
-            " · " + Units.distance(dist) + if (line.topAglM == null) " · height assumed" else ""
-        labels += SynthLabel(cam.x, cam.y, line.name.take(32), sub + bubbleWords, inside || bypassNear || (abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M))
+        // "Power line (12 kV) · 656 ft" over "INSIDE KEEP-OUT · top 98 ft below": the state first, each line short
+        val top = (if (abs(diff) < 1.0) "top level" else if (diff > 0) "top ${Units.ft(diff)} above" else "top ${Units.ft(-diff)} below") +
+            if (line.topAglM == null) " (assumed)" else ""
+        val sub = listOfNotNull(state, top).joinToString(" · ")
+        labels += SynthLabel(cam.x, cam.y, "${line.name.take(24)} · ${Units.distance(dist)}", sub, inside || bypassNear || (abs(diff) < WIRE_WARN_HEIGHT_M && dist < WIRE_WARN_DIST_M))
     }
 
     /** The polyline moved [d] metres to its left (negative: right), with mitred corners (at most twice [d] out). */

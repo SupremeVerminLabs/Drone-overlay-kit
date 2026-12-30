@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, parsePowerLinePlans, powerLinesForFile,
+  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, parsePowerLinePlans, powerLinesForFile, underAllowed,
   type PowerLineOptions, type PowerLinePlan,
 } from "../src/core/powerLines";
 import { checkObstacles, DEFAULT_OBSTACLE_OPTIONS } from "../src/core/obstacles";
@@ -393,26 +393,58 @@ describe("flying under: measured, or a deliberate bypass", () => {
     expect(f.bottomSource).toBe("estimate");
     expect(f.crossings[0]).toMatchObject({ plan: "under", bypass: true, underFromIndex: r.underFromIndex, underToIndex: r.underToIndex });
   });
-  it("a measured or lidar lowest wire needs no bypass; old lidar gets a caution", () => {
+  it("only a measured lowest wire needs no bypass", () => {
     const m = computeMission(plan({ mode: "under", bottomAglM: 14, bottomSource: "manual" }), flat, [], [], [line()]);
     expect(m.powerLines![0].ok).toBe(true);
     expect(m.powerLines![0].bypass).toBe(false);
     expect(m.powerLineFile![0].crossings[0].bypass).toBeUndefined();
-    const l = computeMission(plan({ mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 }), flat, [], [], [line()]);
-    expect(l.powerLines![0].ok).toBe(true);
+    expect(m.warnings.some((w) => /below your measured lowest wire/.test(w.text))).toBe(true);
+    expect(underAllowed({ mode: "under", bottomAglM: 14, bottomSource: "manual" })).toBe(true);
+    expect(underAllowed({ mode: "under", bottomAglM: 14 })).toBe(true);
+  });
+  it("a lidar lowest wire is an estimate: refused without a bypass, the bubble stays on the ground", () => {
+    const lidar: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 };
+    expect(underAllowed(lidar)).toBe(false);
+    const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": lidar }), opts);
+    expect(r.failures).toHaveLength(1);
+    expect(r.failures[0].reason).toMatch(/needs a measured lowest wire.*from lidar wire points/);
+    expect(r.added).toBe(0);
+    const c = computeMission(plan(lidar), flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(1);
+    expect(c.powerLines![0]).toMatchObject({ ok: false, bypass: false });
+    expect(c.powerLines![0].bubble.bottomIsGround).toBe(true);
+  });
+  it("a lidar lowest wire with a bypass plans under, is marked, and old lidar gets a caution", () => {
+    const lidar: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018, bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } };
+    const l = computeMission(plan(lidar), flat, [], [], [line()]);
+    expect(l.conflicts).toHaveLength(0);
+    expect(l.powerLines![0]).toMatchObject({ ok: true, bypass: true });
+    expect(l.powerLines![0].bubble.bottomIsGround).toBe(false);
     expect(l.powerLineFile![0]).toMatchObject({ bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 });
+    expect(l.powerLineFile![0].crossings[0].bypass).toBe(true);
+    expect(l.warnings.some((w) => /below the lidar estimate of the lowest wire \(bypassed\)/.test(w.text))).toBe(true);
+    expect(l.warnings.some((w) => w.level === "caution" && /bypass you confirmed/.test(w.text))).toBe(true);
     expect(l.warnings.some((w) => w.level === "caution" && /comes from lidar flown in 2018/.test(w.text))).toBe(true);
   });
-  it("reads old plans as measured, keeps the new fields and drops a bypass that isn't on an estimate", () => {
-    const p = parsePowerLinePlans({
+  it("reads old plans as measured and keeps the new fields, but never a bypass from an opened file", () => {
+    const raw = {
       old: { mode: "under", bottomAglM: 12 },
       est: { mode: "under", bottomAglM: 12, bottomSource: "estimate", bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } },
       bad: { mode: "under", bottomAglM: 12, bottomSource: "estimate", bypass: { confirmedAt: "not a time" } },
       lid: { mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2019, bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } },
-    })!;
+      man: { mode: "under", bottomAglM: 12, bottomSource: "manual", bypass: { confirmedAt: "2026-12-29T20:00:00.000Z" } },
+    };
+    const p = parsePowerLinePlans(raw)!;
     expect(p.old).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "manual" });
-    expect(p.est.bypass).toEqual({ confirmedAt: "2026-12-29T20:00:00.000Z" });
+    expect(p.est).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "estimate" });
     expect(p.bad.bypass).toBeUndefined();
     expect(p.lid).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2019 });
+    expect(p.man).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "manual" });
+    // The planner's own autosave and undo keep a bypass on an estimate (typed or lidar), and only there.
+    const own = parsePowerLinePlans(raw, { keepBypass: true })!;
+    expect(own.est.bypass).toEqual({ confirmedAt: "2026-12-29T20:00:00.000Z" });
+    expect(own.lid.bypass).toEqual({ confirmedAt: "2026-12-29T20:00:00.000Z" });
+    expect(own.bad.bypass).toBeUndefined();
+    expect(own.man.bypass).toBeUndefined();
   });
 });

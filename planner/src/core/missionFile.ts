@@ -412,7 +412,8 @@ export function itemFromJson(v: unknown, i = 0): PlanItem {
 }
 
 /** Mission settings with defaults for anything missing or unusable. */
-function parseSettings(v: unknown): MissionSettings {
+/** keepBypass: true only for the planner's own autosave and undo, never for an opened mission file. */
+function parseSettings(v: unknown, keepBypass = false): MissionSettings {
   const ds = defaultSettings();
   const s = isObj(v) ? v : {};
   const maxLeg = num(s.maxLegM, ds.maxLegM);
@@ -433,15 +434,18 @@ function parseSettings(v: unknown): MissionSettings {
     // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
     safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
     ...parseSurfaceSettings(s),
-    ...parsePowerLineSettings(s),
+    ...parsePowerLineSettings(s, keepBypass),
     ...(() => { const b = parseBatterySplit(s.batterySplit); return b !== undefined ? { batterySplit: b } : {}; })(),
   };
 }
 
-/** Power line plans and margins from saved JSON (docs/POWER_LINES.md); missing or unusable = not set. */
-function parsePowerLineSettings(s: Obj): Partial<MissionSettings> {
+/**
+ * Power line plans and margins from saved JSON (docs/POWER_LINES.md); missing or unusable = not set. A power line
+ * bypass is kept only with keepBypass (the planner's own autosave and undo): an opened file never arrives bypassed.
+ */
+function parsePowerLineSettings(s: Obj, keepBypass = false): Partial<MissionSettings> {
   const out: Partial<MissionSettings> = {};
-  const plans = parsePowerLinePlans(s.powerLinePlans);
+  const plans = parsePowerLinePlans(s.powerLinePlans, { keepBypass });
   if (plans) out.powerLinePlans = plans;
   if (typeof s.powerLineUnderMarginM === "number" && Number.isFinite(s.powerLineUnderMarginM)) out.powerLineUnderMarginM = Math.min(30, Math.max(2, s.powerLineUnderMarginM));
   if (typeof s.powerLineUnderFloorM === "number" && Number.isFinite(s.powerLineUnderFloorM)) out.powerLineUnderFloorM = Math.min(30, Math.max(2, s.powerLineUnderFloorM));
@@ -519,7 +523,7 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
     name: str(v.name, base.name) || base.name,
     drone: v.drone === "MINI_2" ? "MINI_2" : "MAVIC_AIR_2",
     takeoff: isLatLon(v.takeoff) ? ll(v.takeoff as LatLon) : null,
-    settings: parseSettings(v.settings),
+    settings: parseSettings(v.settings, true),
     items,
   };
   const pois = parsePois(v.pois);

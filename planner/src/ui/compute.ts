@@ -397,7 +397,7 @@ export function powerLineWarnings(rs: CrossingReadout[], added: number, obstacle
       out.push({ level: "info", waypoint: at(r), text: `Crosses over the ${name(r)} ${ftOf(r.clearanceM)} above its top (${TOP_SOURCE_TEXT[h.topSource]}).` });
     } else if (r.plan === "under" && r.ok && r.clearanceM != null) {
       const agl = r.droneAglM != null ? `, ${ftOf(r.droneAglM)} above the ground` : "";
-      const what = h.bottomSource === "estimate" ? "your estimated lowest wire" : h.bottomSource === "lidar" ? "the lidar's lowest wire point" : "your measured lowest wire";
+      const what = h.bottomSource === "estimate" ? "your estimated lowest wire (bypassed)" : h.bottomSource === "lidar" ? "the lidar estimate of the lowest wire (bypassed)" : "your measured lowest wire";
       out.push({ level: "info", waypoint: at(r), text: `Crosses under the ${name(r)} ${ftOf(r.clearanceM)} below ${what}${agl}.` });
       if (r.bypass) {
         const leg = r.underFromIndex != null && r.underToIndex != null

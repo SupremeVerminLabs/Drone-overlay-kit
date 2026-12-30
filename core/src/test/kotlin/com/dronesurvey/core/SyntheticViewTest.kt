@@ -70,8 +70,11 @@ class SyntheticViewTest {
         assertTrue(f.paths.any { it.kind == SynthKind.TOWER })
         assertTrue(f.paths.any { it.kind == SynthKind.WIRE_BOTTOM })
         val l = f.labels.single()
-        assertEquals("Power line (12 kV)", l.text)
-        assertTrue(l.sub!!, l.sub!!.startsWith("top 98 ft below you"))
+        assertTrue(l.text, l.text.startsWith("Power line (12 kV) · "))
+        // the state comes first, then the top; both lines stay short enough to fit over the video
+        assertTrue(l.sub!!, l.sub!!.startsWith("keep out ±41 ft · top 98 ft below"))
+        assertTrue(l.sub!!, l.sub!!.length <= 40)
+        assertTrue(l.text, l.text.length <= 40)
         assertFalse(l.warn)
     }
 
@@ -140,6 +143,7 @@ class SyntheticViewTest {
         val tall = near.copy(topAglM = 45.0)
         val h = SyntheticView.frame(input({ 100.0 }, lines = listOf(tall)))
         assertTrue(h.notes.toString(), h.notes.any { it.level == SynthLevel.DANGER && it.text.startsWith("Inside the keep-out bubble of Power line (115 kV)") })
+        assertTrue(h.labels.single().sub!!, h.labels.single().sub!!.startsWith("INSIDE KEEP-OUT · "))
     }
 
     @Test fun aBypassCrossingNearbyIsLabelledInTheDangerColour() {
@@ -149,7 +153,8 @@ class SyntheticViewTest {
         val line = MissionPowerLine("osm:way/7", "Power line (12 kV)", listOf(a, b), 20.0, "osm-default", 8.0, "estimate", listOf(cross))
         val f = SyntheticView.frame(input({ 100.0 }, lines = listOf(line)))
         val l = f.labels.single()
-        assertTrue(l.sub, l.sub!!.contains("under by bypass · wire height estimated"))
+        assertTrue(l.sub, l.sub!!.startsWith("BYPASS: est. wire · "))
+        assertTrue(l.sub!!, l.sub!!.length <= 40)
         assertTrue(l.warn)
         // the same crossing without the bypass: no such words
         val g = SyntheticView.frame(input({ 100.0 }, lines = listOf(line.copy(crossings = listOf(cross.copy(bypass = false))))))

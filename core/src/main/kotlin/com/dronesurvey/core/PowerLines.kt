@@ -252,7 +252,10 @@ object PowerLineReview {
         return SurfaceLine("BYPASS: $leg flies under ${l.name} on an estimated wire height. Wire height isn't known: sag, wind and mapping errors.", SurfaceTone.DANGER)
     }
 
-    /** How the lowest wire's height was found, for the under line: "measured 30 ft up", "lowest wire from lidar (CA_x, 2018), 31 ft up". */
+    /**
+     * How the lowest wire's height was found, for the under line: "measured 30 ft up", "lidar estimate (CA_x, 2018), 31 ft
+     * up, not measured". The lowest lidar wire point is only an upper bound on the lowest wire, so it never reads as measured.
+     */
     fun bottomWords(l: MissionPowerLine, crossing: PowerLineCrossing? = null): String {
         val h = l.bottomAglM?.let { Units.ft(it) } ?: return "height unknown"
         return when (l.bottomSource) {
@@ -262,7 +265,7 @@ object PowerLineReview {
                     (l.lidarSurvey ?: hint?.source)?.removePrefix("USGS 3DEP lidar point cloud, "),
                     (l.lidarYear ?: hint?.year)?.toString(),
                 ).joinToString(", ").ifEmpty { "survey not named" }
-                "lowest wire from lidar ($src), $h up"
+                "lidar estimate ($src), $h up, not measured"
             }
             "estimate" -> "estimated $h up, not measured"
             else -> "measured $h up"
@@ -304,11 +307,18 @@ object PowerLineReview {
             else -> "up to above its top, whose height is unknown"
         }
         val raised = l.crossings.firstOrNull { it.plan == PowerLinePlan.UNDER && it.bubbleBottomMslM != null && it.groundM != null && it.bubbleBottomMslM - it.groundM > 0.5 }
-        val down = if (raised != null) "from ${Units.ft(raised.bubbleBottomMslM!! - raised.groundM!!)} (under your measured lowest wire)" else "from the ground"
+        val down = if (raised != null) "from ${Units.ft(raised.bubbleBottomMslM!! - raised.groundM!!)} (under ${floorWords(l, raised)})" else "from the ground"
         return SurfaceLine("Keep-out bubble, ${l.name}: $side either side, $down $up. Wire heights aren't known from public data.", SurfaceTone.CAUTION)
     }
 
-    /** "Lidar wire points (CA_x, 2018): lowest 31 ft. Hint only." */
+    /** Where a raised bubble floor's wire height came from: the pilot's measurement, or an estimate with their bypass. */
+    private fun floorWords(l: MissionPowerLine, c: PowerLineCrossing): String = when {
+        l.bottomSource == "lidar" -> if (c.bypass) "the lidar estimate of the lowest wire, bypassed" else "the lidar estimate of the lowest wire"
+        l.bottomSource == "estimate" -> if (c.bypass) "your estimate of the lowest wire, bypassed" else "your estimate of the lowest wire"
+        else -> "your measured lowest wire"
+    }
+
+    /** "Lidar wire points (CA_x, 2018): lowest 31 ft. An estimate only ..." */
     fun lidarLine(h: LidarWireHint): SurfaceLine {
         val src = listOfNotNull(h.source?.removePrefix("USGS 3DEP lidar point cloud, "), h.year?.toString()).joinToString(", ").ifEmpty { "survey not named" }
         val what = when {
@@ -317,7 +327,7 @@ object PowerLineReview {
             h.highestAglM != null -> "highest ${Units.ft(h.highestAglM)} above the ground"
             else -> "none found"
         }
-        return SurfaceLine("Lidar wire points ($src): $what. Hint only: not used for planning; wires sag lower in heat and lines change.", SurfaceTone.UNKNOWN)
+        return SurfaceLine("Lidar wire points ($src): $what. An estimate only: lidar often misses thin lower wires, wires sag lower in heat and lines change, so the real lowest wire can be lower.", SurfaceTone.UNKNOWN)
     }
 
     private fun topWords(l: MissionPowerLine): String {

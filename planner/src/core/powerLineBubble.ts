@@ -86,21 +86,43 @@ export function bubbleAt(
   };
 }
 
-const ft = (m: number) => Math.round(m * 3.28084);
+/** Default length text for the card lines below ("82 ft"); the card passes the pilot's unit setting instead. */
+const ftText = (m: number) => `${Math.round(m * 3.28084)} ft`;
 
-/** "Keep out: 82 ft either side, from the ground up to 213 ft above it." (heights above the ground at the crossing). */
-export function bubbleText(b: Bubble, groundM: number | null): string {
-  const side = `${ft(b.halfWidthM)} ft either side`;
-  if (b.topMslM == null || groundM == null) return `Keep out: ${side}, from the ground up past the line's top (ground height here isn't known).`;
-  const top = ft(b.topMslM - groundM);
-  if (b.bottomIsGround || b.bottomMslM == null) return `Keep out: ${side}, from the ground up to ${top} ft above it.`;
-  return `Keep out: ${side}, from ${ft(b.bottomMslM - groundM)} ft (your measured lowest wire less your margin) up to ${top} ft above the ground.`;
+/** How the pilot knows the lowest wire under a planned under-pass, for the bubble's floor. */
+export type BubbleFloorSource = "manual" | "estimate" | "lidar";
+
+/** "your measured lowest wire", "your estimate (bypassed)", "the lidar estimate (bypassed)". */
+export function floorSourceWords(src: BubbleFloorSource | null | undefined): string {
+  if (src === "estimate") return "your estimate of the lowest wire (bypassed)";
+  if (src === "lidar") return "the lidar estimate of the lowest wire (bypassed)";
+  return "your measured lowest wire";
 }
 
-/** Why the bubble is that big, in one plain line. */
-export function bubbleWhyText(w: BubbleWidth): string {
+/**
+ * "Keep out: 82 ft either side, from the ground up to 213 ft above it." (heights above the ground at the crossing).
+ * len formats a length in the pilot's units; floorSource says where a raised floor's lowest wire came from.
+ */
+export function bubbleText(b: Bubble, groundM: number | null, len: (m: number) => string = ftText, floorSource: BubbleFloorSource | null = "manual"): string {
+  const side = `${len(b.halfWidthM)} either side`;
+  if (b.topMslM == null || groundM == null) return `Keep out: ${side}, from the ground up past the line's top (ground height here isn't known).`;
+  const top = len(b.topMslM - groundM);
+  if (b.bottomIsGround || b.bottomMslM == null) return `Keep out: ${side}, from the ground up to ${top} above it.`;
+  return `Keep out: ${side}, from ${len(b.bottomMslM - groundM)} (${floorSourceWords(floorSource)} less your margin) up to ${top} above the ground.`;
+}
+
+/**
+ * Why the bubble is that big, in one plain line. With a raised floor (bottomIsGround false: a planned under-pass) it
+ * says what the floor stands on instead of claiming the bubble reaches the ground.
+ */
+export function bubbleWhyText(w: BubbleWidth & { bottomIsGround?: boolean }, len: (m: number) => string = ftText, floorSource: BubbleFloorSource | null = "manual"): string {
   const kv = w.kv == null ? "an aerial cable" : w.kvKnown ? `${Math.round(w.kv)} kV` : "voltage not in the map data, so treated as 230 kV";
-  const parts = [`wires ${ft(w.spreadM)} ft`, `wind swing ${ft(w.swingM)} ft`, `GPS ${ft(w.gpsM)} ft`];
-  if (w.compassM > 0) parts.push(`compass trouble near high voltage ${ft(w.compassM)} ft`);
-  return `Public data can't tell how high the wires really hang, so the bubble reaches the ground. Width (${kv}): ${parts.join(" + ")}.`;
+  const parts = [`wires ${len(w.spreadM)}`, `wind swing ${len(w.swingM)}`, `GPS ${len(w.gpsM)}`];
+  if (w.compassM > 0) parts.push(`compass trouble near high voltage ${len(w.compassM)}`);
+  const height = w.bottomIsGround === false
+    ? floorSource === "manual" || floorSource == null
+      ? "Public data can't tell how high the wires really hang; here the floor stands on your own measurement, not on map data."
+      : `Public data can't tell how high the wires really hang; here the floor stands on ${floorSourceWords(floorSource)}, so the real wire can be lower.`
+    : "Public data can't tell how high the wires really hang, so the bubble reaches the ground.";
+  return `${height} Width (${kv}): ${parts.join(" + ")}.`;
 }

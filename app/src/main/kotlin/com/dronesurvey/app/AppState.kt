@@ -225,7 +225,9 @@ class AppState(private val context: Context) {
                 if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); hoverResults.value = null; bypassLogged.clear() }
                 // a planned under-pass on an estimated wire height (the planner's bypass): noted once per flight when the
                 // drone comes near it (core PowerLineBypassLog). Watching only; nothing is sent to the drone.
-                val due = com.dronesurvey.core.PowerLineBypassLog.due(missions.open.value?.mission, t.position?.takeIf { it.valid }, null, bypassLogged,
+                // the spot the running mission flies to next (its route index), or null when no mission is running
+                val target = if (missions.running()) scan.session.value?.targetSpot?.index else null
+                val due = com.dronesurvey.core.PowerLineBypassLog.due(missions.open.value?.mission, t.position?.takeIf { it.valid }, target, bypassLogged,
                     java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(now)))
                 for (d in due) { bypassLogged += d.key; recorder.note(d.text) }
                 val f = if (due.isEmpty()) f0 else (recorder.current ?: f0).also { liveFlight.value = it }

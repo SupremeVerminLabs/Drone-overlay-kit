@@ -152,7 +152,7 @@ export function aiCheckPackFiles(input: AiPackInput): Record<string, string> {
 function bottomSourceWords(r: CrossingReadout): string {
   switch (r.heights.bottomSource) {
     case "manual": return "pilot's measurement";
-    case "lidar": return `lidar wire points${r.lidarSurvey ? ` (${r.lidarSurvey}${r.lidarYear ? `, ${r.lidarYear}` : ""})` : ""}`;
+    case "lidar": return `lidar wire points, an estimate not a measurement${r.lidarSurvey ? ` (${r.lidarSurvey}${r.lidarYear ? `, ${r.lidarYear}` : ""})` : ""}`;
     case "estimate": return "pilot's estimate, not measured";
     default: return "not measured";
   }

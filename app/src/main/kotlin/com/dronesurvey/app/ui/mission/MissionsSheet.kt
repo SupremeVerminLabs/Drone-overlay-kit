@@ -309,17 +309,22 @@ private fun SurfaceNote(lines: List<SurfaceLine>, tag: String = "plan-surface", 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
         .border(1.dp, p.caution, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag(tag)) {
         lines.forEachIndexed { i, l ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("$linePrefix-$i"), verticalAlignment = Alignment.Top) {
+            // A danger line (a power line bypass) sits on the darkest panel colour with a red edge, so its red text keeps
+            // at least 4.5:1 contrast (rec on base: 5.3:1 by day, 6.1:1 in bright sun and at night).
+            val danger = l.tone == SurfaceTone.DANGER
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                .then(if (danger) Modifier.clip(RoundedCornerShape(6.dp)).background(p.base).border(1.dp, p.rec, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 4.dp) else Modifier)
+                .testTag("$linePrefix-$i"), verticalAlignment = Alignment.Top) {
                 when (l.tone) {
                     SurfaceTone.UNKNOWN -> Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(1.5.dp, p.caution, RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center) { Text("?", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     SurfaceTone.CAUTION -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.caution)
-                    SurfaceTone.DANGER -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.danger)
+                    SurfaceTone.DANGER -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.rec)
                     SurfaceTone.INFO -> Icon(MIcons.Profile, null, Modifier.size(18.dp), tint = if (i == 0) p.text else p.secondary)
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(if (l.tone == SurfaceTone.UNKNOWN) "Unknown · ${l.text}" else l.text,
-                    color = when (l.tone) { SurfaceTone.INFO -> p.text; SurfaceTone.DANGER -> p.danger; else -> p.caution },
+                    color = when (l.tone) { SurfaceTone.INFO -> p.text; SurfaceTone.DANGER -> p.rec; else -> p.caution },
                     fontSize = if (i == 0) 14.sp else 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             }
         }
