@@ -1,0 +1,6 @@
+# DroneSurvey Planner 0.11.6
+
+- **Lidar wire points can count as measured.** In the Power lines card, "Treat lidar wire points as measured" (a mission default, plus a per-line choice: Default, Measured or Needs bypass) is off by default. When it's on and the lidar find has at least 3 wire points, Fly under opens without the typed BYPASS. The leg still shows that the wire came from lidar, with the survey year and point count, and the mission file marks the crossing as lidar-measured. Your own measurement always counts as measured; a typed estimate still needs a bypass. A mission file opened from someone else never brings this choice with it.
+- **Move the 3D area off the plan.** In Flight studio, with an area picked, Move area then a click on the ground centres the area there (up to 5 km from home); Back round the plan puts it back. The size question now comes at 1 km too and says roughly how much point-cloud data it downloads.
+- **Faster 3D view at large areas.** Buildings, poles, wires and keep-out boxes are drawn as one shape instead of hundreds, so turning and zooming at 1, 2 or 3 km is smoother and switching to 3 km is quicker. Same trees, structures and checks: drawing only.
+- Not tried yet: lidar treated as measured on a real line, and the faster view on a slow laptop.
