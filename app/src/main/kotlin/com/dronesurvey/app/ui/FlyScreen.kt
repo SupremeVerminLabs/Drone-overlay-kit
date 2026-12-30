@@ -476,6 +476,9 @@ private fun FlyScreenBody(app: AppState) {
         com.dronesurvey.core.SensorCheck.warnings(sensorReadings, t)
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
+    val centreRange = rememberCentreRange(shown.stateFresh && t.flying && com.dronesurvey.core.HudGauge.RANGE.name !in settings.hudOff) {
+        locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM).first
+    }
     val gaugeValues = if (!shown.stateFresh) GaugeValues() else {
         val agl = com.dronesurvey.core.AboveGroundGauge.of(t, settings.map.takeoffAboveGroundM, homeGround, groundBelow)
         GaugeValues(
@@ -485,6 +488,7 @@ private fun FlyScreenBody(app: AppState) {
             wind = com.dronesurvey.core.WindGauge.of(windAloft, t, airNow),
             overlap = if (zoomNow == null) null else com.dronesurvey.core.OverlapGauge.of(t, agl?.meters, fov, surveyRecords,
                 cam.values[CamKey.INTERVAL_SEC]?.toDoubleOrNull(), airNow),
+            range = centreRange,
         )
     }
     SideEffect {
@@ -748,7 +752,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain && !clean) PreviewTap("pip-map", "Show the map full screen", if (switching || !t.connected) "Last map" else "Map") { mapMain = true }
             }
             Box((if (mapMain) previewMod.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin) else emptyList(),
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
                     view = view,
@@ -1515,7 +1519,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
-                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
+                        onCamera = { app.companion.cameraButton() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
@@ -1557,7 +1561,7 @@ private fun FlyScreenBody(app: AppState) {
         if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
-            onTakeBack = { app.companion.takeBack() },
+            onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it

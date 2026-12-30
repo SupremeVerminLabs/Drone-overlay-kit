@@ -159,8 +159,10 @@ fun PanelRow(icon: ImageVector?, text: String, sub: String? = null, modifier: Mo
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
         Column(Modifier.weight(1f)) {
-            Text(text, color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
-            if (sub != null) Text(sub, color = p.secondary, fontSize = 11.sp)
+            // the name on one line (a hold shows it whole), the note at most two, so rows don't grow or break words in a narrow panel
+            CutText(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) CutText(sub, color = p.secondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
     }
@@ -326,6 +328,12 @@ fun PagedColumn(
 
 
 /**
+ * The height one page of the [PagedSheet] around this content has: Dp.Unspecified until the sheet is first measured, Dp.Infinity
+ * when nothing limits it. For content that sizes itself to the page (the second phone's QR).
+ */
+val LocalSheetPageHeight = androidx.compose.runtime.compositionLocalOf { Dp.Unspecified }
+
+/**
  * The centre sheet (tokens-07 "sheet": 456 x 242 dp, 456 x 206 with a warning): a fixed title row, an optional fixed [top]
  * part (tabs), a body that pages at whole children ("1 OF 2" in the title row, a tap goes to the next page), and a [footer]
  * that never moves (the hold bar lives there, so a hold always sits with what it does). [side] is an optional fixed column on
@@ -343,6 +351,8 @@ fun PagedSheet(
     var pages by remember(pageKey) { mutableStateOf(1) }
     // a single child taller than a whole page (very large text) can't page: then the body scrolls instead of cutting it off
     var scroll by remember(pageKey) { mutableStateOf(alwaysScroll) }
+    var pageH by remember { mutableStateOf(Dp.Unspecified) }
+    val body: @Composable () -> Unit = { androidx.compose.runtime.CompositionLocalProvider(LocalSheetPageHeight provides pageH) { content() } }
     val shownPage = if (page >= pages) 0 else page
     val shape = RoundedCornerShape(10.dp)
     androidx.compose.ui.layout.Layout(
@@ -372,12 +382,12 @@ fun PagedSheet(
                 if (side != null) side()
                 if (scroll) Box(Modifier.weight(1f)) {
                     val state = rememberScrollState()
-                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { body() }
                     // more below: a small hint, since a scrolled body has no page count
                     if (state.canScrollForward) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f)),
                         contentAlignment = Alignment.Center) { Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent) }
                 }
-                else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = content)
+                else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = body)
             }
             // ---- footer ----
             if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }
@@ -388,12 +398,15 @@ fun PagedSheet(
         val foot = ms.getOrNull(2)?.measure(loose.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
         val fixed = head.height + (foot?.height ?: 0)
         val bodyMax = if (c.maxHeight == androidx.compose.ui.unit.Constraints.Infinity) androidx.compose.ui.unit.Constraints.Infinity else (c.maxHeight - fixed).coerceAtLeast(0)
-        val body = ms[1].measure(loose.copy(maxHeight = bodyMax))
-        val w = maxOf(head.width, body.width, foot?.width ?: 0)
-        val h = (fixed + body.height).coerceIn(c.minHeight, c.maxHeight)
+        // the body row's own top and bottom padding (above) come off the page
+        val ph = if (bodyMax == androidx.compose.ui.unit.Constraints.Infinity) Dp.Infinity else (bodyMax - (8.dp + if (footer == null) 10.dp else 6.dp).roundToPx()).coerceAtLeast(0).toDp()
+        if (pageH != ph) pageH = ph
+        val bodyP = ms[1].measure(loose.copy(maxHeight = bodyMax))
+        val w = maxOf(head.width, bodyP.width, foot?.width ?: 0)
+        val h = (fixed + bodyP.height).coerceIn(c.minHeight, c.maxHeight)
         layout(w, h) {
             head.placeRelative(0, 0)
-            body.placeRelative(0, head.height)
+            bodyP.placeRelative(0, head.height)
             foot?.placeRelative(0, h - foot.height)
         }
     }

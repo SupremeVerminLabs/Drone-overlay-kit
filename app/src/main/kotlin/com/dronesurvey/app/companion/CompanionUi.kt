@@ -82,7 +82,7 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
-                   onTakeBack: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
+                   onCamera: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
                    onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {}) {
     val p = LocalPalette.current
     var picking by remember { mutableStateOf(false) }
@@ -98,7 +98,9 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                         SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = onStart)
                     }
                     else -> {
-                        if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onTakeBack)
+                        if (v.holder == CameraHolder.SECOND) SpButton("Take camera back", DsIcons.Video, Modifier.weight(1f).testTag("companion-takeback"), kind = SpKind.PRIMARY, onClick = onCamera)
+                        else if (v.peer != null && v.mode.camera) SpButton("Give camera control", DsIcons.Video, Modifier.weight(1f).testTag("companion-give"),
+                            kind = if (v.cameraAsked) SpKind.PRIMARY else SpKind.NORMAL, onClick = onCamera)
                         StopButton(Modifier.weight(1f), onStop)
                     }
                 }
@@ -114,25 +116,46 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 v.note?.let { Text(it, color = p.secondary, fontSize = 12.sp) }
             }
             v.peer == null -> {
-                // M2: QR, address and code on the left, the modes on the right
+                // M2: QR and code on the left, the modes on the right; the address on its own line under them
                 val pair = v.pair
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
-                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
+                val pageH = com.dronesurvey.app.ui.LocalSheetPageHeight.current
+                Row(Modifier.testTag("companion-pair-row"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val bmp = remember(pair) { pair?.takeIf { it.addresses.isNotEmpty() }?.let { qrBitmap(it.toQr()) } }
+                    // the QR takes what one page of the sheet leaves under the code (a fixed 100 dp QR and code overflowed
+                    // the sheet by about 10%), at most 100 dp; before the sheet's first measure it starts small
+                    androidx.compose.ui.layout.Layout({
+                        if (bmp != null) Image(bmp.asImageBitmap(), "QR code for the second phone", Modifier.clip(RoundedCornerShape(6.dp)).testTag("companion-qr"),
                             filterQuality = FilterQuality.None)
-                        else Box(Modifier.size(100.dp).clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
-                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
+                        else Box(Modifier.clip(RoundedCornerShape(6.dp)).background(p.raised), contentAlignment = Alignment.Center) {
+                            Text("Turn on Wi-Fi or the hotspot", color = p.caution, fontSize = 11.sp, lineHeight = 13.sp, modifier = Modifier.padding(6.dp))
                         }
-                        if (pair != null) Text(pair.code.chunked(3).joinToString(" "), color = p.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                            modifier = Modifier.testTag("companion-code"))
+                        // shrinks rather than wrapping "123 456" at a large font
+                        if (pair != null) com.dronesurvey.app.ui.FitText(pair.code.chunked(3).joinToString(" "), p.accent, 20f, minSp = 9f,
+                            align = androidx.compose.ui.text.style.TextAlign.Center, textTag = "companion-code")
+                    }, Modifier.width(104.dp)) { ms, c ->
+                        val gap = 2.dp.roundToPx()
+                        val code = ms.getOrNull(1)?.measure(androidx.compose.ui.unit.Constraints(maxWidth = c.maxWidth))
+                        val under = code?.let { it.height + gap } ?: 0
+                        val room = when {
+                            pageH.value.isNaN() -> 72.dp.roundToPx()
+                            pageH.value.isInfinite() -> Int.MAX_VALUE
+                            else -> pageH.roundToPx() - under
+                        }
+                        val side = minOf(100.dp.roundToPx(), c.maxWidth, room).coerceAtLeast(48.dp.roundToPx())
+                        val qr = ms[0].measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+                        val w = c.maxWidth
+                        layout(w, side + under) {
+                            qr.placeRelative((w - side) / 2, 0)
+                            if (code != null) code.placeRelative((w - code.width) / 2, side + gap)
+                        }
                     }
+                    // 32 dp rows so the three fit one page beside the QR
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
-                            color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m) }
+                        for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode, minH = 32.dp) { onMode(m) }
                     }
                 }
+                if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
+                    color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
             }
             else -> {
@@ -144,7 +167,8 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                     Text(listOf(v.delayMs?.let { String.format(Locale.US, "%.1f s delay", it / 1000.0) } ?: "— delay",
                         v.fps?.let { String.format(Locale.US, "%.0f fps", it) } ?: "— fps").joinToString(" · "), color = p.secondary, fontSize = 13.sp, maxLines = 1)
                 }
-                v.why?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
+                (if (v.holder == CameraHolder.MAIN && v.cameraAsked) "${v.peer} asks for the camera. It only gets it when you tap Give camera control."
+                else v.suggestion?.takeIf { v.holder == CameraHolder.MAIN }?.let { "${v.peer} suggests: $it" } ?: v.why)?.let { Text(it, color = p.secondary, fontSize = 11.sp) }
                 if (!picking) SpButton("Change mode  /  ${v.mode.label}", SpIcons.Sliders, Modifier.fillMaxWidth().testTag("companion-change-mode")) { picking = true }
                 else for (m in CompanionMode.entries) ModeRow(p, m, m == v.mode) { onMode(m); picking = false }
                 if (!pickingPicture) SpButton("Picture  /  ${v.picture.label}" + if (v.pictureNow != null && v.pictureNow != v.picture) " (sending ${v.pictureNow.label.lowercase()})" else "",
@@ -169,21 +193,22 @@ private fun MovesRow(on: Boolean, onChange: (Boolean) -> Unit) {
 
 /** M2 / M3: a 52 dp mode row with a radio dot, its name and what it adds. */
 @Composable
-private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, onClick: () -> Unit) {
+private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, minH: androidx.compose.ui.unit.Dp = 36.dp, onClick: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(shape).background(if (on) p.selected else p.raised)
+    Row(Modifier.fillMaxWidth().heightIn(min = minH).clip(shape).background(if (on) p.selected else p.raised)
         .border(1.5.dp, if (on) p.accent else p.border, shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp)
         .testTag("companion-mode-${m.wire}").semantics(mergeDescendants = true) { contentDescription = m.label + if (on) ", selected" else "" },
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
-        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+        // explicit line heights: the theme's 24 sp line made a row 39 dp at font scale 1.3
+        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         com.dronesurvey.app.ui.CutText("  " + when (m) {
             CompanionMode.VIEW -> "Video, map, pins, paths"
             CompanionMode.SHARED -> "Also tilt and zoom"
             CompanionMode.FULL -> "Also photo, video, mode"
-        }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, color = p.secondary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -346,10 +371,12 @@ private fun PathThumb(points: List<LatLon>, modifier: Modifier) {
 
 /**
  * M4 / M4b: "2nd phone · Watching" in the flying screen's centre column; while the second phone holds the camera it turns
- * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card.
+ * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card. The second
+ * phone's camera ask or latest suggestion shows here as one quiet line with "Give camera control" beside it; nothing else
+ * of it goes over the video. [onCamera] takes the camera back, or gives it.
  */
 @Composable
-fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpen: () -> Unit) {
+fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
     if (v.peer == null) return
     val shape = RoundedCornerShape(8.dp)
@@ -358,6 +385,8 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
         val (text, fill, fg, border) = when {
             v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
+            v.mode.camera && v.cameraAsked -> Quad4("2nd phone asks for the camera", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
+            v.mode.camera && v.suggestion != null -> Quad4("2nd phone suggests: ${v.suggestion}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             else -> Quad4("2nd phone · Watching", p.base.copy(alpha = 0.9f), p.accent, p.accent)
         }
@@ -366,7 +395,12 @@ fun CompanionChip(v: HostView, modifier: Modifier, onTakeBack: () -> Unit, onOpe
             Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(17.dp), tint = fg)
             com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
         }
-        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onTakeBack)
+        if (!second && v.mode.camera && (v.cameraAsked || v.suggestion != null)) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f))
+            .border(1.5.dp, SuggestPurple, shape).clickable(onClick = onCamera).padding(horizontal = 10.dp).testTag("companion-chip-give"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(DsIcons.Video, null, Modifier.size(17.dp), tint = p.text)
+            Text("Give camera control", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onCamera)
             .padding(horizontal = 10.dp).testTag("companion-chip-takeback"), verticalAlignment = Alignment.CenterVertically) {
             Icon(DsIcons.Hand, null, Modifier.size(17.dp), tint = p.text)
             Text("Tap to take camera back", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
