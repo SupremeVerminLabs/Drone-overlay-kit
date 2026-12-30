@@ -314,11 +314,12 @@ private fun SurfaceNote(lines: List<SurfaceLine>, tag: String = "plan-surface", 
                     SurfaceTone.UNKNOWN -> Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(1.5.dp, p.caution, RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center) { Text("?", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     SurfaceTone.CAUTION -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.caution)
+                    SurfaceTone.DANGER -> Icon(MIcons.Triangle, null, Modifier.size(18.dp), tint = p.danger)
                     SurfaceTone.INFO -> Icon(MIcons.Profile, null, Modifier.size(18.dp), tint = if (i == 0) p.text else p.secondary)
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(if (l.tone == SurfaceTone.UNKNOWN) "Unknown · ${l.text}" else l.text,
-                    color = when { l.tone == SurfaceTone.INFO -> p.text; else -> p.caution },
+                    color = when (l.tone) { SurfaceTone.INFO -> p.text; SurfaceTone.DANGER -> p.danger; else -> p.caution },
                     fontSize = if (i == 0) 14.sp else 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             }
         }

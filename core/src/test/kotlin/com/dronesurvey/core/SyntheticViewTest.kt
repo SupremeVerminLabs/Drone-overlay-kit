@@ -142,6 +142,20 @@ class SyntheticViewTest {
         assertTrue(h.notes.toString(), h.notes.any { it.level == SynthLevel.DANGER && it.text.startsWith("Inside the keep-out bubble of Power line (115 kV)") })
     }
 
+    @Test fun aBypassCrossingNearbyIsLabelledInTheDangerColour() {
+        val a = Geo.fromEastNorth(here, -300.0, 100.0); val b = Geo.fromEastNorth(here, 300.0, 100.0)
+        val cross = PowerLineCrossing(Geo.fromEastNorth(here, 0.0, 100.0), 0, 3, 100.0, 120.0, 108.0, PowerLinePlan.UNDER, 103.0, 5.0, true,
+            bypass = true, underFromIndex = 1, underToIndex = 2)
+        val line = MissionPowerLine("osm:way/7", "Power line (12 kV)", listOf(a, b), 20.0, "osm-default", 8.0, "estimate", listOf(cross))
+        val f = SyntheticView.frame(input({ 100.0 }, lines = listOf(line)))
+        val l = f.labels.single()
+        assertTrue(l.sub, l.sub!!.contains("under by bypass · wire height estimated"))
+        assertTrue(l.warn)
+        // the same crossing without the bypass: no such words
+        val g = SyntheticView.frame(input({ 100.0 }, lines = listOf(line.copy(crossings = listOf(cross.copy(bypass = false))))))
+        assertFalse(g.labels.single().sub!!.contains("bypass"))
+    }
+
     @Test fun unknownGroundUnderTheBubbleCountsAsInsideAndIsNotDrawn() {
         val c = Geo.fromEastNorth(here, -300.0, 10.0); val d = Geo.fromEastNorth(here, 300.0, 10.0)
         val line = MissionPowerLine("osm:way/9", "Line", listOf(c, d), 20.0, "osm-default", null, null, emptyList(), voltageKv = 12.0)
