@@ -68,6 +68,11 @@ class SecondPhoneSticksDemoTest : DemoAppTestBase() {
         waitFor("hovering", ms = 10_000) { app.telemetry.value.horizontalSpeedMs < 0.5 }
     }
 
+    @org.junit.After fun forgetSticks() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     @Test fun handOverFlyAndHandBack() {
         launch()
         val app = Ds.app()
@@ -125,6 +130,9 @@ class SecondPhoneSticksDemoTest : DemoAppTestBase() {
         waitFor("given back") { !app.sticks.remoteRunning && app.companionClient.view.value.sticks.state == "off" }
         compose.waitForIdle(); Thread.sleep(1200)
         Ds.shot("sps_6_second_gave_back")
+        // giving back leaves the usual lockout; clear it so no saved latch reaches the next test's app
+        waitFor("lockout cleared after giving back", ms = 15_000) { var e: String? = "x"; compose.runOnUiThread { e = app.sticks.clearLock() }; e == null && app.sticks.view.value.auth == Authority.DISARMED }
+        compose.runOnUiThread { app.sticks.turnOff() }
 
         compose.runOnUiThread { app.companionClient.leave() }
         waitFor("left") { app.companion.view.value.peer == null }
