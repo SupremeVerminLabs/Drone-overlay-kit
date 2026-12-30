@@ -77,7 +77,7 @@ fun SecondPhoneSticksPad(client: CompanionClient, s: SticksView, modifier: Modif
 fun SticksAskPanel(modifier: Modifier, from: String, askAt: Long, pct: Int?, real: Boolean, sticksOn: Boolean, onGive: () -> String?, onDecline: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val gate = remember(askAt) { HoldGate() }
-    PagedSheet("$from asks for the sticks", onClose, modifier.testTag("companion-sticks-card"), icon = null, tag = "STICKS", tagColor = SuggestPurple,
+    PagedSheet("Sticks for $from", onClose, modifier.testTag("companion-sticks-card"), icon = null, tag = "STICKS", tagColor = SuggestPurple,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SpButton("Keep them", null, Modifier.weight(1f).testTag("companion-sticks-decline"), onClick = onDecline)
