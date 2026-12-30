@@ -808,12 +808,13 @@ private fun FlyScreenBody(app: AppState) {
                 // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
                 if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first, onAccept = { app.acceptWarning(banner) }) { showAllWarnings = !showAllWarnings }
             }
-            // Clean keeps the battery and REC in sight (frame 03)
+            // Clean keeps the battery, REC and LIVE in sight (frame 03)
             if (clean) Row(Modifier.align(Alignment.TopEnd).padding(top = Pack07.EDGE, end = Pack07.EDGE).testTag("clean-status"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val bat = if (t.connected) t.batteryPct else null
                 StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
                 if (t.connected && t.recording) RecPill(t.recordingSec)
+                if (liveState.streaming) LiveBadge()
             }
 
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----

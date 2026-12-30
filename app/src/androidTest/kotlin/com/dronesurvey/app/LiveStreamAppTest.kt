@@ -15,7 +15,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -112,8 +111,7 @@ class LiveBadgeNarrowTest {
         compose.onNodeWithText("100%", useUnmergedTree = true).assertIsDisplayed()
         for (tag in listOf("rec-pill", "live-badge", "top-menu")) compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
         val menu = compose.onNodeWithTag("top-menu").getUnclippedBoundsInRoot()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue("Menu is pushed off the screen: $menu in $root", menu.right <= root.right + 1.dp)
+        assertTrue("Menu is pushed off the 640 dp bar: $menu", menu.right <= 641.dp)
     }
 }
 
