@@ -1553,7 +1553,8 @@ private fun FlyScreenBody(app: AppState) {
         ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
-        if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
+        // the chip sits over the top of a sheet: hidden while the sheet it opens is already showing
+        if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
             onTakeBack = { app.companion.takeBack() },

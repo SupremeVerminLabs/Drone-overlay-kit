@@ -243,7 +243,7 @@ private fun WatchView(app: AppState, v: ClientView) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         when {
                             hasCam -> SpChip("You have the camera", DsIcons.Video, Modifier.width(248.dp).testTag("companion-has-camera"), tint = p.onLight, border = p.accent, fill = p.accent)
-                            !v.mode.camera -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
+                            !v.mode.camera && !v.sticks.allowed -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
                             else -> {}
                         }
                     }
@@ -328,7 +328,8 @@ private fun WatchView(app: AppState, v: ClientView) {
                     }
                 }
 
-                v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
+                // with the sticks up, Give back sticks is this phone's Stop (it hands back the same way), so the corner stays clear
+                if (!sticksUp) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
                 if (sticksUp) SecondPhoneSticksPad(client, v.sticks)
 
                 note?.let {
