@@ -207,6 +207,8 @@ export interface MissionSettings {
    * planner can ask the pilot to look again when the route or the obstacle data changes. The override still applies.
    */
   obstacleOverrideNotes?: Record<string, string>;
+  /** The pilot's own words for why an override is fine ("owner said yes"), by override id. Shown on the phone's review. */
+  overrideReasons?: Record<string, string>;
   /**
    * Safe start: climb straight up over the takeoff to this height above it (metres) before moving toward the first spot.
    * null = off. Missing = the default (50 m).

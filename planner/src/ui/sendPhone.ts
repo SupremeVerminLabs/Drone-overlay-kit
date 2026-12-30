@@ -14,7 +14,7 @@ import {
   chooseMethod, frameMs, loopLabel, loopSeconds, methodBlocked, methodHint, methodSummary, methodTitle, packMission, partLabel,
   rateLabel, seriesCodes, singleCode, LONG_LOOP_S, SERIES_RATES, type MethodOptions, type SendMethod,
 } from "../core/qrSeries";
-import { formatBytes, formatCountdown, urlAddress } from "../core/transfer";
+import { formatBytes, formatCountdown, matchCode, urlAddress } from "../core/transfer";
 import { btn, h } from "./dom";
 import { icon } from "./icons";
 
@@ -67,7 +67,7 @@ const MAX_CELLS = 60;
 const PHONE_STEPS = [
   "On the ground, open Missions › Scan from planner.",
   "Frame the whole square with the phone's rear camera, from about 2 ft.",
-  "Wait for the file check, then review the mission. Nothing flies by itself.",
+  "Wait for the file check: the phone shows the same match code as this window. Then review the mission. Nothing flies by itself.",
 ];
 
 const perSecond = (rate: number) => rateLabel(rate).replace(" a second", " per second");
@@ -92,7 +92,7 @@ export class SendDialog {
       const one = singleCode(pack);
       const codes = one ? [one] : seriesCodes(pack);
       const opts: MethodOptions = { single: !!one, parts: one ? 1 : codes.length, wifi: !!window.planner };
-      this.show(req, codes, opts);
+      this.show(req, codes, opts, matchCode(pack.sha256));
     } catch (e) {
       window.alert(`Couldn't get the mission ready to send: ${(e as Error).message}\n\nUse File › Save as…, copy the file to the phone, then Open mission.`);
     } finally {
@@ -130,13 +130,15 @@ export class SendDialog {
     this.stopSharing();
   }
 
-  private show(req: SendRequest, codes: string[], opts: MethodOptions): void {
+  private show(req: SendRequest, codes: string[], opts: MethodOptions, match: string): void {
     const auto = chooseMethod(opts);
     let current: SendMethod = auto.method;
 
     const facts = h("p", { class: "send-facts-line" },
       h("span", {}, `${req.fileName}.dsmission`),
-      h("span", { class: "send-size", id: "send-facts" }, ` / ${req.spots} spot${req.spots === 1 ? "" : "s"} / ${formatBytes(req.data.length)}${req.drone ? ` / ${req.drone}` : ""}`));
+      h("span", { class: "send-size", id: "send-facts" }, ` / ${req.spots} spot${req.spots === 1 ? "" : "s"} / ${formatBytes(req.data.length)}${req.drone ? ` / ${req.drone}` : ""}`),
+      h("span", { class: "send-match", id: "send-match", title: "The phone shows the same six digits when it has this exact file. Different digits: it's another mission or another version." },
+        " / Match code ", h("b", {}, match)));
     const x = h("button", { type: "button", class: "icon-btn send-x", "aria-label": "Close", title: "Close. A Wi-Fi link stops working." }, icon("close", 22));
     x.addEventListener("click", () => this.close());
 

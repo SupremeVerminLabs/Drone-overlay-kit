@@ -61,6 +61,8 @@ data class MissionExtrasUi(
     val library: List<LibraryEntry> = emptyList(),
     val onStartFrom: (Int) -> Unit = {},
     val onClearProgress: () -> Unit = {},
+    /** Hands the open mission's progress record to Android Share, for the planner's Load phone record. */
+    val onShareProgress: () -> Unit = {},
     val onSaveToLibrary: () -> Unit = {},
     val onOpenLibrary: (String) -> Unit = {},
     val onRename: (String, String) -> Unit = { _, _ -> },
@@ -285,7 +287,10 @@ fun RunChoices(m: Mission, x: MissionExtrasUi, canStart: Boolean, onStartFromPag
                 MissionResume.resumeWords(prog)?.let { Text(it, color = p.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("progress-resume")) }
                 Text("Dashed = done / Solid = left on the map. Takeoff and climb checks repeat.", color = p.secondary, fontSize = 12.sp)
             }
-            MButton("Clear", Modifier.testTag("progress-clear"), kind = MKind.OUTLINE, enabled = canStart, onClick = x.onClearProgress)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MButton("Save", Modifier.testTag("progress-save"), kind = MKind.OUTLINE, onClick = x.onShareProgress)
+                MButton("Clear", Modifier.testTag("progress-clear"), kind = MKind.OUTLINE, enabled = canStart, onClick = x.onClearProgress)
+            }
         }
         Gap(6.dp)
     }

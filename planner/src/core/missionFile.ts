@@ -207,6 +207,7 @@ export function buildMissionFile(
   if (s.terrainSpotToleranceM !== undefined) settings.terrainSpotToleranceM = r2(s.terrainSpotToleranceM);
   if (s.reviewBoundary) settings.reviewBoundary = r1m(s.reviewBoundary);
   if (s.obstacleOverrideNotes && Object.keys(s.obstacleOverrideNotes).length) settings.obstacleOverrideNotes = { ...s.obstacleOverrideNotes };
+  if (s.overrideReasons && Object.keys(s.overrideReasons).length) settings.overrideReasons = { ...s.overrideReasons };
   if (s.safeStartM !== undefined) settings.safeStartM = s.safeStartM === null ? null : r2(s.safeStartM);
   Object.assign(settings, surfaceFileSettings(s, surface));
   if (s.powerLinePlans && Object.keys(s.powerLinePlans).length) settings.powerLinePlans = JSON.parse(JSON.stringify(s.powerLinePlans));
@@ -432,6 +433,7 @@ function parseSettings(v: unknown, keepBypass = false): MissionSettings {
       ? Math.min(50, Math.max(1, s.terrainSpotToleranceM)) : undefined,
     reviewBoundary: parseBoundary(s.reviewBoundary) ?? undefined,
     obstacleOverrideNotes: parseNotes(s.obstacleOverrideNotes),
+    overrideReasons: parseNotes(s.overrideReasons),
     // Missing in an older file: the default climb, since it only makes the start safer. null in the file = off.
     safeStartM: (() => { const v = parseSafeStart(s.safeStartM); return v === undefined ? DEFAULT_SAFE_START_M : v; })(),
     ...parseSurfaceSettings(s),
@@ -474,7 +476,7 @@ function parseNotes(v: unknown): Record<string, string> | undefined {
 export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "createdAt", "drone", "takeoff", "settings", "estimate", "route", "plan", "pois", "zones", "parts", "powerLines", "trees", "measured"];
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
-  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM", "batterySplit",
+  "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "overrideReasons", "safeStartM", "batterySplit",
   "powerLinePlans", "powerLineUnderMarginM", "powerLineUnderFloorM", "powerLineLidarMeasured",
 ];
 export const KNOWN_PLAN_FIELDS = ["items"];

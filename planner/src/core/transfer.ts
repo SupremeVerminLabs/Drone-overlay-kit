@@ -128,3 +128,14 @@ export function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/**
+ * The six-digit match code for a mission file (pack 08's "Match code"): the first 32 bits of its SHA-256, as a number,
+ * last six digits, shown "482 913". The phone works out the same code from the file it got (core/MissionTransfer.kt), so
+ * the pilot can see both screens show the same mission. A check by eye, not a secret.
+ */
+export function matchCode(sha256: string): string {
+  if (!isSha256Hex(sha256)) return "";
+  const d = String(parseInt(sha256.slice(0, 8), 16) % 1_000_000).padStart(6, "0");
+  return `${d.slice(0, 3)} ${d.slice(3)}`;
+}

@@ -1,6 +1,7 @@
 // The Mission tab's extra blocks: split by battery (with a summary per part), the pilot's own no-fly and keep-in zones
 // (draw, rename, change kind, floor and ceiling, size, delete), and the ground model loaded from a GeoTIFF.
 // The logic lives in core/split.ts, core/zones.ts and core/geotiff.ts; this file only shows it and edits the plan.
+import { phoneDoneWords, phoneResumeIndex, type PhoneProgress } from "../core/phoneProgress";
 import type { Plan, PlanZone } from "../core/types";
 import type { Computed } from "./compute";
 import type { Store } from "./state";
@@ -43,6 +44,10 @@ export class MissionExtras {
   onStartChange: () => void = () => {};
   /** Start from spot: where the pilot picked to start, or null. Not saved in the file. */
   startPick: StartPick | null = null;
+  /** A progress record loaded from the phone, shown in Start from spot (display only, never saved). */
+  phoneRecord: PhoneProgress | null = null;
+  /** File picker for a phone progress record. */
+  onLoadPhoneRecord: () => void = () => {};
   private last: Computed | null = null;
   private pending = false;
 
@@ -78,9 +83,17 @@ export class MissionExtras {
 
   /** Forget the start (a new or opened file). */
   clearStart(): void {
+    this.phoneRecord = null;
     if (!this.startPick) return;
     this.startPick = null;
     this.onStartChange();
+  }
+
+  /** Shows a phone progress record and starts the preview where the phone would resume. */
+  usePhoneRecord(rec: PhoneProgress): void {
+    this.phoneRecord = rec;
+    const at = phoneResumeIndex(rec);
+    this.setStart(at == null ? null : { kind: "spot", spot: at + 1 });
   }
 
   private setStart(pick: StartPick | null): void {
@@ -191,6 +204,16 @@ export class MissionExtras {
       if (Number.isFinite(v) && v >= 1 && v <= n) this.setStart({ kind: "spot", spot: v });
     });
     block.append(h("div", { class: "form" }, h("div", { class: "field" }, h("label", { for: "start-pick" }, "Choose a start"), sel), spotField));
+    const load = btn("Load phone record…", () => this.onLoadPhoneRecord(), "small", "A progress file saved on the phone (mission review › progress card › Save). Shows what the phone has done and starts the preview where it would resume.");
+    load.id = "btn-phone-record";
+    block.append(h("div", { class: "zone-head" }, load));
+    const rec = this.phoneRecord;
+    if (rec && rec.total === n) {
+      const when = rec.updatedMs ? ` · saved ${new Date(rec.updatedMs).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+      const next = phoneResumeIndex(rec);
+      block.append(h("p", { class: "note", id: "phone-record" },
+        `From the phone: ${phoneDoneWords(rec)}${when}. ${next == null ? (rec.done.length >= rec.total ? "Every spot is done." : "") : `The phone would resume from spot ${next + 1}.`}`));
+    }
     if (at != null) {
       const partNote = parts.length ? ` / Part ${partOfIndex(parts, at) + 1}` : "";
       block.append(
@@ -281,7 +304,7 @@ export class MissionExtras {
   private groundBlock(): HTMLElement {
     const g = this.groundModel();
     const block = h("section", { class: "block", id: "ground-block" },
-      h("h3", {}, "Ground model ", tip("A lidar ground model you have (a single-band GeoTIFF of ground heights, in latitude/longitude or a UTM zone). It's used for every height where it covers, and the online tiles everywhere else. It isn't saved in the mission file; its name is.")),
+      h("h3", {}, "Ground model ", tip("A lidar ground model you have: a single-band GeoTIFF of ground heights (latitude/longitude or a UTM zone), or a classified lidar point cloud (LAS or LAZ in a UTM zone, like a USGS tile), whose ground points become the heights. It's used for every height where it covers, and the online tiles everywhere else. It isn't saved in the mission file; its name is.")),
     );
     if (!g) {
       const named = this.missingModelName();

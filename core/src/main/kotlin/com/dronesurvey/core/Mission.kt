@@ -204,11 +204,26 @@ object MissionFormat {
         val (powerLines, linesNote) = MissionPowerLines.readChecked(o["powerLines"], route.size)
         if (linesNote != null) skipped += linesNote
         return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
-            pois, zones, parts, (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
-                val note = (st["obstacleOverrideNotes"] as? Map<*, *>)?.get(id) as? String
-                listOfNotNull(id.take(100), note?.take(200)).joinToString(" · ")
-            }.orEmpty(), powerLines = powerLines)
+            pois, zones, parts, planningExceptions(st, zones), powerLines = powerLines)
     }
+
+    /**
+     * One line per planner override: what was overridden (a zone by its kind and name, else the planner's id), the note the
+     * planner kept of what the route did there, and the pilot's own reason. Shown in the review; grants nothing.
+     */
+    internal fun planningExceptions(st: Map<*, *>?, zones: List<MissionZone>): List<String> =
+        (st?.get("ignoredObstacles") as? List<*>)?.filterIsInstance<String>()?.distinct()?.map { id ->
+            val note = ((st["obstacleOverrideNotes"] as? Map<*, *>)?.get(id) as? String)?.take(200)
+            val reason = ((st["overrideReasons"] as? Map<*, *>)?.get(id) as? String)?.replace('\n', ' ')?.trim()?.take(200)?.ifEmpty { null }
+            val zone = if (id.startsWith("zone:")) zones.firstOrNull { "zone:${it.id}" == id } else null
+            // The planner's zone note already starts with the zone's kind and name.
+            val head = when {
+                zone != null && note?.startsWith("${zone.kind.label} zone") == true -> null
+                zone != null -> "${zone.kind.label} zone \"${zone.name.take(60)}\""
+                else -> id.take(100)
+            }
+            listOfNotNull(head, note, reason?.let { "Your reason: $it" }).joinToString(" · ")
+        }.orEmpty()
 
     private fun waypoint(i: Int, w: Any?, defSpeed: Double, skipped: MutableList<String>): MissionWaypoint {
         val n = i + 1
@@ -350,7 +365,10 @@ object MissionCheck {
      */
     fun warnings(m: Mission, home: LatLon?, connected: DroneModel?): List<String> {
         val w = ArrayList<String>()
-        for (exception in m.planningExceptions) w += "Planning exception · $exception. Inspect the crossing. This planner note grants no flight permission."
+        for (exception in m.planningExceptions) {
+            val look = if (exception.contains(" zone \"")) "Check the zone on site." else "Inspect the crossing."
+            w += "Planning exception · $exception. $look This planner note grants no flight permission."
+        }
         if (home == null || !home.valid) w += "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
         else {
             val d = Geo.distanceM(home, m.takeoff.position)

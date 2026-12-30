@@ -163,6 +163,12 @@ private fun ReceivedSheet(modifier: Modifier, open: OpenMission, home: LatLon?, 
             Spacer(Modifier.width(8.dp))
             Text("Received from planner · Checked", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("mission-source"))
         }
+        val match = remember(open.sha256) { com.dronesurvey.core.MissionTransfer.matchCode(open.sha256) }
+        if (match.isNotEmpty()) {
+            Gap(4.dp)
+            Text("Match code $match · the planner's window shows the same digits for this file", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("received-match"))
+        }
         Gap(6.dp)
         if (warnings.isNotEmpty()) Box(Modifier.clickable(onClick = onOpenOnce).testTag("received-warnings")) {
             MNote("${warnings.size} warning${if (warnings.size == 1) "" else "s"} · Review all warnings", tone = MTone.CAUTION)

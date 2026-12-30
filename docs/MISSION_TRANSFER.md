@@ -31,6 +31,15 @@ Saving a file and opening it with **Open mission** keeps working as before; this
 - Why this is safe enough: the mission never leaves the local network, the token can't be guessed, the hash means a changed
   file is refused, and a mission can't switch off any lock in the drone app anyway.
 
+## Match code
+
+Every Send to phone window shows a six-digit **match code** in its top line ("Match code 482 913"), and the phone's
+"Received from planner · Checked" page shows the same digits for the file it got. The code is the first 32 bits of the
+file's SHA-256 read as a number, last six digits (planner `core/transfer.ts` `matchCode`, app `MissionTransfer.matchCode`,
+tested with the same values on both sides). Nothing new is sent: both sides already know the hash. Matching digits mean the
+phone has this window's exact file; different digits mean another mission or another version (for example a second planner
+on the same Wi-Fi). It's a check by eye, not a secret. A one-use link was not added: the link stays a 10-minute share.
+
 ## If it doesn't connect
 
 Phone and PC must be on the same network (guest Wi-Fi often blocks devices from seeing each other). The PC's hotspot works.

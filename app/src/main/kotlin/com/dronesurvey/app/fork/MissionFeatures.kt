@@ -262,6 +262,30 @@ class MissionFeatures(
         }.onFailure { _message.value = "Couldn't open Android Share: ${it.message}" }
     }
 
+    /**
+     * Pack 08 P10's phone record: hands the open mission's progress (the same text kept on the phone, core/MissionProgress.kt)
+     * to Android Share as a .dsprogress file. The planner's Start from spot › Load phone record shows it. Read-only for both.
+     */
+    fun shareProgress() = scope.launch {
+        val o = _open.value ?: return@launch
+        val prog = _progress.value?.takeIf { it.key == o.progressKey && it.doneCount > 0 } ?: run { _message.value = "Nothing is done on this mission yet."; return@launch }
+        val out = withContext(Dispatchers.IO) {
+            runCatching {
+                val d = File(context.cacheDir, "mission-share").apply { deleteRecursively(); mkdirs() }
+                File(d, com.dronesurvey.core.Pack08.shareFileName(o.mission.name).substringBeforeLast('.') + "-progress.dsprogress").apply { writeText(MissionProgressBook.encode(prog)) }
+            }.getOrNull()
+        } ?: run { _message.value = "Couldn't make a copy to share."; return@launch }
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updates", out)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                .putExtra(android.content.Intent.EXTRA_SUBJECT, "DroneSurvey progress: ${o.mission.name}").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri(out.name, uri)
+            context.startActivity(android.content.Intent.createChooser(send, "Save progress file")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            _message.value = "Progress file ready. On the PC: Mission tab › Start from spot › Load phone record."
+        }.onFailure { _message.value = "Couldn't open Android Share: ${it.message}" }
+    }
+
     /** Saves each spot the running route counts as done; after a safe start climb, goes on to the spot the run was started from. */
     private fun onSession(s: com.dronesurvey.core.ScanSession?) {
         if (s == null || !running()) return

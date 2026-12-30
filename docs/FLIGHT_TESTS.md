@@ -783,3 +783,16 @@ N1. **Night colours:** Full survey mode › Tools › Night colours. Every panel
     win when both are on.
 N2. **Flight tests in the app:** Full survey mode › Tools › Flight tests lists this file's sections. Answer a few checks with
     a note, close the app, reopen: the answers are still there. Share results gives a Markdown file with failures first.
+
+## Small extras (Dec 30): lidar ground, match code, override reasons, phone record
+
+X1. **Lidar ground (PC only):** Mission tab › Ground model › Download…, pick a USGS lidar tile over a place you know, then
+    Load. The toast says the cell size; compare a few heights on the height profile with the online tiles (should agree within
+    a metre or two in the open). A tile in a state plane grid should say so plainly, not load wrong heights.
+X2. **Match code:** File › Send to phone (any method) and scan: the phone's "Received from planner · Checked" page shows the
+    same six digits as the window's top line. Change the plan, send again: the digits change.
+X3. **Override reasons:** override one of your zones, type a reason under it, Send to phone. The phone's review shows
+    "Planning exception · No-fly zone "…": … · Your reason: …".
+X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mission, then in the review's progress card press
+    Save and send the file to the PC. Planner: open the same mission, Start from spot › Load phone record…: it shows the same
+    "Done: spots …" and starts the preview at the phone's Resume spot. A record for another mission (other spot count) is refused.
