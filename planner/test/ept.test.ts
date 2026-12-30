@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EPT_INDEX, eptFromJson, eptToJson, eptTopAt, mercator, readEptCorridor, type EptPoint } from "../src/core/ept";
+import { EPT_INDEX, eptCorridorFits, eptFromJson, eptToJson, eptTopAt, mercator, readEptCorridor, sweepRows, type EptPoint } from "../src/core/ept";
 import { SurfaceModel, applySurfaceHeights, surfaceAround } from "../src/core/surface";
-import { destination } from "../src/core/geo";
+import { destination, fromLocal } from "../src/core/geo";
 import type { LatLon, RouteWaypoint } from "../src/core/types";
 
 const HOME: LatLon = { lat: 38.905, lon: -120.838 };
@@ -112,5 +112,22 @@ describe("lidar wire hint", () => {
     expect(why(wireHint(g, cross, [HOME, END], 25, () => 100))).toMatch(/don't classify wires/);
     const bad = await readEptCorridor([cross], 50, fakeJson({ failHierarchy: true }), async () => {}, undefined, { wires: true, separate: true });
     expect(why(wireHint(bad, cross, [HOME, END], 25, () => 100))).toMatch(/couldn't be read/);
+  });
+});
+
+describe("3D view area reads", () => {
+  it("sweeps rows across the whole box, edges included, no farther apart than the gap", () => {
+    const b = { x0: -500, y0: -300, x1: 500, y1: 300 }, rows = sweepRows(b, 70);
+    const ys = [...new Set(rows.map((p) => p.y))];
+    expect(ys[0]).toBe(-300);
+    expect(ys.at(-1)).toBe(300);
+    for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeLessThanOrEqual(70);
+    expect(rows.every((p) => p.x === -500 || p.x === 500)).toBe(true);
+  });
+  it("says a 1 km area fits one point-cloud read and a 3 km one doesn't", () => {
+    const home = { lat: 40, lon: -105 }, pad = 50;
+    const area = (m: number) => sweepRows({ x0: -m / 2, y0: -m / 2, x1: m / 2, y1: m / 2 }, pad * 1.8).map((q) => fromLocal(home, q));
+    expect(eptCorridorFits(area(1000), pad)).toBe(true);
+    expect(eptCorridorFits(area(3000), pad)).toBe(false);
   });
 });

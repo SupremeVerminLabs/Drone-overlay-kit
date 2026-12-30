@@ -48,8 +48,11 @@ export class SurfaceLoader {
   /** opts.canopy: always read the point clouds too (not only for gaps), keeping their canopy model (3D view trees). */
   constructor(private readonly onChange: (loadedNew: boolean) => void, private readonly opts: { canopy?: boolean } = {}) {}
 
-  /** Loads lidar for these points padded by the buffer (debounced). Does nothing (status idle) when not enabled. */
-  request(points: LatLon[], bufferM: number | undefined, enabled: boolean): void {
+  /**
+   * Loads lidar for these points padded by the buffer (debounced). Does nothing (status idle) when not enabled.
+   * eptPoints: the corridor to read the point clouds along instead of points (one read has a size limit).
+   */
+  request(points: LatLon[], bufferM: number | undefined, enabled: boolean, eptPoints: LatLon[] = points): void {
     clearTimeout(this.timer);
     if (!enabled) {
       this.gen++; // drop any answer still out
@@ -57,7 +60,7 @@ export class SurfaceLoader {
       if (this.status !== "idle") { this.lastKey = ""; this.setStatus("idle", false); }
       return;
     }
-    this.timer = window.setTimeout(() => void this.load(points, bufferM), 600);
+    this.timer = window.setTimeout(() => void this.load(points, bufferM, eptPoints), 600);
   }
 
   /** True when every tile under these points (padded by the buffer) has been looked up by a finished load. */
@@ -71,7 +74,7 @@ export class SurfaceLoader {
     return true;
   }
 
-  private async load(points: LatLon[], bufferM: number | undefined): Promise<void> {
+  private async load(points: LatLon[], bufferM: number | undefined, eptPoints: LatLon[]): Promise<void> {
     const gen = ++this.gen;
     const bb = surfaceBox(points, bufferM);
     if (!bb) { this.setStatus("idle", false); return; }
@@ -88,7 +91,7 @@ export class SurfaceLoader {
     if (!api?.lidarItems || !api.lidarTile) {
       this.message = "Lidar loads only in the Windows app.";
       this.setStatus("offline", false);
-      if (this.opts.canopy) this.startEpt(points, bufferM, gen);
+      if (this.opts.canopy) this.startEpt(eptPoints, bufferM, gen);
       return;
     }
     this.setStatus("loading", false);
@@ -100,7 +103,7 @@ export class SurfaceLoader {
       // Looked up (and failed): the points read "unknown" until the point-cloud fallback fills them.
       for (let x = range.x0; x <= range.x1; x++) for (let y = range.y0; y <= range.y1; y++) { this.tried.add(`${x}/${y}`); this.model.markTried(x, y); }
       this.setStatus("offline", false);
-      this.startEpt(points, bufferM, gen);
+      this.startEpt(eptPoints, bufferM, gen);
       return;
     }
     // Memory: past the cap, start a fresh model (the next loads fill in what the plan needs).
@@ -169,7 +172,7 @@ export class SurfaceLoader {
     }
     // Gaps (tiles no collection covers, failed tiles, or no collection at all): try the point clouds for the corridor.
     const uncovered = [...plan.perTile.values()].some((ids) => ids.length === 0);
-    if (failed || found.error || uncovered || this.opts.canopy) this.startEpt(points, bufferM, gen);
+    if (failed || found.error || uncovered || this.opts.canopy) this.startEpt(eptPoints, bufferM, gen);
   }
 
   /** Starts the point-cloud worker for this corridor (once per corridor). Its grid joins the model when complete. */

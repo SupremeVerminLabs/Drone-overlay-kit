@@ -91,3 +91,12 @@ describe("tree confidence", () => {
     expect([...c.other.values()]).toEqual([[110, 0]]);
   });
 });
+
+describe("mergeTrees over large areas", () => {
+  const t = (x: number, crownM: number, kind?: Tree["kind"]): Tree => ({ x, y: 0, ground: 0, top: 10, heightM: 10, crownM, src: null, growthM: 0, kind });
+  it("drops a guess under any measured crown, even a wide one a cell or two away", () => {
+    const cloud = [t(0, 8, "measured"), t(1000, 20, "measured")];
+    const out = mergeTrees(cloud, [t(15, 8), t(17, 8), t(1025, 8), t(1029, 8)], () => NaN);
+    expect(out.filter((x) => x.kind === "guess").map((x) => x.x)).toEqual([17, 1029]);
+  });
+});
