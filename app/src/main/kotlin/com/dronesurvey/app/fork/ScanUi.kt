@@ -531,7 +531,7 @@ private fun Square(icon: ImageVector, description: String, iconModifier: Modifie
 fun HandMapCard(
     modifier: Modifier, session: ScanSession, guide: com.dronesurvey.core.LineGuide?, auto: Boolean,
     onAuto: (Boolean) -> Unit, onNextLine: () -> Unit, onSpots: () -> Unit, onOpen: () -> Unit,
-    /** Tilts the camera to the line's planned tilt (a tap on the card while it asks for that). */
+    /** Tilts the camera to the line's planned tilt (the Tilt button, shown only while the card asks for that). */
     onTilt: (Double) -> Unit = {},
 ) {
     val p = LocalPalette.current
@@ -551,7 +551,7 @@ fun HandMapCard(
                 else -> Icon(ForkIcons.Spot, null, Modifier.size(24.dp), tint = edge)
             }
         }
-        Column(Modifier.weight(1f).clickable { if (tiltAsked) onTilt(guide!!.plannedPitchDeg) else onOpen() }) {
+        Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
             val title = when {
                 done -> "All ${session.total} spots done"
                 guide == null -> "Photos by distance"
@@ -561,6 +561,14 @@ fun HandMapCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-title"))
             com.dronesurvey.app.ui.CutText(lineHints(guide), color = if (warn) p.caution else p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("handmap-hint"))
+        }
+        // a visible button for the tilt, so a tap on the card always does the same thing (opens the mission)
+        if (tiltAsked && guide != null) {
+            Box(Modifier.size(width = 56.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised).clickable { onTilt(guide.plannedPitchDeg) }
+                .semantics { contentDescription = "Tilt the camera to the line's planned tilt" }.testTag("handmap-tilt"),
+                contentAlignment = Alignment.Center) {
+                Text("Tilt", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
         val bg = if (auto) p.accent else p.raised
         Box(Modifier.size(width = 72.dp, height = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).clickable(enabled = !done) { onAuto(!auto) }
@@ -585,7 +593,7 @@ private fun lineHints(g: com.dronesurvey.core.LineGuide?): String {
         !g.onLine -> (if (g.crossM > 0) "← " else "→ ") + "${ftv(kotlin.math.abs(g.crossM))} ft to the line"
         !g.heightOk && c != null -> (if (c > 0) "↑ " else "↓ ") + "${ftv(kotlin.math.abs(c))} ft to line height"
         turn != null && kotlin.math.abs(turn) > 25 -> "Turn nose " + (if (turn > 0) "→ " else "← ") + "${kotlin.math.abs(turn).toInt()}° to face the planned way"
-        tilt != null && kotlin.math.abs(tilt) > 10 -> "Tilt camera to " + (if (g.plannedPitchDeg > -5) "level" else "${-g.plannedPitchDeg.toInt()}° down") + " · tap"
+        tilt != null && kotlin.math.abs(tilt) > 10 -> "Tilt camera to " + (if (g.plannedPitchDeg > -5) "level" else "${-g.plannedPitchDeg.toInt()}° down")
         g.tooFast -> "Slow to ${Units.mph(g.maxSpeedMs)}"
         else -> "On line · under ${Units.mph(g.maxSpeedMs)}"
     }

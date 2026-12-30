@@ -129,11 +129,12 @@ class HandMapDemoTest : DemoAppTestBase() {
         runCatching { compose.waitUntil(8_000) { hasTag("handmap-card") } }
         check(hasTag("handmap-card")) { "photos by distance refused the facade" }
 
-        // camera 35° down (the demo's tilt): the card asks for level, and a tap on it sets it
+        // camera 35° down (the demo's tilt): the card asks for level, and its Tilt button sets it
         runCatching { compose.waitUntil(6_000) { textOf("handmap-hint").startsWith("Tilt camera to level") } }
         check(textOf("handmap-hint").startsWith("Tilt camera to level")) { "hint: ${textOf("handmap-hint")}" }
         Ds.shot("handmap_4_facade_tilt")
-        compose.onNodeWithTag("handmap-title", useUnmergedTree = true).performClick()
+        check(hasTag("handmap-tilt")) { "no Tilt button while the card asks for a tilt" }
+        compose.onNodeWithTag("handmap-tilt", useUnmergedTree = true).performClick()
         runCatching { compose.waitUntil(6_000) { textOf("handmap-hint").startsWith("On line") } }
         check(textOf("handmap-hint").startsWith("On line")) { "after the tap: ${textOf("handmap-hint")}" }
 

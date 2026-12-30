@@ -311,7 +311,8 @@ class ScanFeatures(
     /**
      * Photos by distance: past the end of a line the guide moves to the next; on the line and at its height, with auto photos
      * on and the drone flying, a photo is asked for each time the drone has gone the spacing and the camera's gap is over.
-     * The height check keeps a facade's photos off the climb between rows, which runs straight up the next row's path.
+     * The height check keeps a facade's photos off the climb between rows, which runs straight up the next row's path, and the
+ * aim check holds them while the card asks to turn the nose or tilt the camera (no photos of the sky or the wrong wall).
      */
     private fun distanceTick(s: ScanSession, t: Telemetry) {
         val gap = minIntervalS()
@@ -324,7 +325,7 @@ class ScanFeatures(
         }
         val pos = t.position ?: return
         val shoot = shooter ?: return
-        if (!_autoPhotos.value || !t.connected || !t.flying || t.recording || t.shootingTimed || !g.onLine || !g.heightOk) return
+        if (!_autoPhotos.value || !t.connected || !t.flying || t.recording || t.shootingTimed || !g.onLine || !g.heightOk || !g.aimOk) return
         val now = System.currentTimeMillis()
         if (!trigger.due(pos, now, g.spacingM, gap)) return
         trigger = trigger.fired(now)
