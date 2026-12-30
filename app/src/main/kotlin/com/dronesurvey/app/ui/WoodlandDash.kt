@@ -192,7 +192,9 @@ internal fun WoodlandDash(app: AppState, t: Telemetry, demo: Boolean, modifier: 
                     } catch (_: java.io.IOException) { null }
                 }
             }
-            delay(750)
+            // a 1 m grid counts as current for only 5 m (0.6 s at the demo's 8 m/s), so look again every 300 ms of real time:
+            // the old 750 ms let the sample go stale between looks, and a bare delay() runs on the slower test clock in UI tests
+            withContext(Dispatchers.Default) { delay(300) }
         }
     }
     val detail=frozen!=null

@@ -1,5 +1,7 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
@@ -11,7 +13,15 @@ class WoodlandDashTest : DemoAppTestBase() {
         launch()
         compose.onNodeWithTag("video-view-SVS").performClick()
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
-        compose.waitUntil(30_000) { has("SIM ", true) }
+        val t0 = System.currentTimeMillis()
+        runCatching { compose.waitUntil(30_000) { has("SIM ", true) } }.onSuccess {
+            Ds.log("woodland: SIM title after ${System.currentTimeMillis() - t0} ms")   // in the CI log, so a slow scope shows before it times out
+        }.onFailure {
+            // say what the scope showed instead ("Terrain unavailable or updating" = the live sample was stale)
+            val shown = compose.onAllNodes(hasAnyAncestor(hasTestTag("woodland-scope")), useUnmergedTree = true).fetchSemanticsNodes()
+                .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { t -> t.text } }
+            throw AssertionError("SIM title never showed; scope showed: $shown", it)
+        }
         compose.onNodeWithText("Inspect").performClick()
         // the frozen view is laid out a moment after the tap on a slow emulator: wait for it, and say where things were if it never is
         runCatching {
