@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -454,6 +454,7 @@ private fun FlyScreenBody(app: AppState) {
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
     val liveState by source.liveStream.collectAsState()
+    val mavlinkState by app.mavlink.state.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }
     val airNow = airTick.let { System.currentTimeMillis() }
@@ -1273,6 +1274,7 @@ private fun FlyScreenBody(app: AppState) {
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
+                        onMavlink = { sheet = Sheet.MAVLINK }, mavlinkOn = mavlinkState.sending,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         onFullSurvey = { sheet = Sheet.FULL_SURVEY },
                         fullSurveyNote = surveyModeState.let { com.dronesurvey.core.SurveyMode.menuNote(it.job, it.stickyTags, surveyRecords) },
@@ -1286,6 +1288,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.MAVLINK -> MavlinkPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.GAMEPAD -> GamepadPanel(panel, onClose = { sheet = Sheet.NONE })
                     Sheet.FLIGHT_LOG -> FlightLogPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.POWER -> PowerPanel(panel, app, onClose = { sheet = Sheet.NONE })

@@ -614,6 +614,19 @@ PH4. **Map:** Show on the map puts each mark where the drone was for that photo.
 PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
     problems are unchanged and the hints sit in their own section. Print to PDF too.
 
+## Telemetry to a laptop (on the ground first, then one short flight)
+
+M1. **Ground station:** a laptop on the same Wi-Fi as the phone (or on the phone's hotspot) with QGroundControl open. Menu ›
+    Tools › Telemetry to a laptop › Start sending (blank address = everyone on the Wi-Fi). QGroundControl shows a vehicle at
+    the drone's place within a few seconds. If not, type the laptop's IP address and try again (some networks block broadcast).
+M2. **Values:** compare height, speed, heading and battery with the app's own read-outs while hovering and moving.
+M2b. **Lost link:** while sending, switch the remote off (or walk out of range). Within a few seconds the panel says Paused
+    and QGroundControl shows its own lost-communication warning instead of a drone frozen in place. Switch it back on: it
+    picks up again. Note: QGroundControl's altitude gauge (VFR_HUD) shows height above take-off, like the app; the
+    sea-level fields read 0 until the app knows the ground height at home.
+M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: nothing happens on the drone (the app never
+    reads what the laptop sends). Stop sending ends it.
+
 ## Battery power (demo first, then one short flight on each drone)
 
 E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),

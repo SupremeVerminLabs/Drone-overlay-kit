@@ -74,6 +74,11 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Telemetry to a laptop as MAVLink (Menu › Tools); off until started there, and off again after a restart. */
+    val mavlink = com.dronesurvey.app.data.MavlinkSender(scope, { telemetry.value }) {
+        val t = telemetry.value
+        t.home?.takeIf { t.homeSet && it.valid }?.let { elevation.cached(it) }?.let { it + (t.heightM ?: 0.0) }
+    }
     /** Game controller buttons (core/Gamepad.kt), from MainActivity to the flying screen, which runs them like its own buttons. */
     val gamepad = kotlinx.coroutines.flow.MutableSharedFlow<com.dronesurvey.core.PadAction>(extraBufferCapacity = 8)
     /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */

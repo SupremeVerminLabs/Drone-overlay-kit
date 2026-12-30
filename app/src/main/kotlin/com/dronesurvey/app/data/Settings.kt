@@ -57,6 +57,8 @@ data class AppSettings(
     val simLegs: Boolean = false,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
     val remoteIdListen: Boolean = false,
+    /** Telemetry to a laptop (MAVLink over Wi-Fi): where to send, "" for this Wi-Fi's broadcast. Sending itself is never remembered. */
+    val mavlinkTarget: String = "",
     /** Live stream: the RTMP address the pilot typed last (it holds their stream key, so it stays on the phone). */
     val liveUrl: String = "",
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
@@ -102,6 +104,7 @@ class SettingsStore(context: Context) {
             screenSticks = o.optBoolean("screenSticks", false),
             simLegs = o.optBoolean("simLegs", false),
             remoteIdListen = o.optBoolean("remoteId", false),
+            mavlinkTarget = o.optString("mavlinkTarget", ""),
             liveUrl = o.optString("liveUrl", ""),
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
             powerTab = o.optBoolean("powerTab", false),
@@ -114,7 +117,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("liveUrl", s.liveUrl)
+        .put("screenSticks", s.screenSticks).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab)
 }
 

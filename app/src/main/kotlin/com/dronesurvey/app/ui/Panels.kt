@@ -170,6 +170,8 @@ fun MenuPanel(
     onRemoteId: () -> Unit = {}, remoteIdOn: Boolean = false,
     /** Live stream of the drone's video to an RTMP server; [liveOn]: streaming now. */
     onLiveStream: () -> Unit = {}, liveOn: Boolean = false,
+    /** Telemetry to a laptop (MAVLink); [mavlinkOn]: sending now. */
+    onMavlink: () -> Unit = {}, mavlinkOn: Boolean = false,
     /** Inspection notes: box a problem on a still from the video, note it, share a report. */
     onInspect: () -> Unit = {}, inspectCount: Int = 0,
     /** Warnings accepted and hidden now; when there are any, a row brings them back. */
@@ -204,6 +206,7 @@ fun MenuPanel(
             // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
             MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
             MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
+            MenuItem(DsIcons.Link, "Telemetry to a laptop", if (mavlinkOn) "Sending now" else "QGroundControl over Wi-Fi", tag = "menu-mavlink", onClick = onMavlink),
             MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
         MenuCategory.FLIGHT -> listOfNotNull(
