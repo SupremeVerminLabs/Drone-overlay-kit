@@ -44,7 +44,7 @@ jobs:
         run: |
           if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > app/debug.keystore; echo "Signing key restored from the secret"
           elif [ -f ci-keystore/debug.keystore ]; then cp ci-keystore/debug.keystore app/debug.keystore; echo "Using main's cached debug signing key"
-          else echo "::warning::No cached signing key: this APK won't install over the main build (uninstall first)."; fi
+          else echo "::error::No signing key (no SIGNING_KEYSTORE_B64 secret and no cached key): this APK wouldn't install over the app on the phone, so it isn't built. See docs/SIGNING.md."; exit 1; fi
 
       - name: Build number next to main's
         env:

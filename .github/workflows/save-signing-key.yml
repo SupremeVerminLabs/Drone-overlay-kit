@@ -1,0 +1,34 @@
+name: Save the signing key as a secret (one time)
+
+# Copies the signing key that main's builds use now (kept in the Actions cache, which GitHub can clear at any time) into
+# the repo secret SIGNING_KEYSTORE_B64, so every later build signs with it and installs over the app on the phone.
+# Nobody sees the key: it goes from the cache straight into the secret and is never printed.
+# Needs, once: a fine-grained GitHub token with "Secrets: Read and write" on this repository only, saved as the repo
+# secret SECRETS_TOKEN. Delete that token and secret afterwards. Steps in docs/SIGNING.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restore main's cached signing key
+        uses: actions/cache/restore@v4
+        with:
+          path: ci-keystore/debug.keystore
+          key: dronesurvey-debug-keystore-v1
+      - name: Save it as SIGNING_KEYSTORE_B64
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+          ALREADY: ${{ secrets.SIGNING_KEYSTORE_B64 != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$ALREADY" = "true" ]; then echo "SIGNING_KEYSTORE_B64 is already set: nothing to do."; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Add the SECRETS_TOKEN secret first (docs/SIGNING.md)."; exit 1; fi
+          if [ ! -f ci-keystore/debug.keystore ]; then echo "::error::The cached signing key is gone. Run a main build first; the app on the phone then needs one uninstall (docs/SIGNING.md)."; exit 1; fi
+          base64 -w0 ci-keystore/debug.keystore | gh secret set SIGNING_KEYSTORE_B64 -R "$GITHUB_REPOSITORY"
+          echo "Saved. Every build now signs with this key. You can delete the SECRETS_TOKEN secret and the token now."

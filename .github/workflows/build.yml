@@ -188,7 +188,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # only the build job writes Gradle caches: five writers per main commit filled the cache quota and pushed out the
+      # signing key kept there (Dec 30), which is why build 759 had a new key
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
       # private repos get smaller runners; the emulator needs about 7 GB free for its data partition
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true; df -h /
@@ -304,6 +308,25 @@ jobs:
         with:
           name: apk
           path: dist
+      # Android refuses to install an update signed with another key ("conflicts with an existing package"), so a build
+      # signed differently from the one already published is not published at all. See docs/SIGNING.md.
+      - name: Same signing key as the last published build
+        run: |
+          set -euo pipefail
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          cert() { "$SIGNER" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1; }
+          NEW=$(cert "$(ls dist/*-debug.apk | head -1)")
+          [ -n "$NEW" ] || { echo "::error::Couldn't read this build's signing certificate"; exit 1; }
+          echo "This build's signing certificate (SHA-256): $NEW"
+          if curl -fsSL --retry 3 -o last.apk "https://github.com/SupremeVerminLabs/DroneSurvey-releases/releases/latest/download/DroneSurvey.apk"; then
+            OLD=$(cert last.apk || true)
+            echo "Last published build's certificate (SHA-256): ${OLD:-unreadable}"
+            if [ -n "$OLD" ] && [ "$OLD" != "$NEW" ]; then
+              echo "::error::This build is signed with a different key than the last published one, so it wouldn't install over it. Not published. See docs/SIGNING.md."
+              exit 1
+            fi
+          else echo "::warning::Couldn't download the last published build to compare signing keys"; fi
+
       - name: Publish rolling 'latest' release
         env:
           GH_TOKEN: ${{ github.token }}

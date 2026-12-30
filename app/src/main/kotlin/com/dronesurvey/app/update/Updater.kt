@@ -2,6 +2,9 @@ package com.dronesurvey.app.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -100,9 +103,31 @@ class Updater(private val context: Context) {
             if (info.packageName != context.packageName) throw UpdateException("The download is a different app (${info.packageName}).")
             val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
             if (code <= BuildConfig.VERSION_CODE) throw UpdateException("The download isn't newer than this build.")
+            // Android only installs an update signed with the same key; say so plainly instead of its "conflict" error
+            if (signedDifferently(out)) throw UpdateException(KEY_CHANGED)
             State.Ready(a.build, out)
         } catch (e: UpdateException) { out.delete(); State.Failed(e.message ?: "Download failed.") }
         catch (e: Exception) { out.delete(); State.Failed("Download failed: ${e.message ?: e.javaClass.simpleName}") }
+    }
+
+    /**
+     * True when the downloaded APK is signed with a different key than this installed app, so Android would refuse it.
+     * False when it matches, or when either certificate can't be read (then Android decides, as before).
+     */
+    private fun signedDifferently(apk: File): Boolean {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+        val mine = certs(runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull())
+        val theirs = certs(runCatching { pm.getPackageArchiveInfo(apk.path, flags) }.getOrNull())
+        if (mine.isEmpty() || theirs.isEmpty()) return false
+        return mine.intersect(theirs).isEmpty()
+    }
+
+    /** SHA-256 of each signing certificate the package is signed with now, as hex. */
+    private fun certs(info: PackageInfo?): Set<String> {
+        if (info == null) return emptySet()
+        val sigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else @Suppress("DEPRECATION") info.signatures
+        return sigs.orEmpty().map { s -> MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
     }
 
     /** True when Android lets this app hand APKs to the installer; otherwise [openInstallPermission] shows the switch. */
@@ -148,7 +173,13 @@ class Updater(private val context: Context) {
         return out.toByteArray()
     }
 
-    companion object { const val MAX_APK_BYTES = 300L * 1024 * 1024 }
+    companion object {
+        const val MAX_APK_BYTES = 300L * 1024 * 1024
+        /** Shown in the About panel when the update's signing key differs from the installed app's (docs/SIGNING.md). */
+        const val KEY_CHANGED = "This update is signed with a new key, so Android won't install it over the app on this phone. " +
+            "To move to it, save or share anything you want to keep, uninstall DroneSurvey, then install the latest build. " +
+            "Uninstalling removes the app's settings, missions, survey records and logs from the phone. Updates after that install as usual."
+    }
 }
 
 class UpdateException(message: String) : Exception(message)
