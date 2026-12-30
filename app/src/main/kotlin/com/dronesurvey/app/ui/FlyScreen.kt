@@ -1043,7 +1043,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the 3D obstacle sensor card (Menu > Flight > Obstacle sensors, off by default) takes the top of the left column
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
-                if (obstacleCard) ObstacleCard(t, System.currentTimeMillis(), Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop)) { sheet = Sheet.OBSTACLES }
+                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop)) { sheet = Sheet.OBSTACLES }
                 val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, rightBottom - rightTop)
                 GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).testTag("hud-right"))

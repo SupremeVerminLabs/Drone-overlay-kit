@@ -619,8 +619,17 @@ object DjiDrone : DroneSource {
                 windWarning = windLevel(s),
                 flightTimeLeftSec = runCatching { s.goHomeAssessment?.remainingFlightTime?.takeIf { v -> v > 0 } }.getOrNull(),
                 timestampMs = now,
-                // the downward time-of-flight sensor (DJI's "ultrasonic"): only while the drone says it is using it
+                // the downward time-of-flight sensor (DJI's "ultrasonic"): a height only while the drone says it is using it, and its
+                // state kept apart so "not in use" or "error" never reads as "nothing below". Only read; no sensor setting is changed.
                 downTofM = runCatching { s.ultrasonicHeightInMeters.toDouble().takeIf { h -> s.isUltrasonicBeingUsed && !s.doesUltrasonicHaveError() && h.isFinite() && h > 0 } }.getOrNull(),
+                downTof = runCatching {
+                    when {
+                        !s.isUltrasonicBeingUsed -> com.dronesurvey.core.DownTof.NOT_IN_USE
+                        s.doesUltrasonicHaveError() -> com.dronesurvey.core.DownTof.ERROR
+                        else -> com.dronesurvey.core.DownTof.IN_USE
+                    }
+                }.getOrNull(),
+                downTofAtMs = now,
                 estimatedHomeSec = runCatching { s.goHomeAssessment?.timeNeededToGoHome }.getOrNull()
                     ?.takeIf { s.isFlying && s.isHomeLocationSet && it in 1..3600 },
             )

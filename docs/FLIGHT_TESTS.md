@@ -555,14 +555,22 @@ O1. **Does the Air 2 send them?** Drone on, props off, on a table. Menu › Flig
     isn't passing them to this app; note it.
 O2. **Which source:** the app prefers DJI's 1-degree perception data and falls back to the older sectors. With the hand moving
     slowly left to right, the slice should follow smoothly (perception) or jump in a few steps (sectors). Note which.
-O3. **Left and right:** hand at the nose's right, then left, then behind on each side. The slice must be on the same side in
-    the 3D view (drag it to look from behind). If the back slices are swapped, the back sensor's sector order is backwards
-    (core/Obstacles.kt fromSectors).
+O3. **Left and right, for each source:** hand at the nose's right, then left, then behind on each side. The slice must be on
+    the same side in the 3D view (drag it to look from behind), and the Front/Back line must say the same side.
+    - Sectors (slice jumps in steps): if the back slices are swapped, the back sensor's sector order is backwards
+      (core/Obstacles.kt fromSectors). Once right, set `SECTORS_BACK_SIDES_CONFIRMED = true`.
+    - Perception (slice follows smoothly): the app assumes DJI's first value is the nose and the angle grows clockwise (to the
+      right); DJI's v4 pages contradict each other on this. Hand at the nose's right must give a slice and "right of the nose"
+      on the right; if it shows on the left, the direction is backwards (core/Obstacles.kt fromPerception). Hand straight
+      behind must give a slice behind, not in front. Once right, set `PERCEPTION_SIDES_CONFIRMED = true`.
+    Until then the panel says left and right aren't confirmed for that source.
 O4. **Distances:** a wall at 2, 5 and 10 m, measured with a tape: compare Front and Back with the tape.
-O5. **Down:** in a hover at about 2 m, Down should match the height; above 8 m it says nothing within 8 m. Same on the Mini 2,
+O5. **Down:** in a hover at about 2 m, Down should match the height. Climb slowly past 8 m and note what it says there:
+    "sensor not in use" (DJI stops using it), "no reading", or a height. It must never say "nothing within". Same on the Mini 2,
     whose panel should show only the downward cone.
 O6. **Flight screen card:** turn on "Show on the flight screen"; the small 3D drone sits above the left gauges and opens the
-    panel when tapped. It must never cover the flight buttons.
+    panel when tapped. It must never cover the flight buttons. Switch the remote's link off (or walk out of range): within a few
+    seconds the card's readings go grey and read "–" (or the card goes away), with no coloured slices left.
 
 ## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
 

@@ -5,8 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,6 +44,7 @@ import com.dronesurvey.core.ObstacleSensor
 import com.dronesurvey.core.Obstacles
 import com.dronesurvey.core.Orbit
 import com.dronesurvey.core.SensorDir
+import com.dronesurvey.core.SensorState
 import com.dronesurvey.core.Telemetry
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -81,14 +81,15 @@ private fun closenessColor(c: Closeness?): Color {
 /**
  * A drawn drone (nose away from you to start) with its obstacle sensors' views as cones and what each sees: a coloured slice at
  * each bearing's distance, as tall as that sensor's view there (the height of the thing isn't known), and a disc under the drone
- * for the ground below. Red under 3 m, amber under 8 m, green beyond, grey when the reading is old. Drag turns it when [turnable].
+ * for the ground below. Red under 3 m, amber under 8 m, green beyond. Each sensor is judged on its own: one with no recent reading
+ * is drawn grey (its cone too), never green. [downM] is the down sensor's usable reading (Obstacles.downReading), null for any kind
+ * of no reading, which draws a faint grey disc. Drag turns it when [turnable].
  */
 @Composable
 fun ObstacleView3d(model: DroneModel, scan: ObstacleScan?, downM: Double?, nowMs: Long, modifier: Modifier = Modifier, turnable: Boolean = false, labels: Boolean = true) {
     val p = LocalPalette.current
     var yaw by remember { mutableDoubleStateOf(-35.0) }
     var pitch by remember { mutableDoubleStateOf(28.0) }
-    val fresh = scan != null && nowMs - scan.atMs in 0..Obstacles.STALE_MS
     val sensors = Obstacles.sensors(model)
     val red = closenessColor(Closeness.CLOSE); val amber = closenessColor(Closeness.NEAR); val green = closenessColor(Closeness.CLEAR)
     val grey = closenessColor(null)
@@ -130,7 +131,9 @@ fun ObstacleView3d(model: DroneModel, scan: ObstacleScan?, downM: Double?, nowMs
                 }
             }
             else -> {
-                items += depth(at(s.bearingDeg, hr(s.maxM)).first, at(s.bearingDeg, hr(s.maxM)).second, 0.0) to { drawCone(s, ::pt, ::at, p.accent) }
+                val fresh = Obstacles.state(scan, s, nowMs) == SensorState.FRESH
+                val coneColour = if (fresh) p.accent else grey
+                items += depth(at(s.bearingDeg, hr(s.maxM)).first, at(s.bearingDeg, hr(s.maxM)).second, 0.0) to { drawCone(s, ::pt, ::at, coneColour) }
                 // one slice per reading inside this sensor's view; neighbouring readings join up into a strip
                 val hits = scan?.hits()?.filter { s.sees(it.first) }.orEmpty()
                 for ((b, m) in hits) {
@@ -189,18 +192,30 @@ private fun DrawScope.drawDrone(pt: (Double, Double, Double) -> Offset, line: Co
     drawPath(poly(listOf(pt(-0.06, l, h), pt(0.06, l, h), pt(0.0, l + 0.12, h))), nose)
 }
 
-/** The small card on the flight screen: the 3D drone and one line of the nearest readings. Tapping it opens the panel. */
+/** The down sensor's usable reading from [t] at [nowMs]: null when not in use, in error, old or never sent. */
+private fun downNow(t: Telemetry, nowMs: Long) = Obstacles.downReading(t.downTofM, t.downTof, t.downTofAtMs, nowMs)
+
+/**
+ * The small card on the flight screen: the 3D drone and two short lines of the nearest readings. Tapping it opens the panel.
+ * It keeps its own 500 ms clock, so readings turn grey ("–") when telemetry stops even if nothing else redraws the screen.
+ * The lines wrap (and are cut with "…", press and hold for the whole) at large font sizes; the drawing shrinks to make room.
+ */
 @Composable
-fun ObstacleCard(t: Telemetry, nowMs: Long, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+fun ObstacleCard(t: Telemetry, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    Box(modifier.size(ObstacleUi.CARD_W, ObstacleUi.CARD_H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.72f))
-        .border(1.dp, p.border.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).clickable(onClick = onOpen).testTag("obstacle-card")) {
-        val lines = Obstacles.cardLines(t.model, t.obstacles, t.downTofM, nowMs)
-        ObstacleView3d(t.model, t.obstacles, t.downTofM, nowMs, Modifier.fillMaxSize().padding(bottom = (13 * lines.size + 4).dp), labels = false)
-        androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 6.dp, end = 4.dp, bottom = 2.dp)) {
-            for (l in lines) CutText(l, color = p.text, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
+    val lines = Obstacles.cardLines(t.model, t.obstacles, t.downTofM, t.downTof, t.downTofAtMs, now)
+    val anyFresh = Obstacles.sensors(t.model).any { s ->
+        if (s.dir == SensorDir.DOWN) t.downTofAtMs?.let { now - it in 0..Obstacles.STALE_MS } == true
+        else Obstacles.state(t.obstacles, s, now) == SensorState.FRESH
+    }
+    Column(modifier.size(ObstacleUi.CARD_W, ObstacleUi.CARD_H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.72f))
+        .border(1.dp, p.border.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).clickable(onClick = onOpen).testTag("obstacle-card")
+        .padding(start = 6.dp, end = 4.dp, bottom = 2.dp)) {
+        ObstacleView3d(t.model, t.obstacles, downNow(t, now), now, Modifier.fillMaxWidth().weight(1f), labels = false)
+        for (l in lines) CutText(l, color = if (anyFresh) p.text else p.secondary, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -213,19 +228,22 @@ fun ObstaclePanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
     CenterPanel("Obstacle sensors", onClose, modifier.testTag("obstacle-panel"), tag = "DISTANCES ONLY") {
-        if (!t.connected) Text("Connect the drone, or turn on Demo mode, to see its sensors.", color = p.caution, fontSize = 13.sp)
-        else {
-            ObstacleView3d(t.model, t.obstacles, t.downTofM, now, Modifier.fillMaxWidth().height(210.dp).testTag("obstacle-3d"), turnable = true)
-            Text("Drag to turn the drone.", color = p.secondary, fontSize = 11.sp)
-            Gap(4.dp)
-            Obstacles.lines(t.model, t.obstacles, t.downTofM, t.flying, now).forEachIndexed { i, l ->
-                Text(l, color = if (i < Obstacles.sensors(t.model).size) p.text else p.secondary, fontSize = 13.sp, fontWeight = if (i == 0) FontWeight.Bold else null)
-            }
-        }
-        Gap(6.dp)
+        // the switch comes first, so it is never below the turnable drawing (whose drag would catch the scroll on the way down)
         PanelRow(DsIcons.Drone, "Show on the flight screen", "A small 3D drone above the left gauges", Modifier.testTag("obstacle-switch"),
             checked = settings.obstacles3d) { app.settings.update { it.copy(obstacles3d = !it.obstacles3d) } }
         Gap(6.dp)
-        Caption("Each sensor gives the nearest thing in each direction, not its shape or height, so a slice shows how close something is across the sensor's view. Coloured red under 10 ft, amber under 26 ft. The app only reads: DJI's own braking and avoidance are unchanged.")
+        if (!t.connected) Text("Connect the drone, or turn on Demo mode, to see its sensors.", color = p.caution, fontSize = 13.sp)
+        else {
+            val note = Obstacles.sidesNote(t.obstacles)
+            Obstacles.lines(t.model, t.obstacles, t.downTofM, t.downTof, t.downTofAtMs, now).forEachIndexed { i, l ->
+                Text(l, color = when { l == note -> p.caution; i < Obstacles.sensors(t.model).size -> p.text; else -> p.secondary },
+                    fontSize = 13.sp, fontWeight = if (i == 0) FontWeight.Bold else null)
+            }
+            Gap(4.dp)
+            ObstacleView3d(t.model, t.obstacles, downNow(t, now), now, Modifier.fillMaxWidth().height(150.dp).testTag("obstacle-3d"), turnable = true)
+            Text("Drag to turn the drone.", color = p.secondary, fontSize = 11.sp)
+        }
+        Gap(6.dp)
+        Caption("Each sensor gives the nearest thing in each direction, not its shape or height, so a slice shows how close something is across the sensor's view. Coloured red under 10 ft, amber under 26 ft; grey when that sensor has no recent reading. The app only reads: DJI's own braking and avoidance are unchanged.")
     }
 }
