@@ -274,8 +274,10 @@ class FullSurveyAppTest : DemoAppTestBase() {
         button("Menu").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        // bright-sun and night are for opposite light: turning night on turns bright-sun off, and Menu › App lists both
+        compose.runOnUiThread { app.settings.update { it.copy(brightSun = true) } }; compose.waitForIdle()
         compose.onNodeWithTag("fs-night").performScrollTo().performClick(); compose.waitForIdle()
-        waitFor("night colours on") { app.surveyMode.night.value }
+        waitFor("night colours on, bright-sun off") { app.surveyMode.night.value && !app.settings.settings.value.brightSun }
         Ds.shot("fs_17_night_tools")
         compose.onNodeWithTag("fs-tool-tests").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("flight tests page") { tagShown("fs-page-tests") && textOf("ft-summary").startsWith("0 of") }

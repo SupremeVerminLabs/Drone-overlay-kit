@@ -280,9 +280,9 @@ private fun SticksPanelOn(
         val bad = v.auth == Authority.LOCKED || v.auth == Authority.UNKNOWN || v.auth == Authority.LAND_FIRST
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (bad) p.danger else p.raised.copy(alpha = 0.55f)).padding(10.dp)
             .testTag("authority-status")) {
-            Text(title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("sticks-state"))
-            if (note != null) Text(note, color = if (bad) p.text else p.secondary, fontSize = 12.sp)
-            if (v.message != null && v.message != note) Text(v.message, color = if (bad) p.text else p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = if (bad) p.onDanger else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("sticks-state"))
+            if (note != null) Text(note, color = if (bad) p.onDanger else p.secondary, fontSize = 12.sp)
+            if (v.message != null && v.message != note) Text(v.message, color = if (bad) p.onDanger else p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Gap(8.dp)
 

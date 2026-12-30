@@ -79,7 +79,7 @@ private fun Two(a: @Composable (Modifier) -> Unit, b: (@Composable (Modifier) ->
 private fun Btn(label: String, modifier: Modifier = Modifier, accent: Boolean = false, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     val bg = when { !enabled -> p.surface; danger -> p.danger; accent -> p.accent; else -> p.raised }
-    val fg = when { !enabled -> p.disabledText; accent -> p.onLight; else -> p.text }
+    val fg = when { !enabled -> p.disabledText; danger -> p.onDanger; accent -> p.onLight; else -> p.text }
     Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, if (enabled) bg else p.border, RoundedCornerShape(8.dp))
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         com.dronesurvey.app.ui.CutText(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

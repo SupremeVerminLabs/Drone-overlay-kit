@@ -88,7 +88,7 @@ fun ActionButton(
     val (bg, fg, border) = when {
         !enabled -> Triple(p.surface.copy(alpha = 0.88f), p.disabledText, p.border.copy(alpha = 0.5f))
         style == ActionStyle.STOP -> Triple(p.stop, Color.White, Color(0xFFFF8A96))
-        style == ActionStyle.CONFIRM -> Triple(p.danger, Color.White, Color(0xFFFF8A96))
+        style == ActionStyle.CONFIRM -> Triple(p.danger, p.onDanger, Color(0xFFFF8A96))
         else -> Triple(p.surface.copy(alpha = 0.94f), p.text, p.border)
     }
     val shape = RoundedCornerShape(8.dp)

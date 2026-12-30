@@ -134,8 +134,9 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, grabbing: Boolean, onOp
         PanelRow(null, title, sub, Modifier.testTag("fs-tool-${tool.name.lowercase()}")) { onOpen(tool) }
         Gap(6.dp)
     }
-    val night by app.surveyMode.night.collectAsState()
-    PanelRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", Modifier.testTag("fs-night"), checked = night) { app.surveyMode.setNight(!night) }
+    val night = app.surveyMode.night.collectAsState().value && !app.settings.settings.collectAsState().value.brightSun
+    // also in Menu › App, beside Bright-sun colours; turning it on turns Bright-sun off
+    PanelRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", Modifier.testTag("fs-night"), checked = night) { setNightColours(app, !night) }
     Gap(6.dp)
     PanelRow(DsIcons.Checklist, "Flight tests", "Tick off FLIGHT_TESTS.md's checks, share the results", Modifier.testTag("fs-tool-tests")) { onOpen(SurveyTool.TESTS) }
     Gap(6.dp)
