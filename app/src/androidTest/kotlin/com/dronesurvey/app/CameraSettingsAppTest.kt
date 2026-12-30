@@ -101,6 +101,8 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
         tap("camtab-MORE")
         for (id in listOf("air2", "mini2", "air_2s", "mini_se", "mavic_2_pro", "mavic_2_zoom")) tag("campreview-$id").assertExists()
+        // the chips sit at the bottom of the More tab: bring them into view for the picture
+        runCatching { tag("campreview-mavic_2_zoom").performScrollTo() }; compose.waitForIdle()
         checkNoTextCutVertically("camera preview chips")
         Ds.shot("camera_7_air2s_chips")
         tap("campreview-air_2s")
