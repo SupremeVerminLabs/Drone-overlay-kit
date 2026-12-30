@@ -804,7 +804,7 @@ X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mi
 
 ## Local data mode (on the ground, phone on Wi-Fi or mobile data)
 
-L1. **Switch:** Menu › App › Local data mode on. The caption says "DJI's own SDK still talks to DJI"; LOCAL DATA shows in the
+L1. **Switch:** Menu › App › Local data mode on. The caption says "DJI's SDK still talks to DJI"; LOCAL DATA shows in the
     top bar when there's room. Close and reopen the app: it's still on.
 L2. **Nothing fetched:** Flight weather, Airspace, Temporary restrictions and Nearby planes › Check again each say "… is off:
     Local data mode is on", never "Is there internet?". Live stream's Start stays grey with the same kind of line, and About ›

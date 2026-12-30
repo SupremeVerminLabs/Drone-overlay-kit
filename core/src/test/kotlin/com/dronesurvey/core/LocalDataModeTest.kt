@@ -17,5 +17,5 @@ class LocalDataModeTest {
         assertEquals("This online lookup", LocalDataMode.lookupName("something new"))
     }
 
-    @Test fun captionSaysDjiStillTalks() = assertTrue(LocalDataMode.CAPTION.contains("DJI's own SDK still talks to DJI"))
+    @Test fun captionSaysDjiStillTalks() = assertTrue(LocalDataMode.CAPTION.contains("DJI's SDK still talks to DJI"))
 }
