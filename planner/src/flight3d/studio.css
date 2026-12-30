@@ -50,14 +50,14 @@
 #flight3d #inset3 {
   display: block;
   font:
-    600 11px/1.45 "Segoe UI",
+    600 12px/1.45 "Segoe UI",
     sans-serif;
-  letter-spacing: 1.45px;
+  letter-spacing: 1.2px;
   color: #9fb9cb;
   text-transform: uppercase;
 }
 #flight3d #pad3 {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--mint);
 }
 #flight3d i,
@@ -107,7 +107,7 @@
 }
 #flight3d section {
   display: grid;
-  grid-template-columns: minmax(430px, 1fr) 310px;
+  grid-template-columns: minmax(430px, 1fr) clamp(330px, 26vw, 400px);
   min-height: 0;
 }
 #flight3d #stage3 {
@@ -138,7 +138,7 @@
 #flight3d #inset3 {
   right: 18px;
   top: 18px;
-  font-size: 10px;
+  font-size: 12px;
   padding: 5px 9px;
   pointer-events: none;
 }
@@ -155,17 +155,17 @@
 #flight3d #guide3 {
   top: 62px;
   left: 18px;
-  max-width: 325px;
+  max-width: 360px;
   max-height: 78%;
   overflow: auto;
   z-index: 2;
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: 14px;
+  line-height: 1.6;
 }
 #flight3d .hud3 {
   bottom: 18px;
   left: 18px;
-  font-size: 12px;
+  font-size: 13px;
   pointer-events: none;
 }
 #flight3d #read3 {
@@ -182,8 +182,35 @@
   padding: 18px;
   background: #101d29;
   border-left: 1px solid var(--edge);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
   display: block;
+}
+/* Side panel: bigger text wraps instead of pushing the panel sideways. */
+#flight3d aside :is(button, select) {
+  font-size: 14px;
+}
+#flight3d aside button {
+  white-space: normal;
+  height: auto;
+  min-height: 35px;
+  padding: 6px 12px;
+  line-height: 1.25;
+  justify-content: center;
+  text-align: center;
+}
+#flight3d aside .primary3 {
+  height: auto;
+  min-height: 39px;
+}
+#flight3d aside select {
+  max-width: 100%;
+  height: auto;
+  min-height: 35px;
+}
+#flight3d aside .row3 {
+  flex-wrap: wrap;
 }
 #flight3d .row3 {
   margin: 10px 0;
@@ -201,7 +228,7 @@
 #flight3d label {
   display: block;
   color: #c5d6df;
-  font-size: 13px;
+  font-size: 14px;
 }
 #flight3d strong {
   float: right;
@@ -227,7 +254,7 @@
 #flight3d #list3 {
   position: relative;
   overflow: auto;
-  height: clamp(80px, 16vh, 240px);
+  height: clamp(96px, 18vh, 260px);
   color: #a0b7c7;
   background: #0a1621;
   border-radius: 8px;
@@ -240,7 +267,7 @@
   background-color: transparent;
   border-color: transparent;
   font:
-    13px Consolas,
+    14px/1.35 Consolas,
     monospace;
 }
 #flight3d #list3 button:is(:hover, .on3) {
@@ -253,7 +280,7 @@
   margin: 16px 0;
 }
 #flight3d #message3 {
-  font-size: 12px;
+  font-size: 14px;
   color: #ffc47c;
 }
 #flight3d #stat3 {
@@ -275,7 +302,7 @@
 }
 #flight3d #coords3 {
   font:
-    12px/1.6 Consolas,
+    13px/1.6 Consolas,
     monospace;
   margin-bottom: 5px;
 }
@@ -292,11 +319,12 @@
 #flight3d #treeinfo3 p {
   margin: 6px 0;
 }
-#flight3d #tree3 input[type="number"] {
-  width: 64px;
+#flight3d aside input[type="number"] {
+  width: 80px;
 }
 #flight3d .hint3 {
-  font-size: 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
   color: #8fa6b6;
 }
 #flight3d .ok3 {
