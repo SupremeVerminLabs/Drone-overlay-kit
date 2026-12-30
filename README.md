@@ -166,7 +166,11 @@ whole flight flow. It sends nothing.
 ### Phone app: sharing the flight
 
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+  path, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+- **Second phone sticks:** with the pilot's OK, a co-pilot flies the drone from the second phone with two on-screen sticks
+  (DJI virtual sticks, slow limits, obstacle, home-fence and power line holds). The pilot's own sticks always win, and control
+  goes straight back to the remote if the phone-to-phone link drops below 85 %. Demo drone and DJI simulator by default; real
+  flight is a separate setting and is untested so far.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

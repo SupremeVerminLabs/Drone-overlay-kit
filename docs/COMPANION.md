@@ -11,7 +11,7 @@ the pilot holds **Hold to fly** on the main phone (see "Co-pilot moves").
 
 | | Main phone (pilot) | Second phone |
 |---|---|---|
-| Fly (sticks, take off, land, return home) | Yes, as always | Never |
+| Fly (sticks, take off, land, return home) | Yes, as always | Sticks only, after the pilot's hold (see "Second phone sticks"); never take off, land or return home |
 | Stop an automated move (or its warning) | Yes (STOP) | Yes, in every mode; it ends that move and nothing else |
 | Short moves (up to 16 ft across, 10 ft up or down, 45° turn) | Flies them on a hold | Asks, only when the pilot has turned it on |
 | Watch video and the flight numbers | Yes | Yes, at a lower frame rate and a little late |
@@ -32,8 +32,9 @@ The pilot picks the mode on the main phone. Modes:
 These are enforced on the main phone, never trusted to the second phone:
 
 1. The main phone and the remote's sticks always win. The second phone has no path to stick commands, take off, land or
-   return home. Only two of its messages reach automated sticks, both through the same guard as every leg: `stop_auto`, which
-   can only end an automated move, and `move`, which waits for the pilot's hold (see "Co-pilot moves").
+   return home. Only three of its messages reach automated sticks, all through the same guard as every leg: `stop_auto`, which
+   can only end an automated move, `move`, which waits for the pilot's hold (see "Co-pilot moves"), and the stick frames of
+   a sticks session the pilot started with a hold (see "Second phone sticks").
 2. **Auto-revoke.** Any camera or flight command from the main phone (tilt, zoom, photo, video, camera mode or setting,
    take off, land, return home, an automated leg starting) takes the camera back from the second phone at once. So does
    the remote's gimbal wheel: a tilt the gimbal reports that the second phone didn't ask for counts as the pilot's.
@@ -212,6 +213,50 @@ ID, altitude limits, obstacle sensing or return home is changed.
 
 Code: `core/.../CoPilot.kt` (the requests, caps and checks), `Motion.Nudge` in `core/.../AutoSticks.kt`, the leg's new
 `speedCapMs`, `arriveM` and `holdHeading` in `core/.../LegSupervisor.kt`, tests in `core/.../CoPilotTest.kt`.
+
+## Second phone sticks
+
+Status: built Dec 30. Tested in the core unit tests (`RemoteSticksTest`) and on the emulator with the demo drone
+(`SecondPhoneSticksDemoTest`). Not run in DJI's simulator, with two real phones on Wi-Fi, or in real flight yet
+(FLIGHT_TESTS.md, "Second phone sticks").
+
+**Turning it on.** On the main phone: Menu › Tools › Second phone › **Second phone can ask for the sticks** (off whenever
+sharing starts), and automated sticks switched on. The second phone then gets a **Sticks** button. Pressing it asks the pilot
+and starts sending the sticks' positions, centred, 10 times a second. The main phone's chip says "2nd phone asks for the
+sticks"; its card shows the link quality and has **Keep them** and **Hold to hand over**. The hold arms automated sticks if
+needed and starts the usual 5 second warning (`Motion.Remote`); after it the second phone's sticks go from grey to live.
+An ask the pilot doesn't answer within 20 s is dropped.
+
+**Flying.** Mode 2, like the main phone's on-screen sticks: left turns and climbs, right flies. The same slow limits (3 m/s
+across, 1 m/s up or down, 30°/s turning), the 16 ft floor and 400 ft ceiling. On top of those, the main phone holds back any
+part of a move that heads
+- toward a fresh obstacle reading under 5 m (slowed to 1 m/s under 10 m; drones without side sensors only see front and back),
+- further out once the drone is 500 m (1,640 ft) from home,
+- toward a mapped power line within its keep-out bubble plus 10 m (the open mission's lines only),
+
+and the second phone shows why. Moves away are always allowed. With no heading or position it turns and climbs only.
+
+**Handing back.** Control goes straight back to the remote (virtual sticks released, the run locks until the pilot clears it,
+as after STOP) on any of these: the stick link under 85 %, the pilot's sticks, pause button or flight mode switch, STOP on the
+main phone, Stop or **Give back sticks** on the second phone, either app leaving the screen, the second phone disconnecting,
+the pilot turning the switch off, and every stop a leg has (weak remote link, DJI's return home or landing, low battery, weak
+GPS, a fly-zone notice). Both sticks centred for 60 s brakes and hands back without a lockout. A weak second phone link is a
+stop, not a fault, so it never counts toward "land first".
+
+**The 85 % link measure.** Of the stick frames the second phone should have sent in the last 2 seconds (one every 100 ms), the
+share that arrived within 250 ms of being sent. Lateness is measured one way against the quickest delivery seen on that link,
+so the phones' clocks needn't agree. No frame for 500 ms reads 0 %. Nothing can start until a whole 2 second window has been
+measured. In practice: 3 lost or late frames in 2 seconds is still 85 %; 4 is 80 % and hands back. Late or repeated frames
+never steer.
+
+**Real flight.** Off by default: a session flies the demo drone and DJI's simulator only. Menu › Tools › Second phone ›
+**Second phone sticks on a real drone** (shown once the ask switch is on, saved) lifts that for this one kind of run; every other
+automated run stays demo and simulator only. It is untested in real flight. Fly zones, Remote ID, DJI's altitude limits and
+DJI's own obstacle avoidance are never touched.
+
+Code: `core/.../RemoteSticks.kt` (frames, the link meter, the holds), `Motion.Remote` in `core/.../AutoSticks.kt`, the host's
+`rsticks*` messages in `app/.../companion/CompanionHost.kt`, the sticks pad and the pilot's card in
+`app/.../companion/SecondPhoneSticks.kt`.
 
 ## Defaults picked (no questions asked)
 

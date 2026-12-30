@@ -219,6 +219,8 @@ private fun WatchView(app: AppState, v: ClientView) {
     }
 
     val hasCam = v.mode.camera && v.holder == CameraHolder.SECOND
+    // while this phone has the sticks they take the bottom corners: the map, pin and path buttons and zoom wait
+    val sticksUp = v.sticks.up
     Box(Modifier.fillMaxSize()) {
         // ---- the video, behind everything ----
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
@@ -257,15 +259,16 @@ private fun WatchView(app: AppState, v: ClientView) {
                 // ---- left: mini map, Drop pin, Suggest path ----
                 val scan = ScanMapData(area = emptyList(), closed = false, drone = t.position, route = v.path?.request?.points.orEmpty(),
                     labels = v.pins.map { it.first to "P" } + (v.path?.request?.points?.mapIndexed { i, ll -> ll to "${i + 1}" } ?: emptyList()))
-                Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + Pack07.BOTTOM_H + 6.dp).size(179.dp, 122.dp)
+                if (!sticksUp) Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + Pack07.BOTTOM_H + 6.dp).size(179.dp, 122.dp)
                     .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))) {
                     MapPanel(Modifier.fillMaxSize(), settings.map, t, null, emptyList(), emptyList(), onUserMovedMap = {}, interactive = false, scan = scan)
                     Box(Modifier.fillMaxSize().clickable { page = Page.PIN }.testTag("companion-map-small"))
                 }
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!sticksUp) Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpButton("Drop pin", DsIcons.Pin, Modifier.width(136.dp).testTag("companion-pin")) { page = Page.PIN }
                     SpButton("Suggest path", DsIcons.Route, Modifier.width(172.dp).testTag("companion-suggest")) { page = Page.PATH }
                     if (v.movesAllowed) SpButton("Move", DsIcons.Up, Modifier.width(112.dp).testTag("companion-move")) { page = Page.MOVE }
+                    if (v.sticks.allowed) SpButton("Sticks", DsIcons.Hand, Modifier.width(120.dp).testTag("companion-sticks-ask")) { client.askSticks() }
                     val sp = v.path
                     if (sp != null) {
                         val (text, c) = when (sp.state) {
@@ -301,8 +304,8 @@ private fun WatchView(app: AppState, v: ClientView) {
                             if (!hasCam) LockBadge()
                         }
                     }
-                    ZoomSteps(v.zoomSteps, v.zoom, hasCam, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
-                    if (hasCam) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
+                    if (!sticksUp) ZoomSteps(v.zoomSteps, v.zoom, hasCam, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
+                    if (hasCam && !sticksUp) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
                         .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
                 }
 
@@ -326,6 +329,7 @@ private fun WatchView(app: AppState, v: ClientView) {
                 }
 
                 v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
+                if (sticksUp) SecondPhoneSticksPad(client, v.sticks)
 
                 note?.let {
                     Text(it, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 104.dp)
