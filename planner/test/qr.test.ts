@@ -3,10 +3,19 @@
 // written here that reads the symbol back (format info, Reed–Solomon check of every block, the byte-mode payload).
 import { describe, it, expect } from "vitest";
 import { createHash } from "node:crypto";
-import { alignmentPositions, byteCapacityM, encodeQr, formatBits, maskBit, totalCodewords, versionBits, type QrCode } from "../src/core/qr";
+import { alignmentPositions, alnumCapacityM, byteCapacityM, encodeQr, formatBits, isAlnum, maskBit, totalCodewords, versionBits, versionFor, ALNUM_CHARS, type QrCode } from "../src/core/qr";
 
 const ALPHA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-./:#&=";
 const fullText = (v: number) => Array.from({ length: byteCapacityM(v) }, (_, i) => ALPHA[(i * 7 + v) % ALPHA.length]).join("");
+const alnumText = (v: number) => Array.from({ length: alnumCapacityM(v) }, (_, i) => ALNUM_CHARS[(i * 7 + v) % 45]).join("");
+// Alphanumeric capacity at level M, versions 1–40 (ISO/IEC 18004 table 7; segno agrees).
+const ALNUM_CAPACITY_M = [20, 38, 61, 90, 122, 154, 178, 221, 262, 311, 366, 419, 483, 528, 600, 656, 734, 816, 909, 970, 1035, 1134, 1248, 1326, 1451, 1542, 1637, 1732, 1839, 1994, 2113, 2238, 2369, 2506, 2632, 2780, 2894, 3054, 3220, 3391];
+// SHA-256 of the rows of alphanumeric reference symbols of alnumText(v) from segno (mode alphanumeric, no boost): [version, mask, hash].
+const ALNUM_REFERENCE: Array<[number, number, string]> = [
+  [1, 3, "d4eb06c4841d04b4970d003fc3fe02284f2a0a7c11bc2c34a6e1540610934a39"],
+  [5, 0, "bd450cb67cec39e53ed73acd0b9d5f47ff9c508896d85ce6b9b743d44677906b"],
+  [23, 6, "cfdaec75ed0f8bd89c48defd5bab4c4e8d035e759119ec58efc9b7290012e1e2"],
+];
 const rowsOf = (q: QrCode) => q.modules.map((r) => r.map((b) => (b ? "1" : "0")).join(""));
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -102,9 +111,17 @@ function decode(q: QrCode): { mask: number; text: string; version: number } {
   for (let i = 0; i < ecc; i++) blocks.forEach((bl) => bl.push(cw[k++]));
   for (const bl of blocks) expect(syndromes(bl, ecc).every((x) => x === 0)).toBe(true);
   const data = blocks.flatMap((bl, bi) => bl.slice(0, dataLens[bi]));
-  // byte-mode payload
   const dbits = data.flatMap((c) => Array.from({ length: 8 }, (_, i) => (c >> (7 - i)) & 1));
   const take = (n: number, at: number) => dbits.slice(at, at + n).reduce((acc, bit) => acc * 2 + bit, 0);
+  if (take(4, 0) === 0b0010) { // alphanumeric-mode payload
+    const cb = ver <= 9 ? 9 : ver <= 26 ? 11 : 13;
+    const n = take(cb, 4);
+    let text = "", at = 4 + cb;
+    for (let i = 0; i + 1 < n; i += 2, at += 11) { const v = take(11, at); text += ALNUM_CHARS[Math.floor(v / 45)] + ALNUM_CHARS[v % 45]; }
+    if (n % 2) text += ALNUM_CHARS[take(6, at)];
+    return { mask, version: ver, text };
+  }
+  // byte-mode payload
   expect(take(4, 0)).toBe(0b0100);
   const cc = ver <= 9 ? 8 : 16;
   const len = take(cc, 4);
@@ -159,6 +176,28 @@ describe("QR encoder", () => {
     const d = decode(q);
     expect(d.text).toBe(url);
     expect(d.mask).toBe(q.mask);
+  });
+
+  it("has the published alphanumeric capacities at level M", () => {
+    expect(Array.from({ length: 40 }, (_, i) => alnumCapacityM(i + 1))).toEqual(ALNUM_CAPACITY_M);
+  });
+
+  it.each(ALNUM_REFERENCE)("matches the alphanumeric reference version %i symbol with mask %i", (v, mask, hash) => {
+    const q = encodeQr(alnumText(v), { mask });
+    expect(q.version).toBe(v);
+    expect(sha(rowsOf(q).join("\n"))).toBe(hash);
+  });
+
+  it.each([1, 5, 10, 14, 27, 40])("uses alphanumeric mode for alphanumeric text and decodes back at version %i", (v) => {
+    for (const text of [alnumText(v), alnumText(v).slice(0, -1)]) {
+      const q = encodeQr(text, { minVersion: v });
+      expect(q.version).toBe(v);
+      expect(versionFor(text)).toBeLessThanOrEqual(v);
+      expect(decode(q).text).toBe(text);
+    }
+    expect(isAlnum("DSQ2 $%*+-./:09AZ")).toBe(true);
+    expect(isAlnum("dsq2")).toBe(false);
+    expect(isAlnum("")).toBe(false);
   });
 
   it("refuses more than version 40 holds", () => {

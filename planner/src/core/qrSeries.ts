@@ -1,17 +1,21 @@
 // Send to phone without Wi-Fi (docs/MISSION_TRANSFER.md, "Without Wi-Fi: the mission in the QR code itself", format
-// DSQ1): the mission bytes are compressed with raw DEFLATE, written in base64url without padding (the "blob"), and shown
-// either in one QR code or as a numbered series of codes. Pure logic, no DOM: the page and the tests share it.
+// DSQ2): the mission is packed (route and other lists of like objects written as columns, numbers in columns as whole-number
+// steps), compressed with raw DEFLATE, and shown in one QR code or a numbered series that the phone reads in any order.
+// Each code is "DSQ2" + base45 + ".", all in the QR alphanumeric set, so a code of a given size carries about a third more
+// than DSQ1's base64url text did. Pure logic, no DOM: the page and the tests share it. The phone still reads DSQ1 codes.
 // CompressionStream / DecompressionStream ("deflate-raw") are built into Chromium (the planner's page) and Node 18+.
-import { byteCapacityM } from "./qr";
-import { isSha256Hex, toHex, transferFileName } from "./transfer";
+import { ALNUM_CHARS, alnumCapacityM, versionFor } from "./qr";
+import { toHex, transferFileName } from "./transfer";
 
-/** The format version in every code ("DSQ1:"). */
-export const DSQ_VERSION = 1;
-export const DSQ_PREFIX = `DSQ${DSQ_VERSION}:`;
-/** One code when the whole text fits in a QR code of this version at error correction M (997 bytes). */
+/** The format version in every code ("DSQ2"). */
+export const DSQ_VERSION = 2;
+export const DSQ_PREFIX = `DSQ${DSQ_VERSION}`;
+/** Ends every code, so a scanner that trims spaces can't cut base45's space off the end. */
+export const DSQ_END = ".";
+/** One code when the whole mission fits in a QR code of this version at error correction M. */
 export const SINGLE_MAX_VERSION = 25;
-/** Characters of the blob in each code of a series. */
-export const SERIES_CHUNK = 700;
+/** Each code of a series fits in this version at level M (the size DSQ1's 700-character slices came to). */
+export const SERIES_VERSION = 23;
 /** A series longer than this isn't offered; the window picks the Wi-Fi link instead. */
 export const SERIES_MAX_PARTS = 120;
 /** Codes a second, by speed setting: normal, slower, slowest. */
@@ -19,40 +23,103 @@ export const SERIES_RATES = [4, 2, 1] as const;
 /** The phone refuses more than this once inflated (5 MB). */
 export const DSQ_MAX_BYTES = 5 * 1024 * 1024;
 
-// ------------------------------------------------------------------ base64url (no padding)
+// ------------------------------------------------------------------ base45 (RFC 9285)
 
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-/** Bytes as base64url without padding (RFC 4648 section 5). */
-export function base64url(bytes: Uint8Array): string {
+/** Bytes as base45: each pair of bytes is three characters, a last odd byte two (RFC 9285). */
+export function base45(bytes: Uint8Array): string {
   let out = "";
-  let i = 0;
-  for (; i + 2 < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + B64[n & 63];
-  }
-  const rest = bytes.length - i;
-  if (rest === 1) {
-    const n = bytes[i] << 16;
-    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
-  } else if (rest === 2) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
-    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63];
+  for (let i = 0; i < bytes.length; i += 2) {
+    if (i + 1 < bytes.length) {
+      let n = bytes[i] * 256 + bytes[i + 1];
+      for (let j = 0; j < 3; j++) { out += ALNUM_CHARS[n % 45]; n = Math.floor(n / 45); }
+    } else {
+      out += ALNUM_CHARS[bytes[i] % 45] + ALNUM_CHARS[Math.floor(bytes[i] / 45)];
+    }
   }
   return out;
 }
 
-/** base64url without padding back to bytes; throws on any other character or an impossible length. */
-export function fromBase64url(s: string): Uint8Array {
-  if (s.length % 4 === 1 || !/^[A-Za-z0-9_-]*$/.test(s)) throw new Error("Not base64url");
-  const out = new Uint8Array(Math.floor((s.length * 3) / 4));
-  let o = 0, acc = 0, bits = 0;
-  for (const c of s) {
-    acc = (acc << 6) | B64.indexOf(c);
-    bits += 6;
-    if (bits >= 8) { bits -= 8; out[o++] = (acc >> bits) & 0xff; }
+/** base45 back to bytes; throws on any other character, an impossible length or a group over its range. */
+export function fromBase45(s: string): Uint8Array {
+  if (s.length % 3 === 1) throw new Error("Not base45");
+  const out: number[] = [];
+  const at = (c: string) => { const v = ALNUM_CHARS.indexOf(c); if (v < 0) throw new Error("Not base45"); return v; };
+  for (let i = 0; i < s.length; i += 3) {
+    if (i + 2 < s.length) {
+      const n = at(s[i]) + at(s[i + 1]) * 45 + at(s[i + 2]) * 2025;
+      if (n > 0xffff) throw new Error("Not base45");
+      out.push(n >> 8, n & 0xff);
+    } else {
+      const n = at(s[i]) + at(s[i + 1]) * 45;
+      if (n > 0xff) throw new Error("Not base45");
+      out.push(n);
+    }
   }
-  return out;
+  return Uint8Array.from(out);
+}
+
+// ------------------------------------------------------------------ packing the mission JSON
+
+const TABLE = "~t", COLS = "c", DELTA = "~d";
+/** Powers of ten written out, so both ends divide by exactly the same number. */
+const DEC = [1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7];
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** A column of numbers as [decimals, first, step, step, ...] in whole numbers, or null when it can't be exact. */
+function deltas(col: unknown[]): number[] | null {
+  if (col.length < 3 || !col.every((x) => typeof x === "number" && Number.isFinite(x))) return null;
+  const xs = col as number[];
+  for (let k = 0; k < DEC.length; k++) {
+    const ns = xs.map((x) => Math.round(x * DEC[k]));
+    if (!ns.every((n, i) => Number.isSafeInteger(n) && n / DEC[k] === xs[i])) continue;
+    const out = [k, ns[0]];
+    for (let i = 1; i < ns.length; i++) out.push(ns[i] - ns[i - 1]);
+    return out.every(Number.isSafeInteger) ? out : null;
+  }
+  return null;
+}
+
+/**
+ * Writes every list of three or more objects with the same keys in the same order as {"~t": keys, "c": columns}, and a
+ * column of numbers as {"~d": [decimals, first, steps...]}. unpackJson undoes it; packMission checks that it does.
+ */
+export function packJson(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    if (v.length >= 3 && v.every(isObj)) {
+      const keys = Object.keys(v[0]);
+      const same = (o: Obj) => { const k = Object.keys(o); return k.length === keys.length && k.every((x, i) => x === keys[i]); };
+      if (keys.length > 0 && v.every(same)) {
+        return { [TABLE]: keys, [COLS]: keys.map((k) => { const col = v.map((o) => o[k]); const d = deltas(col); return d ? { [DELTA]: d } : packJson(col); }) };
+      }
+    }
+    return v.map(packJson);
+  }
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, packJson(x)]));
+  return v;
+}
+
+/** packJson undone; throws on a table or step column that doesn't add up. */
+export function unpackJson(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(unpackJson);
+  if (!isObj(v)) return v;
+  const keys = Object.keys(v);
+  if (keys.length === 1 && keys[0] === DELTA) {
+    const d = v[DELTA];
+    if (!Array.isArray(d) || d.length < 2 || !d.every(Number.isSafeInteger) || d[0] < 0 || d[0] >= DEC.length) throw new Error("Bad number column");
+    const k = d[0] as number, out: number[] = [];
+    let n = 0;
+    for (let i = 1; i < d.length; i++) { n += d[i] as number; if (!Number.isSafeInteger(n)) throw new Error("Bad number column"); out.push(n / DEC[k]); }
+    return out;
+  }
+  if (keys.length === 2 && keys[0] === TABLE && keys[1] === COLS) {
+    const names = v[TABLE], cols = v[COLS];
+    if (!Array.isArray(names) || !names.every((x) => typeof x === "string") || !Array.isArray(cols) || cols.length !== names.length) throw new Error("Bad table");
+    const lists = cols.map(unpackJson);
+    if (!lists.every((c) => Array.isArray(c) && c.length === (lists[0] as unknown[]).length)) throw new Error("Bad table");
+    return (lists[0] as unknown[]).map((_, i) => Object.fromEntries((names as string[]).map((k, j) => [k, (lists[j] as unknown[])[i]])));
+  }
+  return Object.fromEntries(keys.map((k) => [k, unpackJson(v[k])]));
 }
 
 // ------------------------------------------------------------------ compression and hashing
@@ -94,78 +161,130 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
 
 // ------------------------------------------------------------------ the codes
 
+/** What the mission body in a DSQ2 stream is: the file's text (minified when it was JSON), or packJson of it as JSON. */
+export const Body = { Text: 0, Packed: 1 } as const;
+export type Body = (typeof Body)[keyof typeof Body];
+
 export interface DsqMission {
-  /** SHA-256 of the original .dsmission bytes. */
-  sha256: string;
-  /** Size of the original .dsmission in bytes. */
-  size: number;
+  /** First 4 bytes of the body's SHA-256: every code carries it so the phone keeps one mission's parts together. */
+  id: Uint8Array;
+  /** Body kind, body size, name and the body's SHA-256, then the compressed body: what the codes carry, cut into parts. */
+  stream: Uint8Array;
   /** URL-safe file name (no extension). */
   name: string;
-  /** The compressed mission in base64url. */
-  blob: string;
+  /** Size of the original .dsmission in bytes (shown in the window). */
+  size: number;
 }
 
-/** One code's text: DSQ1:<part>/<total>:<sha256>:<size>:<name>:<chunk>. */
-export function dsqText(part: number, total: number, m: Omit<DsqMission, "blob">, chunk: string): string {
+function varint(n: number, out: number[]): void {
+  while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n = Math.floor(n / 128); }
+  out.push(n);
+}
+
+function readVarint(b: Uint8Array, at: number): [number, number] {
+  let n = 0, mul = 1;
+  for (let i = at; i < b.length && i < at + 5; i++) {
+    n += (b[i] & 0x7f) * mul;
+    if (!(b[i] & 0x80)) return [n, i + 1];
+    mul *= 128;
+  }
+  throw new Error("Bad number");
+}
+
+/** One code's text: DSQ2 + base45(part, total, id, slice) + ".". part counts from 1. */
+export function dsqText(part: number, total: number, id: Uint8Array, slice: Uint8Array): string {
   if (!Number.isInteger(total) || total < 1 || !Number.isInteger(part) || part < 1 || part > total) throw new Error("Bad part number");
-  if (!isSha256Hex(m.sha256)) throw new Error("Bad SHA-256");
-  if (!Number.isInteger(m.size) || m.size < 1) throw new Error("Bad size");
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(m.name)) throw new Error("Bad name");
-  if (!/^[A-Za-z0-9_-]+$/.test(chunk)) throw new Error("Bad chunk");
-  return `${DSQ_PREFIX}${part}/${total}:${m.sha256}:${m.size}:${m.name}:${chunk}`;
+  if (id.length !== 4) throw new Error("Bad id");
+  if (slice.length === 0) throw new Error("Nothing to send");
+  const head: number[] = [];
+  varint(part, head); varint(total, head); head.push(...id);
+  const frame = new Uint8Array(head.length + slice.length);
+  frame.set(head); frame.set(slice, head.length);
+  return DSQ_PREFIX + base45(frame) + DSQ_END;
 }
 
-/** The blob cut into slices of `size` characters (all the same length but the last). */
-export function chunkBlob(blob: string, size = SERIES_CHUNK): string[] {
-  if (blob.length === 0) throw new Error("Nothing to send");
-  const out: string[] = [];
-  for (let i = 0; i < blob.length; i += size) out.push(blob.slice(i, i + size));
-  return out;
+/** Bytes that fit in one code of `version` after the prefix, the end mark and a frame head of `head` bytes. */
+function sliceBytes(version: number, head: number): number {
+  const chars = alnumCapacityM(version) - DSQ_PREFIX.length - DSQ_END.length;
+  return Math.floor(chars / 3) * 2 + (chars % 3 === 2 ? 1 : 0) - head;
 }
 
-/** True when a text fits in one QR code of version 25 at level M (all DSQ text is ASCII, so characters are bytes). */
-export function fitsSingle(text: string): boolean {
-  return text.length <= byteCapacityM(SINGLE_MAX_VERSION);
-}
-
-/** The single code's text, or null when the mission doesn't fit in one code. */
+/** The single code's text, or null when the mission doesn't fit in one code of version 25. */
 export function singleCode(m: DsqMission): string | null {
-  const t = dsqText(1, 1, m, m.blob);
-  return fitsSingle(t) ? t : null;
+  const t = dsqText(1, 1, m.id, m.stream);
+  return versionFor(t) <= SINGLE_MAX_VERSION ? t : null;
 }
 
-/** The series' texts (part 1 first). Always made, however many parts; the caller decides whether to offer it. */
-export function seriesCodes(m: DsqMission, chunk = SERIES_CHUNK): string[] {
-  const slices = chunkBlob(m.blob, chunk);
-  return slices.map((s, i) => dsqText(i + 1, slices.length, m, s));
+/** The series' texts (part 1 first), slices as even as possible, each code at most `version`. Always made. */
+export function seriesCodes(m: DsqMission, version = SERIES_VERSION): string[] {
+  const n = m.stream.length;
+  let parts = Math.ceil(n / sliceBytes(version, 6)); // part and total under 128: one byte each
+  if (parts >= 128) parts = Math.ceil(n / sliceBytes(version, 4 + 2 * (parts >= 16384 ? 3 : 2)));
+  const size = Math.ceil(n / parts);
+  const slices: Uint8Array[] = [];
+  for (let at = 0; at < n; at += size) slices.push(m.stream.subarray(at, at + size));
+  return slices.map((s, i) => dsqText(i + 1, slices.length, m.id, s));
 }
 
-/** Packs the exact .dsmission bytes: hash, size, URL-safe name and the compressed blob. */
+/** Packs the mission: packed or plain JSON, whichever compresses smaller (packed only if it unpacks to the same JSON). */
 export async function packMission(fileName: string, bytes: Uint8Array): Promise<DsqMission> {
   if (bytes.length === 0) throw new Error("Nothing to send");
-  const [sha256, deflated] = await Promise.all([sha256Hex(bytes), deflateRaw(bytes)]);
-  return { sha256, size: bytes.length, name: transferFileName(fileName), blob: base64url(deflated) };
+  const enc = new TextEncoder();
+  const options: Array<{ kind: Body; body: Uint8Array }> = [];
+  let json: unknown, ok = false;
+  try { json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); ok = true; } catch { /* not JSON: sent as it is */ }
+  if (ok) {
+    const plain = JSON.stringify(json);
+    options.push({ kind: Body.Text, body: enc.encode(plain) });
+    const packed = JSON.stringify(packJson(json));
+    if (JSON.stringify(unpackJson(JSON.parse(packed))) === plain) options.push({ kind: Body.Packed, body: enc.encode(packed) });
+  } else {
+    options.push({ kind: Body.Text, body: bytes });
+  }
+  const done = await Promise.all(options.map(async (o) => ({ ...o, deflated: await deflateRaw(o.body) })));
+  const best = done.reduce((a, b) => (b.deflated.length < a.deflated.length ? b : a));
+  const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", best.body as Uint8Array<ArrayBuffer>));
+  const name = transferFileName(fileName);
+  const head: number[] = [best.kind];
+  varint(best.body.length, head);
+  varint(name.length, head);
+  head.push(...enc.encode(name), ...sha);
+  const stream = new Uint8Array(head.length + best.deflated.length);
+  stream.set(head); stream.set(best.deflated, head.length);
+  return { id: sha.slice(0, 4), stream, name, size: bytes.length };
 }
 
-/** What the phone does with the codes, for tests: joins slices, decodes, inflates, checks size and hash. */
-export async function unpackCodes(texts: string[]): Promise<Uint8Array> {
-  const re = /^DSQ1:([1-9][0-9]*)\/([1-9][0-9]*):([0-9a-f]{64}):([1-9][0-9]*):([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]+)$/;
+const CODE = /^DSQ2([0-9A-Z $%*+\-./:]+)\.$/;
+
+/** What the phone does with the codes, for tests: joins parts in any order, checks, inflates and unpacks to JSON text. */
+export async function unpackCodes(texts: string[]): Promise<{ name: string; kind: Body; text: string }> {
   const parts = texts.map((t) => {
-    const m = re.exec(t);
-    if (!m) throw new Error(`Not a DSQ1 code: ${t.slice(0, 40)}`);
-    return { part: Number(m[1]), total: Number(m[2]), sha: m[3], size: Number(m[4]), chunk: m[6] };
+    const m = CODE.exec(t);
+    if (!m) throw new Error(`Not a DSQ2 code: ${t.slice(0, 40)}`);
+    const f = fromBase45(m[1]);
+    const [part, a] = readVarint(f, 0);
+    const [total, b] = readVarint(f, a);
+    return { part, total, id: toHex(f.subarray(b, b + 4)), slice: f.subarray(b + 4) };
   });
-  const total = parts[0].total;
-  const byPart = new Map<number, string>();
+  const { total, id } = parts[0];
+  const byPart = new Map<number, Uint8Array>();
   for (const p of parts) {
-    if (p.total !== total || p.sha !== parts[0].sha || p.size !== parts[0].size) throw new Error("Codes from different missions");
-    if (!byPart.has(p.part)) byPart.set(p.part, p.chunk);
+    if (p.total !== total || p.id !== id) throw new Error("Codes from different missions");
+    if (!byPart.has(p.part)) byPart.set(p.part, p.slice);
   }
   if (byPart.size !== total) throw new Error("Missing parts");
-  const blob = Array.from({ length: total }, (_, i) => byPart.get(i + 1)!).join("");
-  const bytes = await inflateRaw(fromBase64url(blob));
-  if (bytes.length !== parts[0].size || (await sha256Hex(bytes)) !== parts[0].sha) throw new Error("Failed its check");
-  return bytes;
+  const slices = Array.from({ length: total }, (_, i) => byPart.get(i + 1)!);
+  const s = new Uint8Array(slices.reduce((n, x) => n + x.length, 0));
+  slices.reduce((at, x) => { s.set(x, at); return at + x.length; }, 0);
+  const kind = s[0] as Body;
+  const [size, a] = readVarint(s, 1);
+  const [nameLen, b] = readVarint(s, a);
+  const name = new TextDecoder().decode(s.subarray(b, b + nameLen));
+  const sha = toHex(s.subarray(b + nameLen, b + nameLen + 32));
+  const body = await inflateRaw(s.subarray(b + nameLen + 32), Math.min(size, DSQ_MAX_BYTES));
+  if (body.length !== size || (await sha256Hex(body)) !== sha || sha.slice(0, 8) !== id) throw new Error("Failed its check");
+  const text = new TextDecoder().decode(body);
+  return { name, kind, text: kind === Body.Packed ? JSON.stringify(unpackJson(JSON.parse(text))) : text };
 }
 
 // ------------------------------------------------------------------ picking the method

@@ -460,7 +460,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.sendReview = await js<{ shown: boolean; title: string; buttons: string[] }>("(() => ({ shown: !document.getElementById('save-review').hidden, title: document.getElementById('review-title')?.textContent ?? '', buttons: [...document.querySelectorAll('#save-review .review-buttons button')].map(b => b.textContent) }))()");
       await js("document.getElementById('review-send')?.click(); true");
       for (let i = 0; i < 20 && !(await js<boolean>("!!document.getElementById('send-dialog')?.open")); i++) await wait(250);
-      // the mission in the code itself (format DSQ1, one code or a series), no network needed
+      // the mission in the code itself (format DSQ2, one code or a series), no network needed
       const sendState = "(() => { const d = document.getElementById('send-dialog'); const c = document.getElementById('send-qr'); return { open: !!d && d.open, method: document.getElementById('send-content')?.dataset.method ?? '', code: c?.dataset.text ?? '', qrPx: c?.width ?? 0, reason: document.getElementById('send-reason')?.textContent ?? '', facts: document.getElementById('send-facts')?.textContent ?? '', part: document.getElementById('send-part')?.textContent ?? '' }; })()";
       type SendState = { open: boolean; method: string; code: string; qrPx: number; reason: string; facts: string; part: string };
       const s1 = await js<SendState>(sendState);
@@ -739,7 +739,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   const sr = result.sendReview as { shown?: boolean; title?: string; buttons?: string[] } | undefined;
   if (!sr?.shown || !/sending/.test(sr.title ?? "") || !sr.buttons?.some((b) => /^Send to phone/.test(b))) errors.push(`File › Send to phone didn't open the review with a Send button: ${JSON.stringify(sr)}`);
   const sc = result.sendCodes as { open?: boolean; method?: string; code?: string; qrPx?: number; reason?: string; facts?: string; part?: string; partLater?: string } | undefined;
-  if (!sc?.open || !(sc.method === "single" || sc.method === "series") || !/^DSQ1:[1-9][0-9]*\/[1-9][0-9]*:[0-9a-f]{64}:[1-9][0-9]*:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]+$/.test(sc.code ?? "")
+  if (!sc?.open || !(sc.method === "single" || sc.method === "series") || !/^DSQ2[0-9A-Z $%*+\-./:]+\.$/.test(sc.code ?? "")
     || !(Number(sc.qrPx) > 100) || !/code/.test(sc.reason ?? "") || !/\d+ spots?/.test(sc.facts ?? "")) errors.push(`the Send to phone window didn't show the mission as codes: ${JSON.stringify(sc)}`);
   else if (sc.method === "series" && (!/^Part \d+ of \d+$/.test(sc.part ?? "") || sc.part === sc.partLater)) errors.push(`the code series didn't move on: ${JSON.stringify(sc)}`);
   // Send to phone. A runner without a private IPv4 address can't share; that's recorded, not a failure.

@@ -36,10 +36,36 @@ Saving a file and opening it with **Open mission** keeps working as before; this
 Phone and PC must be on the same network (guest Wi-Fi often blocks devices from seeing each other). The PC's hotspot works.
 Otherwise use File › Save and copy the file over USB or cloud storage, then Open mission.
 
-## Without Wi-Fi: the mission in the QR code itself (format DSQ1)
+## Without Wi-Fi: the mission in the QR code itself (format DSQ2; DSQ1 still read)
 
 Astra pack 08 asks for three methods, chosen automatically with the reason shown: one code when the mission fits, an
 animated series of codes for bigger missions, and the same-Wi-Fi link above. The first two need no network at all.
+
+DSQ2 (planner 0.11.7 on):
+
+- **Body.** The mission JSON, minified, either as it is (kind 0) or **packed** (kind 1): every list of three or more objects
+  with the same keys in the same order becomes `{"~t": [keys], "c": [columns]}`, and a column of numbers becomes
+  `{"~d": [decimals, first, step, step, ...]}` in whole numbers (decimals 0 to 7; only when each value comes back exactly as
+  `whole / 10^decimals`). The planner packs only if unpacking gives back the same JSON, and keeps whichever kind
+  compresses smaller. A file that isn't JSON goes as it is (kind 0).
+- **Stream.** `kind (1 byte) | body size (varint) | name length (varint) | name (URL-safe, 1 to 64) | SHA-256 of the body
+  (32 bytes) | body compressed with raw DEFLATE (RFC 1951)`. Varints are base-128, low bits first.
+- **Codes.** The stream is cut into slices as even as possible (all the same length but a shorter last one). Each QR code
+  holds `DSQ2` + base45 (RFC 9285) of `part (varint, from 1) | total (varint) | first 4 bytes of the SHA-256 | slice` + `.`.
+  Every character is in the QR alphanumeric set, so the code is drawn in alphanumeric mode (11 bits for two characters).
+  The closing `.` keeps a scanner that trims spaces from cutting base45's space off the end.
+- **Sizes.** One code when it fits a QR of version 25 at error correction M; otherwise a series whose codes are at most
+  version 23 (as big as DSQ1's 700-character slices came to), carrying 822 bytes each against DSQ1's 525. Same timing,
+  Pause, Slower and 120-part limit as before.
+- **How many codes** (planner-made mapping grids, synthetic place, planner/test/qrSeries.test.ts): 100 x 100 m 3 → 1,
+  250 x 200 m 6 → 2, 500 x 400 m 17 → 2.
+- **Phone.** Collects parts for one 4-byte id in any order (the name shows once part 1 is in), joins the slices, reads the
+  head, inflates (refusing more than 5 MB out or more than the size promised), checks the size and SHA-256, unpacks a packed
+  body and writes it out as ordinary mission JSON (refusing anything that would come to more than 5 MB), then opens it in
+  the same review. The text the phone keeps is that JSON, not the planner's file byte for byte (same values; a whole
+  number written 3.0 reads 3). An older app reading a DSQ2 code says it's from a newer planner and to update the app.
+
+DSQ1 (planner 0.11.6 and older), still read by the phone:
 
 - The mission bytes are compressed with raw DEFLATE (RFC 1951) and written in base64url without padding: the **blob**.
 - Each QR code holds one text: `DSQ1:<part>/<total>:<sha256 of the original .dsmission, 64 hex>:<size in bytes>:<name>:<chunk>`.

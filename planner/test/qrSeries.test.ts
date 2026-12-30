@@ -1,139 +1,194 @@
-// Send to phone without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ1): the exact text of a code, cutting the blob into a
-// series, the version-25 rule for one code, the automatic method pick, and a full round trip (inflate back, hash).
+// Send to phone without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ2): base45, packing the mission JSON into columns,
+// the exact text of a code, cutting the stream into a series, the version 25 rule for one code, the automatic method pick,
+// a full round trip (any order, inflate, hash, unpack), and how many codes a typical mission takes.
 import { describe, it, expect } from "vitest";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { inflateRawSync } from "node:zlib";
-import { byteCapacityM, encodeQr } from "../src/core/qr";
+import { encodeQr, isAlnum, versionFor } from "../src/core/qr";
 import {
-  base64url, chooseMethod, methodHint, nextRate, rateLabel, chunkBlob, deflateRaw, dsqText, fitsSingle, fromBase64url, frameMs, inflateRaw, methodBlocked, methodLabel,
-  loopLabel, loopSeconds, methodSummary, methodTitle, packMission, partLabel, seriesAllowed, seriesCodes, sha256Hex, singleCode, unpackCodes, DSQ_MAX_BYTES, SERIES_CHUNK, SERIES_MAX_PARTS,
-  SERIES_RATES, SINGLE_MAX_VERSION,
+  base45, Body, chooseMethod, methodHint, nextRate, rateLabel, deflateRaw, dsqText, fromBase45, frameMs, inflateRaw, methodBlocked, methodLabel,
+  loopLabel, loopSeconds, methodSummary, methodTitle, packJson, packMission, partLabel, seriesAllowed, seriesCodes, sha256Hex, singleCode,
+  unpackCodes, unpackJson, SERIES_RATES, SERIES_VERSION, SINGLE_MAX_VERSION,
 } from "../src/core/qrSeries";
+import { buildMissionFile, defaultPlan, newItem, serializeMission } from "../src/core/missionFile";
+import { generateRoute } from "../src/core/generate";
+import { applyHeights } from "../src/core/heights";
+import { estimate } from "../src/core/estimate";
+import { fromLocal } from "../src/core/geo";
+import type { GridItem } from "../src/core/types";
 
-const SHA = "ab".repeat(32);
 const sample = new Uint8Array(readFileSync(new URL("../../core/src/test/resources/missions/sample.dsmission", import.meta.url)));
-const shaOf = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+const ID = Uint8Array.from([0xde, 0xad, 0xbe, 0xef]);
+const minified = (b: Uint8Array) => JSON.stringify(JSON.parse(new TextDecoder().decode(b)));
 
-describe("base64url", () => {
-  it("matches Node's base64url (no padding) for every tail length, and decodes back", () => {
-    for (let n = 0; n < 70; n++) {
-      const b = Uint8Array.from({ length: n }, (_, i) => (i * 37 + n * 11) & 255);
-      const e = base64url(b);
-      expect(e).toBe(Buffer.from(b).toString("base64url"));
-      expect(e).not.toContain("=");
-      expect(Array.from(fromBase64url(e))).toEqual(Array.from(b));
+/** A mapping grid of w x h metres as the planner saves it (synthetic place, rolling ground). */
+function gridMission(w: number, h: number): Uint8Array {
+  const C = { lat: 40.0, lon: -105.0 };
+  const p = defaultPlan();
+  p.settings.safeStartM = null;
+  p.takeoff = { ...C };
+  const it = newItem("grid", C, p.drone) as GridItem;
+  it.polygon = [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }].map((q) => fromLocal(C, q));
+  p.items.push(it);
+  const r = applyHeights(generateRoute(p), C, (q) => 1600 + 20 * Math.sin(q.lat * 3000) + 10 * Math.cos(q.lon * 2000), true);
+  return new TextEncoder().encode(serializeMission(buildMissionFile(p, r, estimate(r, C, p.drone, 3), "0.11.7", "2026-12-30T00:00:00Z", 1600)));
+}
+
+/** How many codes the DSQ1 planner (0.11.6) needed: one code to version 25, else slices of 700 base64url characters. */
+async function dsq1Codes(bytes: Uint8Array): Promise<number> {
+  const blob = Buffer.from(await deflateRaw(bytes)).toString("base64url");
+  const head = 5 + 4 + 1 + 64 + 1 + String(bytes.length).length + 1 + 5 + 1; // DSQ1:1/1:<sha>:<size>:<name>:
+  return head + blob.length <= 997 ? 1 : Math.ceil(blob.length / 700);
+}
+
+describe("base45 (RFC 9285)", () => {
+  it("matches the RFC's examples and decodes back for every length", () => {
+    const enc = (t: string) => base45(new TextEncoder().encode(t));
+    expect(enc("AB")).toBe("BB8");
+    expect(enc("Hello!!")).toBe("%69 VD92EX0");
+    expect(enc("base-45")).toBe("UJCLQE7W581");
+    expect(new TextDecoder().decode(fromBase45("QED8WEX0"))).toBe("ietf!");
+    for (let n = 0; n < 40; n++) {
+      const b = Uint8Array.from({ length: n }, (_, i) => (i * 97 + n * 13) & 255);
+      expect(Array.from(fromBase45(base45(b)))).toEqual(Array.from(b));
+    }
+    expect(base45(Uint8Array.from([255, 255]))).toBe("FGW");
+  });
+
+  it("refuses other characters, impossible lengths and groups over range", () => {
+    expect(() => fromBase45("GGW")).toThrow(); // 65536
+    expect(() => fromBase45("ABCD")).toThrow();
+    expect(() => fromBase45("bb8")).toThrow();
+    expect(() => fromBase45("Z6")).toThrow(); // 35 + 6*45 = 305 > 255
+  });
+});
+
+describe("packing the mission JSON", () => {
+  it("writes lists of like objects as columns and exact number steps, and unpacks to the same JSON", () => {
+    const route = [{ lat: 38.9012, lon: -120.8401, h: null, a: [{ t: "photo" }] }, { lat: 38.9012345, lon: -120.8395, h: null, a: [] },
+      { lat: 38.9016, lon: -120.8395, h: null, a: [{ t: "hover", s: 3 }] }];
+    const packed = packJson({ name: "x", route }) as { route: { "~t": string[]; c: unknown[] } };
+    expect(packed.route["~t"]).toEqual(["lat", "lon", "h", "a"]);
+    expect(packed.route.c[0]).toEqual({ "~d": [7, 389012000, 345, 3655] });
+    expect(packed.route.c[1]).toEqual({ "~d": [4, -1208401, 6, 0] });
+    expect(packed.route.c[2]).toEqual([null, null, null]);
+    expect(unpackJson(JSON.parse(JSON.stringify(packed)))).toEqual({ name: "x", route });
+  });
+
+  it("leaves short lists, mixed key orders and inexact numbers as they are", () => {
+    expect(packJson([{ a: 1 }, { a: 2 }])).toEqual([{ a: 1 }, { a: 2 }]);
+    expect(packJson([{ a: 1, b: 2 }, { b: 2, a: 1 }, { a: 1, b: 2 }])).toEqual([{ a: 1, b: 2 }, { b: 2, a: 1 }, { a: 1, b: 2 }]);
+    const odd = [0.1 + 0.2, 1e-9, 5];
+    expect(packJson(odd)).toEqual(odd); // a bare number list stays a list; columns only inside tables
+    const t = packJson([{ v: 0.1 + 0.2 }, { v: 1 }, { v: 2 }]) as { c: unknown[] };
+    expect(t.c[0]).toEqual([0.1 + 0.2, 1, 2]);
+    for (const x of [0.1, 0.3, 61.2, -120.8401234, 1e-7, 123456.7, 0]) {
+      const rows = [{ v: x }, { v: x + 1 }, { v: -x }];
+      expect(JSON.stringify(unpackJson(packJson(rows)))).toBe(JSON.stringify(rows));
     }
   });
 
-  it("refuses other characters and impossible lengths", () => {
-    expect(() => fromBase64url("ab+c")).toThrow();
-    expect(() => fromBase64url("abcd=")).toThrow();
-    expect(() => fromBase64url("abcde")).toThrow();
+  it("refuses a table or number column that doesn't add up", () => {
+    expect(() => unpackJson({ "~t": ["a", "b"], c: [[1, 2]] })).toThrow();
+    expect(() => unpackJson({ "~t": ["a", "b"], c: [[1, 2], [1]] })).toThrow();
+    expect(() => unpackJson({ "~d": [8, 1, 2] })).toThrow();
+    expect(() => unpackJson({ "~d": [0, 1.5] })).toThrow();
   });
 });
 
 describe("the code text", () => {
-  it("has the exact DSQ1 shape", () => {
-    const t = dsqText(3, 12, { sha256: SHA, size: 48213, name: "North-Bench" }, "xZbd-_09");
-    expect(t).toBe(`DSQ1:3/12:${SHA}:48213:North-Bench:xZbd-_09`);
-    expect(dsqText(1, 1, { sha256: SHA, size: 1, name: "m" }, "A")).toBe(`DSQ1:1/1:${SHA}:1:m:A`);
+  it("is DSQ2, base45 of part, total, id and slice, and a closing dot, all QR alphanumeric", () => {
+    const t = dsqText(3, 12, ID, Uint8Array.from([1, 2, 3]));
+    expect(t).toBe(`DSQ2${base45(Uint8Array.from([3, 12, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3]))}.`);
+    expect(isAlnum(t)).toBe(true);
   });
 
-  it("refuses bad parts, hashes, sizes, names and chunks", () => {
-    const m = { sha256: SHA, size: 10, name: "m" };
-    expect(() => dsqText(0, 1, m, "A")).toThrow();
-    expect(() => dsqText(2, 1, m, "A")).toThrow();
-    expect(() => dsqText(1, 1, { ...m, sha256: SHA.toUpperCase() }, "A")).toThrow();
-    expect(() => dsqText(1, 1, { ...m, size: 0 }, "A")).toThrow();
-    expect(() => dsqText(1, 1, { ...m, name: "a b" }, "A")).toThrow();
-    expect(() => dsqText(1, 1, { ...m, name: "x".repeat(65) }, "A")).toThrow();
-    expect(() => dsqText(1, 1, m, "")).toThrow();
-    expect(() => dsqText(1, 1, m, "a=")).toThrow();
+  it("refuses bad parts, ids and empty slices", () => {
+    const one = Uint8Array.from([1]);
+    expect(() => dsqText(0, 1, ID, one)).toThrow();
+    expect(() => dsqText(2, 1, ID, one)).toThrow();
+    expect(() => dsqText(1, 1, ID.slice(0, 3), one)).toThrow();
+    expect(() => dsqText(1, 1, ID, new Uint8Array())).toThrow();
   });
 });
 
-describe("chunking", () => {
-  it("cuts the blob into equal slices with a shorter last one", () => {
-    const blob = "A".repeat(700 * 3 + 5);
-    const c = chunkBlob(blob);
-    expect(c.map((s) => s.length)).toEqual([700, 700, 700, 5]);
-    expect(c.join("")).toBe(blob);
-    expect(chunkBlob("A".repeat(1400)).map((s) => s.length)).toEqual([700, 700]);
-    expect(() => chunkBlob("")).toThrow();
-    expect(SERIES_CHUNK).toBe(700);
-  });
-
-  it("numbers the series from 1 and repeats the mission's details in every code", () => {
-    const m = { sha256: SHA, size: 9999, name: "Ridge", blob: "B".repeat(1500) };
+describe("series and the version 25 rule", () => {
+  it("cuts the stream into even slices, numbered from 1, each code at most version 23", () => {
+    const m = { id: ID, stream: new Uint8Array(randomBytes(5000)), name: "r", size: 5000 };
     const codes = seriesCodes(m);
-    expect(codes).toHaveLength(3);
-    expect(codes[0]).toBe(`DSQ1:1/3:${SHA}:9999:Ridge:${"B".repeat(700)}`);
-    expect(codes[2]).toBe(`DSQ1:3/3:${SHA}:9999:Ridge:${"B".repeat(100)}`);
+    expect(codes.length).toBe(Math.ceil(5000 / 822)); // version 23 at level M: 1,248 characters, 822 bytes after the head
+    for (const c of codes) expect(versionFor(c)).toBeLessThanOrEqual(SERIES_VERSION);
+    expect(singleCode(m)).toBeNull();
   });
 
-  it("every series code fits a QR code a phone can read", () => {
-    const m = { sha256: SHA, size: DSQ_MAX_BYTES, name: "x".repeat(64), blob: "C".repeat(700 * SERIES_MAX_PARTS) };
+  it("one code when the whole mission fits version 25", async () => {
+    const m = await packMission("Bottle Hill.dsmission", sample);
+    const one = singleCode(m)!;
+    expect(versionFor(one)).toBeLessThanOrEqual(SINGLE_MAX_VERSION);
+    expect(encodeQr(one).version).toBe(versionFor(one));
+    const big = { ...m, stream: new Uint8Array(randomBytes(1100)) };
+    expect(singleCode(big)).toBeNull();
+    expect(singleCode({ ...m, stream: big.stream.subarray(0, 900) })).not.toBeNull();
+  });
+
+  it("keeps a long series readable past 127 parts", () => {
+    const m = { id: ID, stream: new Uint8Array(randomBytes(822 * 130)), name: "r", size: 1 };
     const codes = seriesCodes(m);
-    expect(codes).toHaveLength(120);
-    for (const c of [codes[0], codes[119]]) expect(encodeQr(c).version).toBeLessThanOrEqual(SINGLE_MAX_VERSION);
-  });
-});
-
-describe("one code: the version 25 rule", () => {
-  it("fits when the whole text fits version 25 at level M (997 bytes)", () => {
-    expect(byteCapacityM(25)).toBe(997);
-    expect(fitsSingle("x".repeat(997))).toBe(true);
-    expect(fitsSingle("x".repeat(998))).toBe(false);
-    const head = dsqText(1, 1, { sha256: SHA, size: 1, name: "m" }, "A").length - 1;
-    const fits = { sha256: SHA, size: 1, name: "m", blob: "A".repeat(997 - head) };
-    expect(singleCode(fits)?.length).toBe(997);
-    expect(encodeQr(singleCode(fits)!).version).toBe(25);
-    expect(singleCode({ ...fits, blob: fits.blob + "A" })).toBeNull();
+    expect(codes.length).toBeGreaterThan(127);
+    for (const c of [codes[0], codes[codes.length - 1]]) expect(versionFor(c)).toBeLessThanOrEqual(SERIES_VERSION);
   });
 });
 
 describe("round trip", () => {
-  it("packs the sample mission and gets the exact bytes back from a series in any order", async () => {
+  it("packs the sample mission and gets the same JSON back from any order", async () => {
     const m = await packMission("Bottle Hill.dsmission", sample);
     expect(m.name).toBe("Bottle-Hill");
     expect(m.size).toBe(sample.length);
-    expect(m.sha256).toBe(shaOf(sample));
-    expect(Array.from(inflateRawSync(Buffer.from(m.blob, "base64url")))).toEqual(Array.from(sample)); // zlib agrees it's raw DEFLATE
-    const codes = seriesCodes(m, 300);
+    const codes = seriesCodes(m, 8);
     expect(codes.length).toBeGreaterThan(2);
-    const shuffled = [...codes].reverse().concat(codes[1]); // any order, with a repeat
-    expect(Array.from(await unpackCodes(shuffled))).toEqual(Array.from(sample));
+    const back = await unpackCodes([...codes].reverse().concat(codes[1]));
+    expect(back.text).toBe(minified(sample));
+    expect(back.name).toBe("Bottle-Hill");
   });
 
-  it("a small mission goes in one code and comes back", async () => {
-    const small = new TextEncoder().encode(JSON.stringify({ format: "dronesurvey-mission", version: 1, name: "Tiny", route: [{ lat: 38.9, lon: -120.8, altM: 40 }] }));
-    const m = await packMission("Tiny", small);
-    const one = singleCode(m)!;
-    expect(one.startsWith(`DSQ1:1/1:${shaOf(small)}:${small.length}:Tiny:`)).toBe(true);
-    expect(Array.from(await unpackCodes([one]))).toEqual(Array.from(small));
+  it("a mapping grid goes packed and comes back as the same JSON", async () => {
+    const g = gridMission(250, 200);
+    const m = await packMission("Grid", g);
+    const back = await unpackCodes(seriesCodes(m));
+    expect(back.kind).toBe(Body.Packed);
+    expect(back.text).toBe(minified(g));
   });
 
-  it("random (incompressible) data survives too", async () => {
-    const bytes = new Uint8Array(randomBytes(5000));
-    const m = await packMission("r", bytes);
-    expect(singleCode(m)).toBeNull();
-    expect(Array.from(await unpackCodes(seriesCodes(m)))).toEqual(Array.from(bytes));
+  it("a file that isn't JSON, or packs wrong, goes as text", async () => {
+    const bytes = new Uint8Array(randomBytes(3000));
+    const r = await unpackCodes(seriesCodes(await packMission("r", bytes)));
+    expect(r.kind).toBe(Body.Text);
+    const tricky = new TextEncoder().encode(JSON.stringify({ a: [{ "~d": [0, 1] }, { "~d": [0, 1] }, { "~d": [0, 1] }], b: { "~d": [0, 1, 2] } }));
+    const t = await unpackCodes(seriesCodes(await packMission("t", tricky)));
+    expect(t.kind).toBe(Body.Text);
+    expect(t.text).toBe(minified(tricky));
   });
 
   it("refuses a changed part, a missing part and an inflate past the cap", async () => {
-    const m = await packMission("Bottle Hill", sample);
-    const codes = seriesCodes(m, 300);
+    const m = await packMission("Bottle Hill", gridMission(100, 100));
+    const codes = seriesCodes(m, 10);
     await expect(unpackCodes(codes.slice(1))).rejects.toThrow(/Missing/);
-    const bad = codes.map((c, i) => (i === 1 ? c.replace(/:([A-Za-z0-9_-])([A-Za-z0-9_-]*)$/, (_s, a: string, b: string) => `:${a === "A" ? "B" : "A"}${b}`) : c));
+    const bad = codes.map((c, i) => (i === 1 ? c.slice(0, 20) + (c[20] === "A" ? "B" : "A") + c.slice(21) : c));
     await expect(unpackCodes(bad)).rejects.toThrow();
     const zeros = await deflateRaw(new Uint8Array(100_000));
     await expect(inflateRaw(zeros, 50_000)).rejects.toThrow(/Too big/);
     expect((await inflateRaw(zeros)).length).toBe(100_000);
+    expect(await sha256Hex(new Uint8Array())).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   });
+});
 
-  it("hashes like Node's crypto", async () => {
-    expect(await sha256Hex(sample)).toBe(shaOf(sample));
+describe("how many codes a typical mission takes", () => {
+  it.each([[100, 100, 3, 1], [250, 200, 6, 2], [500, 400, 17, 2]])("a %i x %i m grid: DSQ1 took %i codes, DSQ2 takes %i", async (w, h, before, after) => {
+    const g = gridMission(w, h);
+    expect(await dsq1Codes(g)).toBe(before);
+    const m = await packMission("Grid", g);
+    const codes = singleCode(m) ? [singleCode(m)!] : seriesCodes(m);
+    expect(codes.length).toBe(after);
   });
 });
 

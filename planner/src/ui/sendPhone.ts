@@ -1,10 +1,10 @@
 // File › Send to phone (docs/MISSION_TRANSFER.md), laid out as Astra's pack 08 frames P03-P09 and P23: the code on the
 // left, the method and its controls on the right, "On your phone" steps, and Change method / Save file / USB / Done
-// along the bottom. After the same review as Save, it sends the exact .dsmission bytes to the DroneSurvey app by one of
+// along the bottom. After the same review as Save, it sends the mission to the DroneSurvey app by one of
 // four methods, picked automatically with the reason shown (the pilot can switch under Change method):
-//  - one QR code holding the whole mission (format DSQ1, no network at all),
-//  - an animated series of numbered codes for bigger missions (DSQ1, no network at all),
-//  - the same-Wi-Fi link: the Windows side shares the file on the PC's private addresses for 10 minutes,
+//  - one QR code holding the whole mission (format DSQ2: packed and compressed, no network at all),
+//  - an animated series of numbered codes for bigger missions (DSQ2, no network at all),
+//  - the same-Wi-Fi link: the Windows side shares the exact file on the PC's private addresses for 10 minutes,
 //  - Save file / USB, with the steps.
 // What each method means and when it's offered lives in core/qrSeries.ts; this file only draws and runs timers.
 import "./sendPhone.css";

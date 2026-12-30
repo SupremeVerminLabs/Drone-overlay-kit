@@ -126,8 +126,8 @@ fun QrScanSheet(modifier: Modifier, view: QrScanFeatures.View, onCode: (String) 
                         Text("Your saved missions are unchanged.", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                     view.other != null -> {
-                        Text("${view.other.part.name} is a different plan.", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("qr-other"))
-                        Text("Keep collecting ${view.name ?: "this one"}, or discard its ${view.other.have} parts and start ${view.other.part.name}.",
+                        Text("${view.other.part.name ?: "That code"} is a different plan.", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("qr-other"))
+                        Text("Keep collecting ${view.name ?: "this one"}, or discard its ${view.other.have} parts and start ${view.other.part.name ?: "the other one"}.",
                             color = p.secondary, fontSize = 13.sp)
                         Spacer(Modifier.height(6.dp))
                         Text("No parts were mixed.", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
