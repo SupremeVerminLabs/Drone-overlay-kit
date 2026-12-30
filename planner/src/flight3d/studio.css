@@ -212,6 +212,13 @@
 #flight3d aside .row3 {
   flex-wrap: wrap;
 }
+/* a checkbox and its word stay on one line ("Trees" no longer drops under its box) */
+#flight3d aside .row3 label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
 #flight3d .row3 {
   margin: 10px 0;
 }
@@ -306,8 +313,7 @@
     monospace;
   margin-bottom: 5px;
 }
-#flight3d #tree3,
-#flight3d #treeinfo3 {
+#flight3d #tree3 {
   margin-top: 12px;
 }
 #flight3d #tree3 {
@@ -336,10 +342,40 @@
 #flight3d .bad3 {
   color: #ff7a6b;
 }
-#flight3d #measure3 {
+/* Side panel sections fold under a heading; long explanations sit in a smaller fold of their own. */
+#flight3d .sec3 {
   border-top: 1px solid var(--edge);
-  padding-top: 10px;
-  margin-top: 8px;
+  margin-top: 12px;
+  padding-top: 4px;
+}
+#flight3d .sec3.first3 {
+  border-top: 0;
+  margin-top: 0;
+}
+#flight3d .sec3 > summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font:
+    700 12.5px/1.45 "Segoe UI",
+    sans-serif;
+  letter-spacing: 1.2px;
+  color: #b9cfdd;
+  text-transform: uppercase;
+}
+#flight3d .sec3 > summary:hover,
+#flight3d .more3 > summary:hover {
+  color: var(--mint);
+}
+#flight3d .more3 {
+  margin: 6px 0;
+}
+#flight3d .more3 > summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  color: #9fb9cb;
+}
+#flight3d .more3[open] > summary {
+  margin-bottom: 2px;
 }
 #flight3d #measure3 .row3 {
   flex-wrap: wrap;
