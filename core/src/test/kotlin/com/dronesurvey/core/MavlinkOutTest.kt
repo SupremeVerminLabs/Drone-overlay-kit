@@ -30,6 +30,25 @@ class MavlinkOutTest {
         assertNull(MavlinkOut.position(Telemetry(), 0, null, 0))
     }
 
+    @Test fun watchOnlyStatusTextMatchesPymavlink() {
+        val b = MavlinkOut.statusText(MavlinkOut.WATCH_ONLY_TEXT, 0)
+        assertEquals(6 + 51 + 2, b.size)
+        assertEquals("fe33000101fd055761746368206f6e6c793a2074686973206c696e6b2069676e6f72657320636f6d6d616e6473" +
+            "0000000000000000000000002a6d", hex(b))
+        // longer than 50 bytes: cut to 50, no terminating zero (as pymavlink does)
+        assertEquals("fe33070101fd05" + "78".repeat(50) + "063f", hex(MavlinkOut.statusText("x".repeat(60), 7)))
+    }
+
+    @Test fun eachPhoneSendsAsItsOwnSystem() {
+        assertEquals("fe09002a01000000000002000103039d0f", hex(MavlinkOut.heartbeat(Telemetry(), 0, 42)))
+        assertEquals(42, MavlinkOut.statusText("hi", 0, 42)[3].toInt())
+        val ids = (0 until 5000).map { MavlinkOut.systemId("android-id-$it") }
+        assertTrue(ids.all { it in 2..250 })
+        assertTrue(ids.toSet().size > 200)
+        assertEquals(MavlinkOut.systemId("abc"), MavlinkOut.systemId("abc"))
+        assertTrue(MavlinkOut.systemId(null) in 2..250)
+    }
+
     @Test fun nothingIsLiveWithoutAFreshLink() {
         assertTrue(MavlinkOut.live(Telemetry(connected = true, stateFresh = true)))
         assertFalse(MavlinkOut.live(Telemetry(connected = true, stateFresh = false)))
