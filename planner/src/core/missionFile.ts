@@ -8,7 +8,7 @@ import { DEFAULT_SAFE_START_M, parseSafeStart } from "./safeStart";
 import { APP_MAX_WAYPOINTS, APP_SPEED_CAP_MPS, MISSION_FORMAT, MISSION_VERSION } from "./types";
 import { normDeg } from "./geo";
 import { destination, fromLocal } from "./geo";
-import { cameraSpec } from "./camera";
+import { cameraSpec, isDroneKind } from "./camera";
 import { PATROL_MAX_LAPS } from "./generate";
 import {
   circleFacadeEnds, EXTRA_ITEM_FIELDS, isNewShapeType, NEW_SHAPE_DEFAULTS, newShapeItem, parseNewShape, parsePointPoi, parsePois,
@@ -526,7 +526,7 @@ export function normalizePlan(v: unknown): { plan: Plan; dropped: number } | nul
   });
   const plan: Plan = {
     name: str(v.name, base.name) || base.name,
-    drone: v.drone === "MINI_2" ? "MINI_2" : "MAVIC_AIR_2",
+    drone: isDroneKind(v.drone) ? v.drone : "MAVIC_AIR_2",
     takeoff: isLatLon(v.takeoff) ? ll(v.takeoff as LatLon) : null,
     settings: parseSettings(v.settings, true),
     items,
@@ -565,7 +565,7 @@ export function parseMissionFile(text: string): { plan: Plan; route: RouteWaypoi
   if (!isLatLon(j.takeoff)) throw new Error("This mission file has no takeoff point.");
   let drone: DroneKind = "MAVIC_AIR_2";
   if (j.drone !== undefined) {
-    if (j.drone !== "MAVIC_AIR_2" && j.drone !== "MINI_2") throw new Error(`This mission file is for a drone this planner doesn't know ("${String(j.drone)}").`);
+    if (!isDroneKind(j.drone)) throw new Error(`This mission file is for a drone this planner doesn't know ("${String(j.drone)}").`);
     drone = j.drone;
   }
 
