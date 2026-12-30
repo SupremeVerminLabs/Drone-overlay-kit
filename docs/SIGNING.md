@@ -45,3 +45,5 @@ shared out of the app (Save a copy, Share), stay. Save or share what you want to
 - `.github/signing-cert.sha256` holds the SHA-256 of the signing certificate every published build must carry (it's
   public: anyone can read it from the APK). Publish refuses a build signed with anything else. A deliberate key change
   means changing this file in the same pull request, and one uninstall of the app on the phone.
+- Dec 30: the key that signed builds 759 to 831 (certificate 8d35f282…) was lost from the cache before it was saved. The key
+  saved as `SIGNING_KEYSTORE_B64` signs with 8e4115b3…, now the pinned one. Phones with a 759 to 831 build need one uninstall.
