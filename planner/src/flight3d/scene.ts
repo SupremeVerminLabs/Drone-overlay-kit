@@ -93,6 +93,8 @@ export class World {
   private picture: T.Texture | null = null;
   origin = new T.Vector3();
   size = 360;
+  /** The pilot's chosen area, metres across (0: just round the plan). fit() keeps at least this much ground. */
+  areaM = 0;
   dirty = true;
   constructor(
     readonly root: HTMLElement,
@@ -131,7 +133,8 @@ export class World {
     const box = new T.Box3().setFromPoints([new T.Vector3(), ...path.map(vec)]);
     box.getCenter(this.origin);
     const span = box.getSize(new T.Vector3());
-    this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6);
+    // extent() is size * 1.6 across
+    this.size = Math.max(265, Math.max(span.x, span.z, span.y) * 1.6, this.areaM / 1.6);
     this.reset();
   }
   /** Moves the overview camera and its orbit centre by the drone's move (local metres east, north, up). */
@@ -146,6 +149,8 @@ export class World {
     this.orbit.target.copy(this.origin);
     this.camera.position.copy(this.origin).addScaledVector(new T.Vector3(0.37, 0.68, 0.83), this.size);
     this.camera.far = Math.max(50000, this.size * 5);
+    // Thinner haze on a large area, so its far side doesn't fade out; the plan-sized view keeps its look.
+    (this.scene.fog as T.FogExp2).density = Math.min(0.00065, 0.24 / this.size);
     this.camera.updateProjectionMatrix();
     this.orbit.update();
     this.dirty = true;
@@ -173,8 +178,8 @@ export class World {
     clear(this.land);
     clear(this.grid);
     clear(this.canopy);
-    const n = 108,
-      width = this.size * 1.6,
+    const width = this.size * 1.6,
+      n = Math.min(360, Math.max(108, Math.ceil(width / 10))), // about 10 m a cell on a large area
       step = width / n;
     const vertices: number[] = [],
       colors: number[] = [],
@@ -198,8 +203,9 @@ export class World {
           if (known[a] && known[b] && known[c] && known[i]) faces.push(a, c, b, c, i, b);
         }
       }
-    const low = Math.min(...heights),
-      span = Math.max(20, Math.max(...heights) - low);
+    // a loop, not Math.min(...): a large area has too many heights to spread into one call
+    const low = heights.reduce((a, h) => Math.min(a, h), Infinity),
+      span = Math.max(20, heights.reduce((a, h) => Math.max(a, h), -Infinity) - low);
     for (const h of heights) {
       const c = new T.Color(0x164047).lerp(new T.Color(0x7b9b65), (h - low) / span);
       colors.push(c.r, c.g, c.b);

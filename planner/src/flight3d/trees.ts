@@ -46,7 +46,10 @@ export type Clearance = "clear" | "close" | "below" | "none";
 
 /** Anything shorter than this isn't drawn as a tree (bushes, cars, sheds). */
 export const MIN_TREE_HEIGHT_M = 3;
-export const MAX_TREES_SHOWN = 4000;
+/** Most trees drawn at once (tallest first); every found tree up to MAX_TREES_COUNTED still counts in the checks. */
+export const MAX_TREES_SHOWN = 20_000;
+/** Most trees found and counted in one view: enough for a 3 x 3 km area of thick woods. */
+export const MAX_TREES_COUNTED = 200_000;
 
 /**
  * Treetops in a box, read every `step` metres: the highest point of each crown, tallest first. A point counts as a new
@@ -56,7 +59,7 @@ export function findTrees(
   sample: (x: number, y: number) => SurfacePoint,
   box: { x0: number; y0: number; x1: number; y1: number },
   step: number,
-  max = MAX_TREES_SHOWN,
+  max = MAX_TREES_COUNTED,
 ): Tree[] {
   const cols = Math.floor((box.x1 - box.x0) / step) + 1,
     rows = Math.floor((box.y1 - box.y0) / step) + 1,
@@ -92,7 +95,7 @@ export function findTrees(
 }
 
 /** Tallest first, drops any treetop inside a taller tree's crown, at most `max`. */
-export function suppress(found: Tree[], max = MAX_TREES_SHOWN): Tree[] {
+export function suppress(found: Tree[], max = MAX_TREES_COUNTED): Tree[] {
   found = [...found].sort((a, b) => b.heightM - a.heightM);
   const cell = 8, // >= the biggest crown radius
     hash = new Map<string, Tree[]>(),
@@ -203,7 +206,7 @@ export function canopyAt(c: Canopy, i: number, j: number): number {
  * survey classes vegetation; elsewhere unclassified returns do (and those tops are lidarObject, not measured trees).
  * Ground is the cell's lowest ground return, else the mean of the nearest ring of cells with one (up to 3 cells out).
  */
-export function canopyFrom(raw: CanopyRaw, size: number, cellM = 2, max = MAX_TREES_SHOWN): Canopy {
+export function canopyFrom(raw: CanopyRaw, size: number, cellM = 2, max = MAX_TREES_COUNTED): Canopy {
   const vegSrc = new Set(raw.vegSources);
   const groundAt = (i: number, j: number): number | null => {
     const g = raw.ground.get(canopyKey(i, j));
@@ -272,8 +275,20 @@ export function canopyNear(c: Canopy, i: number, j: number, rM: number): number 
  */
 export function mergeTrees(cloud: Tree[], guesses: Tree[], cloudHeight: (t: Tree) => number): Tree[] {
   const out = cloud.map((t) => ({ ...t, confidence: confidenceOf(t) }));
+  // Hashed by two of the widest crowns, so tens of thousands of trees merge quickly.
+  const cell = [...cloud, ...guesses].reduce((w, t) => Math.max(w, 2 * t.crownM), 16), hash = new Map<string, Tree[]>();
+  for (const m of cloud) {
+    const k = `${Math.floor(m.x / cell)},${Math.floor(m.y / cell)}`;
+    hash.set(k, [...(hash.get(k) ?? []), m]);
+  }
+  const near = (g: Tree) => {
+    const cx = Math.floor(g.x / cell), cy = Math.floor(g.y / cell);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+      for (const m of hash.get(`${cx + i},${cy + j}`) ?? []) if (Math.hypot(m.x - g.x, m.y - g.y) < m.crownM + g.crownM) return true;
+    return false;
+  };
   for (const g of guesses) {
-    if (cloud.some((m) => Math.hypot(m.x - g.x, m.y - g.y) < m.crownM + g.crownM)) continue;
+    if (near(g)) continue;
     const h = cloudHeight(g);
     const t: Tree = { ...g, kind: g.kind ?? "guess", contradicted: Number.isFinite(h) && h < MIN_TREE_HEIGHT_M };
     out.push({ ...t, confidence: confidenceOf(t) });

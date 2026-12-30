@@ -5,8 +5,9 @@ import "./studio.css";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
-import { bareTop, clearanceOf, findTrees, mergeTrees, pathGap, shownAt, withMine, type Tree } from "./trees";
+import { bareTop, clearanceOf, findTrees, mergeTrees, pathGap, shownAt, withMine, MAX_TREES_COUNTED, MAX_TREES_SHOWN, type Tree } from "./trees";
 import { crownFromHeight } from "../core/trees";
+import { SURFACE_STEP_M } from "../core/surface";
 import { inside, notOnWires, structureGap, type Structure } from "./structures";
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
@@ -26,7 +27,10 @@ interface Options {
   /** Latitude and longitude of a local point; without it (demo terrain) there are no ground pictures. */
   at?: (x: number, y: number) => LatLon;
   zones?: Pose[][];
-  refresh?: (path: Pose[]) => void;
+  /** Loads ground, trees and structures round the path, and across the whole chosen area (local metres) when given. */
+  refresh?: (path: Pose[], area?: Box) => void;
+  /** Plain words on what loading this area takes (downloads, limits), asked before a large one. */
+  describeArea?: (area: Box) => string;
   apply: (path: Pose[], pins: Pose[], speed: number, gain: number) => void;
   /** The pilot's own trees, local metres. */
   myTrees?: () => Tree[];
@@ -60,6 +64,9 @@ interface Options {
   /** The comparison, handed back so the map can colour the flights by it. */
   onCompared?: (ss: FlightSample[], spots: FlightSpot[]) => void;
 }
+type Box = { x0: number; y0: number; x1: number; y1: number };
+/** Area sizes (metres across) asked about before loading: a few hundred lidar tiles and a wide building read. */
+const ASK_AREA_M = 2000;
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
 const MAX_ABOVE_HOME_M = 120;
@@ -103,6 +110,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div id="list3"></div>
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
   <hr><div id="path3"></div>
+  <label id="arearow3">Area <select id="area3"><option value="0">Round the plan</option><option value="1000">1 × 1 km</option><option value="2000">2 × 2 km</option><option value="3000">3 × 3 km</option></select></label>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
   <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
@@ -270,7 +278,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     // Wires and towers read as tall points too: a "tree" in a power line's corridor or at a tower is the line itself
     // (drawing only; the surface heights and route checks still use all of the lidar).
     const notRoof = (t: Tree) => !roofs.some((r) => inside(t, r));
-    const guesses = notOnWires(findTrees(o.sample, b, Math.max(2, (b.x1 - b.x0) / 300)).filter(notRoof), built);
+    // Never coarser than 3/4 of the lidar height map's 4 m cells, so a large area still reads every cell for treetops.
+    const guesses = notOnWires(findTrees(o.sample, b, Math.max(2, Math.min(SURFACE_STEP_M * 0.75, (b.x1 - b.x0) / 300))).filter(notRoof), built);
     // Point-cloud trees the survey classed as vegetation stay even under a line or over a roof edge: they're measured.
     const cloud = o.cloudTrees?.() ?? { trees: [], height: () => NaN };
     const inBox = (t: Tree) => t.x >= b.x0 && t.x <= b.x1 && t.y >= b.y0 && t.y <= b.y1;
@@ -283,7 +292,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     replant();
     picture();
   }
-  let landInfo = "";
+  let landInfo = "",
+    capped = false;
   /** Every tree, hidden or not: line of sight, signal range and the clearance check count all of them. */
   let allTrees: Tree[] = [];
   let treeLine = "";
@@ -294,7 +304,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   function replant() {
     const shown = shownAt(found, least / 100), mine = o.myTrees?.() ?? [];
     allTrees = withMine(found, mine);
-    world.plant(withMine(shown, mine));
+    // A large area can find more trees than draw smoothly: the tallest are drawn, and every one still counts.
+    capped = shown.length > MAX_TREES_SHOWN;
+    world.plant(withMine(capped ? [...shown].sort((a, b) => b.heightM - a.heightM).slice(0, MAX_TREES_SHOWN) : shown, mine));
     const n = (k: Tree["kind"], list: Tree[]) => list.filter((t) => (t.kind ?? "guess") === k).length;
     text("land", `${landInfo} · ${shown.length ? shown.length + " TREES" : "NO TREE HEIGHTS"}`);
     const parts = [
@@ -302,7 +314,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       n("lidarObject", found) && `${n("lidarObject", shown)} of ${n("lidarObject", found)} lidar tops of unknown kind`,
       n("guess", found) && `${n("guess", shown)} of ${n("guess", found)} guessed`,
     ].filter(Boolean);
-    treeLine = [o.treeStatus?.(), parts.length ? `Trees shown: ${parts.join(", ")}.` : found.length ? "" : "No tree heights here."].filter(Boolean).join(" ");
+    treeLine = [o.treeStatus?.(), parts.length ? `Trees shown: ${parts.join(", ")}.` : found.length ? "" : "No tree heights here.",
+      capped && `Only the tallest ${MAX_TREES_SHOWN.toLocaleString("en-US")} of ${shown.length.toLocaleString("en-US")} are drawn; the rest still count.`,
+      found.length >= MAX_TREES_COUNTED && `That's the most one view counts (tallest first), so some shorter trees aren't in line of sight or signal here; pick a smaller area for those. The route check still uses every lidar height.`].filter(Boolean).join(" ");
     regrid();
     shadeTrees();
   }
@@ -534,7 +548,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       widened = true;
       const flown = fs.flatMap((f) => f.points.filter((_, i) => i % 25 === 0).map((p) => ({ ...toLocal(p), h: p.heightM ?? 0 }) as Pose));
       world.fit([...o.base, ...pins, pose, ...flown]);
-      o.refresh?.([...line(), ...flown]);
+      o.refresh?.([...line(), ...flown], area());
       ground();
       draw();
     }
@@ -609,7 +623,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     world.shade(world.trees.map((t) => clearanceOf(gapOf(t), margin)));
     // Hidden trees still count: say how many of them the line passes too close to or below.
     const drawn = new Set(world.trees), near = allTrees.filter((t) => !drawn.has(t) && ["close", "below"].includes(clearanceOf(gapOf(t), margin))).length;
-    text("treestat", treeLine + (near ? ` The line passes too close to or below ${near} hidden tree${near === 1 ? "" : "s"}. Move the slider left to see them.` : ""));
+    text("treestat", treeLine + (near ? ` The line passes too close to or below ${near} hidden tree${near === 1 ? "" : "s"}.${capped ? "" : " Move the slider left to see them."}` : ""));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
   }
   const SOURCE_NOTES: Record<Structure["source"], string> = {
@@ -930,8 +944,10 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     clock();
   }
   let reload = 0;
+  /** The chosen area's box, or undefined when the view is just round the plan. */
+  const area = () => (world.areaM ? world.extent() : undefined);
   function refresh() {
-    o.refresh?.([...pins, pose]);
+    o.refresh?.([...pins, pose], area());
     ground();
     clearTimeout(reload);
     reload = window.setTimeout(() => {
@@ -1037,6 +1053,24 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       stage.focus();
     };
   } else el("layerrow").hidden = true;
+  {
+    const pick = field("area");
+    pick.onchange = () => {
+      const was = world.areaM,
+        m = Number(pick.value);
+      world.areaM = m;
+      world.fit([...o.base, ...pins, pose]);
+      if (m >= ASK_AREA_M && m > was && !confirm(o.describeArea?.(world.extent()) ?? `Load ground, trees, buildings and lines for ${m / 1000} × ${m / 1000} km?`)) {
+        world.areaM = was;
+        pick.value = String(was);
+        fit();
+        return;
+      }
+      fit();
+      refresh();
+      stage.focus();
+    };
+  }
   field("built").onchange = () => {
     world.built.visible = field("built").checked;
     world.bubbles.visible = field("built").checked;
@@ -1251,7 +1285,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   fit();
   rebuild();
   if (o.refresh) {
-    o.refresh([...pins, pose]);
+    o.refresh([...pins, pose], area());
     reload = window.setTimeout(() => {
       ground();
       draw();

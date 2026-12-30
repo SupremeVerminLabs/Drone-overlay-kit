@@ -195,6 +195,15 @@ jobs:
       # built before the emulator starts, so the build doesn't share the CPU with it; the test run below finds it up to date
       - name: Build the app and test APKs
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      # The emulator action downloads these from Google each time and stops for good when a download arrives broken
+      # ("Error reading Zip content"); fetched here with retries first, the action finds them already installed.
+      - name: Download the emulator and system image
+        run: |
+          for i in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-34;google_apis;x86_64' --channel=0 > /dev/null && exit 0
+            echo "::warning::SDK download try $i failed"; sleep 15
+          done
+          exit 1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
