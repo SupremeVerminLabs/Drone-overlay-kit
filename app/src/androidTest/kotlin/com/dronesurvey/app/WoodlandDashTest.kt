@@ -14,14 +14,17 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithTag("video-view-SVS").performClick()
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         val t0 = System.currentTimeMillis()
-        runCatching { compose.waitUntil(30_000) { has("SIM ", true) } }.onSuccess {
-            Ds.log("woodland: SIM title after ${System.currentTimeMillis() - t0} ms")   // in the CI log, so a slow scope shows before it times out
+        // wait for a ground sample to inspect (Inspect turns on), not for the live "SIM ..." title: that shows only while the
+        // sample is within 5 m of the demo drone (0.6 s at 8 m/s), and on the CI emulator this screen takes 0.25-3 s per idle
+        // frame (PR 200), so the title came and went between reads and the wait passed only sometimes
+        runCatching { compose.waitUntil(30_000) { runCatching { compose.onNodeWithText("Inspect").assertIsEnabled() }.isSuccess } }.onSuccess {
+            Ds.log("woodland: Inspect ready after ${System.currentTimeMillis() - t0} ms")
         }.onFailure {
-            // say what the scope showed instead ("Terrain unavailable or updating" = the live sample was stale)
             val shown = compose.onAllNodes(hasAnyAncestor(hasTestTag("woodland-scope")), useUnmergedTree = true).fetchSemanticsNodes()
                 .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { t -> t.text } }
-            throw AssertionError("SIM title never showed; scope showed: $shown", it)
+            throw AssertionError("Inspect never turned on; scope showed: $shown", it)
         }
+        compose.onNodeWithText("SIMULATED GROUND", substring = true, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Inspect").performClick()
         // the frozen view is laid out a moment after the tap on a slow emulator: wait for it, and say where things were if it never is
         runCatching {
