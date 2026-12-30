@@ -128,29 +128,52 @@ class CompanionTest {
 
     @Test fun viewOnlyNeverGivesTheCamera() {
         val h = CameraHandoff()
-        assertNotNull(h.take(100_000))
+        h.ask()
+        assertFalse(h.asked)
+        assertNotNull(h.give(100_000))
         assertNotNull(h.allow(CameraAsk.TILT, 100_000, 10, -30.0))
         assertEquals(CameraHolder.MAIN, h.holder)
     }
 
-    @Test fun sharedTakeTiltAndAutoRevoke() {
+    @Test fun askIsOnlyASuggestionUntilThePilotGives() {
         val h = CameraHandoff(); h.setMode(CompanionMode.SHARED)
-        assertNull(h.take(100_000))
+        h.ask()
+        assertTrue(h.asked)
+        assertEquals(CameraHolder.MAIN, h.holder)
+        assertEquals(CameraHandoff.NOT_GIVEN, h.allow(CameraAsk.TILT, 100_000, 20, -30.0))
+        assertNull(h.give(100_000))
         assertEquals(CameraHolder.SECOND, h.holder)
+        assertFalse(h.asked)
         assertNull(h.allow(CameraAsk.TILT, 100_100, 20, -30.0))
         // shutter needs Full remote camera
         assertNotNull(h.allow(CameraAsk.PHOTO, 100_200, 20))
-        // the main phone acts: camera back at once
-        assertTrue(h.mainActed(100_300))
+    }
+
+    @Test fun giveOnlyWhileTheCameraIsStill() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED)
+        h.mainActed(100_000)
+        assertNotNull(h.give(101_000))
         assertEquals(CameraHolder.MAIN, h.holder)
-        assertNotNull(h.allow(CameraAsk.TILT, 100_400, 20, -20.0))
-        // can't take it back until the main phone has been quiet for 5 s
-        assertNotNull(h.take(103_000))
-        assertNull(h.take(105_400))
+        assertNull(h.give(100_000 + CameraHandoff.BUSY_MS))
+        assertEquals(CameraHolder.SECOND, h.holder)
+    }
+
+    @Test fun pilotMovingTheCameraPausesAsksButKeepsTheGrant() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.give(100_000)
+        h.mainActed(100_300)
+        assertEquals(CameraHolder.SECOND, h.holder)
+        assertEquals(CameraHandoff.BUSY, h.allow(CameraAsk.TILT, 100_400, 20, -20.0))
+        assertEquals(CameraHandoff.BUSY, h.allow(CameraAsk.ZOOM, 102_000, 20))
+        // the camera has been still for 2 s: asks go through again, no new grant needed
+        assertNull(h.allow(CameraAsk.TILT, 102_300, 20, -20.0))
+        // the pilot takes it back at any time
+        assertTrue(h.takeBack())
+        assertEquals(CameraHolder.MAIN, h.holder)
+        assertEquals(CameraHandoff.NOT_GIVEN, h.allow(CameraAsk.TILT, 103_000, 20, -20.0))
     }
 
     @Test fun staleAndTooFastCommandsAreDropped() {
-        val h = CameraHandoff(); h.setMode(CompanionMode.FULL); h.take(100_000)
+        val h = CameraHandoff(); h.setMode(CompanionMode.FULL); h.give(100_000)
         assertNotNull(h.allow(CameraAsk.TILT, 100_000, CameraHandoff.STALE_MS + 1, -10.0))
         assertNull(h.allow(CameraAsk.TILT, 100_000, 0, -10.0))
         assertNotNull(h.allow(CameraAsk.TILT, 100_050, 0, -11.0))
@@ -161,31 +184,45 @@ class CompanionTest {
     }
 
     @Test fun droppingToViewOnlyOrLosingTheLinkTakesTheCameraBack() {
-        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.give(100_000)
         assertTrue(h.setMode(CompanionMode.VIEW))
         assertEquals(CameraHolder.MAIN, h.holder)
-        h.setMode(CompanionMode.SHARED); h.take(200_000)
+        h.setMode(CompanionMode.SHARED); h.give(200_000)
         h.linkLost()
         assertEquals(CameraHolder.MAIN, h.holder)
     }
 
-    @Test fun remoteGimbalWheelCountsAsThePilot() {
-        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+    @Test fun remoteGimbalWheelPausesTheSecondPhone() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.give(100_000)
         h.allow(CameraAsk.TILT, 100_000, 0, -30.0)
         // the gimbal on its way there: not the wheel
         assertFalse(h.gimbalReport(-12.0, true, 100_500))
         // settled where asked
         assertFalse(h.gimbalReport(-29.0, true, 102_000))
-        // later it moves on its own: the pilot rolled the wheel
+        // later it moves on its own: the pilot rolled the wheel; the second phone keeps the camera but is paused
         assertTrue(h.gimbalReport(-50.0, true, 103_000))
-        assertEquals(CameraHolder.MAIN, h.holder)
+        assertEquals(CameraHolder.SECOND, h.holder)
+        assertEquals(CameraHandoff.BUSY, h.allow(CameraAsk.TILT, 103_500, 0, -40.0))
+        // the wheel stopped at -50: no new pause
+        assertFalse(h.gimbalReport(-50.0, true, 104_600))
+        assertNull(h.allow(CameraAsk.TILT, 105_100, 0, -40.0))
     }
 
-    @Test fun unreportedGimbalNeverRevokes() {
-        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.take(100_000)
+    @Test fun wheelWithTheMainPhoneHoldingBlocksGive() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED)
+        h.gimbalReport(-10.0, true, 100_000)
+        h.gimbalReport(-25.0, true, 100_200)
+        assertNotNull(h.give(101_000))
+        h.gimbalReport(-25.0, true, 102_100)
+        assertNull(h.give(102_300))
+    }
+
+    @Test fun unreportedGimbalNeverCounts() {
+        val h = CameraHandoff(); h.setMode(CompanionMode.SHARED); h.give(100_000)
         h.allow(CameraAsk.TILT, 100_000, 0, -30.0)
         assertFalse(h.gimbalReport(-80.0, false, 110_000))
         assertEquals(CameraHolder.SECOND, h.holder)
+        assertNull(h.allow(CameraAsk.TILT, 110_100, 0, -20.0))
     }
 
     // ---------------- requested paths ----------------

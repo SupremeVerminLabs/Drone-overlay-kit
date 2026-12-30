@@ -174,9 +174,12 @@ whole flight flow. It sends nothing.
 
 ### Phone app: sharing the flight
 
-- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
-  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself
-  to fit the sharing panel.
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path. It has no
+  sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the
+  sharing panel.
+- **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
+  once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
+  while the pilot moves the camera. The pilot takes it back with one tap.
 - **Second phone joins by itself:** no typing and no QR. The second phone finds the main phone on the same Wi-Fi or over
   Bluetooth and lists it with a Join button; with no Wi-Fi around, the main phone opens its own and the second phone joins
   it with one Android prompt. The pilot taps Allow once per new phone, and the link is encrypted (TLS pinned to the main

@@ -3,7 +3,7 @@
 Status: pre-alpha, branch `experimental/companion`, test APK on the `companion-test` pre-release. Nothing here has flown.
 
 A second phone running the same DroneSurvey APK joins the main phone (the one plugged into the remote) over Wi-Fi.
-It can watch the flight, take the camera for a while, drop pins, and suggest a flight path. It has no sticks. It can press
+It can watch the flight, suggest camera moves or run the camera once the pilot gives it, drop pins, and suggest a flight path. It has no sticks. It can press
 **Stop** to end an automated move, and, if the pilot turns it on, ask for one short move at a time, which flies only after
 the pilot holds **Hold to fly** on the main phone (see "Co-pilot moves").
 
@@ -15,8 +15,8 @@ the pilot holds **Hold to fly** on the main phone (see "Co-pilot moves").
 | Stop an automated move (or its warning) | Yes (STOP) | Yes, in every mode; it ends that move and nothing else |
 | Short moves (up to 16 ft across, 10 ft up or down, 45° turn) | Flies them on a hold | Asks, only when the pilot has turned it on |
 | Watch video and the flight numbers | Yes | Yes, at a lower frame rate and a little late |
-| Gimbal tilt and zoom | Yes, always wins | Only in **Shared camera** or **Full remote camera**, until the main phone acts |
-| Photo, video start/stop, photo/video mode | Yes, always wins | Only in **Full remote camera**, until the main phone acts |
+| Gimbal tilt and zoom | Yes, always wins | Only in **Shared camera** or **Full remote camera**, once the pilot taps Give camera control; paused while the pilot moves the camera |
+| Photo, video start/stop, photo/video mode | Yes, always wins | Only in **Full remote camera**, once the pilot taps Give camera control; paused while the pilot moves the camera |
 | Drop a pin | Yes | Yes; it shows on the main phone's map and AR view |
 | Suggest a flight path | Yes (missions) | Yes; it only moves after the pilot approves it on the main phone |
 
@@ -34,11 +34,15 @@ These are enforced on the main phone, never trusted to the second phone:
 1. The main phone and the remote's sticks always win. The second phone has no path to stick commands, take off, land or
    return home. Only two of its messages reach automated sticks, both through the same guard as every leg: `stop_auto`, which
    can only end an automated move, and `move`, which waits for the pilot's hold (see "Co-pilot moves").
-2. **Auto-revoke.** Any camera or flight command from the main phone (tilt, zoom, photo, video, camera mode or setting,
-   take off, land, return home, an automated leg starting) takes the camera back from the second phone at once. So does
-   the remote's gimbal wheel: a tilt the gimbal reports that the second phone didn't ask for counts as the pilot's.
-   The second phone sees "Main pilot took the camera". It can ask again with **Take camera**, which the main phone
-   grants only after 5 seconds with no camera command from the main phone (so the two never fight over the gimbal).
+2. **The pilot gives the camera, once.** Until then the second phone's camera taps (and **Ask pilot for camera**) are
+   only suggestions: the main phone shows one quiet line on its second-phone chip ("2nd phone suggests: tilt to -30°",
+   gone after 8 s) with **Give camera control** beside it, and nothing moves. The pilot can give the camera only while it
+   is still: no camera command from the main phone and no gimbal movement for 2 seconds. After that the second phone's
+   asks go straight to the drone, except while the pilot is moving the camera (tilt, zoom, photo, video, camera mode or
+   setting, take off, land, return home, an automated leg starting, or the remote's gimbal wheel): those asks are dropped
+   and the second phone sees "The pilot is moving the camera" at most every 3 s. It keeps the camera, and its asks work
+   again 2 seconds after the pilot stops. The pilot can take the camera back at any time (the chip or Menu › Tools ›
+   Second phone), and View only takes it back too. The second phone has no big card over its video: one small button.
 3. **Link loss returns all control at once.** No message from the second phone for 3 seconds, a closed socket, the pilot
    tapping Stop sharing, or the main app leaving the screen: the second phone's camera control ends on the main phone
    immediately. Nothing the second phone sent is replayed later. A camera command older than 1.5 s when it arrives is dropped.
@@ -134,7 +138,7 @@ Messages (JSON, `t` is the type):
 | main → 2nd | `tel` | 5 times a second: position, height, home, yaw, gimbal tilt, speed, battery, GPS, link, flying, recording, camera mode, zoom, drone model; `au` the automated move running (its name) or null, `mv` moves allowed |
 | main → 2nd | `mode` | `mode`: `view`, `shared`, `full` |
 | main → 2nd | `camera` | `holder`: `main` or `second`, `why` (e.g. "Main pilot took the camera") |
-| 2nd → main | `take` / `release` | ask for the camera / give it back |
+| 2nd → main | `take` / `release` | ask the pilot for the camera (a suggestion, never a grant) / give it back |
 | 2nd → main | `tilt` | `deg`, `ms` (sent time, phone clock) |
 | 2nd → main | `zoom` | `value` (one of the zoom steps the main phone offers) |
 | 2nd → main | `shoot` / `rec` / `cammode` | photo / `on` / `photo` or `video` (Full remote camera only) |

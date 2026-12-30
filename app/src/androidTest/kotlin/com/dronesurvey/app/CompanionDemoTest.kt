@@ -17,8 +17,8 @@ import org.junit.runner.RunWith
 
 /**
  * Second phone (docs/COMPANION.md), both sides on one emulator in demo mode: the main side shares, the second side joins
- * over the emulator's own network address, gets telemetry and drawn video, takes the camera in Shared camera and loses it
- * the moment the main side acts, drops a pin (into My spots) and suggests a path that opens in the mission review.
+ * over the emulator's own network address, gets telemetry and drawn video, asks for the camera in Shared camera (only a
+ * suggestion until the main side gives it), has its asks ignored while the main side moves the camera, drops a pin (into My spots) and suggests a path that opens in the mission review.
  * Evidence for the link and the rules on one device; not for two real phones on Wi-Fi, and nothing here talks to a drone.
  */
 @RunWith(AndroidJUnit4::class)
@@ -83,26 +83,49 @@ class CompanionDemoTest : DemoAppTestBase() {
         compose.waitForIdle(); Thread.sleep(1500)
         Ds.shot("companion_02_second_watching")
 
-        // View only: the camera can't be taken
+        // View only: asking does nothing and the pilot can't give the camera
         compose.runOnUiThread { app.companionClient.takeCamera() }
         Thread.sleep(800)
-        check(app.companion.view.value.holder == CameraHolder.MAIN) { "the camera was lent in View only" }
+        check(app.companion.view.value.holder == CameraHolder.MAIN && !app.companion.view.value.cameraAsked) { "the camera was asked for or lent in View only" }
 
-        // Shared camera: take it, tilt, then the main side acts and gets it back at once
+        // Shared camera: asking is only a suggestion; a tilt before the pilot gives the camera is shown, never applied
         compose.runOnUiThread { app.companion.setMode(CompanionMode.SHARED) }
         waitFor("mode reached the second side") { app.companionClient.view.value.mode == CompanionMode.SHARED }
+        compose.waitForIdle(); Thread.sleep(800)
+        Ds.shot("companion_03a_second_suggestions_only")
+        check(tagged("companion-camera-card").isEmpty()) { "the old camera card still covers the second side's video" }
+        val pitch0 = app.telemetry.value.gimbalPitchDeg ?: 0.0
         compose.runOnUiThread { app.companionClient.takeCamera() }
+        waitFor("pilot sees the ask") { app.companion.view.value.cameraAsked }
+        check(app.companion.view.value.holder == CameraHolder.MAIN) { "asking gave the camera without the pilot" }
+        compose.runOnUiThread { app.companionClient.tilt(-60.0, force = true) }
+        waitFor("pilot sees the suggestion") { app.companion.view.value.suggestion?.contains("-60") == true }
+        Thread.sleep(800)
+        check(kotlin.math.abs((app.telemetry.value.gimbalPitchDeg ?: 0.0) - pitch0) < 5) { "a suggested tilt moved the gimbal" }
+        Ds.shot("companion_03b_main_sees_suggestion")
+
+        // the pilot gives the camera once; then the second side's tilt goes straight to the drone
+        Thread.sleep(com.dronesurvey.core.CameraHandoff.BUSY_MS)
+        compose.runOnUiThread { app.companion.give() }
         waitFor("second side has the camera") { app.companionClient.view.value.holder == CameraHolder.SECOND && app.companion.view.value.holder == CameraHolder.SECOND }
         compose.runOnUiThread { app.companionClient.tilt(-45.0, force = true) }
         waitFor("tilt applied on the demo drone") { (app.telemetry.value.gimbalPitchDeg ?: 0.0) < -40.0 }
         compose.waitForIdle(); Thread.sleep(800)
         Ds.shot("companion_03_second_has_camera")
+
+        // the main side moves the camera: the second side keeps it, but its tilt is ignored until the camera is still
         compose.runOnUiThread { app.companion.mainActed() }
-        waitFor("main side took the camera back") { app.companionClient.view.value.holder == CameraHolder.MAIN && app.companion.view.value.holder == CameraHolder.MAIN }
-        // taking it straight back is refused (the main side must be quiet for 5 s)
-        compose.runOnUiThread { app.companionClient.takeCamera() }
+        compose.runOnUiThread { app.companionClient.tilt(-10.0, force = true) }
         Thread.sleep(800)
-        check(app.companion.view.value.holder == CameraHolder.MAIN) { "the camera went back to the second side right after the main side acted" }
+        check(app.companion.view.value.holder == CameraHolder.SECOND) { "the main side acting took the camera away" }
+        check((app.telemetry.value.gimbalPitchDeg ?: 0.0) < -40.0) { "a second-side tilt went through while the main side was moving the camera" }
+        Thread.sleep(com.dronesurvey.core.CameraHandoff.BUSY_MS)
+        compose.runOnUiThread { app.companionClient.tilt(-20.0, force = true) }
+        waitFor("tilt applied once the camera was still") { (app.telemetry.value.gimbalPitchDeg ?: -90.0) > -25.0 }
+
+        // the pilot takes it back at any time
+        compose.runOnUiThread { app.companion.takeBack() }
+        waitFor("main side took the camera back") { app.companionClient.view.value.holder == CameraHolder.MAIN && app.companion.view.value.holder == CameraHolder.MAIN }
 
         // a pin goes to My spots
         val home = app.telemetry.value.home!!

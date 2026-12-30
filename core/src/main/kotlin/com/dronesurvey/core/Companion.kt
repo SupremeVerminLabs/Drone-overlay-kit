@@ -207,9 +207,15 @@ enum class CameraAsk(val wire: String, val needsShutter: Boolean) {
 /**
  * The camera hand-off rules (docs/COMPANION.md, safety rules 2, 3 and 6). Runs on the main phone; the second phone's own
  * idea of who holds the camera is only for its screen. Times are the main phone's clock in milliseconds.
+ *
+ * The second phone never takes the camera itself. Until the pilot taps Give camera control, its asks are only suggestions
+ * the pilot sees. The pilot can give it only while the camera is still (no camera command from the main phone and no
+ * gimbal movement from the remote for [BUSY_MS]). After that the second phone's asks go straight to the drone, except
+ * while the pilot is moving the camera, when they are dropped (the second phone keeps the camera). The pilot can take it
+ * back at any time; View only, link loss and the main app leaving the screen take it back too.
  */
 class CameraHandoff {
-    data class View(val holder: CameraHolder = CameraHolder.MAIN, val why: String? = null)
+    data class View(val holder: CameraHolder = CameraHolder.MAIN, val why: String? = null, val asked: Boolean = false)
 
     var mode: CompanionMode = CompanionMode.VIEW
         private set
@@ -217,81 +223,111 @@ class CameraHandoff {
         private set
     var why: String? = null
         private set
+    /** The second phone asked for the camera and the pilot hasn't answered: shown on the main phone, never a grant. */
+    var asked: Boolean = false
+        private set
     private var lastMainMs = Long.MIN_VALUE / 2
     private val lastAskMs = HashMap<CameraAsk, Long>()
     /** The last tilt the second phone set, and when, to tell the remote's gimbal wheel apart from its own moves. */
     private var secondTiltDeg: Double? = null
     private var secondTiltMs = Long.MIN_VALUE / 2
+    private var lastPitchDeg: Double? = null
 
-    val view: View get() = View(holder, why)
+    val view: View get() = View(holder, why, asked)
 
     /** The pilot picked a mode. Dropping to a mode without camera control takes the camera back. */
     fun setMode(m: CompanionMode): Boolean {
         mode = m
+        if (!m.camera) asked = false
         return if (!m.camera && holder == CameraHolder.SECOND) { back("Main pilot switched to View only."); true } else false
     }
 
-    /** Any camera or flight command from the main phone. Returns true when that took the camera back from the second phone. */
-    fun mainActed(nowMs: Long, what: String = "Main pilot took the camera."): Boolean {
-        lastMainMs = nowMs
-        return if (holder == CameraHolder.SECOND) { back(what); true } else false
+    /** Any camera or flight command from the main phone: the second phone's asks are dropped for [BUSY_MS]. */
+    fun mainActed(nowMs: Long) { lastMainMs = nowMs }
+
+    /** The pilot is moving the camera (or just did). */
+    fun mainBusy(nowMs: Long): Boolean = nowMs - lastMainMs < BUSY_MS
+
+    /** The second phone asked for the camera. Only marks the ask for the pilot; returns the line for the second phone. */
+    fun ask(): String {
+        if (!mode.camera) return "The main pilot has the link on View only."
+        if (holder == CameraHolder.SECOND) return "You have the camera."
+        asked = true
+        return "Asked the pilot for the camera."
     }
 
-    /** The second phone asked for the camera. Null when granted, else why not. */
-    fun take(nowMs: Long): String? {
-        if (!mode.camera) return "The main pilot has the link on View only."
+    /** The pilot tapped Give camera control. Null when given, else why not. */
+    fun give(nowMs: Long): String? {
+        if (!mode.camera) return "Pick Shared camera or Full remote camera first."
         if (holder == CameraHolder.SECOND) return null
-        val quiet = nowMs - lastMainMs
-        if (quiet < QUIET_MS) return "The main pilot used the camera ${max(1, ((QUIET_MS - quiet) / 1000.0).let { ceil(it).toInt() })} s ago. Try again in a moment."
-        holder = CameraHolder.SECOND; why = null
+        if (mainBusy(nowMs)) return "The camera is moving from this phone or the remote. Give it once the camera is still."
+        holder = CameraHolder.SECOND; why = null; asked = false
         return null
     }
 
+    /** The pilot took the camera back (or the main app left the screen). True when the second phone had it. */
+    fun takeBack(why: String = "Main pilot took the camera back."): Boolean {
+        asked = false
+        return if (holder == CameraHolder.SECOND) { back(why); true } else false
+    }
+
     /** The second phone gave the camera back. */
-    fun release() { if (holder == CameraHolder.SECOND) back("Second phone gave the camera back.") }
+    fun release() { asked = false; if (holder == CameraHolder.SECOND) back("Second phone gave the camera back.") }
 
     /** The link dropped or sharing stopped: all control is back on the main phone at once. */
     fun linkLost(why: String = "Second phone disconnected. All control is back on this phone.") {
-        holder = CameraHolder.MAIN; this.why = why; secondTiltDeg = null
+        holder = CameraHolder.MAIN; this.why = why; secondTiltDeg = null; asked = false
     }
 
     /**
      * May the second phone's [ask] go to the drone now? [sentAgeMs]: how old the message was when it arrived (null when
-     * unknown, e.g. clocks far apart). Null when allowed, else why not. An allowed tilt is remembered for [gimbalReport].
+     * unknown, e.g. clocks far apart). Null when allowed, else why not ([NOT_GIVEN] while the pilot hasn't given the
+     * camera, [BUSY] while the pilot is moving it). An allowed tilt is remembered for [gimbalReport].
      */
     fun allow(ask: CameraAsk, nowMs: Long, sentAgeMs: Long?, tiltDeg: Double? = null): String? {
         if (!mode.camera) return "The main pilot has the link on View only."
         if (ask.needsShutter && !mode.shutter) return "Photo and video need Full remote camera."
-        if (holder != CameraHolder.SECOND) return "The main pilot has the camera. Tap Take camera."
+        if (holder != CameraHolder.SECOND) return NOT_GIVEN
         if (sentAgeMs != null && sentAgeMs > STALE_MS) return "Dropped a late command."
+        if (mainBusy(nowMs)) return BUSY
         val last = lastAskMs[ask]
         val gap = if (ask.needsShutter) SHUTTER_GAP_MS else MOVE_GAP_MS
-        if (last != null && nowMs - last < gap) return "Too fast."
+        if (last != null && nowMs - last < gap) return TOO_FAST
         lastAskMs[ask] = nowMs
         if (ask == CameraAsk.TILT && tiltDeg != null) { secondTiltDeg = tiltDeg; secondTiltMs = nowMs }
         return null
     }
 
     /**
-     * The gimbal reported a tilt. While the second phone holds the camera, a tilt well away from what it last asked for,
-     * once the gimbal has had time to get there, is the remote's gimbal wheel: the pilot's, so the camera goes back.
+     * The gimbal reported a tilt. While the main phone holds the camera any change is the pilot's. While the second phone
+     * holds it, a tilt well away from what it last asked for, once the gimbal has had time to get there, is the remote's
+     * gimbal wheel. Either way the pilot counts as moving the camera ([mainBusy]); the second phone keeps the camera.
+     * True when this report was the pilot moving it with the second phone holding the camera.
      */
     fun gimbalReport(pitchDeg: Double?, reported: Boolean, nowMs: Long): Boolean {
-        if (holder != CameraHolder.SECOND || !reported || pitchDeg == null) return false
+        if (!reported || pitchDeg == null) return false
+        val prev = lastPitchDeg; lastPitchDeg = pitchDeg
+        if (holder != CameraHolder.SECOND) {
+            if (prev != null && abs(pitchDeg - prev) > STILL_DEG) mainActed(nowMs)
+            return false
+        }
         val asked = secondTiltDeg
         if (asked == null) {
             // the second phone hasn't tilted yet: the first report is the starting point
             secondTiltDeg = pitchDeg; secondTiltMs = nowMs; return false
         }
         if (nowMs - secondTiltMs < SETTLE_MS) return false
-        return if (abs(pitchDeg - asked) > WHEEL_DEG) mainActed(nowMs, "Main pilot moved the gimbal with the remote.") else false
+        if (abs(pitchDeg - asked) <= WHEEL_DEG) return false
+        // the wheel: start counting from here so a wheel held still stops counting as moving
+        mainActed(nowMs); secondTiltDeg = pitchDeg; secondTiltMs = nowMs
+        return true
     }
 
     private fun back(w: String) { holder = CameraHolder.MAIN; why = w; secondTiltDeg = null }
 
     companion object {
-        /** The main phone must leave the camera alone this long before the second phone can take it again. */
-        const val QUIET_MS = 5_000L
+        /** After a camera command from the main phone or the remote, the camera counts as in use this long. */
+        const val BUSY_MS = 2_000L
         /** A camera command older than this when it arrives is dropped (never replayed late). */
         const val STALE_MS = 1_500L
         /** Tilt and zoom at most 10 a second; photo, video and mode once a second. */
@@ -301,6 +337,11 @@ class CameraHandoff {
         const val LINK_TIMEOUT_MS = 3_000L
         const val SETTLE_MS = 1_500L
         const val WHEEL_DEG = 4.0
+        /** A gimbal change bigger than this between two reports, with the main phone holding the camera, is the pilot's. */
+        const val STILL_DEG = 0.5
+        const val NOT_GIVEN = "The pilot hasn't given you the camera. Sent as a suggestion."
+        const val BUSY = "The pilot is moving the camera. Try again in a moment."
+        const val TOO_FAST = "Too fast."
     }
 }
 
