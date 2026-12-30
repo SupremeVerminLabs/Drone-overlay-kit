@@ -29,7 +29,7 @@ import com.dronesurvey.core.PowerLineReview
 fun WireAcceptance(accepted: Boolean, onAccept: () -> Unit) {
     val p = LocalPalette.current
     if (accepted) {
-        MNote("Power line under-pass accepted", "For this flight only. It is asked again each time the mission is opened.",
+        MNote("Power line under-pass accepted", "For this flight only. It is asked again at the next start and each time the mission is opened.",
             tone = MTone.CAUTION, icon = MIcons.Triangle, modifier = Modifier.testTag("wire-accepted"))
         return
     }

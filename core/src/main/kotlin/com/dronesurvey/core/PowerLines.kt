@@ -142,9 +142,15 @@ object MissionPowerLines {
     fun readChecked(v: Any?, routeSize: Int? = null): Pair<List<MissionPowerLine>, String?> {
         if (v == null) return emptyList<MissionPowerLine>() to null
         val list = v as? List<*> ?: return emptyList<MissionPowerLine>() to DAMAGED
-        val lines = runCatching { read(list, routeSize) }.getOrNull() ?: return emptyList<MissionPowerLine>() to DAMAGED
-        val expected = minOf(list.size, MAX_LINES)
-        return lines to if (lines.size < expected || list.size > MAX_LINES) DAMAGED else null
+        val raw = list.take(MAX_LINES)
+        val parsed = runCatching { raw.map { line(it, routeSize) } }.getOrNull() ?: return emptyList<MissionPowerLine>() to DAMAGED
+        val lines = parsed.filterNotNull()
+        // a crossing dropped from a line that did read (bad position, past the cap) is damage too, never a silent gap
+        val crossingsLost = raw.zip(parsed).any { (r, l) ->
+            val given = ((r as? Map<*, *>)?.get("crossings") as? List<*>)?.size ?: 0
+            l != null && (given > MAX_CROSSINGS || l.crossings.size < given)
+        }
+        return lines to if (lines.size < raw.size || list.size > MAX_LINES || crossingsLost) DAMAGED else null
     }
 
     const val DAMAGED = "Power lines: part of the file's power line data couldn't be read, so crossings may be missing from this review and the fog view. Check the route against the planner."
@@ -284,17 +290,31 @@ object PowerLineReview {
 
     /** A planned under-pass on an estimated lowest wire: the file's bypass flag, or an estimate whose flag is missing. */
     fun onEstimate(l: MissionPowerLine, c: PowerLineCrossing): Boolean =
-        c.bypass || (c.plan == PowerLinePlan.UNDER && !c.lidarMeasured && l.trust == WireTrust.ESTIMATE)
+        c.bypass || (c.plan == PowerLinePlan.UNDER && l.trust == WireTrust.ESTIMATE)
 
     /**
      * True when this crossing flies under a wire whose height isn't the pilot's own measurement (an estimate, a bypass,
      * lidar treated as measured, or a missing height). The phone asks for its own acceptance before such a route starts,
      * because a mission file can be passed on or reopened later and the planner's acceptance doesn't travel with it.
      */
-    fun needsAcceptance(l: MissionPowerLine, c: PowerLineCrossing): Boolean =
-        c.plan == PowerLinePlan.UNDER && (c.bypass || c.lidarMeasured || l.trust != WireTrust.MEASURED || l.bottomAglM == null || c.bottomMslM == null)
+    fun needsAcceptance(l: MissionPowerLine, c: PowerLineCrossing, olderPlanner: Boolean = false): Boolean =
+        c.plan == PowerLinePlan.UNDER && (c.bypass || c.lidarMeasured || l.trust != WireTrust.MEASURED || l.bottomAglM == null || c.bottomMslM == null ||
+            (olderPlanner && l.bottomSource in setOf("manual", null)))
 
-    fun needsAcceptance(m: Mission): Boolean = m.powerLines.any { l -> l.crossings.any { needsAcceptance(l, it) } }
+    /** Also asks when the power line section is damaged, since a crossing that couldn't be read may be an under-pass. */
+    fun needsAcceptance(m: Mission): Boolean = MissionPowerLines.DAMAGED in m.skipped ||
+        m.powerLines.any { l -> l.crossings.any { needsAcceptance(l, it, olderPlanner(m.createdBy)) } }
+
+    private val PLANNER_VERSION = Regex("""^DroneSurvey Planner (\d+)\.(\d+)\.(\d+)""")
+
+    /**
+     * True unless the file comes from planner 0.11.8 or later. Before 0.11.8 a typed lowest wire defaulted to "manual" (and
+     * 0.11.6-0.11.7 wrote bottomTrust "measured" for it), so a guess reads as the pilot's own measurement: ask for those too.
+     */
+    fun olderPlanner(createdBy: String?): Boolean {
+        val v = createdBy?.let { PLANNER_VERSION.find(it) }?.destructured?.toList()?.map { it.toInt() } ?: return true
+        return v[0] == 0 && (v[1] < 11 || (v[1] == 11 && v[2] < 8))
+    }
 
     const val ACCEPT_TEXT = "This route flies under a power line whose lowest wire wasn't measured by you. Wire height isn't known: sag in heat, wind and mapping errors. Tick and type $ACCEPT_WORD to accept it for this flight; it is asked again each time the mission is opened."
 

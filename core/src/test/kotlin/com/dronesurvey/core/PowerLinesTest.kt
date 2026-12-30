@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PowerLinesTest {
-    private fun mission(extra: String) = """{
-        "format":"dronesurvey-mission","version":1,"name":"T","drone":"MAVIC_AIR_2",
+    private fun mission(extra: String, by: String = "DroneSurvey Planner 0.11.10") = """{
+        "format":"dronesurvey-mission","version":1,"name":"T","drone":"MAVIC_AIR_2","createdBy":"$by",
         "takeoff":{"lat":38.9,"lon":-120.84,"groundM":812.0},
         "settings":{"speedMps":2.0},
         "route":[{"lat":38.9005,"lon":-120.84,"altM":48.0},{"lat":38.9020,"lon":-120.84,"altM":20.0}]$extra}"""
@@ -266,5 +266,34 @@ class PowerLinesTest {
         val lm = PowerLineBypassLog.due(MissionFormat.parse(mission(line("lidar", "\"lidar-measured\"", """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true"""))), null, 1, emptySet(), "t").single()
         assertTrue(lm.text, lm.text.startsWith("t Under Line C on lidar wire points treated as measured (CA_NoCAL_2018, 2018, 12 points) (spots 1 to 2)"))
         assertTrue(PowerLineBypassLog.due(MissionFormat.parse(mission(line("manual", null))), null, 1, emptySet(), "t").isEmpty())
+    }
+
+    // review of the Dec 30 merges: older planners, damaged crossings, lidarMeasured on an estimate
+    @Test fun aTypedWireFromAnOlderPlannerStillAsks() {
+        fun needs(by: String, trust: String?) = PowerLineReview.needsAcceptance(MissionFormat.parse(mission(line("manual", trust), by)))
+        assertTrue(needs("DroneSurvey Planner 0.11.7", "\"measured\""))   // 0.11.6-0.11.7 wrote "measured" for a guess
+        assertTrue(needs("DroneSurvey Planner 0.10.3", null))
+        assertTrue(needs("someone else's tool", null))
+        assertFalse(needs("DroneSurvey Planner 0.11.8", null))
+        assertFalse(needs("DroneSurvey Planner 0.12.0", "\"measured\""))
+        assertFalse(needs("DroneSurvey Planner 1.0.0", null))
+        assertTrue(PowerLineReview.olderPlanner(null))
+    }
+
+    @Test fun aCrossingThatCantBeReadMarksTheSectionDamagedAndAsks() {
+        val bad = ""","powerLines":[{"id":"a","name":"Line D","pts":[{"lat":38.901,"lon":-120.845},{"lat":38.901,"lon":-120.835}],
+            "bottomAglM":9.0,"bottomSource":"manual","crossings":[{"lat":"x","lon":-120.84,"plan":"under"}]}]"""
+        val m = MissionFormat.parse(mission(bad))
+        assertTrue(m.powerLines.single().crossings.isEmpty())
+        assertTrue(MissionPowerLines.DAMAGED in m.skipped)
+        assertTrue(PowerLineReview.needsAcceptance(m))
+        assertFalse(MissionPowerLines.DAMAGED in MissionFormat.parse(mission(line("manual", null))).skipped)
+    }
+
+    @Test fun lidarMeasuredOnAnEstimatedLineIsStillRed() {
+        val m = MissionFormat.parse(mission(line("estimate", null, """"plan":"under","clearanceM":5.0,"ok":true,"lidarMeasured":true""")))
+        val l = m.powerLines.single()
+        assertTrue(PowerLineReview.onEstimate(l, l.crossings.single()))
+        assertTrue(PowerLineBypassLog.due(m, null, 1, emptySet(), "t").single().text.contains("on an estimated wire height (no bypass in the file)"))
     }
 }

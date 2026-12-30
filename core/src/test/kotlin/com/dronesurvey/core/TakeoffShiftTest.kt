@@ -213,4 +213,23 @@ class TakeoffShiftTest {
         assertEquals("Fly to the mission's first spot by hand first.", g.start(leg, 0, blocked))
         assertEquals(Authority.ARMED, g.auth)
     }
+
+    // review of the Dec 30 merges: under a power line, the clearance below the wire hangs on the takeoff's ground height
+    private val underWire = mission.copy(powerLines = listOf(MissionPowerLine("l", "Line", listOf(at(-40.0, 40.0), at(40.0, 40.0)), 12.0, "tower", 9.0, "manual",
+        listOf(PowerLineCrossing(at(0.0, 40.0), 0, 1, 804.0, 816.0, 813.0, PowerLinePlan.UNDER, 808.0, 5.0, true)))))
+
+    @Test fun underAWireASmallGroundDifferenceNeedsADecisionAndCantBeOverridden() {
+        val home = at(5.0, 0.0)
+        val small = TakeoffCheck.shift(underWire, flying(home, home, 0.0), ground(mapOf(home to 802.5)))!!
+        assertTrue(small.underWire)
+        assertTrue(small.needsDecision)
+        assertFalse(TakeoffCheck.shift(mission, flying(home, home, 0.0), ground(mapOf(home to 802.5)))!!.needsDecision)
+        assertFalse(TakeoffCheck.shift(underWire, flying(home, home, 0.0), ground(mapOf(home to 800.5)))!!.needsDecision)
+        // an unknown ground height can't be corrected by flying to the first spot, so it doesn't ask (as before)
+        assertFalse(TakeoffCheck.shift(underWire, onGround(home), { null })!!.needsDecision)
+        assertEquals(TakeoffCheck.UNDER_WIRE_NO_OVERRIDE, TakeoffCheck.block(small, TakeoffCheck.decide(TakeoffChoice.OVERRIDE, small)))
+        // flying to the first spot by hand still works, with heights moved by the ground difference
+        val a = TakeoffCheck.decide(TakeoffChoice.FLY_TO_FIRST, small)
+        assertEquals(-2.5, a.offsetM, 1e-9)
+    }
 }
