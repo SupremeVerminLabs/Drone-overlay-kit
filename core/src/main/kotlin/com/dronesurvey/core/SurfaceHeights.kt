@@ -66,7 +66,8 @@ data class MissionSurface(
 }
 
 /** How a review line should look. UNKNOWN is never shown as clear: it gets its own look, never green. */
-enum class SurfaceTone { INFO, CAUTION, UNKNOWN }
+/** DANGER: a stretch that stands on an estimate the pilot accepted (a power line bypass); shown in red, never as clear. */
+enum class SurfaceTone { INFO, CAUTION, UNKNOWN, DANGER }
 
 data class SurfaceLine(val text: String, val tone: SurfaceTone)
 

@@ -63,6 +63,14 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 12. Fly toward rising ground at a safe height: the "Ground ... below the drone" note should come before it's close.
 13. With a mission that crosses a power line open, hover where you can see the line: the drawn wire should sit on the real
     one, and the review's Power lines lines should match what the planner showed.
+14. Same mission, from well outside the line: the dashed magenta keep-out edges should sit either side of the real line at
+    about the review's "Keep-out bubble" width. Don't fly into the bubble to test the red note; check it in demo mode
+    instead (open the mission, pick a demo takeoff beside the line).
+15. On the bench, open a mission whose planner marked a crossing **under by bypass** (an estimated wire height): the
+    review shows a red "BYPASS" line first among the power lines, and in the fog view the line's label starts "BYPASS: est.
+    wire" with a red edge near it, and stays on screen with the phone's largest font size. In demo mode, fly the demo drone past that crossing, land, and open
+    Menu › Flight log: that flight lists "Under ... on an estimated wire height (bypass)" once, with the time and place.
+    Don't fly a real bypass under a line to test this.
 
 ## Switching between DJI Fly and DroneSurvey
 
@@ -449,7 +457,7 @@ V5. **Wind noise:** check whether the words still come through with the remote's
     either way.
 ## Photos by distance (hand-flown mapping; demo first, then one small grid at 80 to 100 ft)
 
-Fly a "Scan an area" mission's lines by hand while the app takes a single photo every few feet (core/HandMapping.kt). The
+Fly a mission's lines by hand (a grid, a corridor, a facade's rows or an oblique pass) while the app takes a single photo every few feet (core/HandMapping.kt). The
 app never moves the drone. Photo gap: DJI lists 2 s as the shortest Timed shot for JPEG, 5 s with RAW, 7 s for the Air 2's
 48 MP; the card's "under N mph" keeps one photo per planned spacing at that gap.
 
@@ -465,6 +473,13 @@ H5. **Turns:** photos stop when the drone leaves the line (more than about 13 ft
     guide moves to the next line by itself once you're past the end of the line.
 H6. **Never flies:** with Photos on, the remote's sticks, pause, Return home and Stop work as usual; landing or recording
     video stops the app's photos.
+H7. **Facade (planner Facade item, Air 2 first):** each row is a line. Between rows the card says "↑ … ft to line height" and
+    no photos come on the climb. With the nose not facing the wall it says "Turn nose …"; with the camera tilted it says
+    "Tilt camera to level" with a Tilt button beside it, and the button sets it; no photos are taken until the camera and nose face the planned way. Count one row's photos against the planned spots.
+H8. **Corridor with a bend (planner Corridor or field Corridor):** a bend up to 60° stays one line; the steer arrow follows the
+    bend and "… left" counts along it. Check photos keep coming through the bend at the speed shown.
+H9. **Oblique pass (planner grid with oblique passes):** the card asks for the pass's tilt (for example 45° down) and nose
+    direction before "On line". Check the photos on the SD card face the way the plan does.
 
 ## After-landing field check (demo first, then one short survey)
 
@@ -606,6 +621,19 @@ PH3. **Time:** note the PC and the minutes for 20 full-size photos. The planner 
 PH4. **Map:** Show on the map puts each mark where the drone was for that photo. Compare two with the flight track.
 PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
     problems are unchanged and the hints sit in their own section. Print to PDF too.
+
+## Telemetry to a laptop (on the ground first, then one short flight)
+
+M1. **Ground station:** a laptop on the same Wi-Fi as the phone (or on the phone's hotspot) with QGroundControl open. Menu ›
+    Tools › Telemetry to a laptop › Start sending (blank address = everyone on the Wi-Fi). QGroundControl shows a vehicle at
+    the drone's place within a few seconds. If not, type the laptop's IP address and try again (some networks block broadcast).
+M2. **Values:** compare height, speed, heading and battery with the app's own read-outs while hovering and moving.
+M2b. **Lost link:** while sending, switch the remote off (or walk out of range). Within a few seconds the panel says Paused
+    and QGroundControl shows its own lost-communication warning instead of a drone frozen in place. Switch it back on: it
+    picks up again. Note: QGroundControl's altitude gauge (VFR_HUD) shows height above take-off, like the app; the
+    sea-level fields read 0 until the app knows the ground height at home.
+M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: nothing happens on the drone (the app never
+    reads what the laptop sends). Stop sending ends it.
 
 ## Battery power (demo first, then one short flight on each drone)
 

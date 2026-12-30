@@ -34,26 +34,70 @@ object HandMapping {
     /** The fastest the pilot can fly and still get a photo every [spacingM]. */
     fun maxSpeedMs(spacingM: Double, minIntervalS: Double): Double = spacingM / (minIntervalS + REQUEST_MARGIN_S)
 
+    /** The sharpest turn between spots that still counts as the same line: corridor bends and facade circles bend, a grid's step across turns 90°. */
+    const val MAX_TURN_DEG = 60.0
+    /** Straight up or down by more than this starts a new line (the next row up a facade). */
+    const val ROW_STEP_M = 2.0
+
     /**
-     * The plan's lines, in flying order: runs of spots one after another on the same pass and line, going the same way. A
-     * scan numbers its lines; a planner or field grid mission doesn't, but the step across to its next line changes direction.
+     * The plan's lines, in flying order: runs of spots one after another on the same pass, line and height, bending no more
+     * than [MAX_TURN_DEG] at a time. A scan numbers its lines; a planner or field mission doesn't, but the step across to its
+     * next line turns sharply, and a facade's next row starts straight above the last.
      */
     fun lines(plan: ScanPlan): List<List<ScanSpot>> {
         val out = ArrayList<MutableList<ScanSpot>>()
         for (sp in plan.spots) {
             val run = out.lastOrNull()
             val last = run?.last()
-            val sameWay = run != null && last != null && (run.size < 2 || Geo.distanceM(last.position, sp.position) < 0.5 ||
-                abs(Geo.norm180(Geo.bearingDeg(last.position, sp.position) - Geo.bearingDeg(run[run.size - 2].position, last.position))) <= 20.0)
+            val gap = last?.let { Geo.distanceM(it.position, sp.position) } ?: 0.0
+            // straight up or down to the next spot is a facade's next row (terrain-following lines climb as they go, so they stay one line)
+            val climbOnly = last != null && gap < 0.5 && abs(last.heightM - sp.heightM) > ROW_STEP_M
+            val sameWay = run != null && last != null && !climbOnly && (run.size < 2 || gap < 0.5 ||
+                abs(Geo.norm180(Geo.bearingDeg(last.position, sp.position) - Geo.bearingDeg(run[run.size - 2].position, last.position))) <= MAX_TURN_DEG)
             if (sameWay && last!!.pass == sp.pass && last.line == sp.line) run!! += sp else out += mutableListOf(sp)
         }
         return out
     }
 
-    /** True when the route is a grid of lines (most spots sit on lines of 3 or more): photos by distance make sense for it. */
+    /**
+     * True when the route is made of lines (most spots sit on lines of 3 or more): a grid, a corridor, a facade's rows or
+     * an oblique pass. Photos by distance make sense for it.
+     */
     fun gridLike(plan: ScanPlan): Boolean {
         val lines = lines(plan)
-        return lines.size >= 2 && lines.filter { it.size >= 3 }.sumOf { it.size } >= 0.8 * plan.spots.size
+        return lines.any { it.size >= 3 } && lines.filter { it.size >= 3 }.sumOf { it.size } >= 0.8 * plan.spots.size
+    }
+
+    /** Along, across (+ = right of the line) and bearing where [p] is nearest the path [pts]; null when the path has no length. */
+    private fun project(pts: List<LatLon>, p: LatLon): Triple<Double, Double, Double>? {
+        val segs = pts.zipWithNext().filter { (a, b) -> Geo.distanceM(a, b) >= 0.1 }
+        var best: Triple<Double, Double, Double>? = null
+        var bestOff = Double.MAX_VALUE
+        var base = 0.0
+        segs.forEachIndexed { i, (a, b) ->
+            val len = Geo.distanceM(a, b)
+            val br = Geo.bearingDeg(a, b)
+            val r = Geo.rad(br)
+            val (e, n) = Geo.toEastNorth(a, p)
+            val along = e * sin(r) + n * cos(r)
+            val cross = e * cos(r) - n * sin(r)
+            val off = kotlin.math.hypot(along - along.coerceIn(0.0, len), cross)
+            // only the first and last parts run on past the path's ends
+            val a2 = if (i == 0 && i == segs.lastIndex) along else if (i == 0) min(along, len) else if (i == segs.lastIndex) max(along, 0.0) else along.coerceIn(0.0, len)
+            if (off < bestOff) { bestOff = off; best = Triple(base + a2, cross, br) }
+            base += len
+        }
+        return best
+    }
+
+    private fun pointAlong(pts: List<LatLon>, d: Double): LatLon {
+        var left = d
+        for ((a, b) in pts.zipWithNext()) {
+            val len = Geo.distanceM(a, b)
+            if (left <= len && len > 0) return Geo.destination(a, Geo.bearingDeg(a, b), left)
+            left -= len
+        }
+        return pts.last()
     }
 
     private fun lineOf(lines: List<List<ScanSpot>>, spot: ScanSpot): Int = lines.indexOfFirst { l -> l.any { it.index == spot.index } }
@@ -65,23 +109,28 @@ object HandMapping {
         val all = lines(session.plan)
         val at = lineOf(all, target)
         val spots = all[at]
-        val start = spots.first().position
-        val end = spots.last().position
-        val length = Geo.distanceM(start, end)
-        val bearing = if (length > 0.1) Geo.bearingDeg(start, end) else target.yawDeg
-        val b = Geo.rad(bearing)
-        val (e, n) = Geo.toEastNorth(start, pos)
-        val along = e * sin(b) + n * cos(b)
-        val cross = e * cos(b) - n * sin(b)
+        val path = spots.map { it.position }
+        val start = path.first()
+        val end = path.last()
+        val length = path.zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
+        // a line can bend (corridors, round a tower): the drone is measured against its nearest part
+        val (along, cross, bearing) = project(path, pos) ?: run {
+            val b = Geo.rad(target.yawDeg)
+            val (e, n) = Geo.toEastNorth(start, pos)
+            Triple(e * sin(b) + n * cos(b), e * cos(b) - n * sin(b), target.yawDeg)
+        }
         val spacing = spacingM(spots, minIntervalS)
         // the arrow points at a place a little ahead on the line, so it brings the drone onto it and along it
-        val aimAlong = (max(along, 0.0) + 15.0).coerceAtMost(length)
-        val aim = Geo.fromEastNorth(start, aimAlong * sin(b), aimAlong * cos(b))
+        val aim = if (length > 0.1) pointAlong(path, (max(along, 0.0) + 15.0).coerceAtMost(length)) else start
         val yaw = t.gimbalYawDeg ?: t.aircraftYawDeg
         return LineGuide(at, target.pass, all.size, start, end, bearing, length, along, cross,
             corridorM = max(4.0, spacing * 0.8), spacingM = spacing, speedMs = t.horizontalSpeedMs, maxSpeedMs = maxSpeedMs(spacing, minIntervalS),
             relBearingDeg = yaw?.let { Geo.norm180(Geo.bearingDeg(pos, aim) - it) }, climbM = t.heightM?.let { target.heightM - it },
-            doneOnLine = spots.count { it.index in session.done.keys }, spotsOnLine = spots.size)
+            doneOnLine = spots.count { it.index in session.done.keys }, spotsOnLine = spots.size,
+            heightTolM = max(2.5, 0.1 * target.aboveGroundM),
+            // a straight-down photo only turns with the heading; a tilted one (facade, oblique) must face the planned way
+            turnDeg = if (target.pass == ScanPass.NADIR) null else yaw?.let { Geo.norm180(target.yawDeg - it) },
+            tiltDeg = t.gimbalPitchDeg?.let { target.pitchDeg - it }, plannedPitchDeg = target.pitchDeg)
     }
 
     /** The first spot not done on a later line ([forward]) or an earlier one; null when there's none. */
@@ -117,6 +166,13 @@ data class LineGuide(
     /** Positive = climb to the line's height; null when the height isn't known. */
     val climbM: Double?,
     val doneOnLine: Int, val spotsOnLine: Int,
+    /** How far from the line's height still counts as at it: 2.5 m, or a tenth of the height above ground. */
+    val heightTolM: Double = 2.5,
+    /** Turn the nose this way (+ = right) to face the planned way; null when the heading doesn't matter or isn't known. */
+    val turnDeg: Double? = null,
+    /** Tilt the camera this much (+ = up) to the planned tilt; null when the drone doesn't report its tilt. */
+    val tiltDeg: Double? = null,
+    val plannedPitchDeg: Double = -90.0,
 ) {
     /** 1-based, for the pilot. */
     val number: Int get() = line + 1
@@ -126,7 +182,9 @@ data class LineGuide(
     val pastEnd: Boolean get() = alongM > lengthM + spacingM
     val leftM: Double get() = (lengthM - alongM).coerceIn(0.0, lengthM)
     val tooFast: Boolean get() = speedMs > maxSpeedMs
-    val heightOk: Boolean get() = climbM == null || abs(climbM) <= 2.5
+    val heightOk: Boolean get() = climbM == null || abs(climbM) <= heightTolM
+    /** The camera faces the planned way (within 25°) at the planned tilt (within 10°), where those are known. */
+    val aimOk: Boolean get() = (turnDeg == null || abs(turnDeg) <= 25.0) && (tiltDeg == null || abs(tiltDeg) <= 10.0)
     /** Fraction of the line flown, 0..1. */
     val progress: Double get() = if (lengthM <= 0.0) 1.0 else min(1.0, max(0.0, alongM / lengthM))
 }

@@ -81,6 +81,61 @@ class HandMappingTest {
         assertFalse(HandMapping.gridLike(scattered))
     }
 
+    private fun spot(i: Int, p: LatLon, h: Double, yaw: Double = 0.0, pitch: Double = 0.0, pass: ScanPass = ScanPass.WAYPOINT) =
+        plan.spots[0].copy(index = i, pass = pass, line = 0, position = p, heightM = h, aboveGroundM = h, yawDeg = yaw, pitchDeg = pitch)
+
+    @Test fun facadeRowsAreLinesAndTheCardWantsHeightAndFacing() {
+        // a 40 m wall: 3 rows at 10, 16 and 22 m, serpentine, each next row starting straight above the last row's end, camera level facing north
+        var i = 0
+        val spots = (0 until 3).flatMap { r -> (0..4).map { c -> val e = if (r % 2 == 0) c * 10.0 else 40.0 - c * 10.0
+            spot(i++, Geo.fromEastNorth(origin, e, 0.0), 10.0 + 6 * r, yaw = 0.0, pitch = 0.0) } }
+        val facade = plan.copy(spots = spots)
+        assertEquals(listOf(5, 5, 5), HandMapping.lines(facade).map { it.size })
+        assertTrue(HandMapping.gridLike(facade))
+        // on row 2's path but still at row 1's height: not at the line's height, so no photos yet
+        val s = ScanSession("f", 0, facade).copy(target = 5)
+        val climbing = HandMapping.guide(s, at(Geo.fromEastNorth(origin, 35.0, 0.0), h = 10.0).copy(aircraftYawDeg = 0.0), 2.0)!!
+        assertTrue(climbing.onLine)
+        assertFalse(climbing.heightOk)
+        // at height, nose facing east and camera 30° down: turn left 90° and tilt up to level
+        val g = HandMapping.guide(s, at(Geo.fromEastNorth(origin, 35.0, 0.0), h = 16.0).copy(gimbalPitchDeg = -30.0), 2.0)!!
+        assertTrue(g.heightOk)
+        assertEquals(-90.0, g.turnDeg!!, 0.5)
+        assertEquals(30.0, g.tiltDeg!!, 1e-9)
+        assertFalse(g.aimOk)
+        // flying west along the row with the nose north: the steer arrow points left of the nose
+        assertEquals(-90.0, HandMapping.guide(s, at(Geo.fromEastNorth(origin, 35.0, 0.0), h = 16.0).copy(aircraftYawDeg = 0.0), 2.0)!!.relBearingDeg!!, 5.0)
+        // every spot on the row photographed: the guide is on the top row (a round row has no end to fly past)
+        val allDone = s.copy(done = (5..9).associateWith { 0L })
+        assertEquals(3, HandMapping.guide(allDone, at(Geo.fromEastNorth(origin, 20.0, 0.0), h = 16.0), 2.0)!!.number)
+    }
+
+    @Test fun aBendingCorridorIsOneLineMeasuredAlongTheBend() {
+        // 60 m east, then 60 m north-east: one line of 13 spots, 10 m apart
+        val bend = Geo.fromEastNorth(origin, 60.0, 0.0)
+        val pts = (0..12).map { k -> if (k <= 6) Geo.fromEastNorth(origin, k * 10.0, 0.0) else Geo.destination(bend, 45.0, (k - 6) * 10.0) }
+        val corridor = plan.copy(spots = pts.mapIndexed { k, p -> spot(k, p, 40.0, pitch = -90.0, pass = ScanPass.NADIR) })
+        assertEquals(1, HandMapping.lines(corridor).size)
+        assertTrue(HandMapping.gridLike(corridor))
+        // 20 m past the bend and 2 m left of the second leg: 80 m along, on the line, no facing asked of a straight-down photo
+        val p = Geo.destination(Geo.destination(bend, 45.0, 20.0), 45.0 - 90.0, 2.0)
+        val g = HandMapping.guide(ScanSession("c", 0, corridor), at(p, h = 40.0), 2.0)!!
+        assertEquals(80.0, g.alongM, 0.3)
+        assertEquals(-2.0, g.crossM, 0.3)
+        assertEquals(45.0, g.bearingDeg, 0.5)
+        assertEquals(120.0, g.lengthM, 0.3)
+        assertTrue(g.onLine)
+        assertNull(g.turnDeg)
+    }
+
+    @Test fun aRoundFacadeRowIsOneLine() {
+        // 12 photos round a 20 m circle, then the next row straight above where the first ended, going back round
+        val c = origin
+        val row = { h: Double, rev: Boolean -> (0 until 12).map { k -> val kk = if (rev) 11 - k else k; Geo.destination(c, kk * 30.0, 20.0) to h } }
+        val spots = (row(10.0, false) + row(16.0, true)).mapIndexed { k, (p, h) -> spot(k, p, h) }
+        assertEquals(listOf(12, 12), HandMapping.lines(plan.copy(spots = spots)).map { it.size })
+    }
+
     @Test fun nextAndPreviousLineSkipDoneSpots() {
         val s = session()
         val next = HandMapping.otherLineStart(s, forward = true)!!
