@@ -6,8 +6,8 @@ package com.dronesurvey.core
  */
 object LocalDataMode {
     const val TITLE = "Local data mode"
-    /** Under the switch in Menu › App; kept to one line. */
-    const val CAPTION = "No app internet. DJI's own SDK still talks to DJI"
+    /** Under the switch in Menu › App: one line that fits a 780 dp wide phone whole (the row ellipsizes anything longer). */
+    const val CAPTION = "DJI's own SDK still talks to DJI"
     /** The small marker in the top bar while it's on. */
     const val MARKER = "LOCAL DATA"
 

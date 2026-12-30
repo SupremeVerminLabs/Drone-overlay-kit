@@ -2,6 +2,7 @@
 
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -25,14 +26,16 @@ class LocalDataAppTest : DemoAppTestBase() {
         launch()
         check(!LocalData.on.value) { "Local data mode was on before the switch" }
         openMenu("menu-cat-app")
-        check(has("DJI's own SDK still talks to DJI", substring = true)) { "the switch's caption doesn't say DJI's SDK still talks to DJI" }
+        check(has(com.dronesurvey.core.LocalDataMode.CAPTION)) { "the switch's caption doesn't say DJI's SDK still talks to DJI" }
+        compose.onNodeWithTag("menu-local-data").performScrollTo()
+        checkReadable("Local data mode caption", text(com.dronesurvey.core.LocalDataMode.CAPTION), "Menu › App")
         compose.onNodeWithTag("menu-local-data").performScrollTo().performClick(); compose.waitForIdle()
         check(Ds.app().settings.settings.value.localData && LocalData.on.value) { "the switch didn't turn Local data mode on" }
         Ds.shot("localdata_1_switch")
         try {
             compose.onNodeWithTag("top-menu").performClick(); compose.waitForIdle()   // closes the menu
             // the top bar's marker shows only when it fits beside the other pills
-            Ds.log("LOCAL DATA marker in the top bar: ${shown("status-local-data")}")
+            Ds.log("LOCAL DATA marker in the top bar: " + runCatching { compose.onNodeWithTag("status-local-data", useUnmergedTree = true).assertIsDisplayed() }.isSuccess)
             Ds.shot("localdata_2_topbar")
 
             openMenu("menu-cat-flight")
