@@ -185,6 +185,11 @@ whole flight flow. It sends nothing.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
 
+| | |
+|---|---|
+| ![Second phone flying with two on-screen sticks, link 100 %, Give back sticks button](docs/images/phone-second-phone-sticks.jpg) | ![Main phone while the second phone flies: Sending: Sticks on Test phone, with STOP](docs/images/phone-second-phone-sticks-pilot.jpg) |
+
+
 ### Windows planner: planning
 
 - **Mission shapes:** waypoint paths with per-spot actions, area mapping grids, orbits and spirals, corridors, panoramas,
