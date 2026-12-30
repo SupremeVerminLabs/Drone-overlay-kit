@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildMissionFile, defaultPlan, newItem, parseMissionFile, serializeMission } from "../src/core/missionFile";
+import { buildMissionFile, defaultPlan, newItem, normalizePlan, parseMissionFile, serializeMission } from "../src/core/missionFile";
 import { generateRoute } from "../src/core/generate";
 import { applyHeights } from "../src/core/heights";
 import { estimate } from "../src/core/estimate";
@@ -143,11 +143,29 @@ describe("power line crossings in the file", () => {
     expect((file.settings as Record<string, unknown>).powerLinePlans).toEqual(p.settings.powerLinePlans);
     expect((file.powerLines as unknown[]).length).toBe(1);
     const back = parseMissionFile(serializeMission(file));
-    expect(back.plan.settings.powerLinePlans).toEqual(p.settings.powerLinePlans);
+    // An older plan's lowest wire (no source) reads back as the pilot's measurement.
+    expect(back.plan.settings.powerLinePlans).toEqual({ ...p.settings.powerLinePlans, "osm:way/1": { mode: "under", bottomAglM: 12.345, bottomSource: "manual" } });
     expect(back.plan.settings.powerLineUnderMarginM).toBe(6);
     // The written list is made again on every save, so it isn't kept as an unknown field.
     expect(back.plan.extras?.top?.powerLines).toBeUndefined();
     const none = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, []) as unknown as Record<string, unknown>;
     expect(none.powerLines).toBeUndefined();
+  });
+  it("keeps a lowest wire's source and the lidar survey through save and open, but an opened file brings no bypass", () => {
+    const p = fullPlan();
+    const bypass = { confirmedAt: "2026-12-29T20:00:00.000Z" };
+    p.settings.powerLinePlans = {
+      "osm:way/1": { mode: "under", bottomAglM: 9, bottomSource: "estimate", bypass },
+      "osm:way/2": { mode: "under", bottomAglM: 11, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018, bypass },
+    };
+    const { route, est } = build(p);
+    const file = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, []) as unknown as Record<string, unknown>;
+    const back = parseMissionFile(serializeMission(file));
+    expect(back.plan.settings.powerLinePlans).toEqual({
+      "osm:way/1": { mode: "under", bottomAglM: 9, bottomSource: "estimate" },
+      "osm:way/2": { mode: "under", bottomAglM: 11, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018 },
+    });
+    // The planner's own autosave and undo keep the pilot's bypass.
+    expect(normalizePlan(JSON.parse(JSON.stringify(p)))!.plan.settings.powerLinePlans).toEqual(p.settings.powerLinePlans);
   });
 });

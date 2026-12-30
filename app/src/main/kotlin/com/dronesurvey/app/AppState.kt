@@ -74,6 +74,11 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
+    /** Telemetry to a laptop as MAVLink (Menu › Tools); off until started there, and off again after a restart. */
+    val mavlink = com.dronesurvey.app.data.MavlinkSender(scope, { telemetry.value }) {
+        val t = telemetry.value
+        t.home?.takeIf { t.homeSet && it.valid }?.let { elevation.cached(it) }?.let { it + (t.heightM ?: 0.0) }
+    }
     /** Game controller buttons (core/Gamepad.kt), from MainActivity to the flying screen, which runs them like its own buttons. */
     val gamepad = kotlinx.coroutines.flow.MutableSharedFlow<com.dronesurvey.core.PadAction>(extraBufferCapacity = 8)
     /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
@@ -88,6 +93,8 @@ class AppState(private val context: Context) {
     private val recorder = com.dronesurvey.core.FlightRecorder()
     /** The flight being recorded now (with its power graph), or null on the ground. */
     val liveFlight = MutableStateFlow<com.dronesurvey.core.Flight?>(null)
+    /** Power line bypass stretches already noted on this flight (core PowerLineBypassLog). */
+    private val bypassLogged = HashSet<String>()
     /** Pre-flight items ticked by hand. Cleared at every take-off, so old ticks never count for the next flight. */
     val ticks = MutableStateFlow<Set<String>>(emptySet())
     /** Checklist rows the pilot accepted, with what each said then ([com.dronesurvey.core.Preflight.ackMark]). Cleared at take-off. */
@@ -218,9 +225,18 @@ class AppState(private val context: Context) {
                 val fresh = recorder.current == null
                 recorder.observe(t, now, demo)?.let { flightLog.save(it) }
                 liveFlight.value = recorder.current
-                val f = recorder.current ?: return@collect
+                val f0 = recorder.current ?: return@collect
                 // a hover check from before this take-off (or on the demo drone) no longer says anything about this flight
-                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); hoverResults.value = null }
+                if (fresh) { ticks.value = emptySet(); checkAccepted.value = emptyMap(); hoverResults.value = null; bypassLogged.clear() }
+                // a planned under-pass on an estimated wire height (the planner's bypass): noted once per flight when the
+                // drone comes near it (core PowerLineBypassLog). Watching only; nothing is sent to the drone.
+                // the spot the running mission flies to next (its route index), or null when no mission is running
+                val target = if (missions.running()) scan.session.value?.targetSpot?.index else null
+                val due = com.dronesurvey.core.PowerLineBypassLog.due(missions.open.value?.mission, t.position?.takeIf { it.valid }, target, bypassLogged,
+                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(now)))
+                for (d in due) { bypassLogged += d.key; recorder.note(d.text) }
+                val f = if (due.isEmpty()) f0 else (recorder.current ?: f0).also { liveFlight.value = it }
+                if (due.isNotEmpty()) flightLog.save(f)
                 // saved while flying too, so a flight isn't lost if the app stops
                 if (fresh || now - savedAt > 30_000) { savedAt = now; flightLog.save(f) }
             }

@@ -221,10 +221,13 @@ export interface MissionSettings {
   heightMode?: "ground" | "obstacles";
   /**
    * Power line crossings (core/powerLines.ts, docs/POWER_LINES.md): the pilot's choice for each crossed line, by obstacle
-   * id: fly "over" or "under" it, or "warn" (only the warning, as without a plan). topAglM / bottomAglM are the pilot's
-   * own measurements above the ground at the crossing, metres; flying under needs bottomAglM.
+   * id: fly "over" or "under" it, or "warn" (only the warning, as without a plan). topAglM / bottomAglM are heights
+   * above the ground at the crossing, metres; flying under needs bottomAglM, and a bypass unless bottomSource is "manual".
    */
-  powerLinePlans?: Record<string, { mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number }>;
+  powerLinePlans?: Record<string, {
+    mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number;
+    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; bypass?: { confirmedAt: string };
+  }>;
   /** Flying under a line: how far below its lowest wire, metres. Missing = 5. */
   powerLineUnderMarginM?: number;
   /** Flying under a line: the least height above the ground along the stretch, metres. Missing = 5. */
