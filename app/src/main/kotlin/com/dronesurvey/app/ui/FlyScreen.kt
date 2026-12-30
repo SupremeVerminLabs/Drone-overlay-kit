@@ -1296,7 +1296,8 @@ private fun FlyScreenBody(app: AppState) {
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         onFullSurvey = { sheet = Sheet.FULL_SURVEY },
                         fullSurveyNote = surveyModeState.let { com.dronesurvey.core.SurveyMode.menuNote(it.job, it.stickyTags, surveyRecords) },
-                        crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
+                        crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) },
+                        localData = settings.localData, onToggleLocalData = { app.setLocalData(!settings.localData) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE },
@@ -1509,7 +1510,7 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     Sheet.COMPANION -> com.dronesurvey.app.companion.CompanionPanel(panel, companionView,
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
-                        onTakeBack = { app.companion.takeBack() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
+                        onCamera = { app.companion.cameraButton() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         sticksReal = settings.secondPhoneSticksReal, onSticks = { on -> app.companion.setSticksAllowed(on) },
                         onSticksReal = { on -> app.settings.update { it.copy(secondPhoneSticksReal = on) } }, onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
@@ -1561,7 +1562,7 @@ private fun FlyScreenBody(app: AppState) {
         if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
-            onTakeBack = { app.companion.takeBack() },
+            onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it

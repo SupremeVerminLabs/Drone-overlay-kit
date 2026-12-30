@@ -39,12 +39,22 @@ object MapNetwork {
         val client = OkHttpClient.Builder()
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = PER_HOST; maxRequests = 24 })
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)   // USGS draws lidar pictures on request
-            .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
+            .addInterceptor { chain ->
+                LocalData.check("Map downloads")   // a second lock behind setConnected below
+                chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
+            }
             .build()
         HttpRequestUtil.setOkHttpClient(client)
         runCatching {
             OfflineManager.getInstance(context.applicationContext).setMaximumAmbientCacheSize(VIEWED_CACHE_BYTES, null)
         }.onFailure { Log.w("DroneSurvey/Offline", "cache size not set: ${it.message}") }
+        applyLocalData(LocalData.on.value)
+    }
+
+    /** Local data mode on: MapLibre only reads tiles already on the phone. Off: it follows the phone's own connection again. */
+    fun applyLocalData(on: Boolean) {
+        if (!installed) return   // install() applies it once MapLibre is set up
+        runCatching { MapLibre.setConnected(if (on) false else null) }.onFailure { Log.w("DroneSurvey/Offline", "map connection not set: ${it.message}") }
     }
 }
 
@@ -159,6 +169,7 @@ class OfflineMaps(private val context: Context) {
 
     fun resume(id: Long) {
         val r = regions[id] ?: return
+        LocalData.blocked("Map downloads")?.let { msg -> update(id) { it.copy(error = msg) }; return }
         update(id) { it.copy(running = true, error = null) }
         start(r)
     }
