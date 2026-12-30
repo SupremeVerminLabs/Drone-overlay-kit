@@ -9,6 +9,7 @@ import { HeightsIncompleteError, SurfaceIncompleteError, tooManySpotsText, type 
 import { SURFACE_LIMITS_TEXT, sourceText } from "../core/surface";
 import { surfaceSettings } from "../core/surfaceReport";
 import { APP_MAX_WAYPOINTS } from "../core/types";
+import { cameraSpec } from "../core/camera";
 import type { Computed } from "./compute";
 import { fmtHeight } from "./units";
 import { btn, h } from "./dom";
@@ -55,8 +56,8 @@ export interface ReviewModel {
   batteries?: number;
 }
 
-const DRONE_NAME: Record<Plan["drone"], string> = { MAVIC_AIR_2: "DJI Mavic Air 2", MINI_2: "DJI Mini 2" };
-const OTHER: Record<Plan["drone"], string> = { MAVIC_AIR_2: "Mini 2", MINI_2: "Mavic Air 2" };
+const DRONE_NAME = (d: Plan["drone"]) => cameraSpec(d).label;
+const OTHER: Partial<Record<Plan["drone"], string>> = { MAVIC_AIR_2: "Mini 2", MINI_2: "Mavic Air 2" };
 
 const stripExt = (n: string) => n.replace(/\.dsmission$/i, "");
 
@@ -66,7 +67,7 @@ const stripExt = (n: string) => n.replace(/\.dsmission$/i, "");
  */
 export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | null, baseName: string, build: () => MissionFileJson): ReviewModel {
   const lines: ReviewLine[] = [];
-  lines.push({ level: "info", text: `This file is for the ${DRONE_NAME[plan.drone]}: photo spacing and overlap were worked out for its camera. The drone app warns if it's opened with a ${OTHER[plan.drone]} connected.` });
+  lines.push({ level: "info", text: `This file is for the ${DRONE_NAME(plan.drone)}: photo spacing and overlap were worked out for its camera. The drone app warns if it's opened with a ${OTHER[plan.drone] ?? "different drone"} connected.` });
 
   const r = c.route;
   const lo = r.reduce((m, w) => Math.min(m, w.altM), Infinity);
@@ -141,7 +142,7 @@ export function reviewModel(plan: Plan, c: Computed, opened: OpenedOriginal | nu
   const saveAsNew = !!opened && (differences.length > 0 || lost.length > 0);
   const defaultName = originalName ? (saveAsNew ? `${originalName} (edited)` : originalName) : baseName;
   const checks = [...c.heightChecks, ...c.otherChecks].filter((x) => x.level !== "info");
-  const crumbs = [`${defaultName}.dsmission`, DRONE_NAME[plan.drone].replace(/^DJI /, ""), above ? "Heights above obstacles" : plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
+  const crumbs = [`${defaultName}.dsmission`, DRONE_NAME(plan.drone).replace(/^DJI /, ""), above ? "Heights above obstacles" : plan.settings.terrainFollow ? "Heights above ground" : "Heights above takeoff"];
   return { blocked, refused, blockLines, lines, differences, lost, defaultName, originalName, saveAsNew, file, checks, crumbs, aboveObstacles: above, batteries: c.est?.batteries };
 }
 

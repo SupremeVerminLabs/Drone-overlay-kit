@@ -1269,7 +1269,9 @@ private fun FlyScreenBody(app: AppState) {
                             else { app.setDemo(!settings.demo); sheet = Sheet.NONE }
                         },
                         onToggleFreeRemote = { app.settings.update { it.copy(freeRemoteOnLeave = !it.freeRemoteOnLeave) } },
-                        onToggleSun = { app.settings.update { it.copy(brightSun = !it.brightSun) } },
+                        onToggleSun = { setBrightSun(app, !settings.brightSun) },
+                        night = app.surveyMode.night.collectAsState().value && !settings.brightSun,
+                        onToggleNight = { setNightColours(app, !app.surveyMode.night.value || settings.brightSun) },
                         onSimulator = { app.phoneLocation(); ask(if (t.simulatorActive) FlightAction.STOP_SIMULATOR else FlightAction.START_SIMULATOR) },
                         onSafety = { sheet = Sheet.SAFETY }, onAbout = { sheet = Sheet.ABOUT }, onClose = { sheet = Sheet.NONE }, onOffline = { sheet = Sheet.OFFLINE },
                         onFlyZones = { sheet = Sheet.ZONES }, zoneNote = zv.stateText,

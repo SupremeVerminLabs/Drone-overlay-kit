@@ -67,7 +67,7 @@ fun DsButton(
     val p = LocalPalette.current
     val (bg, fg, border) = when {
         !enabled -> Triple(p.surface.copy(alpha = 0.85f), p.disabledText, p.border.copy(alpha = 0.5f))
-        style == BtnStyle.DANGER -> Triple(p.danger, p.text, p.danger)
+        style == BtnStyle.DANGER -> Triple(p.danger, p.onDanger, p.danger)
         style == BtnStyle.GOING_HOME -> Triple(p.goingHome, p.onLight, p.goingHome)
         style == BtnStyle.ACCENT -> Triple(p.accent, p.onLight, p.accent)
         style == BtnStyle.QUIET -> Triple(p.raised, p.text, p.border)

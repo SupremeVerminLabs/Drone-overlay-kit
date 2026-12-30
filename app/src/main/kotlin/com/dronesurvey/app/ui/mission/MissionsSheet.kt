@@ -283,7 +283,8 @@ private fun PlanReview(
         val wires = remember(m) { com.dronesurvey.core.PowerLineReview.lines(m) }
         if (wires.isNotEmpty()) { Gap(6.dp); SurfaceNote(wires, tag = "plan-power-lines", linePrefix = "power-line") }
         val wiresNeedOk = remember(m) { com.dronesurvey.core.PowerLineReview.needsAcceptance(m) }
-        if (wiresNeedOk && !running) { Gap(6.dp); WireAcceptance(x.wiresAccepted, x.onAcceptWires) }
+        // keyed on the mission so a half-filled tick and word never carry over to another one
+        if (wiresNeedOk && !running) { Gap(6.dp); androidx.compose.runtime.key(m) { WireAcceptance(x.wiresAccepted, x.onAcceptWires) } }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
@@ -429,8 +430,9 @@ private fun TakeoffMovedSheet(modifier: Modifier, shift: TakeoffShift, onFlyByHa
                         Spacer(Modifier.width(6.dp)); Icon(MIcons.Right, null, Modifier.size(18.dp), tint = p.accent)
                     }
                 }
-                // option B: a deliberate hold (release cancels); the existing 1.5 s gate
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(MColors.overrideTrack.copy(alpha = 0.7f)).border(1.5.dp, p.caution, RoundedCornerShape(8.dp))
+                // option B: a deliberate hold (release cancels); the existing 1.5 s gate. Not offered under a power line.
+                if (shift.underWire) Text(TakeoffCheck.UNDER_WIRE_NO_OVERRIDE, Modifier.weight(1f).testTag("takeoff-no-override"), color = p.caution, fontSize = 12.sp)
+                else Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(MColors.overrideTrack.copy(alpha = 0.7f)).border(1.5.dp, p.caution, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(MIcons.Triangle, null, Modifier.size(20.dp), tint = p.caution); Spacer(Modifier.width(8.dp))

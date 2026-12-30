@@ -8,6 +8,7 @@
 // window.DOMParser, the tests pass @xmldom/xmldom's. That keeps it testable in plain Node.
 import JSZip from "jszip";
 import { destination, centroid, distanceM } from "./geo";
+import { cameraSpec } from "./camera";
 import {
   child, children, findFirst, localName, newGridItem, newItemId, parseXmlDocument, text,
   type ImportResult, type XmlParser, type XNode,
@@ -173,7 +174,7 @@ export function exportKml(plan: Plan, route: RouteWaypoint[]): string {
   out.push('<kml xmlns="http://www.opengis.net/kml/2.2">');
   out.push("<Document>");
   out.push(`<name>${escapeXml(plan.name)}</name>`);
-  out.push(`<description>${escapeXml(`DroneSurvey Planner mission for ${plan.drone === "MINI_2" ? "Mini 2" : "Mavic Air 2"}. ${route.length} waypoints.`)}</description>`);
+  out.push(`<description>${escapeXml(`DroneSurvey Planner mission for ${cameraSpec(plan.drone).label.replace(/^DJI /, "")}. ${route.length} waypoints.`)}</description>`);
   // KML colours are aabbggrr.
   out.push('<Style id="route"><LineStyle><color>ff00ffff</color><width>3</width></LineStyle><PolyStyle><color>4000ffff</color></PolyStyle></Style>');
   out.push('<Style id="wp"><IconStyle><color>ff00ffff</color><scale>0.6</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>0.7</scale></LabelStyle></Style>');

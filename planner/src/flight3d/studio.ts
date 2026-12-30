@@ -12,7 +12,7 @@ import { inside, notOnWires, structureGap, type Structure, type XY } from "./str
 import { describe as measureLines, type P3, type Tool } from "../core/measure";
 import { along, bestSpot, blocked, direction, groundAt, sightGrid, viewFrom, EYE_M, type Blocker, type SightGrid, type Spot } from "./sight";
 import {
-  DEFAULT_MODEL, estimate, estimateFile, marginOf, parseModel, pilotNoiseOf, producersNear, qualityOf, sheet, sourcesFrom,
+  DRONE_RANGE_M, modelFor, estimate, estimateFile, marginOf, parseModel, pilotNoiseOf, producersNear, qualityOf, sheet, sourcesFrom,
   type Band, type Cause, type Estimate, type Quality, type SignalModel,
 } from "./signal";
 import { calibrationFile, estimator, fullDbOf, knobsOf, modelWith, TUNE } from "./pastFlights";
@@ -95,35 +95,35 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <label for="sigh3">Sheet height above home<strong id="sighOut3"></strong></label><input id="sigh3" type="range" min="5" max="120" step="5" value="60">
   <label><input type="checkbox" checked id="sigsheet3"> Show where the link reaches at that height</label>
   <div class="row3"><label>Band <select id="sigband3"><option value="">Best of 2.4 and 5.8 GHz</option><option value="2.4">2.4 GHz only</option><option value="5.8">5.8 GHz only</option></select></label>
-  <label>Rules <select id="sigregion3"><option value="FCC">FCC (US), 10 km</option><option value="CE">CE (Europe), 6 km</option></select></label></div>
+  <label>Rules <select id="sigregion3"><option value="FCC">FCC (US), ${DRONE_RANGE_M[o.drone].FCC / 1000} km</option><option value="CE">CE (Europe), ${DRONE_RANGE_M[o.drone].CE / 1000} km</option></select></label></div>
   <p class="hint3"><span style="color:#3fd17a">■ Good</span> 10 dB or more spare　<span style="color:#ffc04a">■ May drop</span>　<span style="color:#ff4a5b">■ Likely lost</span></p>
   <small>INTERFERENCE NEAR THE PATH</small><div id="sigsrc3"></div>
   <p class="hint3"><span style="color:#c38bff">◆ Radio or cell tower</span>　<span style="color:#ff8a3d">◆ Power line</span>　<span style="color:#4dc3ff">◆ Busy area (wifi)</span></p>
   <div class="row3"><button id="sigsave3">Save estimate…</button><button id="sigopen3">Open calibration…</button><button id="sigreset3" hidden>Default model</button></div>
   <p id="sigmodel3" class="hint3"></p>
-  <small>PAST FLIGHTS · REAL AGAINST ESTIMATE</small><p id="flsum3"></p>
+  <details class="sec3" data-sec="flights" open><summary>Past flights · real against estimate</summary><p id="flsum3"></p>
   <div class="row3"><button id="flcompare3">Compare past flights</button><button id="fltune3" hidden>Tune to them</button><button id="flsave3" hidden>Save calibration…</button></div>
-  <p id="flres3"></p><div id="flspots3"></div>
-  <p class="hint3">An estimate, not a measurement. Free space is scaled so DJI's published range (unobstructed, no interference) is the edge, then it takes off what the ground, buildings and towers block (knife-edge diffraction), the trees (over or through the crowns, whichever loses less) and a rough guess at interference: buildings stand in for wifi, and radio towers and power lines are from the map. It doesn't know about other drones, your phone or local wifi, and a calibration from your flights makes it better.</p></div>
-  <div id="paneflight3" role="tabpanel"><small>VIRTUAL FLIGHT</small><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
+  <p id="flres3"></p><div id="flspots3"></div></details>
+  <details class="more3"><summary>How the estimate works</summary><p class="hint3">An estimate, not a measurement. Free space is scaled so DJI's published range (unobstructed, no interference) is the edge, then it takes off what the ground, buildings and towers block (knife-edge diffraction), the trees (over or through the crowns, whichever loses less) and a rough guess at interference: buildings stand in for wifi, and radio towers and power lines are from the map. It doesn't know about other drones, your phone or local wifi, and a calibration from your flights makes it better.</p></details></div>
+  <div id="paneflight3" role="tabpanel"><details class="sec3 first3" data-sec="flight" open><summary>Virtual flight</summary><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
   <div id="adjust3"></div>
   <label><input type="checkbox" id="photo3"> Take photo at pin</label>
   <div class="row3"><b id="count3"></b><i></i><button id="undo3">Undo</button><button id="clear3">Clear</button></div>
   <div id="list3"></div>
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
-  <hr><div id="path3"></div>
+  </details><details class="sec3" data-sec="ground" open><summary>Route, area and ground</summary><div id="path3"></div>
   <label id="arearow3">Area <select id="area3"><option value="0">Round the plan</option><option value="1000">1 × 1 km</option><option value="2000">2 × 2 km</option><option value="3000">3 × 3 km</option></select></label>
   <div class="row3" id="moverow3" hidden><button id="move3">Move area</button><button id="moveback3" hidden>Back round the plan</button></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
-  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div>
-  <div id="treeinfo3"><small>HEIGHTS</small><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></div>
+  <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div></details>
+  <details class="sec3" id="treeinfo3" data-sec="heights" open><summary>Heights</summary><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><details class="more3"><summary>What the colours mean</summary><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></details></details>
   <div id="tree3" hidden></div>
-  <div id="sight3"><small>LINE OF SIGHT</small><p id="sightstat3"></p><p id="spot3"></p>
+  <details class="sec3" id="sight3" data-sec="sight" open><summary>Line of sight</summary><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
-  <p class="hint3">Counts the ground, trees (crowns as solid), buildings and towers drawn here, with your heights where you set them. Power line wires are too thin to hide the drone, so they aren't counted. Eyes ${EYE_M} m above the ground.</p></div>
-  <div id="measure3"><small>MEASURE</small><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
+  <details class="more3"><summary>What it counts</summary><p class="hint3">Counts the ground, trees (crowns as solid), buildings and towers drawn here, with your heights where you set them. Power line wires are too thin to hide the drone, so they aren't counted. Eyes ${EYE_M} m above the ground.</p></details></details>
+  <details class="sec3" id="measure3" data-sec="measure" open><summary>Measure</summary><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
   <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
-  <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></div>
+  <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></details>
   </div><div id="message3" role="status"></div>
   </aside></section>
   <footer><button id="play3">▶ Play</button><select aria-label="Playback rate" id="rate3"><option>1×</option><option selected>4×</option><option>12×</option></select><input type="range" aria-label="Path time" id="time3" min="0" max="1000" value="0"><span id="stat3"></span><button id="export3" class="primary3">${demo ? "Export rehearsal" : "Add & review export"} ↗</button></footer>`;
@@ -134,6 +134,12 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   const disable = (id: string, off: boolean) => ((el(id) as HTMLButtonElement).disabled = off);
   const note = (s: string) => (el("message").textContent = s);
   el("context").textContent = o.label;
+  // folded side-panel sections stay folded the next time the studio opens
+  for (const sec of d.querySelectorAll<HTMLDetailsElement>("details[data-sec]")) {
+    const key = "flight3d.fold." + sec.dataset.sec;
+    if (localStorage.getItem(key) === "1") sec.open = false;
+    sec.addEventListener("toggle", () => localStorage.setItem(key, sec.open ? "0" : "1"));
+  }
   const stage = el("stage");
   stage.tabIndex = -1;
   let world: World;
@@ -404,7 +410,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   // ---- Signal range: how much of the radio link is left, along the line and on a level sheet ----
   let modelNote = "Using the calibration you opened.",
     fullDb = DEFAULT_FULL_DB;
-  let model: SignalModel = DEFAULT_MODEL,
+  const builtIn = modelFor(o.drone);
+  let model: SignalModel = builtIn,
     signalOn = false,
     working = 0,
     pathRows: Array<{ p: ReturnType<typeof along>[number]; e: Estimate }> = [],
@@ -471,8 +478,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       sh = field("sigsheet").checked ? sheet(model, grid, src, pilot, h, box, 70, b) : null;
     const at = (x: number, y: number) => (grid && groundAt(grid, x, y)) ?? 0;
     world.drawSignal(sh, (v) => qualityOf(model, v), runs, near.map((p) => ({ x: p.x, y: p.y, h: at(p.x, p.y), kind: p.kind })));
-    text("sigmodel", model === DEFAULT_MODEL ? "Using the built-in model." : modelNote);
-    el("sigreset").hidden = model === DEFAULT_MODEL;
+    text("sigmodel", model === builtIn ? "Using the built-in model." : modelNote);
+    el("sigreset").hidden = model === builtIn;
     hud();
   }
   function showTab(sig: boolean) {
@@ -517,7 +524,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       if (!f) return;
       try {
         const t = await f.text();
-        model = parseModel(t);
+        model = parseModel(t, builtIn);
         fullDb = fullDbOf(t);
         modelNote = "Using the calibration you opened.";
         field("sigregion").value = model.region;
@@ -530,7 +537,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     input.click();
   };
   el("sigreset").onclick = () => {
-    model = DEFAULT_MODEL;
+    model = builtIn;
     fullDb = DEFAULT_FULL_DB;
     field("sigregion").value = model.region;
     signal();
