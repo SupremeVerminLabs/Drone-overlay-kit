@@ -114,6 +114,21 @@ jobs:
         with:
           path: ci-keystore/debug.keystore
           key: dronesurvey-debug-keystore-v1
+      # One time: copy the key this build signs with into the SIGNING_KEYSTORE_B64 secret, so the cache can't lose it
+      # again. Runs only on main, only while that secret is empty and the SECRETS_TOKEN secret is set (docs/SIGNING.md).
+      # The key goes straight from the file into the secret and is never printed.
+      - name: Save the signing key as a secret (one time)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+          ALREADY: ${{ secrets.SIGNING_KEYSTORE_B64 != '' }}
+          CACHE_HIT: ${{ steps.kscache.outputs.cache-hit }}
+        run: |
+          if [ "$ALREADY" = "true" ]; then echo "SIGNING_KEYSTORE_B64 is set: nothing to save."; exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then echo "No SECRETS_TOKEN secret: signing key stays in the cache only."; exit 0; fi
+          [ "$CACHE_HIT" = "true" ] || echo "::warning::The cached key was gone, so this build made a new one. Saving it so it can't change again."
+          base64 -w0 app/debug.keystore | gh secret set SIGNING_KEYSTORE_B64 -R "$GITHUB_REPOSITORY"
+          echo "Saved the signing key as SIGNING_KEYSTORE_B64. The SECRETS_TOKEN secret and its token can be deleted now."
 
       - name: Build debug APK
         env:
@@ -311,16 +326,41 @@ jobs:
           path: dist
       # Android refuses to install an update signed with another key ("conflicts with an existing package"), so a build
       # signed differently from the one already published is not published at all. See docs/SIGNING.md.
-      - name: Same signing key as the last published build
+      - name: Same signing key as the pinned or last published build
         run: |
           set -euo pipefail
-          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          cert() { "$SIGNER" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1; }
-          NEW=$(cert "$(ls dist/*-debug.apk | head -1)")
+          # Reads the first signing certificate from the APK Signing Block (v3, else v2) and prints its SHA-256. Plain Python,
+          # since apksigner on the runner printed nothing (Dec 30) and these APKs carry no v1 (jar) signature.
+          cat > cert.py <<'PY'
+          import sys, struct, hashlib
+          def lp(b, o):
+              n = struct.unpack_from('<I', b, o)[0]; return b[o + 4:o + 4 + n], o + 4 + n
+          d = open(sys.argv[1], 'rb').read()
+          eocd = d.rfind(b'PK\x05\x06')
+          cd = struct.unpack_from('<I', d, eocd + 16)[0]
+          if d[cd - 16:cd] != b'APK Sig Block 42': sys.exit(0)
+          size = struct.unpack_from('<Q', d, cd - 24)[0]
+          p, end, blocks = cd - size, cd - 24, {}
+          while p < end:
+              ln, bid = struct.unpack_from('<QI', d, p); blocks[bid] = d[p + 12:p + 8 + ln]; p += 8 + ln
+          for bid in (0xf05368c0, 0x7109871a):
+              b = blocks.get(bid)
+              if not b: continue
+              signers, _ = lp(b, 0); signer, _ = lp(signers, 0); sd, _ = lp(signer, 0)
+              _, q = lp(sd, 0); cs, _ = lp(sd, q); c, _ = lp(cs, 0)
+              print(hashlib.sha256(c).hexdigest()); break
+          PY
+          NEW=$(python3 -I cert.py "$(ls dist/*-debug.apk | head -1)")
           [ -n "$NEW" ] || { echo "::error::Couldn't read this build's signing certificate"; exit 1; }
           echo "This build's signing certificate (SHA-256): $NEW"
-          if curl -fsSL --retry 3 -o last.apk "https://github.com/SupremeVerminLabs/DroneSurvey-releases/releases/latest/download/DroneSurvey.apk"; then
-            OLD=$(cert last.apk || true)
+          # The expected certificate, when pinned in the repo (.github/signing-cert.sha256, public), wins over the last
+          # published build: that's how a deliberate one-time key change goes out (docs/SIGNING.md).
+          PIN=$(curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/signing-cert.sha256" 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -n "$PIN" ]; then
+            echo "Pinned signing certificate (SHA-256): $PIN"
+            if [ "$PIN" != "$NEW" ]; then echo "::error::This build isn't signed with the pinned key in .github/signing-cert.sha256. Not published. See docs/SIGNING.md."; exit 1; fi
+          elif curl -fsSL --retry 3 -o last.apk "https://github.com/SupremeVerminLabs/DroneSurvey-releases/releases/latest/download/DroneSurvey.apk"; then
+            OLD=$(python3 -I cert.py last.apk || true)
             echo "Last published build's certificate (SHA-256): ${OLD:-unreadable}"
             if [ -n "$OLD" ] && [ "$OLD" != "$NEW" ]; then
               echo "::error::This build is signed with a different key than the last published one, so it wouldn't install over it. Not published. See docs/SIGNING.md."

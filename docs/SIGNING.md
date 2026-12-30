@@ -36,3 +36,12 @@ shared out of the app (Save a copy, Share), stay. Save or share what you want to
 - **Fewer big caches.** Only main's build job writes Gradle caches now (the emulator jobs only read them).
 - **The app checks before installing.** The in-app updater compares the download's signing certificate with the installed
   app's and, if they differ, says so in plain words instead of handing Android an install that will fail.
+
+## Saving the key as a secret, and the pinned certificate
+
+- Main's build job copies the key it signs with into `SIGNING_KEYSTORE_B64` once, while that secret is empty and the
+  `SECRETS_TOKEN` secret is set. After the first main build that logs "Saved the signing key", delete `SECRETS_TOKEN`
+  and its GitHub token.
+- `.github/signing-cert.sha256` holds the SHA-256 of the signing certificate every published build must carry (it's
+  public: anyone can read it from the APK). Publish refuses a build signed with anything else. A deliberate key change
+  means changing this file in the same pull request, and one uninstall of the app on the phone.
