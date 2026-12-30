@@ -87,6 +87,8 @@ whole flight flow. It sends nothing.
   time. You fly with the remote's sticks as normal.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
+- **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
+  between the flight buttons and the camera keys; optional ones (obstacle card, gauges, histogram) step aside first.
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).

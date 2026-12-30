@@ -83,19 +83,24 @@ fun splitGauges(off: Set<String>, v: GaugeValues, leftRoom: Dp, rightRoom: Dp): 
     return (on(FlightGaugesUi.LEFT) + right.drop(rightFit.size)).take(FlightGaugesUi.fit(leftRoom)) to rightFit
 }
 
-/** One column of gauges, top to bottom. */
+/**
+ * One column of gauges, top to bottom. [rank] 0 is the left column, 1 the right: when the open view would be more than half
+ * covered (ViewCoverUi.kt) the right column's cards give way first, then the left column's, bottom card first.
+ */
 @Composable
-fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier) {
+fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier, rank: Int = 0) {
     if (shown.isEmpty()) return
     // fixed-size cards over the video: text stops growing at the tested large font (ChromeFont), as the flight controls do
     ChromeFont { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
-        for (g in shown) when (g) {
-            HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
-            HudGauge.ABOVE_GROUND -> GroundCard(v.ground!!)
-            HudGauge.FOOTPRINT -> FootprintCard(v.footprint!!)
-            HudGauge.WIND -> WindCard(v.wind!!)
-            HudGauge.OVERLAP -> OverlapCard(v.overlap!!)
-        }
+        shown.forEachIndexed { i, g -> CoverOptional(10 + rank * 10 + i) {
+            when (g) {
+                HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
+                HudGauge.ABOVE_GROUND -> GroundCard(v.ground!!)
+                HudGauge.FOOTPRINT -> FootprintCard(v.footprint!!)
+                HudGauge.WIND -> WindCard(v.wind!!)
+                HudGauge.OVERLAP -> OverlapCard(v.overlap!!)
+            }
+        } }
     } }
 }
 
