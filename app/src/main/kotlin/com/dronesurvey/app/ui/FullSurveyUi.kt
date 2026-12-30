@@ -48,7 +48,7 @@ enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, 
 private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS)
 
 /** The Full survey mode panel's tabs, in order. */
-enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Find again") }
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Revisit") }
 
 /**
  * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info

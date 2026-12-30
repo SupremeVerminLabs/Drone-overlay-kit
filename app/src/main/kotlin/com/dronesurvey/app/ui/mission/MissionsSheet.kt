@@ -205,7 +205,7 @@ private fun MissionsHome(modifier: Modifier, message: String?, recent: String?, 
         }
         Gap(10.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MButton("Import Windows plan", Modifier.weight(1f).testTag("mission-pick"), icon = MIcons.Import, onClick = onImport)
+            MButton("Import plan", Modifier.weight(1f).testTag("mission-pick"), icon = MIcons.Import, onClick = onImport)
             MButton("New field mission", Modifier.weight(1f).testTag("mission-new"), icon = MIcons.Plus, onClick = onNew)
         }
         Gap(8.dp)

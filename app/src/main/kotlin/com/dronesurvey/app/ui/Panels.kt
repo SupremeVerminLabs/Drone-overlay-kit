@@ -438,7 +438,7 @@ fun KmlPanel(
         Gap(4.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PanelRow(DsIcons.Drone, "Mark drone", if (canMarkDrone) null else "No drone position", modifier = Modifier.weight(1f), enabled = canMarkDrone, onClick = onMarkDrone)
-            PanelRow(DsIcons.Center, "Mark camera centre", if (canMarkCentre) null else "Camera not on the ground", modifier = Modifier.weight(1f), enabled = canMarkCentre, onClick = onMarkCentre)
+            PanelRow(DsIcons.Center, "Mark centre", if (canMarkCentre) null else "Camera not on the ground", modifier = Modifier.weight(1f), enabled = canMarkCentre, onClick = onMarkCentre)
         }
         Gap(6.dp)
         // works with no drone: the phone's own GPS, or a long press on the full-screen map

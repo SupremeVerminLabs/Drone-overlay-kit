@@ -97,7 +97,7 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
             Gap(8.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MTile(MIcons.Patrol, "Patrol an area", "Repeat a boundary", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-patrol")) { f.newMission(FieldMode.PATROL) }
-                MTile(MIcons.Waypoint, "Waypoint mission", "Link individual spots", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-waypoints")) { f.newMission(FieldMode.WAYPOINTS) }
+                MTile(MIcons.Waypoint, "Waypoints", "Link individual spots", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-waypoints")) { f.newMission(FieldMode.WAYPOINTS) }
             }
             Gap(6.dp)
             MPair(a={ MTile(MIcons.Scan,"Corridor","Draw or import a line",it) { shape="Corridor"; f.newMission(FieldMode.WAYPOINTS) } },

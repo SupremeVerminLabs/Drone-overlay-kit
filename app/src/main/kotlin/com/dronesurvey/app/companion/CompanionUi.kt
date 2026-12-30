@@ -87,14 +87,14 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
     val p = LocalPalette.current
     var picking by remember { mutableStateOf(false) }
     var pickingPicture by remember { mutableStateOf(false) }
-    val title = when { v.peer != null -> "Second phone · ${v.peer}"; v.sharing -> "Waiting for a second phone"; else -> "Second phone" }
+    val title = when { v.peer != null -> "Second phone · ${v.peer}"; v.sharing -> "Waiting for 2nd phone"; else -> "Second phone" }
     PagedSheet(title, onClose, modifier.testTag("companion-panel"), icon = SpIcons.Phone,
         tag = when { v.peer != null -> "CONNECTED"; v.sharing -> "SHARING"; else -> "MENU / TOOLS" }, tagColor = p.accent,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
                     !v.sharing -> {
-                        SpButton("Join a main phone", null, Modifier.weight(1f).testTag("companion-join"), onClick = onJoin)
+                        SpButton("Join a phone", null, Modifier.weight(1f).testTag("companion-join"), onClick = onJoin)
                         SpButton("Start sharing", SpIcons.Wifi, Modifier.weight(1.3f).testTag("companion-start"), kind = SpKind.PRIMARY, onClick = onStart)
                     }
                     else -> {

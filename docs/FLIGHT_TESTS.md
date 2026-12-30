@@ -317,7 +317,7 @@ Restyle only: the same checks and locks as D1-D7 (where their wording differs, t
 normal and the bright-sun theme.
 
 P8-1. **Missions home (ground and air):** on the ground the sheet says ON THIS PHONE with **Scan planner QR** first, then
-     Import Windows plan / New field mission, Mission library / Demo sample. Take off (demo): it says IN FLIGHT, the scan
+     Import plan / New field mission, Mission library / Demo sample. Take off (demo): it says IN FLIGHT, the scan
      tile turns amber ("Scan a planner QR on the ground") and the library shows **Library locked**. An open library or
      scanner closes when the drone takes off.
 P8-2. **Scanner:** camera on the left with "Phone rear camera" and **Torch off/on** over it; Close and the X both release
@@ -745,10 +745,10 @@ M5. **Never flies:** measuring only reads the picture and the drone's state.
 
 ## Guide to a spot and repeat a photo (demo first, then one short flight)
 
-Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Find again › pick it. The card on the flying screen says
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Revisit › pick it. The card on the flying screen says
     how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
 Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
-Q3. **Repeat:** take a photo, fly 30 m away, Find again › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+Q3. **Repeat:** take a photo, fly 30 m away, Revisit › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
     "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
 Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
     repeat; without one it shows a camera icon.
