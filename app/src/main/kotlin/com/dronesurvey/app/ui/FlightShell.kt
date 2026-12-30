@@ -438,28 +438,17 @@ fun StatusBar07(
         // on a narrow phone the pills scroll sideways instead of pushing DJI Fly, Missions and Menu off the screen
         // on a narrow phone (or at a large font size) the pills that don't fit whole are left out, last first, instead of being
         // cut in half or pushing DJI Fly, Missions and Menu off the screen; battery comes first so it always shows
-        BoxWithConstraints(Modifier.weight(1f)) {
+        WholeItemsRow(Modifier.weight(1f), 5.dp) {
             val on = t.connected
             val bat = if (on) t.batteryPct else null
+            StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
             val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
+            StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
             val gps = if (on && t.stateFresh) t.gpsLevel else null
-            val gpsFull = when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" }
-            val time = if (!(on && t.recording)) (if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—") else null
-            val texts = listOfNotNull(bat?.let { "$it%" } ?: "—", link?.let { "$it%" } ?: "—", gpsFull, time, media)
-            // when the pills don't all fit (a large font size), the GPS pill drops its icon and satellite count so the flight
-            // time still shows; StatusPill is 40 dp round its 12 sp text, 5 dp apart
-            val pillStyle = base.merge(TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold))
-            val short = with(LocalDensity.current) {
-                texts.sumOf { measurer.measure(it, pillStyle, maxLines = 1, softWrap = false).size.width + (40 + 5).dp.roundToPx() } > maxWidth.roundToPx() + 5.dp.roundToPx()
-            }
-            WholeItemsRow(Modifier.fillMaxWidth(), 5.dp) {
-                StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
-                StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
-                StatusPill(if (short && gps != null && gps > 0) null else DsIcons.Gps, if (short && gps != null && gps > 0) "GPS $gps/5" else gpsFull,
-                    when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
-                if (time != null) StatusPill(DsIcons.Time, time, p.secondary, Modifier.testTag("status-time"))
-                if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
-            }
+            StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
+                when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
+            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary)
+            if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
         }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
         if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))

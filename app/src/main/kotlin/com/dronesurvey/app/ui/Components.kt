@@ -102,13 +102,13 @@ fun SquareButton(icon: ImageVector, caption: String?, modifier: Modifier = Modif
 
 /** A status pill in the top bar: icon plus a value, or a dash when the value is unknown (never a made-up number). */
 @Composable
-fun StatusPill(icon: ImageVector?, text: String, tint: Color, modifier: Modifier = Modifier) {
+fun StatusPill(icon: ImageVector, text: String, tint: Color, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Row(
         modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(p.raised).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = tint)
+        Icon(icon, null, Modifier.size(18.dp), tint = tint)
         Text(text, color = if (tint == p.secondary) p.text else tint, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }

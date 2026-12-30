@@ -122,7 +122,6 @@ class AcceptanceUiTest : DemoAppTestBase() {
             Ds.shot("u03b_0_largest_font")
             for (l in listOf("DJI Fly", "Missions", "Menu", "Land", "Return home")) checkReadable(l, text(l), "U03b")
             for (l in listOf("Height", "To home", "Speed", "Climb", "Heading")) checkReadable("$l value", compose.onNodeWithTag("tele-$l", useUnmergedTree = true), "U03b")
-            checkReadable("flight time", compose.onNodeWithTag("status-time", useUnmergedTree = true), "U03b")
             val holds = compose.onAllNodesWithText("Hold 1 s", useUnmergedTree = true).fetchSemanticsNodes().size
             check(holds >= 2) { "U03b: Land and Return home should both still say Hold 1 s, found $holds" }
             landingRequestWithTwoWarnings()
