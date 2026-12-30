@@ -1,110 +1,272 @@
-# DroneSurvey
+# DroneSurvey: a free mapping and mission app for the DJI Mavic Air 2 and Mini 2
 
-An Android flight app for the **DJI Mini 2** and **DJI Mavic Air 2**, made for a Samsung Galaxy S22+ with the DJI RC-N1 remote.
+DroneSurvey is a free Android flight app for the **DJI Mavic Air 2** and **DJI Mini 2**, with a free **Windows mission
+planner** beside it. Plan grid missions, waypoint routes, orbits, corridors and facade scans on the PC, send them to the
+phone with a QR code, and fly survey and photogrammetry jobs with lidar maps, AR pins, survey logs and pre-flight checks.
+Then turn the photos into 3D models, overhead pictures, contours and volumes on your own PC.
 
-- **Fly:** live camera picture, take off, land, return home (each behind a hold-to-confirm), photo and video, gimbal tilt, and the
-  usual numbers: height, distance from home, speed, battery, GPS, signal, flight time. You steer with the remote's sticks as normal.
-- **Lidar map layers:** USGS 3DEP lidar hillshades (lit from all sides, from the north-west, coloured by height), slope, aspect,
-  5 ft and 10 ft contours, and where 1 m lidar exists, over a street, USGS topo, USGS satellite or OpenTopoMap background.
-- **Camera footprint on the map:** the patch of ground the camera sees, moving with the drone's position, height, heading and
-  gimbal tilt, with a line to where the middle of the picture lands.
-- **KML / KMZ pins:** points, lines and shapes from Google Earth, My Maps or CalTopo on the map, and points as **AR pins over the
-  live video** (with ground heights from USGS lidar so pins sit at the right height).
-- **Survey log:** every photo and every video start and stop taken from the app is logged on the phone with the drone's position and heights, the camera's heading and tilt, where the middle of the picture meets the ground, GPS level and the drone's file name. Menu › Survey log lists them and shares the log as CSV, KML or GeoJSON, or the photo positions for mapping programs (a WebODM / OpenDroneMap geo.txt, or a Metashape reference CSV, heights above sea level from the lidar ground). Never uploaded.
-- **Flight gauges:** five small cards at the sides of the flying screen, each switched in Menu › Camera overlays › Flight gauges:
-  battery needed to get home (DJI's own figure when the drone sends one, else a rough estimate with a spare), height above
-  the lidar ground below with a 400 ft mark, the camera footprint's size and shape (level ground), the wind arrow from the
-  drone's lean, and front photo overlap while taking mapping photos. All are the phone's estimates: they show nothing on the
-  ground, and DJI's own low-battery return, fly zones, Remote ID and failsafes are untouched.
-- **Field check after landing:** Menu › Survey records › Field check shows which parts of the planned area (the open
-  mission's grid area or the guided scan's, else the outline round the day's photos) fewer than two sharp photos cover,
-  as reshoot spots you can pin to My spots, and, on a tap, reads the drone's small photo previews and lists the photos
-  that look blurred. Refused while flying; copies, changes or deletes nothing on the drone's card.
-- **Inspection notes:** Menu › Tools › Inspection notes › Mark a problem freezes the video, you drag a box round the problem
-  and type a short note. The box's middle is placed on the ground (as tap to locate) and pinned to My spots, and the newest
-  survey photo is linked. Share report makes one HTML page (stills inside, opens offline, prints to PDF from a browser) with
-  a map and each still, box, note, place and drone file.
-- **Missions from the Windows planner:** open a saved `.dsmission` file, or **Missions › Scan from planner** and point the phone
-  at the QR code in the planner's File › Send to phone window. The phone fetches the file over the local Wi-Fi, checks it
-  is exactly the file the code describes, and opens it in the same review ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
-- **Synthetic view (fog view):** Menu › Camera overlays › Synthetic ground draws the ground (USGS terrain), the open
-  mission's power lines, its route and home from map data in the camera's perspective, over the video or covering it, for
-  when the picture shows nothing ([docs/SYNTHETIC_VIEW.md](docs/SYNTHETIC_VIEW.md)). Drawing only; never a substitute for line of sight.
-- **Power line crossings:** a planner mission that crosses a power line lists each crossing in its review (over, under or
-  not planned, with the clearance), and the synthetic view draws the line ([docs/POWER_LINES.md](docs/POWER_LINES.md)).
-- **Demo mode:** a pretend drone that circles and answers Take off, Land (with the landing confirm), Return home and the stop buttons, so the map, footprint, AR pins and the whole flight flow can be tried with no aircraft. Sends nothing.
-- **Switch with DJI Fly mid-flight:** the DJI Fly ⇄ button hands the remote to DJI Fly; come back from Recents and
-  DroneSurvey takes it back for the AR pins and lidar map. Nothing is sent to the drone during a switch.
-- **Before you fly:** a pre-flight checklist, flight weather with a go / no-go line, an FAA airspace check, FAA temporary flight
-  restrictions on the map, and nearby manned aircraft from a free ADS-B feed (plus AirSense on the Air 2) (Menu › Flight).
-  Advice only: none of it blocks or sends anything ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
-- **Flight log:** each flight and each battery's history, kept on the phone, with CSV, GPX and KML exports, and a detailed track (five points a second) saved as a CSV for Airdata.
-- **Tap to locate:** press and hold a spot on the live picture to pin it in My spots with its coordinates. The pin's note and the
-  message say how far off it is likely to be (from GPS, compass, tilt and height errors); it follows USGS ground heights where
-  they're loaded, and otherwise assumes level ground and says so. Reads the drone's state only; nothing is sent to the drone.
-- **Photos by distance (hand-flown mapping):** on a "Scan an area" mission's route, the camera button on the route bar
-  switches to flying the lines by hand while the app takes one photo every few feet and shows the line to follow, which way
-  to steer and how fast to fly. The app only asks the camera for single photos; it never moves the drone.
-- **Full survey mode:** Menu › Tools › Full survey mode gathers every survey tool in one place (from the owner's
-  FieldSurveyCamera app). Its Job tab saves a project, job number, surveyor and organisation with each capture and numbers
-  photos P-001, P-002... per project; its Tags tab sticks field tags (roof, crack, your own) on the next photos and videos;
-  its Places tab writes places as decimal, DMS, DDM, UTM, MGRS / USNG or Maidenhead. Survey records searches by number,
-  tag or file name ("tag:roof P-012"), and the CSV, KML and GeoJSON exports carry the number, job and tags.
-  **Measure on picture** freezes the live picture and measures on it: an upright thing's height (tap its foot, then its
-  top), a ground distance (two taps), or a **two-view fix** (tap a thing, fly round it, tap it again: the two lines of
-  sight cross where it is, with a 95% circle and its height above take-off). Results can be pinned in My spots.
-  Its **Guide** tab guides to a spot in My spots or **repeats a logged photo**: a card on the flying screen says how far,
-  which way to turn, and how much to climb, yaw and tilt to match the old photo, with its preview once the field check
-  has read it. Guidance only; you fly.
-  **Ground control points**: stand on each printed marker while the phone's GPS averages, and share the points as
-  tools/gcp's points.txt (with USGS ground heights). The **Nav calculator** gives distance, bearing, back bearing and
-  slope between the drone, the phone and your spots, and pins a point a bearing and distance away.
-  **Sites** gather a place's photos over several visits with notes and, for a mine, the mine site form (opening,
-  condition, direction, size, hazards, access). **Survey PDF** makes a report on the phone: a cover with the job and a plan
-  of the photo spots, an index, two photo sheets to a page (with the field check's saved previews) and a page per site.
-  **Night colours** turn the app red on black, and **Flight tests** walks through docs/FLIGHT_TESTS.md (built into the
-  app) with Pass, Fail or Skip and a note for each check, shared as a Markdown report.
-- **Small touches:** an arrow pointing home in the bottom strip, Re-center on drone after dragging the map, a flash when a photo is taken, and back needs two presses while flying.
+It costs nothing, has no subscription, no account and no "pro" tier. It's open source under the MIT licence.
 
-## Why DJI Mobile SDK 4.18
+![The DroneSurvey flight screen in demo mode: Land and Return home buttons, battery-to-home and height cards, camera footprint, gimbal and camera controls, and the numbers strip](docs/images/phone-flight-screen.jpg)
 
-DJI's Mobile SDK v5 only supports newer aircraft (Mini 3 / 3 Pro / 4 Pro, Mavic 3 Enterprise, M30, M300/M350 and so on). The
-Mini 2 and Mavic Air 2 are supported by **Mobile SDK v4**, whose last version is 4.18 (Mini 2 support arrived in 4.16).
+## Why it exists
 
-Limits DJI lists for the Mini 2 in SDK 4.16+: no panorama mode, no DJI Assistant 2 simulator (the built-in simulator works),
-gimbal angle may not be reported (the app then uses the last tilt it asked for), and DJI's fly-zone messages there are unconfirmed.
-DJI's geofencing is still enforced by the drone itself.
+Plenty of drone mission software starts out affordable and then changes: prices go up, "lifetime" plans stop being
+supported, and basic things like flying a grid get moved behind a commercial licence. DroneSurvey was made so that flying
+a basic mission is never locked behind a plan. The goal is an app where you're only ever limited by your drone's
+hardware, not by the software, and where the gaps between a consumer Mavic and an enterprise drone are closed wherever
+software can close them.
+
+It's free for anyone who wants to use it.
+
+## Project status: read this before you fly
+
+- **Nothing here has flown on a real drone yet.** Everything is built and tested in demo mode, in automated emulator tests
+  and on made-up planner sites. [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md) lists every check that still needs a real
+  Mavic Air 2 or Mini 2, and the app can walk you through them (Full survey mode › Flight tests).
+- **Automated flight features are off by default** and pre-alpha: Automated sticks, on-screen sticks and second-phone
+  moves fly the demo drone and DJI's simulator only until those flight tests pass
+  ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
+- Warnings, estimates and checks in the app and planner are advice, not guarantees. Keep the drone in sight, keep DJI Fly
+  installed as a backup, and follow your local drone rules (in the US, the FAA's).
+- This is an independent project. It isn't made, endorsed or supported by DJI.
+
+## Install
+
+**Phone app (Android):**
+
+1. On the phone, open the [DroneSurvey releases page](https://github.com/SupremeVerminLabs/DroneSurvey-releases/releases/latest)
+   and download `DroneSurvey.apk` (no GitHub sign-in needed). The same build is also on this repo's
+   [latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`.
+2. Open the file and allow the install.
+3. After that, **Menu › About › Check for updates** fetches and installs new builds. Apps such as Obtainium can follow the
+   releases page too.
+
+Published builds already include the DJI app key the drone needs. Building it yourself needs your own free key: see
+[docs/DJI_APP_KEY.md](docs/DJI_APP_KEY.md).
+
+If you installed a build numbered **759 to 831**, uninstall DroneSurvey once before installing a newer build (the signing
+key changed on Dec 30, 2026). Uninstalling removes the app's settings, missions, survey records and logs from the phone,
+so share or save anything you want to keep first. Updates install over each other again after that
+([docs/SIGNING.md](docs/SIGNING.md)).
+
+**Planner (Windows):** download `DroneSurvey-Planner-Setup-<version>.exe` from this repo's
+[Releases](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases) (tags start with `planner-v`) and run it.
+Windows SmartScreen may warn because the installer isn't signed: More info, then Run anyway. The planner can check for
+and install its own updates.
+
+**Try it without a drone:** Menu › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
+whole flight flow. It sends nothing.
+
+## Features
+
+### Phone app: flying
+
+- **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
+  video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
+  time. You fly with the remote's sticks as normal.
+- **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
+  wind from the drone's lean and front photo overlap while mapping, each switched on or off.
+- **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
+- **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
+  sensors).
+- **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per km.
+- **Large text and bright light:** the flight screen fits at Android's 200% font size, and Bright-sun and Night colours
+  keep it readable in sun or in the dark.
+- **Game controller:** camera buttons on a Bluetooth gamepad.
+- **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
+  a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
+
+![Photos by distance: the line card shows line 1 of 6, the distance left and the speed to keep while the app takes the photos](docs/images/phone-photos-by-distance.jpg)
+
+### Phone app: maps and AR
+
+- **Lidar map layers:** USGS 3DEP lidar hillshades, slope, aspect and contours over street, USGS topo, USGS satellite or
+  OpenTopoMap backgrounds.
+- **Camera footprint on the map:** the patch of ground the camera sees, following the drone and gimbal.
+- **KML / KMZ pins** from Google Earth, My Maps or CalTopo on the map and as **AR pins over the live video**, at lidar
+  ground height.
+- **Synthetic (fog) view:** ground, power lines, route and home drawn in the camera's perspective for when the picture
+  shows nothing ([docs/SYNTHETIC_VIEW.md](docs/SYNTHETIC_VIEW.md)).
+- **Tap to locate:** press and hold a spot on the video to pin its coordinates, with how far off it's likely to be.
+- **Measure on the picture:** height of an upright thing, a ground distance, and a two-view fix that finds a spot from
+  two lines of sight.
+- **Going offline:** save map areas and ground heights for places with no signal, and show a phone map (an overhead
+  picture made in the planner) as a background.
+
+### Phone app: missions
+
+- **Missions from the planner** by QR code (no network needed for most missions), a series of codes, the same Wi-Fi, or a
+  file, each checked against the planner's copy before it opens ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
+- **New mission on the phone** and a review of every mission before flying: heights, parts per battery, power line
+  crossings ([docs/POWER_LINES.md](docs/POWER_LINES.md)), zones and planning exceptions, and a progress record so a
+  mission can pick up where it stopped.
+- **Photos by distance (hand-flown mapping):** fly a grid's lines yourself while the app takes a photo every few feet and
+  shows the line, the steering and the speed. The app only triggers the camera; it never moves the drone.
+- **Guide to a spot or repeat a photo:** turn, climb and tilt cues to get back to a pin or match an old photo.
+
+### Phone app: survey and inspection
+
+- **Survey log:** every photo and video logged with position, heights, camera aim and where the middle of the picture
+  meets the ground. Export as CSV, KML or GeoJSON, or as a WebODM / OpenDroneMap geo.txt or Metashape reference CSV.
+  Kept on the phone, never uploaded.
+- **Full survey mode:** job number, surveyor and organisation on each capture, photo numbers per project, field tags,
+  coordinates as decimal, DMS, UTM, MGRS / USNG or Maidenhead, searchable survey records, ground control points by GPS
+  averaging, a nav calculator, multi-visit sites (including a mine site form) and a **survey PDF report** made on the
+  phone.
+- **Field check after landing:** which parts of the area fewer than two sharp photos cover, reshoot spots, and blurred
+  photos found from the drone's previews.
+- **Inspection notes:** freeze the video, box a problem, add a note, and share one offline HTML report.
+- **Voice notes:** hold Note to record a spoken note pinned where the camera points, with text on Android 13 and newer.
+- **Clip subtitles:** a video's height, speed, heading and tilt as a subtitle file (.srt) to play or burn in beside it.
+- **Models on the phone:** open review copies of models made in the planner.
+
+![Full survey mode: Tools, Job, Tags, Places and Guide tabs, with Measure on picture and Survey records](docs/images/phone-full-survey-mode.jpg)
+
+### Phone app: before and during flight
+
+- **Pre-flight checklist,** **flight weather** with a go / no-go line, **FAA airspace** grid ceilings, **FAA temporary
+  flight restrictions** on the map, and **nearby planes** from a free ADS-B feed (and AirSense on the Air 2)
+  ([docs/PREFLIGHT.md](docs/PREFLIGHT.md)).
+- **Wind at the drone** from how it leans while hovering, and a sun check for mapping.
+- **Sensor check:** compass, motion sensors and gimbal health, calibration steps and help with a stuck gimbal
+  ([docs/SENSOR_CHECK.md](docs/SENSOR_CHECK.md)).
+- **Other drones:** listens for Remote ID round you and shows other drones and their pilots on the map.
+- **DJI fly zones** on the map with DJI's own warnings. DJI's limits are never switched off.
+- **Warnings you can accept:** each warning can be accepted for the flight, and accepted ones are listed and logged.
+- **Flight log:** each flight and each battery's history, with CSV, GPX and KML exports and a detailed track for Airdata
+  that includes the radio link figures.
+
+| | |
+|---|---|
+| ![Sensor check panel: survey ready, automated sticks check first, calibration ready, compass and IMU OK](docs/images/phone-sensor-check.jpg) | ![Flight weather panel with a caution banner about wind at the drone's height](docs/images/phone-flight-weather.jpg) |
+
+![Obstacle sensors drawn in 3D round the drone, with distances](docs/images/phone-obstacle-sensors.jpg)
+
+### Phone app: sharing the flight
+
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, take the camera, drop pins and suggest a
+  path. It has no sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)).
+- **Live stream** to YouTube or your own server.
+- **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
+- **Crash reports** you can switch on (no location or names).
+
+### Windows planner: planning
+
+- **Mission shapes:** waypoint paths with per-spot actions, area mapping grids, orbits and spirals, corridors, panoramas,
+  oblique and 3D grids, inspection spots, facade and tower scans, and points of interest.
+- **Grid settings:** front and side overlap, line direction, crosshatch, tree density, overlap held on treetops or roofs,
+  GSD, photo count and a suggested shutter speed.
+- **Terrain following** from USGS 3DEP ground heights, and **heights above obstacles** from USGS lidar treetops, roofs
+  and towers ([planner/docs/OBSTACLE_HEIGHTS.md](planner/docs/OBSTACLE_HEIGHTS.md)).
+- **Known obstacles:** power lines, towers and tall buildings from FAA and OpenStreetMap data, checked against the route,
+  with careful rules for flying under a wire ([docs/POWER_LINES.md](docs/POWER_LINES.md)).
+- **Your own no-fly and keep-in zones,** **split by battery** with the flight home counted, and **start from any spot**.
+- **Downloads for an area:** USGS ground heights, USGS lidar tiles and Copernicus heights, saved for offline use. Load
+  your own GeoTIFF or lidar file as the ground.
+- **Airspace awareness:** FAA LAANC ceilings and national-security no-fly areas.
+- **Files:** `.dsmission`, KML / KMZ, Litchi CSV and DJI WPML KMZ import and export.
+- **Send to phone** by one QR code, a series of codes, the same Wi-Fi with a match code, or a file.
+
+![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)
+
+### Windows planner: 3D Flight studio
+
+- **3D view** of the route over lidar ground, trees, buildings, power lines and towers, coloured by clearance, with heights
+  you can set by hand. Areas up to 3 × 3 km, movable off the plan.
+- **Measured and guessed trees** from USGS lidar point clouds, with a confidence slider.
+- **Line of sight** from where you stand, and a better spot to stand nearby.
+- **Signal range:** an estimate of the radio link along the route and across the area, with interference sources marked
+  ([planner/docs/SIGNAL_MODEL.md](planner/docs/SIGNAL_MODEL.md)).
+- **Past flights:** open a phone flight track, colour it by link quality, compare it with the estimate and calibrate.
+- **Measure** distance, height, area and pile volume on the lidar terrain.
+
+| | |
+|---|---|
+| ![Flight studio line of sight: parts of the grid hidden from launch shaded pink, and a better spot to stand](docs/images/planner-line-of-sight.jpg) | ![Flight studio signal range: the radio link estimate coloured over the area](docs/images/planner-signal-range.jpg) |
+
+![Flight studio 3D trees from lidar along a route over hills](docs/images/planner-3d-trees.jpg)
+
+### Windows planner: models from your photos
+
+All of this runs on your own PC, with an OpenDroneMap processing node (NodeODM) that you run yourself. Nothing is
+uploaded.
+
+- **Photo intake:** camera, GPS, gimbal and blur read from each photo, duplicates and blurred photos flagged.
+- **Builds:** point cloud, textured mesh, overhead picture (orthophoto) and top-surface heights, with a **quick look**
+  option and rolling shutter correction.
+- **Ground control:** suggested marker spots, surveyed points and a checkpoint accuracy report (RMS and ASPRS 95%)
+  ([planner/docs/GROUND_MARKERS.md](planner/docs/GROUND_MARKERS.md)), plus `tools/gcp` to find printed markers in photos.
+- **Model quality check** ([planner/docs/MODEL_QUALITY.md](planner/docs/MODEL_QUALITY.md)) and **measure** on the model:
+  distance, height, area and pile volume.
+- **Change between visits:** what rose and what dropped between two models of a site, with areas and volumes.
+- **Exports:** contour lines (DXF and KML), GLB, a phone map, and a review copy for the phone.
+- **Close-up route** round one structure in a model ([planner/docs/CLOSEUP_ROUTE.md](planner/docs/CLOSEUP_ROUTE.md)).
+- **360 panoramas** stitched on the PC.
+- **Blur faces and number plates** in copies of your photos before sharing.
+- **Photo hints:** likely cracks, rust, loose parts, plants on lines and standing water, as hints to review
+  ([planner/docs/PHOTO_HINTS.md](planner/docs/PHOTO_HINTS.md)).
+
+![Models: pile volume measured on a point cloud of a made-up yard](docs/images/planner-models-pile-volume.jpg)
+
+More detail on every planner feature: [planner/README.md](planner/README.md).
+
+### Extra tools
+
+- Field Atlas (source in `lab/`): terrain analysis for spotting old sites. Open it from the planner with File › Field
+  Atlas.
+- `tools/camera/`: camera calibration from checkerboard photos.
+- `tools/gcp/`: finds printed ground markers in survey photos ([tools/gcp/README.md](tools/gcp/README.md)).
+- `tools/video/`: turns a survey video pass into mapping photos with positions ([tools/video/README.md](tools/video/README.md)).
 
 ## Safety design
 
-- Flight commands (take off, land, confirm landing, return home, stop return home, simulator) are only sent after you **hold** a
-  confirm button for a second. Nothing is sent automatically, and the app never uses DJI waypoint missions. Virtual sticks are used only by Automated sticks, behind its own review, holds and STOP (docs/AUTO_STICKS.md).
+- Flight commands (take off, land, confirm landing, return home, stop return home, simulator) are only sent after you
+  **hold** a confirm button for a second. The app never uses DJI waypoint missions. Virtual sticks are used only by
+  Automated sticks, behind its own review, holds and STOP ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
 - Return home is always offered while flying. The remote's pause and RTH buttons keep working whatever the app does.
-- DJI fly-zone limits are never switched off, not even in the simulator. Menu › Fly zones shows DJI's zones on the map, pops up DJI's warnings for an "I understand", and unlocks authorization zones only when the pilot asks, signed in on DJI's own page.
+- DJI fly-zone limits are never switched off, not even in the simulator. Authorization zones are unlocked only when the
+  pilot asks, signed in on DJI's own page.
 - Warnings for battery, GPS, home point, radio link, height over 400 ft and distance.
 
-## Getting the APK
+## Why DJI Mobile SDK 4.18
 
-Every merge to `main` builds a debug APK on GitHub Actions. Once that commit passes the full emulator test suite, the APK goes on the
-[latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`
-(on the repo's front page it's under **Releases** on the right, or below the files on a phone; open **Assets** to see the APK).
-The repo is public, so no sign-in is needed to download.
-Until the optional signing-key secret is set (see docs/DJI_APP_KEY.md), each build has its own throwaway signing key, so uninstall the old build before installing a newer one.
+DJI's Mobile SDK v5 only supports newer aircraft. The Mini 2 and Mavic Air 2 are supported by **Mobile SDK v4**, whose
+last version is 4.18. These drones can't take uploaded waypoint missions through the SDK, so missions here are either
+flown by hand with the app's guidance or, once tested, one reviewed automated move at a time.
 
-The app needs a free **DJI app key** to talk to the drone: see [docs/DJI_APP_KEY.md](docs/DJI_APP_KEY.md).
-What needs testing on a real drone: [docs/FLIGHT_TESTS.md](docs/FLIGHT_TESTS.md).
+Limits DJI lists for the Mini 2 in SDK 4.16+: no panorama mode, no DJI Assistant 2 simulator (the built-in simulator
+works), the gimbal angle may not be reported (the app then uses the last tilt it asked for), and DJI's fly-zone messages
+there are unconfirmed. DJI's geofencing is still enforced by the drone itself.
 
-## Code layout
+## For developers
 
-- `core/` pure Kotlin, unit-tested: camera field of view and ground footprint, AR projection, KML/KMZ reader, map layer
-  addresses, flight safety rules, demo flight, mission files and the planner's QR transfer (`MissionTransfer.kt`).
+- `core/` pure Kotlin, unit-tested: camera footprint, AR projection, KML reader, flight safety rules, demo flight, mission
+  files and transfer.
 - `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
+- `planner/` the Windows planner (Electron, TypeScript, MapLibre): see [planner/README.md](planner/README.md).
 
-Map layers reuse the USGS 3DEP drawing styles from Field Survey Camera and US Lidar Map.
+Every merge to `main` builds the APK on GitHub Actions; once that commit passes the full emulator test suite it's published
+to the releases page and the in-app updater. The planner publishes when `planner/package.json`'s version goes up.
 
-## Extra tools
+## Licence
 
-- Field Atlas (source in `lab/`): a terrain analysis tool for spotting old sites. Open it from the planner with File > Field Atlas.
-- `tools/camera/` camera calibration from checkerboard photos (`pip install -r requirements.txt`).
-- `tools/gcp/` finds printed ground markers in survey photos and writes the `gcp_list.txt` for Models' surveyed scale ([tools/gcp/README.md](tools/gcp/README.md)).
-- `tools/video/` turns a survey video pass into mapping photos with their positions ([tools/video/README.md](tools/video/README.md)).
+DroneSurvey's own code is open source under the [MIT licence](LICENSE): use it, change it and share it, free.
+
+Parts made by others keep their own licences and aren't covered by that:
+
+- **DJI Mobile SDK** (fetched by the build, not stored here) is DJI's, under DJI's own terms. Building the app yourself
+  means accepting those terms and getting your own DJI app key.
+- **Bundled in this repo:** the face and number plate models with onnxruntime-web
+  ([planner/public/redact/LICENSES.txt](planner/public/redact/LICENSES.txt)), laz-perf
+  ([planner/public/third-party/](planner/public/third-party/)) and three.js
+  ([planner/src/flight3d/THREE-LICENSE.txt](planner/src/flight3d/THREE-LICENSE.txt)).
+- **Libraries the builds download** (Android, Kotlin, MapLibre, ZXing, Electron and the rest of the Gradle and npm
+  packages) each carry their own licence.
+- **Map and data services** (USGS, FAA, OpenStreetMap, adsb.lol, Copernicus and others) have their own terms and credits.
+
+## Keeping this page current
+
+Every pull request that adds or changes a feature adds its line to the feature list above
+and, for anything you can see, a screenshot in `docs/images/` (demo mode or a made-up site, no real locations or personal
+details, JPEG under about 200 KB).
