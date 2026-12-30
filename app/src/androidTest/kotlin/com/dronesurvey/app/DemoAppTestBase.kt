@@ -8,12 +8,16 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.Surface
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -34,6 +39,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.app.drone.DjiDrone
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import com.dronesurvey.core.Telemetry
 import kotlin.math.abs
@@ -227,6 +233,108 @@ abstract class DemoAppTestBase {
             check(r.lineCount <= 1) { "$where: row name '$label' wraps onto ${r.lineCount} lines" }
         }
     }
+
+    // ---------------------------------------------------------------- every menu panel, tab and page (ScreenFitTest, Air2PhoneSweepTest)
+
+    // switches that change the demo or the app (not panels), and Models, which opens the phone's file picker
+    private val notPanels = setOf("Models", "Demo mode", "Try low battery", "AR pins", "Free the remote", "Bright-sun colours", "DJI simulator", "Stop DJI simulator")
+    private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private val inMenu = hasAnyAncestor(hasTestTag("menu-panel"))
+
+    protected fun walkSettle() { compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle() }
+
+    /**
+     * Opens every menu row that opens a panel, then each of the panel's tabs and pages, and calls [visit] on each screen
+     * with a name like "Tools > Second phone, tab 2, page 2". Nothing here is written per feature, so later panels join in.
+     */
+    protected fun walkMenuPanels(s: ActivityScenario<MainActivity>, visit: (where: String) -> Unit) {
+        for (cat in MenuCategory.entries) {
+            for (row in menuRows(cat)) {
+                openMenu(cat)
+                compose.onNode(hasText(row) and hasClickAction() and inMenu).performScrollTo().performClick()
+                walkSettle()
+                eachTabAndPage("${cat.label} > $row", visit)
+                closePanel(s)
+            }
+        }
+    }
+
+    /** The open panel, then each of its tabs (the menu's own category tabs are gone once a panel replaces the menu). */
+    protected fun eachTabAndPage(where: String, visit: (where: String) -> Unit) {
+        eachPage(where, visit)
+        val tabs = compose.onAllNodes(tabRole).fetchSemanticsNodes().size
+        for (i in 0 until tabs) {
+            compose.onAllNodes(tabRole)[i].performClick(); walkSettle()
+            eachPage("$where, tab ${i + 1}", visit)
+        }
+    }
+
+    /** Each page of a paged sheet (it places only the page shown). */
+    private fun eachPage(where: String, visit: (where: String) -> Unit) {
+        val pageText = compose.onAllNodes(hasTestTag("sheet-page")).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+        val pages = Regex("""of (\d+)""").find(pageText ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        visit(where)
+        for (p in 2..pages) {
+            compose.onNodeWithTag("sheet-page").performClick(); walkSettle()
+            visit("$where, page $p")
+        }
+    }
+
+    /** The labels of the menu rows in [cat] that open a panel. */
+    protected fun menuRows(cat: MenuCategory): List<String> {
+        openMenu(cat)
+        val rows = compose.onAllNodes(hasClickAction() and inMenu).fetchSemanticsNodes()
+            .filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Tab && it.children.none { c -> c.config.getOrNull(SemanticsProperties.ToggleableState) != null } }
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
+            .filter { it !in notPanels }
+        Ds.log("menu ${cat.label}: $rows")
+        check(rows.isNotEmpty()) { "menu ${cat.label}: no rows found" }
+        return rows
+    }
+
+    protected fun openMenu(cat: MenuCategory) {
+        if (compose.onAllNodes(hasTestTag("menu-panel")).fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("top-menu").performClick(); walkSettle()
+        }
+        compose.onNodeWithTag(cat.tag).performClick(); walkSettle()
+    }
+
+    protected fun closePanel(s: ActivityScenario<MainActivity>) {
+        s.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        walkSettle()
+    }
+
+    /**
+     * Nothing tappable runs off the window [win] or is cut off by its panel (scrolling lists excepted along their axis), no
+     * text is sliced at the top or bottom, and no row or tab name wraps.
+     */
+    protected fun checkFits(win: Rect, where: String) {
+        for (n in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
+            if (n.size.width == 0 || n.size.height == 0 || !generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }) continue
+            val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
+            val name = nodeLabel(n)
+            val vScroll = scrollsAlong(n, SemanticsProperties.VerticalScrollAxisRange)
+            val hScroll = scrollsAlong(n, SemanticsProperties.HorizontalScrollAxisRange)
+            // a list that scrolls cuts its rows off at its edge, or hides them, by design; the rows must still fit the other way
+            val scrolledAway = vis.isEmpty && (vScroll || hScroll)
+            if (!hScroll) check(full.left >= win.left - 1 && full.right <= win.right + 1 && (scrolledAway || vis.width >= full.width - 1.5f)) {
+                "$where: '$name' runs off the side or is cut off sideways (shows ${vis.width.toInt()} of ${full.width.toInt()} px, at x ${full.left.toInt()}..${full.right.toInt()} of ${win.width.toInt()})"
+            }
+            if (!vScroll) check(full.top >= win.top - 1 && full.bottom <= win.bottom + 1 && (scrolledAway || vis.height >= full.height - 1.5f)) {
+                "$where: '$name' runs off the bottom or top or is cut off (shows ${vis.height.toInt()} of ${full.height.toInt()} px, at y ${full.top.toInt()}..${full.bottom.toInt()} of ${win.height.toInt()})"
+            }
+        }
+        checkNoTextCutVertically(where)
+        checkRowLabelsOneLine(where)
+    }
+
+    private fun scrollsAlong(n: SemanticsNode, axis: androidx.compose.ui.semantics.SemanticsPropertyKey<*>): Boolean =
+        generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(axis) != null }
+
+    private fun nodeLabel(n: SemanticsNode): String =
+        n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.takeIf { it.isNotBlank() }
+            ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+            ?: n.config.getOrNull(SemanticsProperties.TestTag) ?: "unnamed"
 
     protected fun insideScroller(n: androidx.compose.ui.semantics.SemanticsNode): Boolean {
         var p = n.parent

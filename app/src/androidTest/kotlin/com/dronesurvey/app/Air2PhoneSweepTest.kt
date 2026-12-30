@@ -1,0 +1,121 @@
+package com.dronesurvey.app
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.toSize
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
+import com.dronesurvey.core.DroneModel
+import kotlin.math.abs
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The owner's own set-up: a Mavic Air 2 (the demo drone's camera) on a Galaxy S22+ (2340 x 1080 px at 440 dpi, about
+ * 851 x 393 dp in landscape). At the normal font (1.0) and a large one (1.3) it opens the flight screen, every menu panel,
+ * tab and page (the same walk as ScreenFitTest), the Missions sheet and the second phone's sharing panel with its QR, takes
+ * a picture of each (ds_s22_<scale>_<nnn>_<screen>.png) and runs ScreenFitTest's checks on each. At Android's largest font
+ * (2.0) only the flight screen. Problems are collected and listed in one failure per font, so one run shows all of them.
+ * One test per font, so the runner's sharding spreads them over the emulators. Demo mode only: nothing here reaches a drone.
+ */
+@RunWith(AndroidJUnit4::class)
+class Air2PhoneSweepTest : DemoAppTestBase() {
+    private var shots = 0
+    private var scaleTag = ""
+
+    @Test fun s22Font1_0EveryScreen() = sweep("1.0", everyScreen = true)
+    @Test fun s22Font1_3EveryScreen() = sweep("1.3", everyScreen = true)
+    @Test fun s22Font2_0FlightScreen() = sweep("2.0", everyScreen = false)
+
+    private fun sweep(scale: String, everyScreen: Boolean) {
+        scaleTag = scale.replace('.', '_')
+        // the CI sets 540x1170 at 240 dpi before the tests (build.yml); put back whatever was set, so later tests are unaffected
+        val oldSize = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
+        val oldDensity = Regex("""Override density: (\d+)""").find(Ds.shell("wm density"))?.groupValues?.get(1)
+        val where = "S22+ font $scale"
+        try {
+            Ds.shell("wm size 1080x2340"); Ds.shell("wm density 440")
+            Ds.shell("settings put system font_scale $scale")
+            Thread.sleep(2000)
+            val s = launch()
+            val win = window(s)
+            var fontScale = 0f
+            s.onActivity { fontScale = it.resources.configuration.fontScale }
+            val dp = compose.density.density
+            Ds.log("$where: window ${win.width.toInt()}x${win.height.toInt()} px = ${(win.width / dp).toInt()}x${(win.height / dp).toInt()} dp, font scale $fontScale")
+            check(abs(fontScale - scale.toFloat()) < 0.01f) { "$where: the activity runs at font scale $fontScale, not $scale" }
+            // the S22+ is about 851 dp wide in landscape; less than 800 means the size change didn't take
+            check(win.width / dp > 800f) { "$where: the window is ${(win.width / dp).toInt()} dp wide, so the S22+ size didn't take effect" }
+            val model = Ds.demoDrone().camera.value.model
+            Ds.log("$where: demo camera model $model")
+            check(model == DroneModel.MAVIC_AIR_2) { "$where: the demo drone's camera is $model, not the Mavic Air 2" }
+
+            screen(win, "$where: flight screen")
+            if (everyScreen) {
+                walkMenuPanels(s) { screen(win, "$where: $it") }
+                missions(s, win, where)
+                secondPhone(s, win, where)
+            }
+        } finally {
+            runCatching { scenario?.close() }; scenario = null
+            Ds.shell("settings put system font_scale 1.0")
+            Ds.shell(if (oldSize != null) "wm size $oldSize" else "wm size reset")
+            Ds.shell(if (oldDensity != null) "wm density $oldDensity" else "wm density reset")
+            Thread.sleep(2000)
+        }
+        assertNoProblems("S22+ Air 2 sweep at font $scale")
+    }
+
+    /** Missions on the top bar: the sheet, each tab and page; a second tap closes it (Pack07FlightTest). */
+    private fun missions(s: androidx.test.core.app.ActivityScenario<MainActivity>, win: Rect, where: String) {
+        compose.onNodeWithTag("top-missions").performClick()
+        val open = runCatching { compose.waitUntil(5_000) { tagged("mission-panel") } }.isSuccess
+        check(open) { "$where: Missions didn't open its sheet" }
+        if (!open) return
+        walkSettle()
+        eachTabAndPage("$where: Missions") { screen(win, it) }
+        compose.onNodeWithTag("top-missions").performClick(); walkSettle()
+        if (tagged("mission-panel")) closePanel(s)
+    }
+
+    /** Tools › Second phone › Start sharing: the QR panel, and the QR whole inside it (MenuFitTest checks its size). */
+    private fun secondPhone(s: androidx.test.core.app.ActivityScenario<MainActivity>, win: Rect, where: String) {
+        val app = Ds.app()
+        openMenu(MenuCategory.TOOLS)
+        compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); walkSettle()
+        compose.onNodeWithTag("companion-start").performClick()
+        runCatching { compose.waitUntil(20_000) { app.companion.view.value.pair != null } }
+        walkSettle(); Thread.sleep(600)
+        try {
+            val panel = node("companion-panel")?.boundsInWindow
+            val qr = node("companion-qr")
+            if (panel != null && qr != null) {
+                val full = Rect(qr.positionInWindow, qr.size.toSize()); val vis = qr.boundsInWindow
+                check(full.left >= panel.left - 1 && full.top >= panel.top - 1 && full.right <= panel.right + 1 && full.bottom <= panel.bottom + 1 &&
+                    abs(vis.width - full.width) <= 1.5f && abs(vis.height - full.height) <= 1.5f) {
+                    "$where: Second phone sharing: the QR $full doesn't fit its panel $panel (shows $vis)"
+                }
+            } else Ds.log("$where: second phone panel ${panel != null}, QR ${qr != null} (no QR when the emulator has no network address)")
+            eachTabAndPage("$where: Second phone sharing") { screen(win, it) }
+        } finally {
+            compose.runOnUiThread { app.companion.stop() }
+            walkSettle()
+            closePanel(s)
+        }
+    }
+
+    private fun tagged(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun node(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+
+    /** ScreenFitTest's checks on what is shown, then a picture named in walk order (marked _PROBLEM when a check failed). */
+    private fun screen(win: Rect, where: String) {
+        val before = problems.size
+        checkFits(win, where)
+        shots++
+        Ds.shot("s22_${scaleTag}_%03d_".format(shots) + where.substringAfter(": ").replace(Regex("[^A-Za-z0-9]+"), "_").take(60) +
+            if (problems.size > before) "_PROBLEM" else "")
+    }
+}
