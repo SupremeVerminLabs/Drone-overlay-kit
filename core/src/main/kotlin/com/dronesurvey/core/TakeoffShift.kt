@@ -30,11 +30,18 @@ data class TakeoffShift(
     val horizontalM: Double,
     /** Ground height at [at] minus the planned takeoff's ground height; null when either is unknown. Positive: higher. */
     val groundDiffM: Double?,
+    /**
+     * The mission flies under a power line: the planner's clearance below the wire is measured from the planned takeoff's
+     * ground, so any known difference, or an unknown one, needs a decision, and the override is refused.
+     */
+    val underWire: Boolean = false,
 ) {
     /** Add this to a mission height (above the planned takeoff) to get the height above where the drone takes off. */
     val offsetM: Double get() = -(groundDiffM ?: 0.0)
     val needsDecision: Boolean
-        get() = horizontalM > TakeoffCheck.MAX_HORIZONTAL_M || (groundDiffM != null && abs(groundDiffM) > TakeoffCheck.MAX_GROUND_DIFF_M)
+        get() = horizontalM > TakeoffCheck.MAX_HORIZONTAL_M ||
+            if (underWire) groundDiffM == null || abs(groundDiffM) > TakeoffCheck.UNDER_WIRE_GROUND_DIFF_M
+            else groundDiffM != null && abs(groundDiffM) > TakeoffCheck.MAX_GROUND_DIFF_M
 }
 
 enum class TakeoffChoice { NONE, FLY_TO_FIRST, OVERRIDE }
@@ -65,6 +72,8 @@ data class FirstSpotGuide(
 object TakeoffCheck {
     const val MAX_HORIZONTAL_M = MissionCheck.TAKEOFF_HOME_M
     const val MAX_GROUND_DIFF_M = 5.0
+    /** On a route under a power line: the planner's default margin below the wire is 5 m, so far less is allowed to slip. */
+    const val UNDER_WIRE_GROUND_DIFF_M = 1.0
     /** Option A: close enough to spot 1. */
     const val SPOT_HORIZONTAL_M = 5.0
     const val SPOT_VERTICAL_M = 3.0
@@ -87,7 +96,8 @@ object TakeoffCheck {
         }
         val g = groundAt(at)?.takeIf { it.isFinite() }
         val gd = if (g != null && m.takeoff.groundM != null) g - m.takeoff.groundM else null
-        return TakeoffShift(ref, at, Geo.distanceM(at, m.takeoff.position), gd)
+        val under = m.powerLines.any { l -> l.crossings.any { it.plan == PowerLinePlan.UNDER } }
+        return TakeoffShift(ref, at, Geo.distanceM(at, m.takeoff.position), gd, under)
     }
 
     /** "the ground there is 23 ft higher" / "... lower" / "height difference unknown". */
@@ -114,6 +124,9 @@ object TakeoffCheck {
         "the arming hold, the 5-second warning, the stick-touch stop, the weak-link lockout, Land first, the 16 ft floor and 400 ft ceiling, " +
         "${Units.mph(StickCommand.MAX_HORIZONTAL_MS)} (3 m/s) across, 1 m/s up and down, ${StickCommand.MAX_YAW_DEG_S.toInt()}°/s turns, " +
         "${Units.ft(LegSupervisor.MAX_LEG_M)} (100 m) per leg, and legs only shown, never sent, on a real drone in this build."
+
+    const val UNDER_WIRE_NO_OVERRIDE = "This route flies under a power line, so the takeoff check can't be overridden: the clearance below the wire " +
+        "is measured from the planned takeoff. Fly to the first spot by hand instead."
 
     /** The pilot's choice, recorded against the point it was made for. */
     fun decide(choice: TakeoffChoice, s: TakeoffShift): TakeoffState =
@@ -162,6 +175,7 @@ object TakeoffCheck {
      */
     fun block(s: TakeoffShift?, state: TakeoffState, startIndex: Int = 0): String? = when {
         s == null -> "The drone's home point and position aren't known yet, so the mission's takeoff can't be checked."
+        s.underWire && state.choice == TakeoffChoice.OVERRIDE -> UNDER_WIRE_NO_OVERRIDE
         !s.needsDecision && state.choice != TakeoffChoice.FLY_TO_FIRST -> null
         state.choice == TakeoffChoice.NONE -> "The drone isn't where this mission expects to take off. Choose in Open mission: fly to the first spot by hand, or override."
         state.choice == TakeoffChoice.FLY_TO_FIRST && !state.confirmed ->

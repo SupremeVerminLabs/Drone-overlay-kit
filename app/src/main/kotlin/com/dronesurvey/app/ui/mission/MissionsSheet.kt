@@ -283,7 +283,8 @@ private fun PlanReview(
         val wires = remember(m) { com.dronesurvey.core.PowerLineReview.lines(m) }
         if (wires.isNotEmpty()) { Gap(6.dp); SurfaceNote(wires, tag = "plan-power-lines", linePrefix = "power-line") }
         val wiresNeedOk = remember(m) { com.dronesurvey.core.PowerLineReview.needsAcceptance(m) }
-        if (wiresNeedOk && !running) { Gap(6.dp); WireAcceptance(x.wiresAccepted, x.onAcceptWires) }
+        // keyed on the mission so a half-filled tick and word never carry over to another one
+        if (wiresNeedOk && !running) { Gap(6.dp); androidx.compose.runtime.key(m) { WireAcceptance(x.wiresAccepted, x.onAcceptWires) } }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
