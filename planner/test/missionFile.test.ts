@@ -168,4 +168,27 @@ describe("power line crossings in the file", () => {
     // The planner's own autosave and undo keep the pilot's bypass.
     expect(normalizePlan(JSON.parse(JSON.stringify(p)))!.plan.settings.powerLinePlans).toEqual(p.settings.powerLinePlans);
   });
+  it("never turns on treating lidar as measured from an opened file, but the planner's own autosave keeps it", () => {
+    const p = fullPlan();
+    p.settings.powerLineLidarMeasured = true;
+    p.settings.powerLinePlans = {
+      "osm:way/2": { mode: "under", bottomAglM: 11, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2018, lidarPoints: 30, lidarMeasured: true },
+    };
+    const { route, est } = build(p);
+    const file = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, []) as unknown as Record<string, unknown>;
+    // Written, so the file says what the planner did...
+    expect((file.settings as Record<string, unknown>).powerLineLidarMeasured).toBe(true);
+    // ...but an opened file brings neither the mission default nor the line's own choice, and doesn't keep them as unknown fields.
+    const back = parseMissionFile(serializeMission(file));
+    expect(back.plan.settings.powerLineLidarMeasured).toBeUndefined();
+    expect(back.plan.settings.powerLinePlans).toEqual({ "osm:way/2": { mode: "under", bottomAglM: 11, bottomSource: "lidar", lidarSurvey: "S", lidarYear: 2018, lidarPoints: 30 } });
+    expect(back.plan.extras?.settings?.powerLineLidarMeasured).toBeUndefined();
+    const own = normalizePlan(JSON.parse(JSON.stringify(p)))!.plan.settings;
+    expect(own.powerLineLidarMeasured).toBe(true);
+    expect(own.powerLinePlans).toEqual(p.settings.powerLinePlans);
+    // Off is simply not written.
+    delete p.settings.powerLineLidarMeasured;
+    const offFile = buildMissionFile(p, route, est, "0.1.0", "x", slope(T), undefined, null, []) as unknown as Record<string, unknown>;
+    expect((offFile.settings as Record<string, unknown>).powerLineLidarMeasured).toBeUndefined();
+  });
 });

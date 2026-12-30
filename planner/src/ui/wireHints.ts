@@ -1,7 +1,8 @@
 // Lidar wire points near power line crossings (docs/POWER_LINES.md, "Lidar wire hint"): on the pilot's request, reads the
 // USGS 3DEP point clouds in small windows around each crossing (the same worker and hosts as the above-obstacles
 // fallback) and keeps what the classified wire points (ASPRS 13, 14) say. Nothing here changes the route or counts as
-// clear; the pilot may copy the lowest point into the lowest wire, where it stays an estimate that needs a bypass.
+// clear; the pilot may copy the lowest point into the lowest wire, where it stays an estimate that needs a bypass unless
+// the pilot chose to treat lidar wire points as measured (docs/POWER_LINES.md).
 import { eptFromJson, wireHint, type EptGridJson, type WireHintResult } from "../core/ept";
 import type { CrossingReadout, LidarWireHint } from "../core/powerLines";
 import type { Obstacle } from "../core/obstacleTypes";
@@ -94,7 +95,7 @@ export function wireHintText(r: WireHintResult | undefined, nowYear: number, len
   const old = age == null || age > 5;
   return {
     text: `Lidar wire points (${r.source}, ${when}): lowest ${len(r.lowestAglM)}, highest ${len(r.highestAglM)} above the ground, from ${r.points} point${r.points === 1 ? "" : "s"}.`
-      + " An estimate only: lidar often misses thin lower wires, so the real lowest wire can hang lower than this. Flying under on it needs a bypass."
+      + " An estimate only: lidar often misses thin lower wires, so the real lowest wire can hang lower than this. Flying under on it needs a bypass, unless you treat lidar wire points as measured."
       + (old ? " The survey is old or undated: wires sag lower in summer heat and lines get rebuilt." : ""),
     caution: old,
   };

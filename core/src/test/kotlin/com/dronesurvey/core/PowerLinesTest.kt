@@ -190,4 +190,48 @@ class PowerLinesTest {
         assertTrue(PowerLineBypassLog.due(MissionFormat.parse(mission(lines)), LatLon(38.901, -120.84), 1, emptySet(), "t").isEmpty())
         assertTrue(PowerLineBypassLog.due(null, cross, 1, emptySet(), "t").isEmpty())
     }
+
+    private val lidarLines = ""","powerLines":[
+        {"id":"osm:way/7","name":"Power line (12 kV)","pts":[{"lat":38.901,"lon":-120.845},{"lat":38.901,"lon":-120.835}],
+         "topAglM":12.0,"topSource":"osm-default","bottomAglM":9.4,"bottomSource":"lidar","lidarSurvey":"USGS 3DEP lidar point cloud, CA_NoCAL_2018",
+         "lidarYear":2018,"lidarPoints":40,"lidarMeasured":true,
+         "crossings":[{"lat":38.901,"lon":-120.84,"fromIndex":0,"toIndex":1,"groundM":812.0,"topMslM":824.0,"bottomMslM":821.4,
+           "plan":"under","droneMslM":816.4,"clearanceM":5.0,"ok":true,"lidarMeasured":true,"underFromIndex":0,"underToIndex":1}]},
+        {"id":"osm:way/8","name":"Line C","pts":[{"lat":38.902,"lon":-120.845},{"lat":38.902,"lon":-120.835}],
+         "bottomAglM":9.0,"bottomSource":"lidar","lidarPoints":"many","lidarMeasured":"yes",
+         "crossings":[{"lat":38.902,"lon":-120.84,"plan":"under","clearanceM":5.0,"bottomMslM":821.0,"ok":true,"lidarMeasured":1}]}
+    ]"""
+
+    @Test fun readsLidarTreatedAsMeasuredAndNeverCallsItThePilotsMeasurement() {
+        val m = MissionFormat.parse(mission(lidarLines))
+        val a = m.powerLines[0]
+        assertTrue(a.lidarMeasured); assertEquals(40, a.lidarPoints)
+        val c = a.crossings.single()
+        assertTrue(c.lidarMeasured); assertFalse(c.bypass)
+        // anything but an explicit true is not treated as measured; a damaged count reads as not given
+        val b = m.powerLines[1]
+        assertFalse(b.lidarMeasured); assertNull(b.lidarPoints); assertFalse(b.crossings.single().lidarMeasured)
+        assertEquals(m.powerLines, MissionFormat.parse(MissionFormat.write(m)).powerLines)
+
+        val r = PowerLineReview.lines(m)
+        val u = r.first { it.text.startsWith("Power line (12 kV) (spot 1 to spot 2): under") }
+        assertTrue(u.text, u.text.contains("lidar, treated as measured (CA_NoCAL_2018, 2018, 40 points), 31 ft up, not the pilot's measurement"))
+        assertFalse(u.text, u.text.contains("bypass") || u.text.contains("measured 31 ft up"))
+        assertEquals(SurfaceTone.CAUTION, u.tone)
+        assertTrue(r.none { it.text.startsWith("BYPASS") })
+        // Line C isn't treated as measured: still an estimate
+        assertTrue(r.any { it.text.startsWith("Line C") && it.text.contains("lidar estimate") })
+        // the bubble's raised floor names it
+        val l = a.copy(crossings = listOf(c.copy(bubbleTopMslM = 840.0, bubbleBottomMslM = 816.4)))
+        assertTrue(PowerLineReview.bubbleLine(l).text.contains("(under the lidar lowest wire, treated as measured)"))
+        // a bypass, or a source that isn't lidar, never reads as lidar treated as measured
+        assertFalse(PowerLineReview.lidarMeasured(a, c.copy(bypass = true)))
+        assertFalse(PowerLineReview.lidarMeasured(a.copy(bottomSource = "estimate"), c))
+        assertEquals("estimated 31 ft up, not measured", PowerLineReview.bottomWords(a.copy(bottomSource = "estimate"), c))
+
+        // the flight log notes the stretch once, worded as lidar treated as measured
+        val due = PowerLineBypassLog.due(m, LatLon(38.901, -120.84), null, emptySet(), "14:02:11").single()
+        assertTrue(due.text, due.text.startsWith("14:02:11 Under Power line (12 kV) on a lidar wire height, treated as measured (not the pilot's measurement) (spots 1 to 2)"))
+        assertTrue(PowerLineBypassLog.due(m, LatLon(38.901, -120.84), 1, setOf(due.key), "t").isEmpty())
+    }
 }

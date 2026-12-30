@@ -11,8 +11,9 @@ before and after the line so the drone crosses at a safe height, and every check
 
 - A line's top or bottom that no data gives is **unknown**, never clear. An unknown top uses the planner's high default
   for that kind of line (25 to 50 m by voltage). An unknown bottom can't be planned under at all. Going under plans
-  normally only on the pilot's own measured height of the lowest wire at the crossing; an estimate (typed, or from lidar
-  wire points) needs a deliberate bypass (below).
+  normally only on the pilot's own measured height of the lowest wire at the crossing, or on lidar wire points the pilot
+  chose to treat as measured (off by default, below); any other estimate (typed, or lidar not treated as measured) needs a
+  deliberate bypass (below).
 - Going under is a separate, explicit choice for each line, made in the planner, with the clearance shown.
 - Missing ground height at a crossing blocks that crossing's plan (the crossing stays a warning).
 - The drone app's locks, holds, speed and height limits are unchanged. Nothing in a file can lift them.
@@ -22,7 +23,7 @@ before and after the line so the drone crosses at a safe height, and every check
 | Height | Sources, in the order they're used |
 |---|---|
 | Top | Pilot's measurement, if entered (replaces the data; a caution shows when it's lower than the data). Otherwise the highest of: the line's OpenStreetMap `height` tag (or its voltage default when untagged), heights of OpenStreetMap power towers within 10 m of the line's corner points next to the crossing, FAA obstacle tops there, and (above-obstacles mode only) the highest lidar return within 4 m of the line near the crossing. |
-| Bottom | Pilot's measurement (height of the lowest wire above the ground at the crossing), or an estimate: typed as one, or the lowest lidar wire point (see "Flying under" below). An estimate plans under only with a bypass. The planner shows the US electrical code's lowest legal height as a reference (about 15.5 ft / 4.7 m for communication wires, 18.5 ft / 5.6 m for most distribution lines) but never plans with it. |
+| Bottom | Pilot's measurement (height of the lowest wire above the ground at the crossing), or an estimate: typed as one, or the lowest lidar wire point (see "Flying under" below). An estimate plans under only with a bypass, except lidar the pilot chose to treat as measured. The planner shows the US electrical code's lowest legal height as a reference (about 15.5 ft / 4.7 m for communication wires, 18.5 ft / 5.6 m for most distribution lines) but never plans with it. |
 
 The wire can't be higher than where it hangs, so the top used at a crossing, above sea level, is the line's top height
 over the **highest** of: the ground at the crossing and the ground at the two line corners either side of it.
@@ -80,7 +81,8 @@ Written by the planner when the route crosses a line. Readers must ignore it whe
 Settings (planner only; the drone app reads them only to show them): `settings.powerLinePlans` =
 `{ "<obstacle id>": { "mode": "over" | "under" | "warn", "topAglM"?: number, "bottomAglM"?: number } }` (`warn` keeps
 measurements without a plan),
-`settings.powerLineUnderMarginM` (default 5), `settings.powerLineUnderFloorM` (default 5).
+`settings.powerLineUnderMarginM` (default 5), `settings.powerLineUnderFloorM` (default 5),
+`settings.powerLineLidarMeasured` (missing = off; see "Lidar treated as measured").
 
 ## Keep-out bubble (added Dec 29)
 
@@ -95,7 +97,8 @@ the drone app (fog view, mission review):
   10 + 8 + 5 + 15 = 38 m; 450 kV and up 14 + 8 + 5 + 15 = 42 m. Unknown voltage counts as 200 to 299 kV. A minor line
   (`power=minor_line`) counts as under 35 kV; an aerial cable gets 2 + 5 + 5 = 12 m.
 - **Up:** the line's top (as above) + the obstacle clearance (default 15 m).
-- **Down:** to the ground, unless a plan under the line was made (a measured lowest wire, or an estimate with a bypass):
+- **Down:** to the ground, unless a plan under the line was made (a measured lowest wire, lidar treated as measured, or an
+  estimate with a bypass):
   then to the lowest wire - the under margin. A plan under the line that was refused leaves the bubble on the ground.
 - The route check uses the bubble's half-width for each wire when it's wider than the obstacle buffer (never narrower),
   and Fly over / Fly under place their spots just outside it.
@@ -111,8 +114,8 @@ Some USGS 3DEP lidar surveys classify wire points (ASPRS classes 13 wire guard a
 **lowest and highest classified wire point** within the bubble near the crossing, above the ground there, with the
 survey's name and year. It is a hint, never counted as clear and never used by itself: the lowest classified point is
 only an upper bound on the lowest wire (thin lower wires get missed, and a survey flown in winter sits above summer
-sag), so it is an **estimate**. The pilot can copy it into the lowest wire (Use as estimated lowest wire), where it
-still needs a bypass to fly under (below). No wire points, a survey that doesn't classify wires, or a failed read all say so plainly.
+sag), so it is an **estimate**. The pilot can copy it into the lowest wire (Use as lowest wire (lidar)), where it
+still needs a bypass to fly under (below), unless the pilot treats lidar wire points as measured. No wire points, a survey that doesn't classify wires, or a failed read all say so plainly.
 Old surveys get a caution (wires sag lower in summer heat and lines get rebuilt). In the file, a crossing may carry
 `lidarWire: { "lowestAglM", "highestAglM", "points", "source", "year" }` (display only).
 
@@ -136,7 +139,38 @@ Vermin (Dec 29): "Allow for both measured and bypass."
   and undo keep it.)
 - Old plans with `bottomAglM` and no `bottomSource` read as `manual` (they were entered as measurements).
 
-File: `settings.powerLinePlans[id]` gains `bottomSource`, `lidarSurvey`, `lidarYear`, `bypass`. Each `powerLines[]`
+## Lidar treated as measured (added Dec 30)
+
+Vermin (Dec 30): "Whatever gives the most freedom to the user with planning."
+
+- Power lines card > **Treat lidar wire points as measured**: a tick box, **off by default**, stored as the mission
+  setting `settings.powerLineLidarMeasured: true` (missing = off). With it on, a lowest wire from lidar wire points
+  (`bottomSource: "lidar"`) plans under the line with **no bypass**.
+- Each line with a lidar lowest wire can choose for itself (card > Lidar wire points): Mission default, Treat as measured
+  or Treat as an estimate, stored as `settings.powerLinePlans[id].lidarMeasured` (`true` / `false`; missing = the mission
+  default). The line's own choice wins over the default.
+- It never changes the other sources: the pilot's own measurement (`manual`) always plans under with no bypass, and a typed
+  estimate (`estimate`) always needs the bypass, whatever these say.
+- It is always shown as lidar, never as the pilot's measurement: "the lidar lowest wire (treated as measured, 40 points,
+  2018)", with the survey's name. The point count is the hint's `points`, kept on the plan as `lidarPoints` when the
+  pilot uses the hint. Cautions (never blocks): one that it isn't the pilot's own measurement; the old-lidar caution
+  (more than 5 years, or no year); and one when it stands on fewer than 5 wire points or the count isn't known.
+- Like a bypass, neither the mission setting nor a line's `lidarMeasured` is read from an opened mission file: the plan
+  opens with the lidar height as an estimate (Fly under then stays unplanned with the reason), and the pilot who flies it
+  makes their own choice. The planner's own autosave and undo keep both. (Planner-wide defaults that change the plan,
+  like the under margin and floor, are mission settings, so this is one too; the planner's own preferences such as units
+  and theme live in the planner, not the file.)
+- The keep-out bubble works as for any plan under the line: its floor is the lidar lowest wire − the under margin.
+
+File additions (optional; readers treat missing or anything but `true` as not treated as measured): each `powerLines[]`
+entry with `bottomSource: "lidar"` may carry `lidarPoints` (number) and `lidarMeasured: true`; each of its crossings
+gets `lidarMeasured: true`. Such a crossing never also carries `bypass: true`. The drone app's mission review words it
+"lidar, treated as measured (survey, year, N points), … up, not the pilot's measurement", the bubble line "under the
+lidar lowest wire, treated as measured", the fog view label "under lidar wire", and its flight log notes the stretch
+once per flight: "Under <line> on a lidar wire height, treated as measured (not the pilot's measurement)".
+
+File: `settings.powerLinePlans[id]` gains `bottomSource`, `lidarSurvey`, `lidarYear`, `bypass` (and, from Dec 30,
+`lidarPoints` and `lidarMeasured`, below). Each `powerLines[]`
 entry's `bottomSource` can be `manual`, `lidar` or `estimate`. A crossing planned under gets `underFromIndex` and
 `underToIndex` (route indexes of the spots either side of the line) and `bypass: true` when it stands on an estimate
 (typed or lidar).

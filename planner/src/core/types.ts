@@ -226,8 +226,15 @@ export interface MissionSettings {
    */
   powerLinePlans?: Record<string, {
     mode: "over" | "under" | "warn"; topAglM?: number; bottomAglM?: number;
-    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; bypass?: { confirmedAt: string };
+    bottomSource?: "manual" | "lidar" | "estimate"; lidarSurvey?: string; lidarYear?: number; lidarPoints?: number;
+    lidarMeasured?: boolean; bypass?: { confirmedAt: string };
   }>;
+  /**
+   * Treat a lowest wire taken from lidar wire points as measured (fly under it with no bypass), for every line that has
+   * no choice of its own (powerLinePlans[id].lidarMeasured). Missing = off. Like a bypass, never read from an opened
+   * mission file: only the planner's own autosave and undo keep it.
+   */
+  powerLineLidarMeasured?: boolean;
   /** Flying under a line: how far below its lowest wire, metres. Missing = 5. */
   powerLineUnderMarginM?: number;
   /** Flying under a line: the least height above the ground along the stretch, metres. Missing = 5. */

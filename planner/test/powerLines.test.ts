@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, parsePowerLinePlans, powerLinesForFile, underAllowed,
+  applyPowerLinePlans, crossingHeights, crossingReadouts, effectiveObstacles, findCrossings, lidarTreatedMeasured, parsePowerLinePlans, powerLinesForFile, underAllowed,
   type PowerLineOptions, type PowerLinePlan,
 } from "../src/core/powerLines";
 import { checkObstacles, DEFAULT_OBSTACLE_OPTIONS } from "../src/core/obstacles";
@@ -425,6 +425,73 @@ describe("flying under: measured, or a deliberate bypass", () => {
     expect(l.warnings.some((w) => /below the lidar estimate of the lowest wire \(bypassed\)/.test(w.text))).toBe(true);
     expect(l.warnings.some((w) => w.level === "caution" && /bypass you confirmed/.test(w.text))).toBe(true);
     expect(l.warnings.some((w) => w.level === "caution" && /comes from lidar flown in 2018/.test(w.text))).toBe(true);
+  });
+  it("lidar treated as measured (mission default or the line's own choice) plans under with no bypass; a typed estimate still needs one", () => {
+    const lidar: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018, lidarPoints: 40 };
+    // Off by default: refused.
+    expect(underAllowed(lidar)).toBe(false);
+    expect(underAllowed(lidar, false)).toBe(false);
+    // The mission default on, or the line's own choice on: allowed. The line's own "off" wins over the default.
+    expect(underAllowed(lidar, true)).toBe(true);
+    expect(underAllowed({ ...lidar, lidarMeasured: true })).toBe(true);
+    expect(underAllowed({ ...lidar, lidarMeasured: false }, true)).toBe(false);
+    // Never for a typed estimate, even with the flag set; the pilot's measurement never needs it.
+    const est: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "estimate", lidarMeasured: true };
+    expect(underAllowed(est, true)).toBe(false);
+    expect(lidarTreatedMeasured(est, true)).toBe(false);
+    expect(lidarTreatedMeasured({ mode: "under", bottomAglM: 14, bottomSource: "manual" }, true)).toBe(false);
+    const on = { ...opts, lidarMeasured: true };
+    expect(applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": lidar }), on).failures).toHaveLength(0);
+    const refused = applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": est }), on);
+    expect(refused.failures).toHaveLength(1);
+    expect(refused.failures[0].reason).toMatch(/needs a measured lowest wire/);
+    expect(applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { ...lidar, lidarMeasured: false } }), on).failures).toHaveLength(1);
+    expect(applyPowerLinePlans(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { ...lidar, lidarMeasured: true } }), opts).failures).toHaveLength(0);
+  });
+  it("lidar treated as measured still reads as lidar in the warnings and the file, with its survey, year and points", () => {
+    const lidar: PowerLinePlan = { mode: "under", bottomAglM: 14, bottomSource: "lidar", lidarSurvey: "USGS 3DEP lidar point cloud, CA_X_2018", lidarYear: 2018, lidarPoints: 40 };
+    const p = plan(lidar);
+    p.settings.powerLineLidarMeasured = true;
+    const c = computeMission(p, flat, [], [], [line()]);
+    expect(c.conflicts).toHaveLength(0);
+    const r = c.powerLines![0];
+    expect(r).toMatchObject({ ok: true, bypass: false, lidarMeasured: true, lidarPoints: 40, lidarYear: 2018 });
+    expect(r.bubble.bottomIsGround).toBe(false);
+    expect(c.warnings.some((w) => /below the lidar lowest wire \(treated as measured, 40 points, 2018\)/.test(w.text))).toBe(true);
+    expect(c.warnings.some((w) => w.level === "caution" && /lidar wire points you chose to treat as measured .*not from your own measurement/.test(w.text))).toBe(true);
+    // The old-lidar caution stays; no bypass wording; never called the pilot's measurement.
+    expect(c.warnings.some((w) => w.level === "caution" && /comes from lidar flown in 2018/.test(w.text))).toBe(true);
+    expect(c.warnings.some((w) => /bypass/.test(w.text))).toBe(false);
+    expect(c.warnings.some((w) => /your measured lowest wire/.test(w.text))).toBe(false);
+    // Plenty of points: no few-points caution.
+    expect(c.warnings.some((w) => /only \d+ wire point/.test(w.text))).toBe(false);
+    const f = c.powerLineFile![0];
+    expect(f).toMatchObject({ bottomSource: "lidar", lidarMeasured: true, lidarPoints: 40, lidarYear: 2018 });
+    expect(f.crossings[0]).toMatchObject({ plan: "under", lidarMeasured: true });
+    expect(f.crossings[0].bypass).toBeUndefined();
+    // Few points: a caution, never a block.
+    const few = plan({ ...lidar, lidarPoints: 3, lidarMeasured: true });
+    const cf = computeMission(few, flat, [], [], [line()]);
+    expect(cf.powerLines![0].ok).toBe(true);
+    expect(cf.warnings.some((w) => w.level === "caution" && /stands on only 3 wire points/.test(w.text))).toBe(true);
+    // No point count on the plan: the hint's count is used; none at all gets its own caution.
+    const none = computeMission(plan({ ...lidar, lidarPoints: undefined, lidarMeasured: true }), flat, [], [], [line()]);
+    expect(none.powerLines![0].lidarPoints).toBeNull();
+    expect(none.warnings.some((w) => w.level === "caution" && /number of lidar wire points .* isn't known/.test(w.text))).toBe(true);
+    const hint = { lowestAglM: 14, highestAglM: 20, points: 12, source: "S", year: 2018 };
+    const ro = crossingReadouts(straightNorth(), T, flat, 800, [line()], plans({ "osm:way/1": { ...lidar, lidarPoints: undefined } }), { ...opts, lidarMeasured: true, wireHint: () => hint });
+    expect(ro[0].lidarPoints).toBe(12);
+    // Setting off: not treated as measured, so the same plan is refused and the file carries no flag.
+    const off = computeMission(plan(lidar), flat, [], [], [line()]);
+    expect(off.powerLines![0]).toMatchObject({ ok: false, lidarMeasured: false });
+    expect(off.powerLineFile![0].lidarMeasured).toBeUndefined();
+    expect(off.powerLineFile![0].crossings[0].lidarMeasured).toBeUndefined();
+  });
+  it("an opened file never brings a line's lidar choice; the planner's own autosave keeps it, and the point count is kept", () => {
+    const raw = { lid: { mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarPoints: 25, lidarMeasured: true }, est: { mode: "under", bottomAglM: 12, bottomSource: "estimate", lidarMeasured: true } };
+    expect(parsePowerLinePlans(raw)!.lid).toEqual({ mode: "under", bottomAglM: 12, bottomSource: "lidar", lidarPoints: 25 });
+    expect(parsePowerLinePlans(raw, { keepBypass: true })!.lid.lidarMeasured).toBe(true);
+    expect(parsePowerLinePlans(raw, { keepBypass: true })!.est.lidarMeasured).toBeUndefined();
   });
   it("reads old plans as measured and keeps the new fields, but never a bypass from an opened file", () => {
     const raw = {

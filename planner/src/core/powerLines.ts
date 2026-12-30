@@ -3,7 +3,8 @@
 // A choice adds plain spots (no photos) before and after the line; every check then runs on the final heights.
 //
 // Rules that never change: an unknown top uses the line's high default; an unknown lowest wire can't be planned under
-// (only the pilot's own measurement counts); missing ground at a crossing blocks its plan.
+// (the pilot's own measurement counts, lidar only when the pilot chose to treat it as measured, any other estimate only
+// with a bypass); missing ground at a crossing blocks its plan.
 import type { ElevationFn, LatLon, RouteWaypoint } from "./types";
 import { APP_MAX_ALT_M, APP_MIN_ALT_M } from "./types";
 import type { Obstacle } from "./obstacleTypes";
@@ -24,12 +25,21 @@ export interface PowerLinePlan {
   /**
    * Where bottomAglM came from: "manual" (the pilot measured it), "lidar" (lowest classified lidar wire point, an
    * estimate) or "estimate" (a guess or the code minimum). Missing with a bottomAglM = "manual" (older plans were
-   * measurements). Only "manual" plans under the line without a bypass.
+   * measurements). "manual" plans under the line without a bypass, and so does "lidar" when the pilot chose to treat
+   * lidar as measured (lidarMeasured, or the mission's default); "estimate" always needs one.
    */
   bottomSource?: BottomSource;
   /** With bottomSource "lidar": the survey and the year it was flown. */
   lidarSurvey?: string;
   lidarYear?: number;
+  /** With bottomSource "lidar": how many classified wire points the lidar hint found near the crossing. */
+  lidarPoints?: number;
+  /**
+   * With bottomSource "lidar": this line's own choice to treat the lidar lowest wire as measured (true) or as an estimate
+   * (false). Missing = the mission's default (settings.powerLineLidarMeasured, off when missing). Like a bypass, never
+   * read from an opened file (parsePowerLinePlans drops it), so each pilot makes their own choice.
+   */
+  lidarMeasured?: boolean;
   /**
    * Flying under on an estimate (typed or lidar) needs this deliberate bypass (docs/POWER_LINES.md); never set by one
    * tap, and never read from an opened file (parsePowerLinePlans drops it), so each pilot makes their own.
@@ -57,15 +67,40 @@ export function isEstimateSource(src: BottomSource | null | undefined): boolean 
   return src === "estimate" || src === "lidar";
 }
 
-/** True when flying under this line stands on a measured lowest wire, or on an estimate with the pilot's bypass. */
-export function underAllowed(plan: PowerLinePlan | undefined): boolean {
+/**
+ * True when this line's lowest wire came from lidar and the pilot chose to treat it as measured: the line's own choice
+ * when it has one, else the mission's default (lidarMeasuredDefault, settings.powerLineLidarMeasured; off when missing).
+ * Only an explicit true counts. It never makes the lidar the pilot's own measurement: it is still shown as lidar.
+ */
+export function lidarTreatedMeasured(plan: PowerLinePlan | undefined, lidarMeasuredDefault = false): boolean {
+  if (bottomSourceOf(plan) !== "lidar") return false;
+  return typeof plan?.lidarMeasured === "boolean" ? plan.lidarMeasured : lidarMeasuredDefault === true;
+}
+
+/**
+ * True when flying under this line stands on a measured lowest wire (the pilot's own, or lidar the pilot chose to treat
+ * as measured), or on an estimate with the pilot's bypass. A typed estimate always needs the bypass.
+ */
+export function underAllowed(plan: PowerLinePlan | undefined, lidarMeasuredDefault = false): boolean {
   const src = bottomSourceOf(plan);
   if (src == null) return false;
-  return src === "manual" || !!plan?.bypass?.confirmedAt;
+  return src === "manual" || lidarTreatedMeasured(plan, lidarMeasuredDefault) || !!plan?.bypass?.confirmedAt;
+}
+
+/** A lidar lowest wire treated as measured on fewer wire points than this gets a caution (never a block). */
+export const FEW_LIDAR_POINTS = 5;
+
+/** "(treated as measured, 40 points, 2018)": what a lidar lowest wire treated as measured stands on. */
+export function lidarMeasuredDetail(points: number | null | undefined, year: number | null | undefined): string {
+  const parts = ["treated as measured"];
+  if (typeof points === "number" && Number.isFinite(points)) parts.push(`${points} point${points === 1 ? "" : "s"}`);
+  else parts.push("point count not given");
+  parts.push(typeof year === "number" ? String(year) : "no year given");
+  return `(${parts.join(", ")})`;
 }
 
 /** The plain reason a plan under an estimated lowest wire is refused without a bypass. */
-export const ESTIMATE_REFUSED_TEXT = "Flying under needs a measured lowest wire. This height is an estimate (typed or from lidar wire points): measure it on site, or make a bypass in the Power lines card to fly under it anyway.";
+export const ESTIMATE_REFUSED_TEXT = "Flying under needs a measured lowest wire. This height is an estimate (typed or from lidar wire points): measure it on site, or make a bypass in the Power lines card to fly under it anyway (a lidar lowest wire can also be treated as measured there).";
 
 /** The bypass dialog's warning (planner card); the same facts the drone app repeats. */
 export const BYPASS_WARNING_TEXT = "This lowest-wire height is an estimate, not a measurement. Lidar wire points are an estimate too: thin lower wires are often missed, and the survey may have been flown when the wires hung higher. The real wire can be lower: lines sag more in summer heat, under heavy load and with ice; wind swings the wires sideways; maps miss towers, extra wires and newer lines; and the drone's own sensors don't see wires. Flying under on an estimate is your decision. The keep-out bubble is still drawn, and the mission and the drone app's flight log mark this crossing as a bypass.";
@@ -276,6 +311,11 @@ export interface PowerLineOptions {
   lidarHag?: ((p: LatLon) => number | null) | null;
   /** Lidar wire points found near a crossing (ui/wireHints.ts), when looked for. Display only. */
   wireHint?: ((obstacleId: string, at: LatLon) => LidarWireHint | null | undefined) | null;
+  /**
+   * The mission's default for treating a lidar lowest wire as measured (settings.powerLineLidarMeasured); a line's own
+   * lidarMeasured wins. Off when missing.
+   */
+  lidarMeasured?: boolean;
 }
 
 /** What one crossing looks like on the final route. */
@@ -312,6 +352,10 @@ export interface CrossingReadout {
   /** With the lowest wire from lidar: the survey and its year. */
   lidarSurvey: string | null;
   lidarYear: number | null;
+  /** With the lowest wire from lidar: the number of classified wire points it stands on (the plan's, else the hint's). */
+  lidarPoints: number | null;
+  /** The lowest wire came from lidar and the pilot chose to treat it as measured (no bypass needed to fly under). */
+  lidarMeasured: boolean;
 }
 
 /** What a lidar point cloud's classified wire points say near a crossing. Display only: never used for planning. */
@@ -413,7 +457,7 @@ export function applyPowerLinePlans(
       span.over = h.topMslM - tg + opts.clearanceM;
     } else {
       if (h.bottomMslM == null) { fail(`Flying under the ${name(c.obstacleId)} needs your measured height of its lowest wire.`); continue; }
-      if (!underAllowed(plan)) { fail(ESTIMATE_REFUSED_TEXT); continue; }
+      if (!underAllowed(plan, opts.lidarMeasured)) { fail(ESTIMATE_REFUSED_TEXT); continue; }
       span.ceiling = h.bottomMslM - tg - opts.underMarginM;
       // Highest ground along the span (every 2 m); any gap blocks the plan.
       let gMax = -Infinity;
@@ -561,16 +605,21 @@ export function crossingReadouts(
       if (Math.abs(route[c.fromIndex].altM - level) < 0.05 && Math.abs(route[c.toIndex].altM - level) < 0.05) { underFrom = i; underTo = j; }
     } else if (mode === "under" && !failure) { underFrom = -1; underTo = c.toIndex; }
     const lidarBottom = h.bottomSource === "lidar";
+    const lidarWire = opts.wireHint?.(c.obstacleId, c.at) ?? null;
+    const lidarMeasured = lidarBottom && lidarTreatedMeasured(plan, opts.lidarMeasured);
     out.push({
       obstacleId: c.obstacleId, name: ob.name, fromIndex: c.fromIndex, toIndex: c.toIndex, at: c.at, angleDeg: c.angleDeg,
       heights: h, plan: mode, droneMslM: droneMsl, clearanceM: clearance, droneAglM: droneAgl, ok, reason: failure?.reason ?? null,
       // The bubble's floor rises only under a plan that was made (never under a refused one).
       bubble: bubbleAt(ob, h.topMslM, h.groundM, opts.clearanceM, mode === "under" && !failure ? { bottomWireMslM: h.bottomMslM, marginM: opts.underMarginM } : null),
-      lidarWire: opts.wireHint?.(c.obstacleId, c.at) ?? null,
-      bypass: mode === "under" && !failure && isEstimateSource(h.bottomSource) && !!plan?.bypass?.confirmedAt,
+      lidarWire,
+      // A lidar lowest wire treated as measured needs no bypass, so it is never marked as one.
+      bypass: mode === "under" && !failure && isEstimateSource(h.bottomSource) && !lidarMeasured && !!plan?.bypass?.confirmedAt,
       underFromIndex: underFrom, underToIndex: underTo,
       lidarSurvey: lidarBottom ? plan?.lidarSurvey ?? null : null,
       lidarYear: lidarBottom && typeof plan?.lidarYear === "number" ? plan.lidarYear : null,
+      lidarPoints: lidarBottom ? (typeof plan?.lidarPoints === "number" ? plan.lidarPoints : lidarWire?.points ?? null) : null,
+      lidarMeasured,
     });
   }
   return out;
@@ -603,6 +652,9 @@ export interface PowerLineFileEntry {
   /** With bottomSource "lidar": the survey and its year. */
   lidarSurvey?: string | null;
   lidarYear?: number | null;
+  /** With bottomSource "lidar": the number of wire points, when known, and true when the pilot treats it as measured. */
+  lidarPoints?: number | null;
+  lidarMeasured?: boolean;
   /** Keep-out bubble half-width either side of the line, metres, and the voltage it was worked out from (null: assumed). */
   bubbleHalfWidthM: number;
   voltageKv: number | null;
@@ -613,6 +665,8 @@ export interface PowerLineFileEntry {
     lidarWire?: LidarWireHint;
     /** Under as planned: the spots either side of the line; bypass when it stands on an estimate. */
     underFromIndex?: number; underToIndex?: number; bypass?: boolean;
+    /** The line's lowest wire is lidar the pilot treats as measured (never the pilot's own measurement). */
+    lidarMeasured?: boolean;
   }>;
 }
 
@@ -653,7 +707,8 @@ export function powerLinesForFile(readouts: CrossingReadout[], obstacles: Obstac
       id, name: ob.name, pts: clippedShape(ob, rs),
       topAglM: Math.round(top.heights.topAglM * 100) / 100, topSource: top.heights.topSource,
       bottomAglM: r2n(rs[0].heights.bottomAglM), bottomSource: rs[0].heights.bottomSource,
-      ...(rs[0].heights.bottomSource === "lidar" ? { lidarSurvey: rs[0].lidarSurvey, lidarYear: rs[0].lidarYear } : {}),
+      ...(rs[0].heights.bottomSource === "lidar" ? { lidarSurvey: rs[0].lidarSurvey, lidarYear: rs[0].lidarYear, lidarPoints: rs[0].lidarPoints } : {}),
+      ...(rs[0].lidarMeasured ? { lidarMeasured: true } : {}),
       bubbleHalfWidthM: Math.round(rs[0].bubble.halfWidthM * 100) / 100, voltageKv: rs[0].bubble.kvKnown ? rs[0].bubble.kv : null,
       crossings: rs.map((r) => ({
         lat: r7(r.at.lat), lon: r7(r.at.lon), fromIndex: r.fromIndex, toIndex: r.toIndex, groundM: r2n(r.heights.groundM),
@@ -662,6 +717,7 @@ export function powerLinesForFile(readouts: CrossingReadout[], obstacles: Obstac
         bubbleTopMslM: r2n(r.bubble.topMslM), bubbleBottomMslM: r2n(r.bubble.bottomMslM),
         ...(r.underFromIndex != null && r.underToIndex != null ? { underFromIndex: r.underFromIndex, underToIndex: r.underToIndex } : {}),
         ...(r.bypass ? { bypass: true } : {}),
+        ...(r.lidarMeasured ? { lidarMeasured: true } : {}),
         ...(r.lidarWire ? { lidarWire: { ...r.lidarWire, lowestAglM: Math.round(r.lidarWire.lowestAglM * 100) / 100, highestAglM: Math.round(r.lidarWire.highestAglM * 100) / 100 } } : {}),
       })),
     });
@@ -680,8 +736,9 @@ export const TOP_SOURCE_TEXT: Record<TopSource, string> = {
 };
 
 /**
- * Reads settings.powerLinePlans from saved JSON, keeping only well-formed entries. A bypass is dropped unless keepBypass
- * (the planner's own autosave and undo): a mission file opened from anyone never arrives bypassed.
+ * Reads settings.powerLinePlans from saved JSON, keeping only well-formed entries. A bypass, and a line's choice to treat
+ * lidar as measured, are dropped unless keepBypass (the planner's own autosave and undo): a mission file opened from
+ * anyone never arrives bypassed or with lidar counted as measured.
  */
 export function parsePowerLinePlans(v: unknown, opts: { keepBypass?: boolean } = {}): Record<string, PowerLinePlan> | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
@@ -701,6 +758,9 @@ export function parsePowerLinePlans(v: unknown, opts: { keepBypass?: boolean } =
       if (p.bottomSource === "lidar") {
         if (typeof o.lidarSurvey === "string" && o.lidarSurvey.trim()) p.lidarSurvey = o.lidarSurvey.trim().slice(0, 120);
         if (typeof o.lidarYear === "number" && Number.isInteger(o.lidarYear) && o.lidarYear > 1990 && o.lidarYear < 2200) p.lidarYear = o.lidarYear;
+        if (typeof o.lidarPoints === "number" && Number.isInteger(o.lidarPoints) && o.lidarPoints > 0 && o.lidarPoints < 1e9) p.lidarPoints = o.lidarPoints;
+        // Like a bypass: only the planner's own autosave and undo keep it.
+        if (opts.keepBypass && typeof o.lidarMeasured === "boolean") p.lidarMeasured = o.lidarMeasured;
       }
       // A bypass is never taken from an opened file: whoever flies it makes their own in the Power lines card.
       const b = o.bypass as Record<string, unknown> | undefined;

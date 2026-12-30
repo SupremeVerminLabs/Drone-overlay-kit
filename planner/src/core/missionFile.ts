@@ -212,6 +212,7 @@ export function buildMissionFile(
   if (s.powerLinePlans && Object.keys(s.powerLinePlans).length) settings.powerLinePlans = JSON.parse(JSON.stringify(s.powerLinePlans));
   if (s.powerLineUnderMarginM !== undefined) settings.powerLineUnderMarginM = r2(s.powerLineUnderMarginM);
   if (s.powerLineUnderFloorM !== undefined) settings.powerLineUnderFloorM = r2(s.powerLineUnderFloorM);
+  if (s.powerLineLidarMeasured === true) settings.powerLineLidarMeasured = true;
   if (s.batterySplit) settings.batterySplit = { flightTimeS: s.batterySplit.flightTimeS == null ? null : Math.round(s.batterySplit.flightTimeS), climbEachPart: s.batterySplit.climbEachPart };
   const known = {
     format: MISSION_FORMAT,
@@ -441,7 +442,8 @@ function parseSettings(v: unknown, keepBypass = false): MissionSettings {
 
 /**
  * Power line plans and margins from saved JSON (docs/POWER_LINES.md); missing or unusable = not set. A power line
- * bypass is kept only with keepBypass (the planner's own autosave and undo): an opened file never arrives bypassed.
+ * bypass, and treating lidar wire points as measured (the mission default and each line's own choice), are kept only
+ * with keepBypass (the planner's own autosave and undo): an opened file never arrives bypassed or with lidar measured.
  */
 function parsePowerLineSettings(s: Obj, keepBypass = false): Partial<MissionSettings> {
   const out: Partial<MissionSettings> = {};
@@ -449,6 +451,8 @@ function parsePowerLineSettings(s: Obj, keepBypass = false): Partial<MissionSett
   if (plans) out.powerLinePlans = plans;
   if (typeof s.powerLineUnderMarginM === "number" && Number.isFinite(s.powerLineUnderMarginM)) out.powerLineUnderMarginM = Math.min(30, Math.max(2, s.powerLineUnderMarginM));
   if (typeof s.powerLineUnderFloorM === "number" && Number.isFinite(s.powerLineUnderFloorM)) out.powerLineUnderFloorM = Math.min(30, Math.max(2, s.powerLineUnderFloorM));
+  // Treating lidar wire points as measured is the pilot's own choice, like a bypass: an opened file never turns it on.
+  if (keepBypass && s.powerLineLidarMeasured === true) out.powerLineLidarMeasured = true;
   return out;
 }
 
@@ -472,7 +476,7 @@ export const KNOWN_TOP_FIELDS = ["format", "version", "name", "createdBy", "crea
 export const KNOWN_SETTINGS_FIELDS = [
   "speedMps", "terrainFollow", "elevationSource", "finishAction", "maxLegM", "ignoredObstacles", "obstacleBufferM", "obstacleClearanceM",
   "terrainSpots", "terrainSpotToleranceM", "reviewBoundary", "obstacleOverrideNotes", "safeStartM", "batterySplit",
-  "powerLinePlans", "powerLineUnderMarginM", "powerLineUnderFloorM",
+  "powerLinePlans", "powerLineUnderMarginM", "powerLineUnderFloorM", "powerLineLidarMeasured",
 ];
 export const KNOWN_PLAN_FIELDS = ["items"];
 

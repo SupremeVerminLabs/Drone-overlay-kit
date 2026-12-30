@@ -1,0 +1,9 @@
+# DroneSurvey Planner 0.11.6
+
+- **New choice: treat lidar wire points as measured.** In the Power lines card (Checks tab) there's a new tick box, **Treat lidar wire points as measured**, off by default. With it on, a lowest wire taken from lidar wire points (Look for lidar wire points > Use as lowest wire (lidar)) plans under the line with no bypass. Each line can also choose for itself under **Lidar wire points**: Mission default, Treat as measured, or Treat as an estimate (which needs the bypass, as before).
+- It always still shows as lidar, never as your own measurement: the card, the warnings and the mission file say "the lidar lowest wire (treated as measured, 40 points, 2018)" with the survey's name, its year and how many wire points it stands on. A caution says it isn't your own measurement; another shows when the survey is more than 5 years old, and another when it stands on fewer than 5 wire points or the count isn't known. None of these blocks the plan.
+- Your own measurement still always plans under with no bypass, and a typed estimate still always needs the bypass.
+- A mission file you open never turns this on, the same as a bypass: neither the tick box nor a line's own choice comes in from someone else's file. Your own autosave and undo keep them.
+- The mission file marks such crossings with `lidarMeasured: true` (beside `bottomSource: "lidar"`), so the drone app's mission review and flight log say "lidar, treated as measured" instead of bypass. The drone app needs its next build for that wording; older app builds show it as a lidar estimate.
+- Nothing else changes: the keep-out bubble, margins, the drone app's limits, STOP and the remote override are the same, nothing is sent to the drone, and the tree confidence slider still only changes the drawing.
+- Not tried yet on real lidar wire points or in flight.

@@ -90,11 +90,12 @@ export function bubbleAt(
 const ftText = (m: number) => `${Math.round(m * 3.28084)} ft`;
 
 /** How the pilot knows the lowest wire under a planned under-pass, for the bubble's floor. */
-export type BubbleFloorSource = "manual" | "estimate" | "lidar";
+export type BubbleFloorSource = "manual" | "estimate" | "lidar" | "lidar-measured";
 
-/** "your measured lowest wire", "your estimate (bypassed)", "the lidar estimate (bypassed)". */
+/** "your measured lowest wire", "your estimate (bypassed)", "the lidar estimate (bypassed)", "the lidar lowest wire (treated as measured)". */
 export function floorSourceWords(src: BubbleFloorSource | null | undefined): string {
   if (src === "estimate") return "your estimate of the lowest wire (bypassed)";
+  if (src === "lidar-measured") return "the lidar lowest wire (treated as measured)";
   if (src === "lidar") return "the lidar estimate of the lowest wire (bypassed)";
   return "your measured lowest wire";
 }

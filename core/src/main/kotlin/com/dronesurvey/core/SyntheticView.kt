@@ -431,7 +431,11 @@ object SyntheticView {
             state = when {
                 inside -> "INSIDE KEEP-OUT"
                 bypassNear -> "BYPASS: est. wire"
-                d < half && underPass -> if (line.bottomSource == "manual") "under measured wire" else "under est. wire"
+                d < half && underPass -> when {
+                    line.bottomSource == "manual" -> "under measured wire"
+                    line.crossings.any { PowerLineReview.lidarMeasured(line, it) } -> "under lidar wire"
+                    else -> "under est. wire"
+                }
                 d < half -> "above keep-out"
                 else -> "keep out ±${Units.ft(half)}"
             }
