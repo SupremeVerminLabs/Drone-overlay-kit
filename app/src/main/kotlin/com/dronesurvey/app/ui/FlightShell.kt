@@ -83,7 +83,7 @@ enum class ActionStyle { NORMAL, STOP, CONFIRM }
 fun ActionButton(
     label: String, sub: String?, icon: ImageVector, height: Dp, modifier: Modifier = Modifier, style: ActionStyle = ActionStyle.NORMAL,
     enabled: Boolean = true, onClick: () -> Unit,
-) {
+) = ChromeFont {
     val p = LocalPalette.current
     val (bg, fg, border) = when {
         !enabled -> Triple(p.surface.copy(alpha = 0.88f), p.disabledText, p.border.copy(alpha = 0.5f))
@@ -97,9 +97,12 @@ fun ActionButton(
         val measurer = rememberTextMeasurer()
         val base = LocalTextStyle.current
         val textW = constraints.maxWidth - with(LocalDensity.current) { (8.dp + 22.dp + 7.dp + 4.dp).roundToPx() }
-        val labelStyle = base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
+        val labelStyle0 = base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
         val subStyle = base.merge(TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.Bold))
-        val oneLine = measurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width <= textW
+        val fitsOneLine = { st: TextStyle -> measurer.measure(label, st, maxLines = 1, softWrap = false).size.width <= textW }
+        // at large font, a label that only just wraps ("Return home") steps down (to 11 sp at most) so its "Hold 1 s" line still shows
+        val labelStyle = listOf(14f, 13f, 12f, 11f).map { labelStyle0.merge(TextStyle(fontSize = it.sp)) }.firstOrNull(fitsOneLine) ?: labelStyle0
+        val oneLine = fitsOneLine(labelStyle)
         val bothFit = oneLine && sub != null && with(LocalDensity.current) {
             measurer.measure(label, labelStyle, maxLines = 1).size.height + measurer.measure(sub, subStyle, maxLines = 1).size.height <= (height - 4.dp).toPx()
         }
@@ -117,7 +120,7 @@ fun ActionButton(
 
 /** Standard / Survey / Clean (frame 01, C01): one tap each; switching views writes nothing to the drone. */
 @Composable
-fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = false, onScope: () -> Unit = {}, onPick: (VideoView) -> Unit) {
+fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = false, onScope: () -> Unit = {}, onPick: (VideoView) -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(8.dp)
     val widths = listOf(48f, 60f, 54f)
@@ -153,7 +156,7 @@ private class Reading(val label: String, val short: String, val value: String, v
  * and a label shortens ("Hdg") when the full word doesn't fit.
  */
 @Composable
-fun TelemetryRow(t: Telemetry, modifier: Modifier) {
+fun TelemetryRow(t: Telemetry, modifier: Modifier) = ChromeFont {
     val p = LocalPalette.current
     val on = t.connected
     val fresh = on && t.stateFresh
@@ -205,7 +208,7 @@ fun TelemetryRow(t: Telemetry, modifier: Modifier) {
  * zoom source tile above), so no factor is greyed while a camera is linked.
  */
 @Composable
-fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val z = cam.zoom
     val shown = if (enabled) ZoomFlow.factor(cam) else null
@@ -240,7 +243,7 @@ fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier,
  * warning. A tap shows the drone's own note about the zoom, when there is one.
  */
 @Composable
-fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact: Boolean, modifier: Modifier = Modifier) {
+fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact: Boolean, modifier: Modifier = Modifier) = ChromeFont {
     val p = LocalPalette.current
     val z = cam.zoom
     val linked = connected && cam.linked
@@ -292,7 +295,7 @@ private class Lines(val top: String, val bottom: String?, val color: Color, val 
  * asked for (the Mini 2 may not report one) is marked ≈.
  */
 @Composable
-fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier: Modifier = Modifier) {
+fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier: Modifier = Modifier) = ChromeFont {
     val p = LocalPalette.current
     val up = upLimitDeg.coerceIn(0.0, 30.0)
     val shape = RoundedCornerShape(8.dp)
@@ -361,7 +364,7 @@ private fun Modifier.zeroOffset(up: Double): Modifier = this.layout { m, c ->
 /** A 48 dp cell of the rail: icon and a caption, or a dash caption when [enabled] is false because there is no live data. */
 @Composable
 fun RailCell(icon: ImageVector, caption: String?, description: String, width: Dp, modifier: Modifier = Modifier, enabled: Boolean = true,
-             tint: Color? = null, onClick: () -> Unit) {
+             tint: Color? = null, onClick: () -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val fg = if (enabled) tint ?: p.text else p.disabledText
     Column(modifier.width(width).height(Pack07.RAIL_CELL).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = description },
@@ -384,7 +387,7 @@ fun RailColumn(width: Dp, modifier: Modifier = Modifier, content: @Composable ()
 
 /** The shutter in a 48 dp rail cell: white ring; red dot for video, red square while recording, white dot for photo. */
 @Composable
-fun RailShutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: () -> Unit) {
+fun RailShutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: () -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val label = when { photo -> "Take photo"; recording -> "Stop recording"; else -> "Start recording" }
     Box(Modifier.fillMaxWidth().height(Pack07.RAIL_CELL).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
@@ -405,7 +408,7 @@ fun RailShutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: (
 fun StatusBar07(
     t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, menuOpen: Boolean, missionsOpen: Boolean,
     onDetails: () -> Unit = {}, media: String? = null, onDjiFly: () -> Unit, onMissions: () -> Unit, onMenu: () -> Unit,
-) {
+) = ChromeFont {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().height(Pack07.STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val (name, sub, nameColor) = when {
@@ -556,4 +559,19 @@ fun HandoffSheet(step: HandoffStep, hasVideo: Boolean, modifier: Modifier, onClo
             Text("Keep flying with the controller sticks.", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
+}
+
+/** The text size the flight screen's fixed-size controls are laid out for: the large font the app is tested at (U03). */
+const val CHROME_FONT_MAX = 1.3f
+
+/**
+ * The top bar, flight column, rails and bottom row have fixed sizes, so their text grows with the phone's font up to
+ * [CHROME_FONT_MAX] and no further: at Android's 200% Land, Return home, the bar's buttons and the numbers would be cut off.
+ * Panels scroll, so they keep the phone's full size.
+ */
+@Composable
+fun ChromeFont(content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    if (d.fontScale <= CHROME_FONT_MAX) content()
+    else androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, CHROME_FONT_MAX), content = content)
 }

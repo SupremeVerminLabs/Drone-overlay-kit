@@ -702,7 +702,9 @@ private fun FlyScreenBody(app: AppState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(p.base)) {
+    // the screen's size, for the full-screen map's open part (viewPadding)
+    var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val col = leftColumn(maxHeight, sorted.isNotEmpty(), flightActionCount(t, switching) + (if (legStopShown) 1 else 0), mapMain)
@@ -715,6 +717,10 @@ private fun FlyScreenBody(app: AppState) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
                     otherDrones = otherDrones,
+                    viewPadding = if (mapMain) arArea?.let { a ->
+                        val box = { r: androidx.compose.ui.geometry.Rect -> com.dronesurvey.core.ArLabels.Box(r.left, r.top, r.right, r.bottom) }
+                        com.dronesurvey.core.ArLabels.sidePadding(rootSize.width.toFloat(), rootSize.height.toFloat(), box(a), arKeep.values.map(box)).toList()
+                    } else null,
                     onUserMovedMap = { if (settings.map.follow) app.settings.update { it.copy(map = it.map.copy(follow = false)) } }, interactive = mapMain,
                     lastKnown = if (switching) lastPos else null, lastKnownYaw = lastYaw,
                     target = target?.second ?: scanTarget?.position, onPinTapped = { name, pos -> target = name to pos },
@@ -1791,7 +1797,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
  * 60 x 48 dp for a glove. The full summary and the mode go to TalkBack; a tap opens the camera settings, as in DJI Fly.
  */
 @Composable
-private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
     val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }

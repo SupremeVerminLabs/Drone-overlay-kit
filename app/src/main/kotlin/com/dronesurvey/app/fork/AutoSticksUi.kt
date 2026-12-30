@@ -512,9 +512,7 @@ fun SticksOverlay(v: AutoSticksView, modifier: Modifier, onStop: () -> Unit, onO
         } else if (v.motion == Motion.Hand) {
             // on-screen sticks: the words beside STOP in one short row, so the sticks below keep the numbers strip clear. Text grows
             // to the app's tested large font (1.3x) and no further: at Android's 200% this panel would cover the sticks entirely
-            val d = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
-                androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.3f))) {
+            com.dronesurvey.app.ui.ChromeFont {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
                     // the same red title and escape line as every other run: control unconfirmed is the one state that must stand out.

@@ -25,4 +25,14 @@ class ArLabelsTest {
 
     @Test fun noLabelAboveTheCentreTop() =
         assertEquals(80f, ArLabels.place(350f, 60f, 100f, 30f, 20f, area, emptyList())!!.top, 0.01f)
+
+    @Test fun mapPaddingClearsGaugesNoteAndTopLabelButNotPanels() {
+        val gauges = ArLabels.Box(100f, 80f, 260f, 260f)      // left column across the middle
+        val note = ArLabels.Box(540f, 150f, 600f, 200f)       // right edge, mid height
+        val label = ArLabels.Box(420f, 52f, 600f, 70f)        // demo label at the top
+        val panel = ArLabels.Box(100f, 50f, 600f, 300f)       // an open panel, full width
+        val p = ArLabels.sidePadding(800f, 360f, area, listOf(gauges, note, label, panel))
+        assertEquals(260f, p[0], 0.01f); assertEquals(70f, p[1], 0.01f); assertEquals(260f, p[2], 0.01f); assertEquals(60f, p[3], 0.01f)
+    }
 }
+

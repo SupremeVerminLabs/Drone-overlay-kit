@@ -87,7 +87,8 @@ fun splitGauges(off: Set<String>, v: GaugeValues, leftRoom: Dp, rightRoom: Dp): 
 @Composable
 fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier) {
     if (shown.isEmpty()) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
+    // fixed-size cards over the video: text stops growing at the tested large font (ChromeFont), as the flight controls do
+    ChromeFont { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
         for (g in shown) when (g) {
             HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
             HudGauge.ABOVE_GROUND -> GroundCard(v.ground!!)
@@ -95,7 +96,7 @@ fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modi
             HudGauge.WIND -> WindCard(v.wind!!)
             HudGauge.OVERLAP -> OverlapCard(v.overlap!!)
         }
-    }
+    } }
 }
 
 @Composable
@@ -115,8 +116,9 @@ private fun Card(g: HudGauge, title: String, value: String, valueColor: Color, s
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (picture != null) Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { picture() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(title, color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 12.sp)
-            Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 16.sp)
+            // shrink to fit rather than cut a word or unit off ("FLAT", "ft") at large font
+            FitText(title, p.secondary, 10f)
+            FitText(value, valueColor, 13f)
             under?.invoke()
         }
     }

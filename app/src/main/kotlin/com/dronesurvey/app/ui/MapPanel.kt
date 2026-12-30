@@ -105,6 +105,8 @@ fun MapPanel(
     planes: List<com.dronesurvey.core.Plane> = emptyList(),
     /** Other drones heard through their Remote ID (pink), each with a thin line to its pilot. Drawing only. */
     otherDrones: List<com.dronesurvey.core.RidDrone> = emptyList(),
+    /** Full-screen map only: the screen px each edge is covered by controls (left, top, right, bottom), from ArLabels.sidePadding. */
+    viewPadding: List<Float>? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -300,10 +302,21 @@ fun MapPanel(
             feature(JSONObject().put("type", "Point").put("coordinates", coord(ph)), JSONObject().put("kind", "dot")))) else empty())
     }
     // follow the drone (or jump to it once when it first appears); with no drone yet, the phone
-    LaunchedEffect(map, telemetry.position, settings.follow, phone) {
+    LaunchedEffect(map, telemetry.position, settings.follow, phone, otherDrones, viewPadding) {
         val m = map ?: return@LaunchedEffect
         val p = telemetry.position ?: telemetry.home ?: phone ?: return@LaunchedEffect
+        // other drones (and their pilots) within 3 km are kept in the open part of a full-screen map, not under the buttons
+        val near = otherDrones.flatMap { listOfNotNull(it.pos, it.operator) }.filter { com.dronesurvey.core.Geo.distanceM(p, it) < 3000.0 }
+        val pad = viewPadding?.takeIf { it[0] + it[2] < mapView.width - 160 && it[1] + it[3] < mapView.height - 160 }
         if (!centred) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 16.0)); centred = true }
+        else if (settings.follow && interactive && near.isNotEmpty() && pad != null) {
+            val b = org.maplibre.android.geometry.LatLngBounds.Builder().include(LatLng(p.lat, p.lon))
+            near.forEach { b.include(LatLng(it.lat, it.lon)) }
+            // at least 300 m across, so two drones side by side don't zoom the map right in
+            for (bearing in listOf(0.0, 90.0, 180.0, 270.0)) com.dronesurvey.core.Geo.destination(p, bearing, 150.0).let { b.include(LatLng(it.lat, it.lon)) }
+            val edge = 24 * ctx.resources.displayMetrics.density   // so a dot isn't drawn right on a button's edge
+            m.easeCamera(CameraUpdateFactory.newLatLngBounds(b.build(), (pad[0] + edge).toInt(), (pad[1] + edge).toInt(), (pad[2] + edge).toInt(), (pad[3] + edge).toInt()), 300)
+        }
         else if (settings.follow) m.easeCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 300)
     }
     LaunchedEffect(map, interactive) {
