@@ -17,6 +17,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -487,6 +489,7 @@ private fun SampleDetail(s: ClipSample, name: String, onTimeline: () -> Unit, on
 
 // ---------------------------------------------------------------- export (frames 23, 32)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportView(app: AppState, v: SurveyView.Export, busy: Boolean, onCancel: () -> Unit,
                        onShare: (SurveyLog.Format, Boolean) -> Unit, onSave: (SurveyLog.Format, Boolean) -> Unit) {
@@ -529,17 +532,20 @@ private fun ExportView(app: AppState, v: SurveyView.Export, busy: Boolean, onCan
         }
     }) {
         PanelTag(v.label)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // a chip is as wide as its word and the row wraps, so at a large font "Subtitles" moves to a second row instead of
+        // splitting mid-word
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (f in SurveyLog.Format.entries) {
                 val off = app.survey.unavailable(v.scope, f, includeLocation) != null
                 val on = f == format
-                Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(8.dp))
+                Box(Modifier.widthIn(min = 72.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .background(when { on -> p.accent; off -> p.surface; else -> p.raised })
                     .border(1.5.dp, if (on) p.accent else p.border.copy(alpha = if (off) 0.4f else 1f), RoundedCornerShape(8.dp))
                     .clickable(enabled = !off) { format = f }.testTag("export-format-${f.ext}")
                     .semantics { contentDescription = f.label + if (off) ", not available" else if (on) ", chosen" else "" },
                     contentAlignment = Alignment.Center) {
-                    Text(f.label, color = when { on -> p.onLight; off -> p.disabledText; else -> p.text }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(f.label, color = when { on -> p.onLight; off -> p.disabledText; else -> p.text }, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        softWrap = false, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
         }
