@@ -63,6 +63,8 @@ data class AppSettings(
     val liveUrl: String = "",
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
     val hudOff: Set<String> = emptySet(),
+    /** The small 3D obstacle sensor view on the flight screen (Menu > Flight > Obstacle sensors). Off until the pilot turns it on. */
+    val obstacles3d: Boolean = false,
     /** Menu > Flight > Battery power shows live watts and the graph: off until the pilot turns it on. */
     val powerTab: Boolean = false,
 )
@@ -102,6 +104,7 @@ class SettingsStore(context: Context) {
             crashReports = o.optBoolean("crashReports", false),
             flyThroughLines = o.optBoolean("lines", false),
             screenSticks = o.optBoolean("screenSticks", false),
+            obstacles3d = o.optBoolean("obstacles3d", false),
             simLegs = o.optBoolean("simLegs", false),
             remoteIdListen = o.optBoolean("remoteId", false),
             mavlinkTarget = o.optString("mavlinkTarget", ""),
@@ -117,7 +120,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab)
 }
 

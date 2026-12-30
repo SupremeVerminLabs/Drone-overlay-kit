@@ -162,6 +162,8 @@ fun MenuPanel(
     onChecklist: () -> Unit = {}, onWeather: () -> Unit = {}, onAirspace: () -> Unit = {}, onFlightLog: () -> Unit = {}, onGuide: () -> Unit = {},
     crashReports: Boolean = false, onToggleCrashReports: () -> Unit = {},
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {},
+    /** Obstacle sensors: the drone's sensor readings on a 3D drone. */
+    onObstacles: () -> Unit = {},
     /** Sensor check: compass, IMU, gimbal readings, the hover check, DJI's calibrations and the gimbal check. */
     onSensors: () -> Unit = {},
     /** Which game controller button does what. */
@@ -221,6 +223,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
+            MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
             MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
             MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),

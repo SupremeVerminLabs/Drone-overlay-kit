@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -1092,8 +1092,12 @@ private fun FlyScreenBody(app: AppState) {
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
                 val noteShown = (t.connected && !sticksUp) || voiceRec.recording
                 val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
-                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - leftTop, rightBottom - rightTop)
-                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep).testTag("hud-left"))
+                // the 3D obstacle sensor card (Menu > Flight > Obstacle sensors, off by default) takes the top of the left column
+                val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
+                val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
+                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, rightBottom - rightTop)
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"))
             }
 
@@ -1272,7 +1276,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         powerOn = settings.powerTab, onPower = { sheet = Sheet.POWER },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onObstacles = { sheet = Sheet.OBSTACLES }, onSensors = { sheet = Sheet.SENSORS },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onMavlink = { sheet = Sheet.MAVLINK }, mavlinkOn = mavlinkState.sending,
@@ -1286,6 +1290,7 @@ private fun FlyScreenBody(app: AppState) {
                         onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onSensors = { sheet = Sheet.SENSORS })
                     Sheet.TFR -> TfrPanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
+                    Sheet.OBSTACLES -> ObstaclePanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })

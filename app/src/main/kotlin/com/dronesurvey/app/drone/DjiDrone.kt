@@ -437,6 +437,35 @@ object DjiDrone : DroneSource {
                 _telemetry.update { if (s != session.get()) it else it.copy(airSense = report) }
             }
         }.onFailure { Log.w(TAG, "AirSense callback", it) }
+        // Obstacle readings for the 3D sensor view (Mavic Air 2: front and back). Only listens: DJI's own braking and avoidance
+        // settings are never read back or changed here. PerceptionInformation (1-degree distances) is preferred; the older
+        // per-sensor sectors fill in only while it is silent. Whether the Air 2 sends either to this app is unconfirmed (FLIGHT_TESTS.md O1-O2).
+        if (model == DroneModel.MAVIC_AIR_2) runCatching {
+            val fa = ac.flightController?.flightAssistant
+            fa?.setVisualPerceptionInformationCallback(object : CommonCallbacks.CompletionCallbackWith<dji.common.flightcontroller.flightassistant.PerceptionInformation> {
+                override fun onSuccess(p: dji.common.flightcontroller.flightassistant.PerceptionInformation?) {
+                    val scan = com.dronesurvey.core.Obstacles.fromPerception(p?.distances, p?.angleInterval ?: 0f, System.currentTimeMillis()) ?: return
+                    _telemetry.update { if (s != session.get()) it else it.copy(obstacles = scan) }
+                }
+                override fun onFailure(e: DJIError?) { Log.i(TAG, "perception information: ${e?.description}") }
+            })
+            fa?.setVisionDetectionStateUpdatedCallback { v ->
+                val sensor = com.dronesurvey.core.Obstacles.sensors(model).firstOrNull {
+                    it.dir == when (v?.position) {
+                        dji.common.flightcontroller.VisionSensorPosition.NOSE -> com.dronesurvey.core.SensorDir.FRONT
+                        dji.common.flightcontroller.VisionSensorPosition.TAIL -> com.dronesurvey.core.SensorDir.BACK
+                        else -> null
+                    }
+                } ?: return@setVisionDetectionStateUpdatedCallback
+                val sectors = v.detectionSectors.orEmpty().map { d -> d?.obstacleDistanceInMeters?.toDouble()?.takeIf { m -> m.isFinite() } }
+                val now = System.currentTimeMillis()
+                _telemetry.update {
+                    val o = it.obstacles
+                    if (s != session.get() || (o?.source == com.dronesurvey.core.ObstacleSource.PERCEPTION && now - o.atMs < 1_000)) it
+                    else it.copy(obstacles = com.dronesurvey.core.Obstacles.fromSectors(o, sensor, sectors, now))
+                }
+            }
+        }.onFailure { Log.w(TAG, "obstacle callbacks", it) }
         // the Airdata track also wants pack voltage, current and temperature (with the battery state) and cell voltages (only on
         // request: asked at most every 5 s, and not again on this link once the drone refuses; unconfirmed on the Mini 2 and Air 2)
         val bat = ac.battery
@@ -647,6 +676,17 @@ object DjiDrone : DroneSource {
                 windWarning = windLevel(s),
                 flightTimeLeftSec = runCatching { s.goHomeAssessment?.remainingFlightTime?.takeIf { v -> v > 0 } }.getOrNull(),
                 timestampMs = now,
+                // the downward time-of-flight sensor (DJI's "ultrasonic"): a height only while the drone says it is using it, and its
+                // state kept apart so "not in use" or "error" never reads as "nothing below". Only read; no sensor setting is changed.
+                downTofM = runCatching { s.ultrasonicHeightInMeters.toDouble().takeIf { h -> s.isUltrasonicBeingUsed && !s.doesUltrasonicHaveError() && h.isFinite() && h > 0 } }.getOrNull(),
+                downTof = runCatching {
+                    when {
+                        !s.isUltrasonicBeingUsed -> com.dronesurvey.core.DownTof.NOT_IN_USE
+                        s.doesUltrasonicHaveError() -> com.dronesurvey.core.DownTof.ERROR
+                        else -> com.dronesurvey.core.DownTof.IN_USE
+                    }
+                }.getOrNull(),
+                downTofAtMs = now,
                 estimatedHomeSec = runCatching { s.goHomeAssessment?.timeNeededToGoHome }.getOrNull()
                     ?.takeIf { s.isFlying && s.isHomeLocationSet && it in 1..3600 },
             )
