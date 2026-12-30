@@ -42,11 +42,12 @@ fun MavlinkPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         }
     }) {
         Text(when {
+            state.sending && state.retrying -> "Wi-Fi lost, retrying: nothing reaches ${state.to} until the phone is back on the laptop's network."
             state.sending && state.paused -> "Paused: no fresh data from the drone, so nothing is sent and the laptop shows the link as lost."
             state.sending -> "Sending to ${state.to} · ${state.packets} messages"
             state.problem != null -> state.problem!!
             else -> "Not sending."
-        }, color = when { state.sending && state.paused -> p.caution; state.sending -> p.accent; state.problem != null -> p.caution; else -> p.text }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        }, color = when { state.sending && (state.paused || state.retrying) -> p.caution; state.sending -> p.accent; state.problem != null -> p.caution; else -> p.text }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.testTag("mavlink-line"))
         Gap(6.dp)
         OutlinedTextField(target, { target = it.take(40) }, Modifier.fillMaxWidth().testTag("mavlink-target"), singleLine = true, enabled = !state.sending,
@@ -60,6 +61,7 @@ fun MavlinkPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         Gap(6.dp)
         Text("Open QGroundControl or Mission Planner on a laptop on the same Wi-Fi (or the phone's hotspot); it listens on port " +
             "${MavlinkOut.DEFAULT_PORT} and shows the drone on its map. Watching only: nothing the laptop sends is read, so it can't fly " +
-            "the drone or change a setting. It stops when the app closes.", color = p.secondary, fontSize = 12.sp)
+            "the drone or change a setting; its Return, Land and mode buttons do nothing, and it lists \"${MavlinkOut.WATCH_ONLY_TEXT}\" " +
+            "every 10 s. This phone shows there as vehicle ${app.mavlink.sysId}. It stops when the app closes.", color = p.secondary, fontSize = 12.sp)
     }
 }
