@@ -59,8 +59,8 @@ object LinkTls {
             override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?) = ALIAS
             override fun getCertificateChain(alias: String?) = arrayOf(c)
             override fun getPrivateKey(alias: String?) = key
-            override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = null
-            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = null
+            override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
+            override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?): String? = null
         }
         val ctx = SSLContext.getInstance("TLS").apply { init(arrayOf(km), null, null) }
         return (ctx.serverSocketFactory.createServerSocket() as SSLServerSocket).apply {

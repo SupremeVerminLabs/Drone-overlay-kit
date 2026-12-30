@@ -128,6 +128,7 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     /** Second phones the pilot allowed: their id -> the key this phone gave them. */
     private val allowed = ctx.getSharedPreferences("companion_allowed", android.content.Context.MODE_PRIVATE)
     private var asked: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private var ownJob: Job? = null
 
     private class Link(val socket: Socket, val out: DataOutputStream, val name: String) {
         @Volatile var lastRx = SystemClock.elapsedRealtime()
@@ -141,6 +142,7 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     }
 
     init {
+        _view.update { it.copy(remembered = allowed.all.size) }
         // the remote's gimbal wheel counts as the pilot taking the camera back
         scope.launch {
             app.telemetry.collect { t ->
@@ -172,7 +174,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
             if (addrs.isEmpty()) beacon.openOwnWifi { why ->
                 note(why?.let { "No Wi-Fi here. $it Turn on Wi-Fi or the hotspot." } ?: "No Wi-Fi here, so this phone opened its own. Second phones join it by themselves.")
             }
-            scope.launch {
+            ownJob?.cancel()
+            ownJob = scope.launch {
                 beacon.own.collect { w -> _view.update { v -> v.pair?.let { p -> v.copy(pair = p.copy(ssid = w?.ssid, pass = w?.pass, wpa3 = w?.wpa3 == true)) } ?: v } }
             }
             // the address can change (hotspot turned on later): refresh it while nobody has joined
@@ -191,11 +194,12 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     fun stop(why: String = "Sharing stopped. All control is on this phone.") {
         drop(why, bye = true)
         beacon.stop()
+        ownJob?.cancel(); ownJob = null
         asked?.complete(false)
         acceptJob?.cancel(); acceptJob = null
         runCatching { server?.close() }; server = null
         checkJob?.cancel()
-        _view.update { HostView(mode = it.mode, note = why, noteSeq = it.noteSeq + 1) }
+        _view.update { HostView(mode = it.mode, note = why, noteSeq = it.noteSeq + 1, remembered = allowed.all.size) }
     }
 
     private fun open(): ServerSocket? {
