@@ -251,8 +251,8 @@ fun MenuPanel(
                         Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = on, role = Role.Tab) { cat = c }.testTag(c.tag), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(3.dp).height(30.dp).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent))
-                            Text(c.label, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                modifier = Modifier.weight(1f).padding(start = 9.dp))
+                            com.dronesurvey.app.ui.CutText(c.label, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 9.dp))
                             if (on) Icon(DsIcons.Right, null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.accent)
                         }
                     }
@@ -273,7 +273,7 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Icon(m.icon, null, Modifier.size(20.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            com.dronesurvey.app.ui.CutText(m.label, color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(m.label, Modifier.testTag("row-label"), color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (m.sub != null) com.dronesurvey.app.ui.CutText(m.sub, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
@@ -304,7 +304,7 @@ fun LayersPanel(
                     Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                         .selectable(selected = on, role = Role.Tab) { tab = i }.padding(horizontal = 4.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+                ) { com.dronesurvey.app.ui.CutText(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         Gap(10.dp)

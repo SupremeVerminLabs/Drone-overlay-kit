@@ -207,6 +207,27 @@ abstract class DemoAppTestBase {
         }
     }
 
+    /**
+     * Row names (tagged "row-label": menu rows, panel rows, offline choices) and tab names that are on screen stay on one
+     * line: a long one is cut with "…" (a hold shows it whole) instead of wrapping or breaking a word.
+     */
+    protected fun checkRowLabelsOneLine(where: String) {
+        val inTab = SemanticsMatcher("text in a tab") { n ->
+            n.config.getOrNull(SemanticsProperties.Text) != null &&
+                generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.Tab }
+        }
+        val nodes = compose.onAllNodes(hasTestTag("row-label"), useUnmergedTree = true).fetchSemanticsNodes() +
+            compose.onAllNodes(inTab, useUnmergedTree = true).fetchSemanticsNodes()
+        for (n in nodes) {
+            if (!generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }) continue   // on another page of a paged panel
+            val results = mutableListOf<TextLayoutResult>()
+            compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
+            val r = results.firstOrNull() ?: continue
+            val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "?"
+            check(r.lineCount <= 1) { "$where: row name '$label' wraps onto ${r.lineCount} lines" }
+        }
+    }
+
     protected fun insideScroller(n: androidx.compose.ui.semantics.SemanticsNode): Boolean {
         var p = n.parent
         while (p != null) {
