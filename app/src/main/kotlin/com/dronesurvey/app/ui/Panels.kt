@@ -154,6 +154,8 @@ fun MenuPanel(
     onSurvey: () -> Unit = {}, surveyCount: Int = 0, onSurveyLogging: () -> Unit = {}, surveyLoggingNote: String? = null, onArLayers: () -> Unit = {},
     onMission: () -> Unit = {}, missionNote: String? = null, onNewMission: () -> Unit = {}, onSticks: () -> Unit = {}, sticksOn: Boolean = false,
     onAirports: () -> Unit = {},
+    /** Night colours (red on black), beside Bright-sun; the two turn each other off. */
+    night: Boolean = false, onToggleNight: () -> Unit = {},
     /** Models: open a review copy made on the PC (looking only, on the ground). */
     onModels: () -> Unit = {},
     /** Demo only: the demo drone's low battery, to try the return home countdown. */
@@ -231,6 +233,7 @@ fun MenuPanel(
         )
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
+            MenuItem(DsIcons.Sun, "Night colours", "Red on black, keeps eyes used to the dark", checked = night, tag = "menu-night", onClick = onToggleNight),
             // what is already saved (or downloading) sits right next to Going offline
             MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
