@@ -609,6 +609,9 @@ L2. **Start:** with the drone connected and video on screen, Start streaming. Th
 L3. **rtmps:** try Facebook's rtmps:// address: note whether SDK 4.18 streams to it or only to plain rtmp://.
 L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchanged. Pull the phone's data: the panel says the
     stream stopped. Stop streaming ends it on the service too.
+L5. **Badge:** while streaming, a red LIVE badge stays in the top bar in Standard, Survey and Clean, over open panels, and beside REC
+    while recording, with the battery still showing. It goes within a few seconds of the stream stopping. Landed, switch demo mode on while streaming:
+    the badge stays, and Menu › Tools › Live stream still stops it.
 
 ## Photo hints in the planner (after a flight; nothing is sent to the drone)
 

@@ -453,7 +453,7 @@ private fun FlyScreenBody(app: AppState) {
     val tfrSaved by app.tfrs.saved.collectAsState()
     val trafficSaved by app.traffic.saved.collectAsState()
     val otherDrones by app.remoteId.drones.collectAsState()
-    val liveState by source.liveStream.collectAsState()
+    val liveState by DjiDrone.liveStream.collectAsState()   // the real drone's: it keeps streaming if demo mode is switched on
     val mavlinkState by app.mavlink.state.collectAsState()
     // re-read every second; the clock itself is read here, so a lookup that just landed is never "from the future" (and dropped)
     val airTick by produceState(0) { while (true) { delay(1_000); value++ } }

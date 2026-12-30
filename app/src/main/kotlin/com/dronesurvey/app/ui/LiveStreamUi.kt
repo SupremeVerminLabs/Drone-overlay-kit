@@ -1,6 +1,11 @@
 package com.dronesurvey.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -11,9 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -21,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
+import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.core.LiveStream
 
 /**
@@ -31,8 +42,10 @@ import com.dronesurvey.core.LiveStream
 fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     val p = LocalPalette.current
     val settings by app.settings.settings.collectAsState()
-    val source by app.source.collectAsState()
-    val state by source.liveStream.collectAsState()
+    val shownDrone by app.source.collectAsState()
+    val state by DjiDrone.liveStream.collectAsState()
+    // a stream started before demo mode was switched on is still going out, so Stop has to reach the real drone's
+    val source = if (state.streaming) DjiDrone else shownDrone
     var url by remember { mutableStateOf(settings.liveUrl) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -64,5 +77,15 @@ fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         Text("Paste the server address and stream key your streaming service gives for \"streaming software\", joined with a /. " +
             "The video goes from this phone over its internet, so it uses mobile data; the drone flies as usual and the phone's " +
             "microphone stays off. Nothing is sent until you press Start.", color = p.secondary, fontSize = 12.sp)
+    }
+}
+
+/** In the top bar the whole time video is going out, in every view and over every panel (Menu › Tools › Live stream stops it). */
+@Composable
+fun LiveBadge(modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(p.rec).padding(horizontal = 8.dp).testTag("live-badge")
+        .semantics(mergeDescendants = true) { contentDescription = "Live: the drone's video is being streamed" }, contentAlignment = Alignment.Center) {
+        Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }

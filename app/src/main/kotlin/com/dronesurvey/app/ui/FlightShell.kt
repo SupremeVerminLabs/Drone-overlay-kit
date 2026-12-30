@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -424,7 +425,10 @@ fun StatusBar07(
             measurer.measure(name, base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height +
                 measurer.measure(sub, base.merge(TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height <= (Pack07.STATUS_H - 4.dp).toPx()
         }
-        Column(Modifier.widthIn(max = 124.dp).fillMaxHeight().clickable(onClick=onDetails).testTag("flight-details").padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub, open flight status" }, verticalArrangement = Arrangement.Center) {
+        // not the shown drone's stream: the real one keeps going if demo mode is switched on meanwhile
+        val live = com.dronesurvey.app.drone.DjiDrone.liveStream.collectAsState().value.streaming
+        // LIVE and REC together would push the battery off a narrow phone, so the drone's name gives way
+        Column(Modifier.widthIn(max = if (live && t.recording) 70.dp else 124.dp).fillMaxHeight().clickable(onClick=onDetails).testTag("flight-details").padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub, open flight status" }, verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 com.dronesurvey.app.ui.CutText(name, modifier = Modifier.weight(1f, fill=false), color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(" ▾", color = p.accent, fontSize = 12.sp)
@@ -449,6 +453,7 @@ fun StatusBar07(
         }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
         if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))
+        if (live) LiveBadge(Modifier.padding(start = 5.dp))
         TopTarget(DsIcons.Switch, "DJI Fly", 97.dp, false, onDjiFly, "top-djifly")
         Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
         TopTarget(DsIcons.Route, "Missions", 118.dp, missionsOpen, onMissions, "top-missions", accent = true)
