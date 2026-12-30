@@ -796,3 +796,20 @@ X3. **Override reasons:** override one of your zones, type a reason under it, Se
 X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mission, then in the review's progress card press
     Save and send the file to the PC. Planner: open the same mission, Start from spot › Load phone record…: it shows the same
     "Done: spots …" and starts the preview at the phone's Resume spot. A record for another mission (other spot count) is refused.
+
+## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
+
+DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
+     "Other DJI aircraft". Survey planning, missions and the camera panel name the same drone.
+DM2. **Footprint:** hover at 100 ft over ground you can pace out, camera straight down. The map's footprint matches what the
+     video shows at the edges (Air 2S and Mavic 2 Pro: a 3:2 shape; Mini SE and Mavic 2 Zoom at 24 mm: 4:3).
+DM3. **Gimbal up:** with DJI's pitch extension on, tilt fully up. The app allows +24° (Air 2S), +20° (Mini SE) or +30°
+     (Mavic 2), and the drone agrees.
+DM4. **Camera settings:** open the camera panel. Settings the drone doesn't have say so with its name (for example "The Air 2S
+     doesn't have this." on 48 MP); the drone's own list of options wins over DJI's spec sheet.
+DM5. **Obstacle view:** on the ground, hold a board in front of and behind the Air 2S or Mavic 2. The 3D sensor view shows it on
+     the right side, at about the right distance. The Mini SE shows only the ground below.
+DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns filled (Wi-Fi link) and no AirSense line. The
+     Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
+DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
+     drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).

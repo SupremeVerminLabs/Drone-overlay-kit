@@ -7,12 +7,51 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** The aircraft this app knows the camera of. Specs are DJI's published figures (24 mm equivalent lens, 4:3 sensor). */
-enum class DroneModel(val label: String, val diagonalFovDeg: Double, val supported: Boolean) {
-    MINI_2("DJI Mini 2", 83.0, true),
-    MAVIC_AIR_2("DJI Mavic Air 2", 84.0, true),
-    OTHER("Other DJI aircraft", 84.0, false),
-    DEMO("Demo drone (no aircraft)", 83.0, true);
+/**
+ * The aircraft this app knows the camera of. Specs are DJI's published figures: diagonal field of view, the full sensor's photo
+ * shape (4:3 on the small sensors, 3:2 on the 1-inch ones) and its full-size photo width. Per-drone flight facts are in [DroneSpecs].
+ * Names are saved in missions and settings, so they never change.
+ */
+enum class DroneModel(
+    val label: String,
+    /** Short name for tight spaces. */
+    val short: String,
+    val diagonalFovDeg: Double,
+    val supported: Boolean,
+    val photoAspect: Double = 4.0 / 3.0,
+    val photoWidthPx: Int = 4000,
+) {
+    MINI_2("DJI Mini 2", "Mini 2", 83.0, true),
+    MAVIC_AIR_2("DJI Mavic Air 2", "Air 2", 84.0, true),
+    /** 1-inch 20 MP, 22 mm equivalent, 88 degrees, 5472 x 3648. */
+    AIR_2S("DJI Air 2S", "Air 2S", 88.0, true, 3.0 / 2.0, 5472),
+    /** 1/2.3-inch 12 MP, 24 mm equivalent, 83 degrees, 4000 x 3000. */
+    MINI_SE("DJI Mini SE", "Mini SE", 83.0, true),
+    /** Hasselblad 1-inch 20 MP, 28 mm equivalent, about 77 degrees, 5472 x 3648. */
+    MAVIC_2_PRO("DJI Mavic 2 Pro", "Mavic 2 Pro", 77.0, true, 3.0 / 2.0, 5472),
+    /** 1/2.3-inch 12 MP, 24-48 mm optical zoom: about 83 degrees at 24 mm, the end the app plans and draws with. */
+    MAVIC_2_ZOOM("DJI Mavic 2 Zoom", "Mavic 2 Zoom", 83.0, true),
+    OTHER("Other DJI aircraft", "DJI drone", 84.0, false),
+    DEMO("Demo drone (no aircraft)", "Demo", 83.0, true);
+
+    /** A real drone the app has figures for (not the demo drone, not an unknown one). */
+    val known: Boolean get() = supported && this != DEMO
+
+    companion object {
+        /**
+         * The model for the name of DJI SDK 4's aircraft Model value (dji.common.product.Model); [OTHER] for any other drone.
+         * The plain MAVIC_2 (variant not reported) stays [OTHER]: its camera could be either one.
+         */
+        fun fromDji(name: String?): DroneModel = when (name) {
+            "DJI_MINI_2" -> MINI_2
+            "MAVIC_AIR_2" -> MAVIC_AIR_2
+            "DJI_AIR_2S" -> AIR_2S
+            "DJI_MINI_SE" -> MINI_SE
+            "MAVIC_2_PRO" -> MAVIC_2_PRO
+            "MAVIC_2_ZOOM" -> MAVIC_2_ZOOM
+            else -> OTHER
+        }
+    }
 }
 
 /** Field of view of one picture shape. Horizontal and vertical, degrees. */
@@ -25,12 +64,12 @@ enum class CameraMode { PHOTO, VIDEO }
 
 object CameraFov {
     /**
-     * Photos use the whole 4:3 sensor. Video (16:9) is cut from the same width, so it keeps the horizontal view and loses some
+     * Photos use the whole sensor (4:3 or 3:2). Video (16:9) is cut from the same width, so it keeps the horizontal view and loses some
      * height. The live picture from the drone follows the mode the camera is in.
      */
     fun of(model: DroneModel, mode: CameraMode): Fov {
         val tanD = tan(Geo.rad(model.diagonalFovDeg / 2))
-        val photoAspect = 4.0 / 3.0
+        val photoAspect = model.photoAspect
         val tanH = tanD * photoAspect / sqrt(1 + photoAspect * photoAspect)
         val aspect = if (mode == CameraMode.PHOTO) photoAspect else 16.0 / 9.0
         val tanV = tanH / aspect

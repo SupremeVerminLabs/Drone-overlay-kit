@@ -279,7 +279,7 @@ fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         saved?.takeUnless { lines[0].startsWith("Unknown now") }?.let { Line("Checked ${it.ageText(here, now, Traffic.MAX_MOVE_M)}", p.secondary, 12) }
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
-        if (t.connected && t.model == DroneModel.MAVIC_AIR_2) {
+        if (t.connected && com.dronesurvey.core.DroneSpecs.of(t.model)?.airSense == true) {
             Gap(6.dp)
             val a = t.airSense
             Line(when {

@@ -55,7 +55,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** "Air 2", "Mini 2", or "Unknown" for a plan whose drone this app doesn't know. */
-fun shortDrone(m: DroneModel?): String = when (m) { DroneModel.MINI_2 -> "Mini 2"; DroneModel.MAVIC_AIR_2 -> "Air 2"; else -> "Unknown" }
+fun shortDrone(m: DroneModel?): String = m?.takeIf { it.known }?.short ?: "Unknown"
 
 fun shortTime(s: Double): String = if (s < 60) String.format(Locale.US, "%.0f s", s) else String.format(Locale.US, "%dm %02ds", (s / 60).toInt(), (s % 60).toInt())
 

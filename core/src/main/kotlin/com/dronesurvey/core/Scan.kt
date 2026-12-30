@@ -55,7 +55,7 @@ data class ScanSettings(
     val angledSide: Double = 0.75,
     val capture: ScanCapture = ScanCapture.PHOTOS,
     val model: DroneModel = DroneModel.MAVIC_AIR_2,
-    /** Photo width in pixels: 4000 for the 12 MP mode both drones shoot by default. */
+    /** Photo width in pixels: 4000 for the 12 MP drones' default mode, 5472 for the 20 MP ones (DroneModel.photoWidthPx). */
     val imageWidthPx: Int = 4000,
 ) {
     /** The same settings held inside the allowed ranges (spec, Settings table). */
@@ -162,8 +162,8 @@ object ScanPlanner {
     fun gridCounts(alongM: Double, acrossM: Double, sp: Spacing): Pair<Int, Int> =
         (ceil(acrossM / sp.sideM - 1e-9).toInt() + 1) to (ceil(alongM / sp.forwardM - 1e-9).toInt() + 1)
 
-    /** Usable flying per battery, minutes (Design; DJI rates 31 and 34 min in still air, kept well short of that). */
-    fun batteryMinutes(model: DroneModel): Double = when (model) { DroneModel.MAVIC_AIR_2 -> 22.0; else -> 18.0 }
+    /** Usable flying per battery, minutes (DroneSpecs: well short of DJI's still-air rating); 18 for a drone the app doesn't know. */
+    fun batteryMinutes(model: DroneModel): Double = DroneSpecs.of(model)?.usableMin ?: 18.0
 
     fun spotsPerBattery(model: DroneModel): Int = max(1, (batteryMinutes(model) * 60 / SECONDS_PER_SPOT).toInt())
 

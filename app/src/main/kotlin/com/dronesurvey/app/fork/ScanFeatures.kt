@@ -296,8 +296,8 @@ class ScanFeatures(
     private fun onTelemetry(t: Telemetry) {
         // the viewer covers the flying screen, so it closes if the drone takes off
         // plan for the drone that's connected
-        if (t.connected && (t.model == DroneModel.MINI_2 || t.model == DroneModel.MAVIC_AIR_2) && _session.value == null && _settings.value.model != t.model) {
-            updateSettings { it.copy(model = t.model) }
+        if (t.connected && t.model.known && _session.value == null && _settings.value.model != t.model) {
+            updateSettings { it.copy(model = t.model, imageWidthPx = if (it.imageWidthPx == it.model.photoWidthPx) t.model.photoWidthPx else it.imageWidthPx) }
         }
         // video: spots count when the drone passes through them while recording
         val s = _session.value ?: return

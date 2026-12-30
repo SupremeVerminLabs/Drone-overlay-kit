@@ -79,7 +79,7 @@ class FieldMissionFeatures(
     /** Starts a new mission in [mode]: the takeoff defaults to the drone's home point, else the phone, else a tap on the map. */
     fun newMission(mode: FieldMode) {
         val t = telemetry.value
-        val drone = if (t.connected && (t.model == DroneModel.MINI_2 || t.model == DroneModel.MAVIC_AIR_2)) t.model else _draft.value.drone
+        val drone = if (t.connected && t.model.known) t.model else _draft.value.drone
         val home = t.home?.takeIf { t.homeSet && it.valid }
         val phone = pilot.value?.takeIf { it.valid }
         val takeoff = home ?: phone
