@@ -41,7 +41,7 @@ Otherwise use File › Save and copy the file over USB or cloud storage, then Op
 Astra pack 08 asks for three methods, chosen automatically with the reason shown: one code when the mission fits, an
 animated series of codes for bigger missions, and the same-Wi-Fi link above. The first two need no network at all.
 
-DSQ2 (planner 0.11.7 on):
+DSQ2 (planner 0.11.9 on):
 
 - **Body.** The mission JSON, minified, either as it is (kind 0) or **packed** (kind 1): every list of three or more objects
   with the same keys in the same order becomes `{"~t": [keys], "c": [columns]}`, and a column of numbers becomes
@@ -65,7 +65,7 @@ DSQ2 (planner 0.11.7 on):
   the same review. The text the phone keeps is that JSON, not the planner's file byte for byte (same values; a whole
   number written 3.0 reads 3). An older app reading a DSQ2 code says it's from a newer planner and to update the app.
 
-DSQ1 (planner 0.11.6 and older), still read by the phone:
+DSQ1 (planner 0.11.8 and older), still read by the phone:
 
 - The mission bytes are compressed with raw DEFLATE (RFC 1951) and written in base64url without padding: the **blob**.
 - Each QR code holds one text: `DSQ1:<part>/<total>:<sha256 of the original .dsmission, 64 hex>:<size in bytes>:<name>:<chunk>`.

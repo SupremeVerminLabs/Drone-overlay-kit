@@ -119,6 +119,8 @@ jobs:
       # The key goes straight from the file into the secret and is never printed.
       - name: Save the signing key as a secret (one time)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # never blocks the build: a token without "Secrets: Read and write" only means the key stays in the cache
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
           ALREADY: ${{ secrets.SIGNING_KEYSTORE_B64 != '' }}

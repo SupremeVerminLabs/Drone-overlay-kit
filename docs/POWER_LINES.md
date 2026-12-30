@@ -135,10 +135,17 @@ Vermin (Dec 29): "Allow for both measured and bypass."
   stays unplanned with the reason, and the pilot who flies it has to make their own bypass. (The planner's own autosave
   and undo keep it.)
 - Old plans with `bottomAglM` and no `bottomSource` read as `manual` (they were entered as measurements).
+- **No default source** (Dec 30, code check finding 10): a lowest wire typed in the card with no source yet is stored as
+  `bottomSource: "estimate"` with `bottomSourceUnset: true`, and "How do you know?" shows **Choose…** until the pilot
+  picks Measured or Estimate. Until then it is an estimate (Fly under needs a bypass). It is stored as `estimate`, not
+  left missing, because a missing source still means an older measurement, and the drone app and older planners read
+  `estimate` safely. (Before this, a typed value with no source became Measured.) Typing over a lidar find still makes
+  it an estimate, and editing a value whose source was chosen keeps that source.
 
 File: `settings.powerLinePlans[id]` gains `bottomSource`, `lidarSurvey`, `lidarYear`, `bypass`. Each `powerLines[]`
 entry's `bottomSource` can be `manual`, `lidar` or `estimate`. A crossing planned under gets `underFromIndex` and
-`underToIndex` (route indexes of the spots either side of the line) and `bypass: true` when it stands on an estimate
+`underToIndex` (route indexes of the first and last spot of the stretch the planner set under the line: its added
+spots and any spot between them; on a route that was already flat at that height, just the spots either side) and `bypass: true` when it stands on an estimate
 (typed or lidar).
 The drone app shows such a crossing in red in the mission review and writes a line to its flight log when it flies
 that stretch ("Under <line> on an estimated wire height (bypass)").

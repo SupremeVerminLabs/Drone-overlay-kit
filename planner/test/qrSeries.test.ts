@@ -31,7 +31,7 @@ function gridMission(w: number, h: number): Uint8Array {
   it.polygon = [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }].map((q) => fromLocal(C, q));
   p.items.push(it);
   const r = applyHeights(generateRoute(p), C, (q) => 1600 + 20 * Math.sin(q.lat * 3000) + 10 * Math.cos(q.lon * 2000), true);
-  return new TextEncoder().encode(serializeMission(buildMissionFile(p, r, estimate(r, C, p.drone, 3), "0.11.7", "2026-12-30T00:00:00Z", 1600)));
+  return new TextEncoder().encode(serializeMission(buildMissionFile(p, r, estimate(r, C, p.drone, 3), "0.11.9", "2026-12-30T00:00:00Z", 1600)));
 }
 
 /** How many codes the DSQ1 planner (0.11.6) needed: one code to version 25, else slices of 700 base64url characters. */

@@ -9,7 +9,7 @@ import java.util.zip.Inflater
  * Scan from planner without Wi-Fi (docs/MISSION_TRANSFER.md, "Without Wi-Fi: the mission in the QR code itself"): the
  * planner shows the mission itself in one QR code, or in a numbered series of codes read in any order.
  *
- * DSQ2 (planner 0.11.7 on): `DSQ2<base45>.`, all in the QR alphanumeric set. The base45 is part, total (varints), a 4-byte
+ * DSQ2 (planner 0.11.9 on): `DSQ2<base45>.`, all in the QR alphanumeric set. The base45 is part, total (varints), a 4-byte
  * mission id and a slice; the slices joined in order are: body kind (0 the file's text, 1 packed JSON), body size, name,
  * the body's SHA-256, then the body compressed with raw DEFLATE. A packed body lists its like objects as columns
  * ({"~t": keys, "c": columns}) and number columns as whole-number steps ({"~d": [decimals, first, steps...]}); it is
