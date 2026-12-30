@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildLas, buildPly, type LasPoint } from "./modelsFixtures";
-import { coverageGrid, readLas, readLasHeader, readPly, thinCloud, zNear, CloudError } from "../src/core/models/pointCloud";
+import { coverageGrid, readLas, readLasHeader, readPly, thinCloud, verticalScale, zNear, CloudError } from "../src/core/models/pointCloud";
 import { writePointsGlb, readGlb } from "../src/core/models/glb";
 import { readReviewPackage, writeReviewPackage, REVIEW_MAX_POINTS } from "../src/core/models/reviewPackage";
 import { alignment, groundInFrame, groundPoints, groundSupport, type GroundSource, type ModelFrame } from "../src/core/models/ground";
@@ -34,6 +34,19 @@ describe("LAS and PLY reading", () => {
     expect(c.rgb![0]).toBe(195); // 50000 >> 8
     expect(c.cls!.filter((v) => v === 2).length).toBe(8 * 40);
     expect(c.bounds.minX).toBeCloseTo(E0, 2);
+  });
+
+  it("turns heights in US survey feet into metres (NAVD88 height (ftUS))", () => {
+    const las = buildLas(patch(), { epsg: 26910, vertical: 6360, offset: [E0, N0, 0] });
+    const h = readLasHeader(las);
+    expect(h.crs).toMatchObject({ kind: "utm", zone: 10, vertical: "navd88" });
+    const c = readLas(las);
+    expect(c.bounds.minZ).toBeCloseTo(800 * 1200 / 3937, 2);
+    expect(c.bounds.maxZ).toBeCloseTo((800 + 19.5 / 10) * 1200 / 3937, 2);
+    expect(verticalScale([1, 1, 0, 2, 3072, 0, 1, 26910, 4099, 0, 1, 9002], null)).toBeCloseTo(0.3048, 6);
+    expect(verticalScale(null, 'PROJCS["NAD83 / UTM zone 10N"],VERT_CS["NAVD88 height (ftUS)",UNIT["US survey foot",0.3048006]]')).toBeCloseTo(1200 / 3937, 9);
+    expect(verticalScale(null, 'PROJCS["NAD83 / UTM zone 10N"],VERT_CS["NAVD88 height",UNIT["metre",1]]')).toBe(1);
+    expect(verticalScale([1, 1, 0, 2, 3072, 0, 1, 26910, 4096, 0, 1, 5703], null)).toBe(1);
   });
 
   it("drops withheld and noise points and keeps a cap by striding", () => {
