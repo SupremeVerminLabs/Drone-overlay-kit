@@ -39,6 +39,7 @@ class Elevation(context: Context, private val offline: OfflineHeights? = null) {
         cache[k]?.let { return it }
         offline?.let { o -> withContext(Dispatchers.IO) { o.heightAt(p) } }?.let { return it }
         misses[k]?.let { if (System.currentTimeMillis() - it < 10 * 60_000) return null }   // don't hammer USGS after a failure
+        if (LocalData.on.value) return null   // saved heights only
         return gate.withPermit {
             withContext(Dispatchers.IO) {
                 try {
