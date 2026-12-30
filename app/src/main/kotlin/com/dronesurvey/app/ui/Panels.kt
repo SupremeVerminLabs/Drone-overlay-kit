@@ -233,7 +233,7 @@ fun MenuPanel(
         )
         MenuCategory.APP -> listOf(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
-            MenuItem(DsIcons.Sun, "Night colours", "Red on black, keeps eyes used to the dark", checked = night, tag = "menu-night", onClick = onToggleNight),
+            MenuItem(DsIcons.Sun, "Night colours", "Red on black for the dark", checked = night, tag = "menu-night", onClick = onToggleNight),
             // what is already saved (or downloading) sits right next to Going offline
             MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
