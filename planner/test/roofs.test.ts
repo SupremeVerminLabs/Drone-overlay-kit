@@ -84,7 +84,7 @@ describe("house roofs", () => {
       const cx = cell(x), cy = cell(y);
       return Math.abs(cx) > 5 || Math.abs(cy) > 3.5 ? roof(cx, cy) * 0.4 : roof(cx, cy);
     };
-    expect(chooseRoof(ring, 7.5, {}, lidar((x, y) => 4.5 + 3 * Math.max(0, 1 - Math.abs(y) / 4.5))).shape).toBe("gabled");
+    expect(chooseRoof(ring, 7.5, {}, lidar((_x, y) => 4.5 + 3 * Math.max(0, 1 - Math.abs(y) / 4.5))).shape).toBe("gabled");
     expect(chooseRoof(ring, 7.5, {}, lidar(() => 7.5)).shape).toBe("flat");
   });
 
