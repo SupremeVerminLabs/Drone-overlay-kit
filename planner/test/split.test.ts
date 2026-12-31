@@ -59,14 +59,14 @@ describe("split by battery", () => {
 
   it("cuts a long route into parts that each fit the battery and cover it all, in order", () => {
     const r = line(40, 8);
-    const s = splitByBattery(r, C, { budgetS: 600, climbEachPart: false });
+    const s = splitByBattery(r, C, { budgetS: 300, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
     expect(s.route).toHaveLength(40);
     expect(s.parts[0].from).toBe(0);
     expect(s.parts[s.parts.length - 1].to).toBe(39);
     for (let k = 1; k < s.parts.length; k++) expect(s.parts[k].from).toBe(s.parts[k - 1].to + 1);
     for (const p of s.parts) {
-      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(600 + 1e-6);
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(300 + 1e-6);
       expect(p.name).toBe(`Part ${p.index + 1}`);
       for (let k = p.from; k <= p.to; k++) expect(s.route[k].part).toBe(p.index);
       expect(p.estimate.photos).toBe(p.to - p.from + 1);
@@ -138,17 +138,17 @@ describe("split by battery", () => {
 
 describe("split by battery: the way home and where the cut falls (Astra 11)", () => {
   it("counts the flight back home in each part: far spots that fit one way don't fit out and back", () => {
-    // 6 spots 600 m out: out + spots alone fit 720 s, out and back don't.
+    // 6 spots 600 m out: out + spots alone fit 250 s, out and back don't.
     const far = destination(C, 0, 600);
     const r = Array.from({ length: 6 }, (_, i) => wp(destination(far, 90, i * 20), i));
     const oneWay = appLegTimeS(distanceM(C, r[0]), 40) + 5 * appLegTimeS(20, 0) + 6 * APP_SECONDS_PER_WAYPOINT;
-    expect(oneWay).toBeLessThan(720);
-    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(720);
-    const s = splitByBattery(r, C, { budgetS: 720, climbEachPart: false });
+    expect(oneWay).toBeLessThan(250);
+    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(250);
+    const s = splitByBattery(r, C, { budgetS: 250, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
     expect(s.tooFar).toEqual([]);
     for (const p of s.parts) {
-      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(720 + 1e-6);
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(250 + 1e-6);
       // The file's estimate includes the way back.
       expect(p.estimate.flightTimeS).toBe(Math.round(partTime(s.route, p.from, p.to, C)));
     }
@@ -182,7 +182,7 @@ describe("split by battery: the way home and where the cut falls (Astra 11)", ()
   it("moves a cut back to the end of a photo line rather than landing halfway along one", () => {
     const g = grid(10, 4);
     const ranks = breakRanks(g);
-    for (const budget of [480, 560, 640, 720]) {
+    for (const budget of [240, 280, 320, 360]) {
       const s = splitByBattery(g, C, { budgetS: budget, climbEachPart: false });
       expect(s.parts.length, `budget ${budget}`).toBeGreaterThan(1);
       for (const p of s.parts.slice(1)) expect(ranks[p.from], `budget ${budget}, part ${p.index + 1}`).toBeGreaterThanOrEqual(1);

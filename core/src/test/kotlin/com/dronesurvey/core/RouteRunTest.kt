@@ -109,4 +109,54 @@ class RouteRunTest {
         assertTrue(Geo.distanceM(sim.telemetry().position!!, plan.spots[4].position) <= LegSupervisor.ARRIVE_M + 0.5)
         assertFalse(passed.contains(4))
     }
+
+    @Test fun fightWindAsksForMoreToHoldTheSpeedOverTheGroundUpToTheDronesMost() {
+        val start = at(0.0, 0.0)
+        val spec = LegSpec(0, "1", at(0.0, 300.0), 30.0, start, 30.0, 1, speedCapMs = 6.7, fightWind = true, maxMs = 10.0)
+        val pr = LegSupervisor.Progress().also { it.reset(0, Double.MAX_VALUE) }
+        // well along the leg, facing it, held back to 3 m/s over the ground by a headwind
+        val t = base.copy(position = at(0.0, 100.0), velN = 3.0)
+        var ms = 0L
+        var asked = 0.0
+        repeat(50) { asked = LegSupervisor.step(spec, t, ms, 0, pr).command.forwardMs; ms += 100 }
+        assertTrue("asked $asked", asked > 6.7 + 1.0)
+        assertTrue("never past the drone's most: $asked", asked <= 10.0 + 1e-9)
+        // off: the leg's own speed
+        val plain = spec.copy(fightWind = false)
+        val p2 = LegSupervisor.Progress().also { it.reset(0, Double.MAX_VALUE) }
+        var off = 0.0
+        ms = 0L
+        repeat(50) { off = LegSupervisor.step(plain, t, ms, 0, p2).command.forwardMs; ms += 100 }
+        assertTrue("plain $off", off <= 6.7 + 1e-9)
+    }
+
+    @Test fun feelSetsTheTopSpeedPresets() {
+        assertEquals(AutoSpeed.DEFAULT_MS, FlightFeel.SMOOTH.speedMs(DroneModel.MAVIC_AIR_2), 0.0)
+        assertEquals(AutoSpeed.maxMs(DroneModel.MAVIC_AIR_2), FlightFeel.SPORT.speedMs(DroneModel.MAVIC_AIR_2), 0.0)
+        val normal = FlightFeel.NORMAL.speedMs(DroneModel.MAVIC_AIR_2)
+        assertTrue(normal > AutoSpeed.DEFAULT_MS && normal < AutoSpeed.maxMs(DroneModel.MAVIC_AIR_2))
+        assertEquals(FlightFeel.NORMAL, FlightFeel.of("nonsense"))
+        // Sport brakes later and reaches speed sooner than Smooth on the same leg
+        val leg = LegSpec(0, "1", at(0.0, 60.0), 30.0, at(0.0, 0.0), 30.0, 1, speedCapMs = 10.0)
+        fun fwd(f: FlightFeel, n: Double) = LegSupervisor.step(leg.copy(feel = f), base.copy(position = at(0.0, n)), 0, 0,
+            LegSupervisor.Progress().also { it.reset(0, Double.MAX_VALUE) }).command.forwardMs
+        assertTrue(fwd(FlightFeel.SPORT, 5.0) > fwd(FlightFeel.SMOOTH, 5.0))
+        assertTrue(fwd(FlightFeel.SPORT, 55.0) > fwd(FlightFeel.SMOOTH, 55.0))
+    }
+
+    @Test fun aClimbWaypointOverTheTakeoffIsClimbedToBeforeMovingOn() {
+        // a safe start: waypoint 1 straight above the drone, 20 m up; the run climbs there before heading across
+        val text = """{"format":"dronesurvey-mission","version":1,"name":"S","drone":"MAVIC_AIR_2","takeoff":{"lat":${home.lat},"lon":${home.lon},"groundM":null},"settings":{"speedMps":5.0},"route":[""" +
+            """{"index":0,"lat":${home.lat},"lon":${home.lon},"altM":50.0,"speedMps":5.0,"gimbalPitchDeg":-90.0,"actions":[]},""" +
+            """{"index":1,"lat":${at(0.0, 60.0).lat},"lon":${at(0.0, 60.0).lon},"altM":50.0,"speedMps":5.0,"gimbalPitchDeg":-90.0,"actions":[{"type":"photo"}]}]}"""
+        val plan = MissionRoute.plan(MissionFormat.parse(text))
+        val run = RouteRun.specFor(plan, emptySet(), plan.spots[0], home, 30.0, 1, 5.0)!!
+        val pr = LegSupervisor.Progress().also { it.reset(0, Double.MAX_VALUE) }
+        val low = RouteRun.step(run, base.copy(position = home, heightM = 30.0), 0, 0, pr)
+        assertEquals("climbs in place", 0.0, low.command.forwardMs, 1e-9)
+        assertTrue(low.command.upMs > 0.5)
+        val up = RouteRun.step(run, base.copy(position = home, heightM = 49.0), 100, 0, pr)
+        assertEquals(listOf(0), up.passedSpots)
+        assertTrue("then on across", up.command.forwardMs > 0.0)
+    }
 }

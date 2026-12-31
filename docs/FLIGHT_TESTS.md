@@ -978,3 +978,11 @@ FR3. **Simulator, Mavic Air 2, props off:** a run at 11 mph through a 90-degree 
      cancels past 16 ft) and the slowest speed at the corner. Then STOP mid-run and a stick nudge mid-run: both stop at once.
 FR4. **Real drone (open field, 60 ft up):** a three-waypoint run at 11 mph, thumbs on the sticks. It flies through without
      stopping and stops at the last one.
+
+## Feel, fluid legs and Fight wind (demo first, then DJI's simulator, props off)
+
+FW1. **Simulator, Mavic Air 2:** Fight wind on, Top speed 15 mph, simulator wind 15 mph from ahead: a 600 ft leg into the wind.
+     Note the ground speed with Fight wind off and on, and that it never asks for more than the drone's most.
+FW2. **Demo:** Smooth, then Sport, on the same 300 ft leg 60 ft higher than the drone: the drone climbs on the way (no climb
+     first), Sport reaches speed and stops sooner. Note the card's time against the stopwatch.
+

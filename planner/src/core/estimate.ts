@@ -4,18 +4,20 @@ import { distanceM } from "./geo";
 import { cameraSpec } from "./camera";
 
 export interface MissionEstimate extends Estimate {
-  /** Time the way the drone app flies it: one reviewed leg or fluid run at a time, 15 s at each stop. Seconds. */
+  /** Time the way the drone app flies it: fluid runs at the app's default speed, climbing on the way, 8 s at each stop. Seconds. */
   appTimeS: number;
   /** Time if flown smoothly at the planned speed, with climb, photos, return and landing. Seconds. */
   continuousTimeS: number;
 }
 
-/** The drone app's leg pace (mirrors the app's own estimate). */
-export const APP_HORIZONTAL_MPS = 2.0;
-export const APP_VERTICAL_MPS = 1.0;
-export const APP_SECONDS_PER_WAYPOINT = 15;
-/** A height change up to this is flown together with the move across; more is flown on its own (climb first, descend last). */
-export const APP_LEVEL_M = 1.5;
+/**
+ * The drone app's pace (Dec 31): its default Top speed (11 mph) across, its Normal feel's 3 m/s up or down at the same time,
+ * and, at each stop only, about 8 s to settle, take the photo and start the next run. The phone's own estimate uses the
+ * pilot's Top speed and Smooth/Normal/Sport feel instead.
+ */
+export const APP_HORIZONTAL_MPS = 5.0;
+export const APP_VERTICAL_MPS = 3.0;
+export const APP_SECONDS_PER_WAYPOINT = 8;
 /** Smooth-flight assumptions. */
 export const CLIMB_MPS = 3;
 export const SECONDS_PER_PHOTO = 2;
@@ -48,8 +50,8 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
     const h = distanceM(path[i - 1].p, path[i].p);
     const climb = Math.abs(path[i].altM - path[i - 1].altM);
     dist += h;
-    // The app climbs before it moves across and moves across before it comes down, so a real height change adds its time.
-    appTime += climb > APP_LEVEL_M ? h / APP_HORIZONTAL_MPS + climb / APP_VERTICAL_MPS : Math.max(h / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
+    // The app climbs or comes down while it moves across.
+    appTime += Math.max(h / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
     if (takeoff && i === 1) smooth += climb / CLIMB_MPS + h / speed; // straight up first, then across
     else smooth += Math.max(h / speed, climb / CLIMB_MPS);
   }

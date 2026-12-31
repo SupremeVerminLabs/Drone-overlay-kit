@@ -124,20 +124,27 @@ data class Mission(
     /** Straight-line length from the planned takeoff through every waypoint in order, metres. */
     val distanceM: Double get() = (listOf(takeoff.position) + route.map { it.position }).zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
 
+    /** The app's own time for flying it, at the pilot's Top speed and feel ([FlightPace]); see [timeS]. */
+    val appTimeS: Double get() = timeS(FlightPace.topMs, FlightPace.feel)
+
     /**
-     * The app's own time estimate for flying it as automated legs, one at a time: walking pace between spots, plus about
-     * [MissionCheck.SECONDS_PER_LEG] each for the hold, the 5-second warning, the turn and the brake, plus every hover.
+     * The app's own time for flying waypoints [from]..[to] the way it does: fluid runs at [topMs] (or a waypoint's slower planned
+     * speed), climbing or coming down on the way at the [feel]'s rate, and at each stop (a waypoint that asks for something, or
+     * the end of a part) the slow-down and speed-up plus [MissionCheck.SECONDS_PER_STOP], and every hover.
      */
-    val appTimeS: Double get() {
-        val pts = listOf(takeoff.position to 0.0) + route.map { it.position to it.altM }
+    fun timeS(topMs: Double = AutoSpeed.DEFAULT_MS, feel: FlightFeel = FlightFeel.NORMAL, from: Int = 0, to: Int = route.lastIndex): Double {
+        if (route.isEmpty() || from > to) return 0.0
+        val start = if (from == 0) takeoff.position to 0.0 else route[from - 1].let { it.position to it.altM }
         var s = 0.0
-        for ((a, b) in pts.zipWithNext()) {
-            val across = Geo.distanceM(a.first, b.first) / LegSupervisor.SPEED_MS
-            val dh = abs(b.second - a.second)
-            // A leg climbs first and comes down last (LegSupervisor), so a real height change adds its own time.
-            s += if (dh > LegSupervisor.ARRIVE_HEIGHT_M) across + dh / LegSupervisor.CLIMB_MS else maxOf(across, dh / LegSupervisor.CLIMB_MS)
+        var at = start
+        for (i in from..to) {
+            val w = route[i]
+            val v = minOf(topMs, w.speedMps.takeIf { it > 0 } ?: topMs).coerceAtLeast(AutoSpeed.MIN_MS)
+            s += maxOf(Geo.distanceM(at.first, w.position) / v, abs(w.altM - at.second) / feel.verticalMs)
+            if (!MissionRoute.flyThrough(this, i)) s += v / feel.accelMs2 + MissionCheck.SECONDS_PER_STOP
+            at = w.position to w.altM
         }
-        return s + route.size * MissionCheck.SECONDS_PER_LEG + route.sumOf { it.hoverSeconds }
+        return s + route.subList(from, to + 1).sumOf { it.hoverSeconds }
     }
 
     val photos: Int get() = route.count { it.takesPhoto }
@@ -359,6 +366,8 @@ object MissionCheck {
     const val SPEED_CAP_MS = StickCommand.CEILING_MS
     /** Hold, 5-second warning, turn, brake and settle, per leg (an estimate for the time shown). */
     const val SECONDS_PER_LEG = 15.0
+    /** At a stop: settle, the photo, the next run's 1-second hold and 5-second warning (an estimate for the time shown). */
+    const val SECONDS_PER_STOP = 8.0
 
     /**
      * Every warning for [m], in order: takeoff against the drone's [home] point, heights outside the band, speeds over the
@@ -643,4 +652,13 @@ object MissionDemo {
         )
         return MissionJson.write(root)
     }
+}
+
+/**
+ * The pilot's Top speed and feel for automated flight, for the time estimates shown with a mission (the app sets them from its
+ * settings). shortcut: a process-wide value rather than passed to every screen, fine while there is one pilot per phone.
+ */
+object FlightPace {
+    @Volatile var topMs: Double = AutoSpeed.DEFAULT_MS
+    @Volatile var feel: FlightFeel = FlightFeel.NORMAL
 }

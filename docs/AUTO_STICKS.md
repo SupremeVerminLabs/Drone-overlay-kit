@@ -95,6 +95,24 @@ time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the
 spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
 On a real drone the card shows what the leg would send right now ("Shadow"), and nothing is sent.
 
+**Since Dec 31 a leg flies the fluid way** (Vermin: "it shouldnt pause anywhere its not told to"): it climbs or comes down
+while it moves across instead of climbing first and coming down last, turns while it starts moving unless it faces more than
+75° away, and stops only at the spot. Legs reach 3,300 ft (1,000 m) under one hold; the 328 ft limit is gone. A waypoint
+straight above the drone (a safe-start climb) is still climbed to before the drone moves on. How it speeds up, brakes, turns
+and climbs follows the pilot's **feel** in the Top speed card:
+
+| Feel | Speeds up and brakes | Turns | Up or down | Top speed it sets |
+|---|---|---|---|---|
+| Smooth | 0.8 m/s² | 30°/s | 2 m/s | 11 mph |
+| Normal | 1.5 m/s² | 60°/s | 3 m/s | the drone's Normal mode speed |
+| Sport | 2.5 m/s² | 100°/s | 3.5 m/s | the drone's most (34 mph on the Air 2) |
+
+The **Top speed** slider changes the speed after picking a feel. **Fight wind** (off by default) lets a leg or run ask for more
+than Top speed, a little at a time and never past the drone's most, when the drone falls behind Top speed over the ground in a
+headwind; the card warns when the wind at the drone is more than the most can make up. DJI's own speed control already pulls
+against wind; whether Fight wind adds anything on a real drone is untested (FLIGHT_TESTS FW1). The time a mission shows uses
+the pilot's Top speed and feel, with about 8 s at each stop.
+
 ### Legs in DJI's simulator (off by default)
 
 Added Dec 29 for close-up routes from the planner; it covers scan spots and planner missions alike. **Never tried in DJI's simulator.** Turn it on
@@ -207,7 +225,7 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
   brakes and stops as after a leg. The card says "Flies through waypoints 3 to 6 without stopping, then stops at 7". Corners are
   rounded (a waypoint counts as passed within 10 ft) and taken slower the sharper they turn (a right angle at about 3 mph);
   heights change smoothly between waypoints at up to 3 m/s up or down. Each stretch flies at its waypoint's planned speed or
-  Top speed, whichever is lower. A run is 3,300 ft at most, with no stretch over 328 ft. It cancels if it drifts 16 ft off the
+  Top speed, whichever is lower. A run is 3,300 ft at most. It cancels if it drifts 16 ft off the
   route, overshoots the stop by 16 ft, stops getting closer for 6 s or takes twice its planned time. The whole route plus 16 ft
   past the stop must stay inside the flight boundary. Waypoints flown through count as done as they're passed.
 
@@ -215,7 +233,7 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
   a leg but never make it faster than Top speed.
 - A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned.
 - The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
-  braking room must stay inside it, and the drone must start inside it. A leg longer than 328 ft is refused.
+  braking room must stay inside it, and the drone must start inside it. A leg longer than 3,300 ft is refused.
 - The next leg never starts by itself: a photo waypoint completes when its photo is saved; one without a photo completes once
   the drone has held it for its hover time. Then arm and review again.
 - **Takeoff check** (FEATURE_FORK.md, "Takeoff check"): when the drone isn't where the mission expects to take off, legs are

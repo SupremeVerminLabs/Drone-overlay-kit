@@ -12,7 +12,7 @@ import { APP_MAX_ALT_M } from "./types";
 import { bearingDeg, distanceM } from "./geo";
 import { cameraSpec } from "./camera";
 import {
-  APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate, stopsAt,
+  APP_HORIZONTAL_MPS, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate, stopsAt,
 } from "./estimate";
 import { DEFAULT_SAFE_START_M, STRAIGHT_UP_M } from "./safeStart";
 
@@ -55,10 +55,9 @@ export function defaultPartTimeS(drone: DroneKind): number {
   return BATTERY_BUDGET_SHARE * cameraSpec(drone).ratedFlightMin * 60;
 }
 
-/** Time the drone app takes for one leg (climb first, move across, come down last), as core/estimate.ts works it out. */
+/** Time the drone app takes for one leg (climbing or coming down on the way), as core/estimate.ts works it out. */
 export function appLegTimeS(acrossM: number, upDownM: number): number {
-  const climb = Math.abs(upDownM);
-  return climb > APP_LEVEL_M ? acrossM / APP_HORIZONTAL_MPS + climb / APP_VERTICAL_MPS : Math.max(acrossM / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
+  return Math.max(acrossM / APP_HORIZONTAL_MPS, Math.abs(upDownM) / APP_VERTICAL_MPS);
 }
 
 /** Time from a part's last spot back to the takeoff: across at the app's speed at that height, then straight down. */

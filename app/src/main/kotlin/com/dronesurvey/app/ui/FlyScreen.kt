@@ -1470,6 +1470,8 @@ private fun FlyScreenBody(app: AppState) {
                             retraceOn = settings.retraceReturn, onRetraceOn = { on -> app.settings.update { it.copy(retraceReturn = on) } },
                             topSpeedMs = settings.autoTopSpeedMs, model = t.model, onTopSpeed = { v -> app.settings.update { it.copy(autoTopSpeedMs = v) } },
                             obstacleSlow = settings.obstacleSlow, onObstacleSlow = { on -> app.settings.update { it.copy(obstacleSlow = on) } },
+                            pace = com.dronesurvey.app.fork.PaceControls(com.dronesurvey.core.FlightFeel.of(settings.autoFeel), { f -> app.settings.update { it.copy(autoFeel = f.name) } },
+                                settings.fightWind, { on -> app.settings.update { it.copy(fightWind = on) } }, windAloft?.speedMs),
                             // the panel closes so the sticks and the overlay's STOP have the screen
                             onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }
