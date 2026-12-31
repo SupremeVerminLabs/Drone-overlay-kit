@@ -131,6 +131,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   default) asks for more, up to the drone's most, to hold your speed over the ground in a headwind. Mission time estimates use
   your speed and feel, with about 8 s at each stop.
 
+![Automated sticks panel on a OnePlus Nord sized screen: Smooth, Normal and Sport buttons with Sport picked (fastest starts, stops, turns and climbs), Top speed slider at 34 mph (15.0 m/s), stops within 207 ft, and the warning that DJI turns the obstacle sensors off in Sport mode](docs/images/phone-flight-feel.jpg)
+
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
   tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
