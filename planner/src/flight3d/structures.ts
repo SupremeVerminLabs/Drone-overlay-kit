@@ -6,6 +6,7 @@ import type { Obstacle, ObstacleGeometry, ObstacleKind } from "../core/obstacleT
 import type { Footprint } from "../core/osmObstacles";
 import { pathGap, type SurfacePoint, type Tree } from "./trees";
 import { bubbleWidth } from "../core/powerLineBubble";
+import { chooseRoof, type Roof } from "../core/roofs";
 
 export type HeightSource = "you" | "lidar" | "map" | "floors" | "faa" | "assumed";
 export interface XY { x: number; y: number }
@@ -30,6 +31,8 @@ export interface Structure {
    * the ground (line top + obstacle clearance), and the wires' own spread either side.
    */
   bubble?: { halfWidthM: number; topAboveGroundM: number; spreadM: number };
+  /** A building's roof shape, for drawing only (core/roofs.ts): its ridge is heightM, which the checks keep using. */
+  roof?: Roof;
 }
 
 /** Inside a ring (even-odd rule). */
@@ -95,6 +98,11 @@ export function toStructures(
 ): Structure[] {
   const out: Structure[] = [];
   const ground = (q: XY) => sample(q.x, q.y).ground ?? 0;
+  /** The lidar surface above the ground (without the tree growth allowance), for fitting a roof's shape. */
+  const overGround = (x: number, y: number) => {
+    const p = sample(x, y);
+    return p.ground != null && p.top != null ? p.top - (p.growth ?? 0) - p.ground : null;
+  };
   const known = new Set<string>();
   for (const o of obstacles) {
     if (o.kind === "tree") continue;
@@ -116,10 +124,12 @@ export function toStructures(
         src = roof.src;
       } else if (!o.heightKnown) source = "floors";
     }
+    const roof = o.kind === "building" && shape === "polygon" ? chooseRoof(pts, heightM, {}, source === "lidar" ? overGround : undefined) : undefined;
     const wire = (o.kind === "powerline" || o.kind === "aerialway") && shape === "line";
     const bw = wire ? bubbleWidth(o) : null;
     out.push({
       id: o.id, kind: o.kind, name: o.name, shape, pts, grounds: pts.map(ground), heightM, source, src, checkedM, geometry: g,
+      ...(roof ? { roof } : {}),
       ...(bw ? { bubble: { halfWidthM: bw.halfWidthM, topAboveGroundM: heightM + clearanceM, spreadM: bw.spreadM } } : {}),
     });
   }
@@ -131,7 +141,8 @@ export function toStructures(
     if (heightM == null) continue;
     const source: HeightSource = roof && roof.heightM >= 2 ? "lidar" : f.mapHeightKnown ? "map" : "floors";
     out.push({ id: f.id, kind: "building", name: f.name, shape: "polygon", pts, grounds: pts.map(ground), heightM, source,
-      src: source === "lidar" ? roof!.src : null, geometry: { type: "polygon", ring: f.ring } });
+      src: source === "lidar" ? roof!.src : null, geometry: { type: "polygon", ring: f.ring },
+      roof: chooseRoof(pts, heightM, f.roof, source === "lidar" ? overGround : undefined) });
   }
   return out;
 }
