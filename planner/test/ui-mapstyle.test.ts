@@ -80,6 +80,10 @@ describe("map style", () => {
     expect(base.map((l) => l.id)).toEqual(BASEMAPS.map((b) => `base-${b.id}`));
     expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-naip"]);
     expect(DEFAULT_BASEMAP).toBe("naip");
+    // USGS's cached imagery sits just under NAIP, shown with it, so tiles NAIP fails to draw aren't holes
+    const under = s.layers.findIndex((l) => l.id === "under-naip");
+    expect(under).toBe(s.layers.findIndex((l) => l.id === "base-naip") - 1);
+    expect(s.layers[under]).toMatchObject({ source: "usgsImagery", layout: { visibility: "visible" } });
     expect(s.glyphs).toBeUndefined();
     expect(s.layers.some((l) => l.type === "symbol")).toBe(false);
   });

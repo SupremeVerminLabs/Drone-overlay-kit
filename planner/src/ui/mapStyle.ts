@@ -45,6 +45,10 @@ export const BASEMAPS: Basemap[] = [
 
 export const DEFAULT_BASEMAP = BASEMAPS[0].id;
 
+/** USGS's quick cached imagery drawn under NAIP, so a NAIP tile the server fails (it answers some with HTTP 502) shows a
+ *  blurrier picture instead of a hole. MapLibre GL JS doesn't retry failed tiles by itself. */
+export const NAIP_UNDERLAY = "under-naip";
+
 export const GEORGETOWN: LatLon = { lat: 38.906, lon: -120.838 };
 
 export const empty = (): FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -54,6 +58,7 @@ export function style(): StyleSpecification {
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
+    if (b.id === "naip") layers.push({ id: NAIP_UNDERLAY, type: "raster", source: "usgsImagery", layout: { visibility: DEFAULT_BASEMAP === "naip" ? "visible" : "none" } });
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
   for (const id of ["airspace", "obstacles", "conflicts", "zones", "groundmodel", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
