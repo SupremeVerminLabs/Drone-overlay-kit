@@ -334,6 +334,7 @@ there are unconfirmed. DJI's geofencing is still enforced by the drone itself.
   files and transfer.
 - `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
 - `planner/` the Windows planner (Electron, TypeScript, MapLibre): see [planner/README.md](planner/README.md).
+- AI agents (or people) helping out: claim your files on the board in [.agents/](.agents/PROTOCOL.md) before you edit.
 
 Every merge to `main` builds the APK on GitHub Actions; once that commit passes the full emulator test suite it's published
 to the releases page and the in-app updater. The planner publishes when `planner/package.json`'s version goes up.
