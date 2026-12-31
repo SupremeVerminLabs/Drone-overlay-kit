@@ -184,12 +184,14 @@ export class World {
     this.orbit.update();
     this.dirty = true;
   }
-  /** Close up on the house with the most pitched-roof neighbours within 50 m (the CI smoke run's houses picture). */
-  lookAtHouses(): { aimed: boolean; roofs: Record<string, number> } {
-    const roofs: Record<string, number> = {};
-    for (const st of this.structures) if (st.roof) roofs[`${st.roof.shape}/${st.roof.source}`] = (roofs[`${st.roof.shape}/${st.roof.source}`] ?? 0) + 1;
+  /** Close up on the house with the most pitched-roof neighbours within 50 m, else on any building; with what each
+   *  building's roof came to (the CI smoke run's houses picture and log line). */
+  lookAtHouses(): { aimed: boolean; roofs: unknown[] } {
+    const polys = this.structures.filter((st) => st.shape === "polygon");
     const mid = (st: Structure) => ({ x: st.pts.reduce((m, p) => m + p.x, 0) / st.pts.length, y: st.pts.reduce((m, p) => m + p.y, 0) / st.pts.length, g: st.grounds[0] ?? 0 });
-    const homes = this.structures.filter((st) => st.shape === "polygon" && st.roof && st.roof.shape !== "flat").map(mid);
+    const roofs = polys.slice(0, 40).map((st) => ({ h: Math.round(st.heightM * 10) / 10, src: st.source, ...st.roof, angle: undefined, eaveM: undefined, ridgeM: undefined }));
+    const pitched = polys.filter((st) => st.roof && st.roof.shape !== "flat");
+    const homes = (pitched.length ? pitched : polys).map(mid);
     if (!homes.length) return { aimed: false, roofs };
     const near = (a: { x: number; y: number }) => homes.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 50).length;
     const h = homes.reduce((a, b) => (near(b) > near(a) ? b : a));

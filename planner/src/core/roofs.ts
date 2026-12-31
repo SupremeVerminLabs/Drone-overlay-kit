@@ -15,6 +15,8 @@ export interface Roof {
   /** Ridge direction, radians from +x (east) toward +y (north). */
   angle: number;
   source: RoofSource;
+  /** For a lidar fit: heights read, and how far they sit from the flat and the best pitched fit (RMS metres). */
+  fit?: { n: number; flatRms: number; pitchedRms: number | null };
 }
 /** The map's roof tags for one building (OpenStreetMap roof:shape, roof:height, roof:orientation) and its building= value. */
 export interface RoofTags {
@@ -241,11 +243,15 @@ function fitRoof(ring: XY[], heightM: number, rect: ReturnType<typeof minRect>, 
     else if (fit.b > 0.8 && (!best || rms < best.rms)) best = { ...k, ...fit, rms };
   }
   // A pitched roof only when it fits clearly better than flat; small rises read as flat.
-  if (!best || best.rms > flatRms * 0.6) return { shape: "flat", eaveM: heightM, ridgeM: heightM, angle: rect.angle, source: "lidar" };
+  const fit = { n: pts.length, flatRms: round(flatRms), pitchedRms: best ? round(best.rms) : null };
+  const flat: Roof = { shape: "flat", eaveM: heightM, ridgeM: heightM, angle: rect.angle, source: "lidar", fit };
+  if (!best || best.rms > flatRms * 0.6) return flat;
   const r = Math.min(best.b, heightM - WALL_MIN_M, ROOF_MAX_M * 2);
-  if (r <= 0.5) return { shape: "flat", eaveM: heightM, ridgeM: heightM, angle: rect.angle, source: "lidar" };
-  return { shape: best.shape, eaveM: heightM - r, ridgeM: heightM, angle: rect.angle + (best.turn * Math.PI) / 2, source: "lidar" };
+  if (r <= 0.5) return flat;
+  return { shape: best.shape, eaveM: heightM - r, ridgeM: heightM, angle: rect.angle + (best.turn * Math.PI) / 2, source: "lidar", fit };
 }
+
+const round = (v: number) => Math.round(v * 100) / 100;
 
 /** Least squares z = a + b f. */
 function line(f: number[], z: number[]): { a: number; b: number } {
