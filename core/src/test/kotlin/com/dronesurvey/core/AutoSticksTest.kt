@@ -424,7 +424,7 @@ class AutoSticksTest {
         val s = TestMoves.all.first { it.id == "fwd" }.command.asSticks()
         assertTrue(s.rightY > 0); assertEquals(0.0, s.rightX, 0.0); assertEquals(0.0, s.leftY, 0.0)
         val yaw = TestMoves.all.first { it.id == "yawL" }.command.asSticks()
-        assertEquals(-20.0 / 30.0, yaw.leftX, 1e-9)
+        assertEquals(-20.0 / StickCommand.MAX_YAW_DEG_S, yaw.leftX, 1e-9)
         assertEquals(1.0, StickPositions.fromDji(660, 0, 0, -660).leftX, 0.0)
     }
 

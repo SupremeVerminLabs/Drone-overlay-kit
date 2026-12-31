@@ -30,8 +30,8 @@ class LineSupervisorTest {
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], home, 30.0, 1)
         assertNotNull(spec)
         assertEquals((0..5).toList(), spec!!.spots)
-        // 20 m between photos allows 10 m/s at one photo per 2 s; the line cap is lower
-        assertEquals(LineSupervisor.MAX_SPEED_MS, spec.speedMs, 1e-9)
+        // 20 m between photos allows 10 m/s at one photo per 2 s, under the line cap
+        assertEquals(10.0, spec.speedMs, 1e-9)
         assertEquals(100.0, spec.lengthM, 0.5)
     }
 
@@ -83,7 +83,7 @@ class LineSupervisorTest {
 
     @Test fun onlyALineMayGoPastTheLegSpeedAndNothingPastTheCeiling() {
         assertEquals(3.0, StickCommand(forwardMs = 10.0).clamped().forwardMs, 1e-9)
-        assertEquals(LineSupervisor.MAX_SPEED_MS, StickCommand(forwardMs = 10.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
+        assertEquals(LineSupervisor.MAX_SPEED_MS, StickCommand(forwardMs = 99.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
         assertEquals(StickCommand.CEILING_MS, StickCommand(forwardMs = 99.0).clamped(99.0).forwardMs, 1e-9)
         // the send boundary is only the hard ceiling: the guard caps each run before it (core/AutoSpeed.kt)
         assertEquals(6.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
