@@ -240,6 +240,7 @@ private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Doub
     val top = AutoSpeed.topMs(model, topSpeedMs)
     val max = AutoSpeed.maxMs(model)
     val slow = Units.mph(StickCommand.MAX_HORIZONTAL_MS)
+    val name = if (model == DroneModel.DEMO) "the demo drone" else "the ${model.short}"
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.45f)).padding(8.dp).testTag("top-speed")) {
         Text("Top speed for automated flight", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(AutoSpeed.describe(top), color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("top-speed-value"))
@@ -252,8 +253,8 @@ private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Doub
         }
         Gap(4.dp)
         val sensor = AutoSpeed.front(model)
-        Text(if (sensor == null) "The ${model.short} has no front obstacle sensors, so automated flight stays at $slow."
-            else "Most for the ${model.short}: ${Units.mph(max)}, what can stop inside its front sensors' ${Units.ft(sensor.maxM)}. Faster than $slow " +
+        Text(if (sensor == null) "${name.replaceFirstChar { it.uppercase() }} has no front obstacle sensors, so automated flight stays at $slow."
+            else "Most for $name: ${Units.mph(max)}, what can stop inside its front sensors' ${Units.ft(sensor.maxM)}. Faster than $slow " +
                 "only toward where those sensors read clear and fresh, and slower as something gets closer. Second phone sticks keep $slow.",
             color = p.secondary, fontSize = 12.sp)
     }

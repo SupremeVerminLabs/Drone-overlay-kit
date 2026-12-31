@@ -110,6 +110,8 @@ whole flight flow. It sends nothing.
   software guess: above 7 mph it only speeds up toward where those sensors read clear and fresh, and slows as something gets
   closer. Sideways (no side sensors) and on drones without front sensors (Mini 2, Mini SE) it stays at
   7 mph. Second phone sticks keep their own 7 mph limit. STOP, your sticks, the 16 ft floor and DJI's limits are unchanged.
+
+![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons and a line saying the most is 17 mph, what can stop inside the front sensors' 72 ft](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
   tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
   breadcrumb trail of the flight and flies it back with virtual sticks, nose first, never lower than you flew plus 6 ft,
