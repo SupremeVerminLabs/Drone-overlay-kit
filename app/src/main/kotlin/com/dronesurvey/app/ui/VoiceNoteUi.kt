@@ -203,11 +203,11 @@ fun VoiceNoteButton(rec: VoiceNoteRecorder, app: AppState, enabled: Boolean, mod
             contentAlignment = Alignment.Center) {
             // the arming fill, left to right, so the pilot sees the hold counting before anything records
             if (arming > 0f) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(arming).background(p.accent.copy(alpha = 0.35f)))
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            ChromeFont { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(DsIcons.Mic, null, Modifier.size(18.dp), tint = if (on) p.text else if (enabled) p.text else p.secondary)
                 Text(if (on) clock(elapsed) else "Note", color = if (on) p.text else if (enabled) p.text else p.secondary,
                     fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            } }
         }
     }
 }

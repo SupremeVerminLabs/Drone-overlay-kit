@@ -1009,7 +1009,7 @@ private fun FlyScreenBody(app: AppState) {
             if (settings.demo && (centreFree || clean)) {
                 Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) Pack07.EDGE else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
                     .arKeepOut(arKeep).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    ChromeFont { Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
             }
 
@@ -1621,8 +1621,8 @@ private fun PreviewTap(tag: String, description: String, label: String, onClick:
         Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
             Icon(DsIcons.Expand, null, Modifier.size(16.dp), tint = p.text)
         }
-        Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(topEnd = 6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp))
+        ChromeFont { Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(topEnd = 6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp)) }
     }
 }
 
