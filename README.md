@@ -250,6 +250,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   your own GeoTIFF or lidar file as the ground.
 - **Free aerial map:** USGS NAIP aerial photos (public domain, about 0.3 to 1 m per pixel, US only) by default when
   zoomed in, USGS's quick imagery when zoomed out, and pictures kept on the PC for 30 days. Esri World Imagery stays as a worldwide choice for viewing online only, as Esri's terms ask.
+- **Google satellite map with your own key (optional):** sharper and quicker than the free maps, worldwide, zoom 22.
+  Needs your own Google Maps Platform key with billing set up (Google gives 100,000 map tiles free a month). Online only.
 - **Airspace awareness:** FAA LAANC ceilings and national-security no-fly areas.
 - **Files:** `.dsmission`, KML / KMZ, Litchi CSV and DJI WPML KMZ import and export.
 - **DJI Fly waypoints (untested):** export a mission for drones no other app can fly (Air 3 / 3S, Mavic 3 / 4 Pro,
@@ -263,6 +265,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **3D view** of the route over lidar ground, trees, buildings, power lines and towers, coloured by clearance, with heights
   you can set by hand. Areas up to 3 × 3 km, movable off the plan.
+- **Real roofs:** with the aerial photo on, each building's roof shows its own aerial photo; walls keep their clearance
+  colours. A quick picture shows first and the sharp one replaces it.
+- **Google Earth-style 3D with your own key (optional):** Google Photorealistic 3D Tiles (real houses, trees and hills)
+  in place of the lidar ground. For looking only: line of sight, tree heights and route checks keep using USGS lidar and
+  OpenStreetMap. Needs your own Google Maps Platform key with billing set up (about 1,000 3D view openings free a month).
 - **Measured and guessed trees** from USGS lidar point clouds, with a confidence slider.
 - **Line of sight** from where you stand, and a better spot to stand nearby.
 - **Signal range:** an estimate of the radio link along the route and across the area, with interference sources marked
@@ -348,13 +355,16 @@ Parts made by others keep their own licences and aren't covered by that:
   means accepting those terms and getting your own DJI app key.
 - **Bundled in this repo:** the face and number plate models with onnxruntime-web
   ([planner/public/redact/LICENSES.txt](planner/public/redact/LICENSES.txt)), laz-perf
-  ([planner/public/third-party/](planner/public/third-party/)) and three.js
+  and NASA-AMMOS 3d-tiles-renderer (Apache 2.0, [planner/public/third-party/](planner/public/third-party/)) and three.js
+  with its Draco decoder
   ([planner/src/flight3d/THREE-LICENSE.txt](planner/src/flight3d/THREE-LICENSE.txt)).
 - **People spotting model:** EfficientDet-Lite0 from TensorFlow Hub, under the Apache License 2.0
   ([app/src/main/assets/spotting/NOTICE](app/src/main/assets/spotting/NOTICE)); TensorFlow Lite is Apache 2.0 too.
 - **Libraries the builds download** (Android, Kotlin, MapLibre, ZXing, Electron and the rest of the Gradle and npm
   packages) each carry their own licence.
 - **Map and data services** (USGS, FAA, OpenStreetMap, adsb.lol, Copernicus and others) have their own terms and credits.
+  Google's maps, if you add your own key, come under Google Maps Platform's terms, which you accept with Google when
+  you make the key.
 
 ## Keeping this page current
 

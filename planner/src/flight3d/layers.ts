@@ -14,13 +14,15 @@ export const LAYERS = {
   topo: { label: "Topo map", base: USGS + "USGSTopo/MapServer/export", extra: "" },
 };
 export type LayerKey = keyof typeof LAYERS;
+/** A small aerial picture shown while the big one loads: USGS draws it in a fraction of the time. */
+export const QUICK_PX = 1024;
 
-/** One picture covering exactly the box from southwest to northeast, at most 2048 px (aerial: 4000 px) on its longer side. */
-export function layerUrl(key: LayerKey, sw: LatLon, ne: LatLon): string {
+/** One picture covering exactly the box from southwest to northeast, at most 2048 px (aerial: 4000 px, or px) on its longer side. */
+export function layerUrl(key: LayerKey, sw: LatLon, ne: LatLon, px?: number): string {
   const dLon = ne.lon - sw.lon,
     dLat = ne.lat - sw.lat,
     layer: { base: string; extra: string; px?: number } = LAYERS[key],
-    k = (layer.px ?? 2048) / Math.max(dLon, dLat);
+    k = (px ?? layer.px ?? 2048) / Math.max(dLon, dLat);
   const { base, extra } = layer;
   return `${base}?bbox=${sw.lon},${sw.lat},${ne.lon},${ne.lat}&bboxSR=4326&imageSR=4326&size=${Math.round(dLon * k)},${Math.round(dLat * k)}&format=jpg&f=image${extra}`;
 }
