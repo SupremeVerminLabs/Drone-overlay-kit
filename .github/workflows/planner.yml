@@ -59,7 +59,7 @@ jobs:
             console.log('Send to phone (bridge):', JSON.stringify(d.sendBridge));
             console.log('Send to phone (window):', JSON.stringify({ dialog: d.sendDialog && { open: d.sendDialog.open, url: d.sendDialog.url, qrPx: d.sendDialog.qrPx, countdown: d.sendDialog.countdown }, fetch: d.sendFetch, closed: d.sendClosed, afterStop: d.sendAfterStop }));
             console.log('Tile/web loads per host (ok / failed, why):');
-            for (const [h, c] of Object.entries(d.tileHosts || {})) console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}));
+            for (const [h, c] of Object.entries(d.tileHosts || {})) { const t = (c.ms || []).slice().sort((a, b) => a - b), q = (f) => t.length ? t[Math.min(t.length - 1, Math.floor(f * t.length))] : '-'; console.log('  ' + h + ': ' + c.ok + ' / ' + c.failed + ' ' + JSON.stringify(c.why || {}) + ' ms median ' + q(0.5) + ' p90 ' + q(0.9) + ' max ' + (t.length ? t[t.length - 1] : '-')); }
           " || true
       - name: Print the Flight studio pictures from the smoke run (base64, for sessions that can't download artifacts)
         if: always()
