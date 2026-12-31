@@ -141,7 +141,7 @@ private fun leftColumn(screenH: Dp, warn: Boolean, actions: Int, mapMain: Boolea
  * strip away so the panel gets their room: nobody changes photo mode while pairing a phone (Vermin, Dec 31).
  */
 private val cameraSheets = setOf(Sheet.NONE, Sheet.CAMERA, Sheet.MEASURE, Sheet.INSPECT, Sheet.INSPECT_MARK, Sheet.STICKS, Sheet.LEG,
-    Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE)
+    Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE)
 private fun railFolds(sheet: Sheet, confirming: Boolean) = !confirming && sheet !in cameraSheets
 
 private fun flightActionCount(t: Telemetry, switching: Boolean): Int =
