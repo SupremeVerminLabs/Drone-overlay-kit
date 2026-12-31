@@ -107,12 +107,14 @@ object RemoteSticks {
         if (scan != null && wallMs != null && wallMs - scan.atMs in 0..Obstacles.STALE_MS && hypot(e, n) > 0) {
             val travel = Geo.norm360(Geo.deg(atan2(e, n)) - yaw)
             val d = scan.at(travel)
+            // at speed the stop and slow distances grow to the room the drone needs to stop (core/AutoSpeed.kt)
+            val stopAt = maxOf(OBSTACLE_STOP_M, AutoSpeed.stopM(t.horizontalSpeedMs.takeIf { it.isFinite() } ?: 0.0))
             if (d != null) when {
-                d < OBSTACLE_STOP_M -> {
+                d < stopAt -> {
                     val b = Geo.rad(yaw + travel)
                     cut(sin(b), cos(b), String.format(Locale.US, "Obstacle %s %s: stopped that way.", Obstacles.fmt(d), Obstacles.side(travel)))
                 }
-                d < OBSTACLE_SLOW_M -> { cap = SLOW_MS; if (why == null) why = String.format(Locale.US, "Obstacle %s %s: slowed.", Obstacles.fmt(d), Obstacles.side(travel)) }
+                d < stopAt + OBSTACLE_SLOW_M - OBSTACLE_STOP_M -> { cap = SLOW_MS; if (why == null) why = String.format(Locale.US, "Obstacle %s %s: slowed.", Obstacles.fmt(d), Obstacles.side(travel)) }
             }
         }
         val h = hypot(e, n)

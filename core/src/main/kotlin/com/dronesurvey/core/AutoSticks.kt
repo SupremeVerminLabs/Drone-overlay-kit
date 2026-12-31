@@ -52,11 +52,11 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
          * and moves, and for drones without front sensors. Faster only up to the pilot's top speed (core/AutoSpeed.kt).
          */
         const val MAX_HORIZONTAL_MS = 3.0
-        /** About 18 mph: the most any command may ask for. DJI's virtual sticks allow 15 m/s. */
-        const val CEILING_MS = 8.0
-        /** DJI allows 4 m/s. */
-        const val MAX_VERTICAL_MS = 1.0
-        const val MAX_YAW_DEG_S = 30.0
+        /** About 34 mph: DJI's own virtual stick limit, the most any command may ask for. The drone's flight mode limits it further. */
+        const val CEILING_MS = 15.0
+        /** DJI's virtual stick limits up and down, and for turns. Planned climbs and turns stay gentler (LegSupervisor). */
+        const val MAX_VERTICAL_MS = 4.0
+        const val MAX_YAW_DEG_S = 100.0
         private fun fin(v: Double) = if (v.isFinite()) v else 0.0
     }
 }
@@ -145,8 +145,8 @@ data class PilotEdges(
 }
 
 /**
- * What an automated run is for: a timed axis check (demo and DJI simulator only), one leg to a scan spot (demo, and DJI's simulator once switched on), or one
- * short move a second phone asked for (demo and DJI simulator only, core/CoPilot.kt).
+ * What an automated run is for: a timed axis check, one leg to a scan spot, a fly-through line, on-screen or second phone sticks,
+ * one short move a second phone asked for (core/CoPilot.kt), or Return along my path, on the demo drone, DJI's simulator or a real drone.
  */
 sealed class Motion(val label: String) {
     /** The leg a leg-like run flies, or null for an axis check. */
@@ -156,14 +156,14 @@ sealed class Motion(val label: String) {
     class Nudge(val spec: LegSpec, val from: String) : Motion("${spec.spotLabel} (asked by $from)") { override val leg get() = spec }
     /** A fly-through photo line (default off, demo only, core/LineSupervisor.kt). */
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
-    /** The pilot flies with two on-screen sticks (default off, demo and DJI simulator only, core/ScreenSticks.kt). */
+    /** The pilot flies with two on-screen sticks (default off, core/ScreenSticks.kt). */
     object Hand : Motion("On-screen sticks")
     /**
      * The second phone flies with its sticks (default off, core/RemoteSticks.kt): like [Hand], plus the stick link must stay at
-     * 85 % or control goes back to the remote. Demo drone and DJI's simulator, or a real drone once the pilot turns that on.
+     * 85 % or control goes back to the remote.
      */
     class Remote(val from: String) : Motion("Sticks on $from")
-    /** Back along the recorded path (default off, demo and DJI simulator only, core/RetracePath.kt). Stick emulation: never perfect. */
+    /** Back along the recorded path (default off, core/RetracePath.kt). Stick emulation: never perfect. */
     class Retrace(val spec: RetraceSpec) : Motion("Return along my path")
 }
 
@@ -185,10 +185,8 @@ data class StickInput(
     val flyZoneNotice: String? = null,
     /** How long since the signal-loss setting was last read back from the drone; null if never. */
     val failSafeAgeMs: Long? = 0,
-    /** A real aircraft (not the demo drone). Real flight stays shadow-only in this build; DJI's simulator allows axis checks, and legs with [simLegs]. */
+    /** A real aircraft (not the demo drone): spots need known ground heights before a leg flies (LegSupervisor.review). */
     val real: Boolean = false,
-    /** The pilot switched on legs in DJI's simulator (off by default). It never allows a leg on a real drone in the air. */
-    val simLegs: Boolean = false,
     /** How long since virtual sticks were last read back as off on this link; null if never. */
     val offVerifiedAgeMs: Long? = 0,
     /** The current scan plan's fingerprint, the leg's spot as planned now, and the spots done (for the photo check). */
@@ -206,14 +204,14 @@ data class StickInput(
     /** The second phone's sticks and its stick link quality (core/RemoteSticks.kt); only read while [Motion.Remote] runs. */
     val remote: StickPositions = StickPositions.CENTRE,
     val remotePct: Int? = null,
-    /** The pilot turned on second phone sticks on a real drone (off by default; untested in real flight). Only [Motion.Remote] uses it. */
-    val remoteReal: Boolean = false,
     /** This phone's wall clock, for the age of the drone's obstacle readings; null: they aren't used. */
     val wallMs: Long? = null,
     /** The open mission's mapped power lines, kept clear by second phone sticks. */
     val wires: List<MissionPowerLine> = emptyList(),
     /** The pilot's top speed for automated flight, already kept inside this drone's limit (core/AutoSpeed.kt). */
     val topMs: Double = StickCommand.MAX_HORIZONTAL_MS,
+    /** The pilot's choice to slow for what the front sensors see (off by default; core/AutoSpeed.kt). */
+    val obstacleSlow: Boolean = false,
 )
 
 /** What the controller should do after a tick. */
@@ -513,7 +511,7 @@ class AutoStickGuard(
             }
             is Motion.Remote -> {
                 if (i.remote.maxAbs > 0.0) handMovedAt = nowMs
-                val (c, why) = RemoteSticks.limit(ScreenSticks.command(i.remote), i.t, i.wallMs, i.wires)
+                val (c, why) = RemoteSticks.limit(ScreenSticks.command(i.remote, maxMs = i.topMs), i.t, i.wallMs, i.wires)
                 requested = c; limitNote = why
                 if (nowMs - maxOf(stateSince, handMovedAt) >= RemoteSticks.IDLE_MS) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
             }
@@ -580,14 +578,14 @@ class AutoStickGuard(
         val h = t.heightM
         if (h == null || (h <= MIN_HEIGHT_M && up < 0)) up = max(up, 0.0)
         if (h != null && h >= MAX_HEIGHT_M && up > 0) up = 0.0
+        // at DJI's faster vertical limits, ease in so the floor and ceiling aren't overshot: at most the room left, per second
+        if (h != null && up < 0) up = max(up, -max(0.0, h - MIN_HEIGHT_M))
+        if (h != null && up > 0) up = min(up, max(0.0, MAX_HEIGHT_M - h))
         val c2 = c.copy(upMs = up)
-        // second phone sticks and moves, and axis checks, keep the old cap; the rest may go up to the pilot's top speed, and above
-        // the old cap only where a fresh obstacle reading covers the way (core/AutoSpeed.kt)
-        val top = when (motion) {
-            is Motion.Remote, is Motion.Nudge, is Motion.AxisCheck, null -> StickCommand.MAX_HORIZONTAL_MS
-            else -> max(StickCommand.MAX_HORIZONTAL_MS, lastIn?.topMs ?: StickCommand.MAX_HORIZONTAL_MS)
-        }
-        return c2.clamped(min(top, AutoSpeed.allowedMs(c2, t.model, t.obstacles, lastIn?.wallMs)))
+        // up to the pilot's top speed; slower for what the front sensors see only when the pilot turned that on (core/AutoSpeed.kt)
+        val i = lastIn
+        val top = i?.topMs ?: StickCommand.MAX_HORIZONTAL_MS
+        return c2.clamped(if (i?.obstacleSlow == true) min(top, AutoSpeed.allowedMs(c2, t.model, t.obstacles, i.wallMs)) else top)
     }
 
     private fun stateFresh(i: StickInput): Boolean = (i.stateAgeMs ?: Long.MAX_VALUE) <= STALE_MS
@@ -639,7 +637,6 @@ class AutoStickGuard(
 
     private fun planProblem(i: StickInput): String? {
         if (auth != Authority.WARN && !auth.motionCapable) return null
-        if (i.real && !i.t.simulatorActive && !(motion is Motion.Remote && i.remoteReal)) return "DJI's simulator stopped."
         val rev = when (val m = motion) { is Motion.Leg -> m.spec.planRevision; is Motion.Line -> m.spec.planRevision; else -> return null }
         return if (i.planRevision != rev) "The scan plan changed (for example the heights were re-measured)." else null
     }
@@ -651,8 +648,6 @@ class AutoStickGuard(
     private fun readiness(i: StickInput, forStart: Boolean, m: Motion? = null): String? {
         lastT = i.t
         val t = i.t
-        // the one way into real flight: second phone sticks with the pilot's setting on (motionBlock refuses every other run)
-        if (i.real && !t.simulatorActive && !i.remoteReal) return "Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator."
         lostReason(i)?.let { return it }
         hardStop(i)?.let { return it }
         linkProblem(t)?.let { return it }
@@ -676,29 +671,21 @@ class AutoStickGuard(
 
     /** Whether this particular run is allowed here. */
     private fun motionBlock(m: Motion, i: StickInput): String? = when (m) {
-        is Motion.AxisCheck -> if (i.real && !i.t.simulatorActive) "Axis checks only run in demo mode or DJI's simulator." else null
+        is Motion.AxisCheck -> null
         is Motion.Leg -> when {
-            i.real && !i.t.simulatorActive -> "Legs only fly the demo drone or DJI's simulator in this build. On a real drone the leg runs in shadow: worked out and shown, never sent."
-            i.real && !i.simLegs -> "Legs in DJI's simulator are off. Turn them on at the bottom of this panel."
             i.routeBlock != null -> i.routeBlock
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
             else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real && !i.t.simulatorActive).firstOrNull()
         }
         is Motion.Line -> when {
-            i.real -> "Fly-through lines only fly the demo drone in this build."
             i.routeBlock != null -> i.routeBlock
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
             else -> LineSupervisor.review(m.spec, i.envelope, i.t, requireTerrain = i.real).firstOrNull()
         }
-        is Motion.Nudge -> if (i.real && !i.t.simulatorActive) "Second phone moves only fly the demo drone or DJI's simulator in this build." else CoPilot.review(m.spec, i.t).firstOrNull()
-        Motion.Hand -> if (i.real && !i.t.simulatorActive) "On-screen sticks only fly the demo drone or DJI's simulator in this build." else null
-        is Motion.Remote -> if (i.real && !i.t.simulatorActive && !i.remoteReal)
-            "Second phone sticks fly a real drone only with \"Second phone sticks on a real drone\" turned on. It's untested in real flight."
-        else RemoteSticks.linkProblem(i.remotePct)
-        is Motion.Retrace -> when {
-            i.real && !i.t.simulatorActive -> "Return along my path only flies the demo drone or DJI's simulator in this build: it's untested in real flight."
-            else -> RetracePath.review(m.spec, i.t).firstOrNull()
-        }
+        is Motion.Nudge -> CoPilot.review(m.spec, i.t).firstOrNull()
+        Motion.Hand -> null
+        is Motion.Remote -> RemoteSticks.linkProblem(i.remotePct)
+        is Motion.Retrace -> RetracePath.review(m.spec, i.t).firstOrNull()
     }
 
     /** Seconds left in the warning, rounded up, or null outside it. */

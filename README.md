@@ -27,8 +27,8 @@ It's free for anyone who wants to use it.
   Mavic Air 2 or Mini 2, and the app can walk you through them (Full survey mode › Flight tests). The Air 2S, Mini SE and
   Mavic 2 Pro / Zoom are newer still: they use DJI's published figures and haven't been connected to the app at all yet.
 - **Automated flight features are off by default** and pre-alpha: Automated sticks, on-screen sticks, Return along my
-  path and second-phone moves fly the demo drone and DJI's simulator only until those flight tests pass
-  ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
+  path and second-phone sticks and moves fly a real drone once turned on, but haven't been flight tested yet. Keep your thumbs
+  near the sticks: any stick movement, pause or STOP hands control back at once ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).
 - Warnings, estimates and checks in the app and planner are advice, not guarantees. Keep the drone in sight, keep DJI Fly
   installed as a backup, and follow your local drone rules (in the US, the FAA's).
 - This is an independent project. It isn't made, endorsed or supported by DJI.
@@ -103,13 +103,13 @@ whole flight flow. It sends nothing.
   long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
-  a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
-- **Faster automated flight with a top speed you pick:** legs, fly-through lines, Return along my path and on-screen sticks
-  fly up to your top speed (default 11 mph; up to 17 mph on the Mavic Air 2, 18 mph on the Air 2S, 16 mph on the Mavic 2).
-  The limit is set by what the drone can stop inside its front obstacle sensors' range, so it's hardware limited, not a
-  software guess: above 7 mph it only speeds up toward where those sensors read clear and fresh, and slows as something gets
-  closer. Sideways (no side sensors) and on drones without front sensors (Mini 2, Mini SE) it stays at
-  7 mph. Second phone sticks keep their own 7 mph limit. STOP, your sticks, the 16 ft floor and DJI's limits are unchanged.
+  a stick preview, a 5-second warning and a STOP button. Flies the demo drone, DJI's simulator or your real drone.
+- **Automated flight at a top speed you pick:** legs, fly-through lines, Return along my path, on-screen sticks and second
+  phone sticks fly up to your top speed (default 11 mph). The app sets no cap below the drone's own: the most is its Sport
+  mode speed or DJI's 15 m/s (34 mph) virtual stick limit, whichever is lower, and the drone's flight mode limits it further.
+  It's hardware limited, not software limited. The setting warns when the speed is more than the drone can stop inside its
+  front obstacle sensors' range (17 mph on the Mavic Air 2), and that DJI turns the sensors off in Sport mode. "Slow for
+  obstacles ahead" (off by default) slows it for what the front sensors see. STOP and your sticks always take over.
 
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons and a line saying the most is 17 mph, what can stop inside the front sensors' 72 ft](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
@@ -117,7 +117,7 @@ whole flight flow. It sends nothing.
   breadcrumb trail of the flight and flies it back with virtual sticks, nose first, never lower than you flew plus 6 ft,
   slower at sharp turns and where you flew slowly. It's stick emulation, so it can't be perfect: touching the sticks, a weak
   link or GPS, too little battery for the rest, drifting 16 ft off the path or a front sensor seeing something within 16 ft
-  (further at speed: the room it needs to stop) stops it and the drone hovers. Demo drone and DJI simulator only, and untested in real flight
+  (further at speed: the room it needs to stop) stops it and the drone hovers. Untested in real flight
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#return-along-my-path-demo-and-dji-simulator-only-off-by-default)).
 
 ![Return along my path on the demo drone: the overlay says it is sending the return, turning to face the path with 817 ft to go, beside a large STOP button](docs/images/phone-return-along-path.jpg)
@@ -207,9 +207,8 @@ whole flight flow. It sends nothing.
   once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
   while the pilot moves the camera. The pilot takes it back with one tap.
 - **Second phone sticks:** with the pilot's OK, a co-pilot flies the drone from the second phone with two on-screen sticks
-  (DJI virtual sticks, slow limits, obstacle, home-fence and power line holds). The pilot's own sticks always win, and control
-  goes straight back to the remote if the phone-to-phone link drops below 85 %. Demo drone and DJI simulator by default; real
-  flight is a separate setting and is untested so far.
+  (DJI virtual sticks, up to the pilot's top speed, with obstacle, home-fence and power line holds). The pilot's own sticks
+  always win, and control goes straight back to the remote if the phone-to-phone link drops below 85 %. Untested in real flight.
 - **Second phone joins by itself:** no typing and no QR. The second phone finds the main phone on the same Wi-Fi or over
   Bluetooth and lists it with a Join button; with no Wi-Fi around, the main phone opens its own and the second phone joins
   it with one Android prompt. The pilot taps Allow once per new phone, and the link is encrypted (TLS pinned to the main

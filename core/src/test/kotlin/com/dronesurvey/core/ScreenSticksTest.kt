@@ -80,13 +80,15 @@ class ScreenSticksTest {
     @Test fun aFullStickFliesTheTopSpeedOnlyWhereTheFrontSensorsReadClear() {
         val wall = 1_000_000L
         val clear = ObstacleScan(List(360) { null }, 1.0, ObstacleSource.PERCEPTION, wall, mapOf(SensorDir.FRONT to wall, SensorDir.BACK to wall))
-        val i = ok.copy(t = flyingT.copy(model = DroneModel.MAVIC_AIR_2, obstacles = clear), topMs = 6.0, wallMs = wall)
+        val i = ok.copy(t = flyingT.copy(model = DroneModel.MAVIC_AIR_2, obstacles = clear), topMs = 6.0, wallMs = wall, obstacleSlow = true)
         val g = tracking(i)
         assertEquals(6.0, g.tick(i.copy(screen = StickPositions(rightY = 1.0)), 5_500).send!!.forwardMs, 1e-9)
         // sideways: no side sensors, so the old cap
         assertEquals(StickCommand.MAX_HORIZONTAL_MS, g.tick(i.copy(screen = StickPositions(rightX = 1.0)), 5_600).send!!.rightMs, 1e-9)
         // readings not usable: the old cap
         assertEquals(StickCommand.MAX_HORIZONTAL_MS, g.tick(i.copy(wallMs = null, screen = StickPositions(rightY = 1.0)), 5_700).send!!.forwardMs, 1e-9)
+        // the slowdown is the pilot's choice: off, the top speed holds every way
+        assertEquals(6.0, g.tick(i.copy(obstacleSlow = false, screen = StickPositions(rightX = 1.0)), 5_800).send!!.rightMs, 1e-9)
     }
 
     @Test fun theRemoteSticksWinAndLock() {
@@ -112,14 +114,15 @@ class ScreenSticksTest {
         assertEquals(Authority.BRAKE, g.auth)
     }
 
-    @Test fun neverBelowTheHeightFloorOrOnARealDrone() {
+    @Test fun neverBelowTheHeightFloorAndFliesARealDrone() {
         val low = ok.copy(t = flyingT.copy(heightM = 5.0))
         val g = tracking()
         assertEquals(0.0, g.tick(low.copy(screen = StickPositions(leftY = -1.0)), 5_500).send!!.upMs, eps)
+        // coming down fast eases in: never more than the height left above the floor, per second
+        val near = ok.copy(t = flyingT.copy(heightM = AutoStickGuard.MIN_HEIGHT_M + 1.0))
+        assertEquals(-1.0, g.tick(near.copy(screen = StickPositions(leftY = -1.0)), 5_600).send!!.upMs, eps)
         val real = AutoStickGuard().apply { turnOn() }
-        assertNotNull(real.armBlock(ok.copy(real = true)))
-        val sim = ok.copy(real = true, t = flyingT.copy(simulatorActive = true))
-        assertNull(real.arm(0, sim))
-        assertNull("runs in DJI's simulator", real.startBlock(Motion.Hand, sim))
+        assertNull(real.arm(0, ok.copy(real = true)))
+        assertNull("flies the real drone", real.startBlock(Motion.Hand, ok.copy(real = true)))
     }
 }

@@ -902,18 +902,18 @@ PS3. **People:** a friend walks under the drone at 30 ft, 60 ft and 120 ft, came
      where the box stays on them, and any false boxes on bushes, rocks or shadows.
 PS4. **Vehicles:** a parked car at 100 ft and 200 ft away, and with the view crop at 2x.
 
-## Top speed for automated flight (demo first, then DJI's simulator, props off; never a real automated flight yet)
+## Top speed and real-drone automated flight (demo first, then DJI's simulator, props off, then one low, slow real hover)
 
-TS1. **Demo:** Automated sticks › Top speed: Faster stops at 17 mph on the demo drone, Slower at 2 mph; the value survives a
-     restart. A leg's review card says "flies at up to" the picked speed.
-TS2. **Demo, on-screen sticks at 17 mph:** a full right stick forward reaches about 17 mph only while the demo's pretend tree
-     isn't in front; when it swings in front the speed drops toward 7 mph. Full stick sideways stays at 7 mph.
-TS3. **Simulator, Mavic Air 2, props off:** a fly-through line with 20 m photo spacing at top speed 17 mph flies at about
-     the picked speed and still takes every photo (the line slows itself when the camera can't keep up).
-TS4. **Simulator, obstacle (Mavic Air 2 on the bench):** with a leg running at 11 mph in the simulator, hold a board in front
-     of the drone 30 ft away, then 15 ft: the speed sent drops (the stick preview's LAST SENT shrinks) and never stays above
-     7 mph once the board is inside about 25 ft. Note whether DJI's own brake also acts.
-TS5. **Simulator, Mini 2:** the setting says the Mini 2 has no front sensors and stays at 7 mph; Faster is greyed out.
-TS6. **Simulator, Return along my path at 17 mph:** a board 50 ft in front stops the return (needs about 70 ft at 17 mph; at
-     11 mph about 45 ft).
-
+TS1. **Demo:** Automated sticks › Top speed: Faster stops at 34 mph, Slower at 2 mph; the value survives a restart. Above
+     17 mph the setting warns that the drone can't stop inside its front sensors' range. A leg's review card says "flies at up to"
+     the picked speed.
+TS2. **Simulator, Mavic Air 2, props off:** a leg at 34 mph with the mode switch in Normal: note the fastest speed DJI reports
+     (Normal mode should hold it near 27 mph). Then try to arm with the switch already in Sport: note whether DJI takes virtual
+     sticks at all, and the fastest speed if it does.
+TS3. **Simulator:** move the mode switch during a run: virtual sticks end and control is back on the remote at once.
+TS4. **Simulator, obstacle slowdown on (Air 2 on the bench):** with a leg at 17 mph, hold a board in front of the drone 30 ft
+     away, then 15 ft: the speed sent drops and stays under 7 mph inside about 25 ft. With the slowdown off, it doesn't.
+TS5. **Real drone, first time (open field, 60 ft up, nothing within 300 ft):** one leg of about 100 ft at 11 mph, thumbs on
+     the sticks. It flies, brakes at the spot and hands back. Nudge a stick mid-leg once: it stops at once.
+TS6. **Real drone, faster:** the same leg at 22 mph, then a Return along my path over a short loop at 11 mph.
+TS7. **Real drone, second phone sticks** at 11 mph within 100 ft: the pilot's stick nudge and a weak phone link both hand back.

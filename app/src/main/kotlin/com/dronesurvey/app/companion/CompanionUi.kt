@@ -85,7 +85,7 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
                    onCamera: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
                    onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {},
-                   sticksReal: Boolean = false, onSticks: (Boolean) -> Unit = {}, onSticksReal: (Boolean) -> Unit = {}, onReviewSticks: () -> Unit = {},
+                   onSticks: (Boolean) -> Unit = {}, onReviewSticks: () -> Unit = {},
                    onAnswer: (Boolean) -> Unit = {}, onForget: () -> Unit = {}) {
     val p = LocalPalette.current
     // Bluetooth (so phones nearby find this one) and Nearby devices (its own Wi-Fi) are asked for at Start sharing; a no
@@ -182,7 +182,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                     (if (pair.ssid != null) " · its own Wi-Fi ${pair.ssid}, password ${pair.pass}" else " · phones nearby find it by themselves"),
                     color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
-                SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
+                SticksRows(v.sticksAllowed, onSticks)
             }
             else -> {
                 // M3b: compact controls while connected (also in flight)
@@ -202,7 +202,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 else for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m); pickingPicture = false }
                 v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp) }
                 MovesRow(v.movesAllowed, onMoves)
-                SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
+                SticksRows(v.sticksAllowed, onSticks)
                 if (v.sticksAskAt != null) SpButton("Hand over or keep the sticks", DsIcons.Hand, Modifier.fillMaxWidth().testTag("companion-review-sticks"), kind = SpKind.TINTED, onClick = onReviewSticks)
                 if (v.move != null) SpButton("Fly or decline: ${v.move.request.label}", DsIcons.Up, Modifier.fillMaxWidth().testTag("companion-review-move"), kind = SpKind.TINTED, onClick = onReviewMove)
                 if (v.path != null) SpButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), kind = SpKind.TINTED, onClick = onReviewPath)
@@ -215,7 +215,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
 @Composable
 private fun MovesRow(on: Boolean, onChange: (Boolean) -> Unit) {
     com.dronesurvey.app.ui.PanelRow(DsIcons.Up, "Second phone can ask for short moves",
-        "Off at each start. Each move flies only on your hold: ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. Demo drone and DJI simulator only.",
+        "Off at each start. Each move flies only on your hold: ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly.",
         Modifier.testTag("companion-moves-switch"), checked = on) { onChange(!on) }
 }
 
@@ -466,6 +466,6 @@ fun MoveAskPanel(modifier: Modifier, a: MoveAsk, onFly: () -> String?, onDecline
         Text("Worked out from where the drone is when you hold. Flies at ${Units.mph(CoPilot.SPEED_MS)} after the 5 second warning. Your sticks, STOP, or Stop on the second phone end it.",
             color = p.secondary, fontSize = 12.sp)
         Text(com.dronesurvey.app.fork.NO_BRAKE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text("Needs automated sticks on. Demo drone and DJI simulator only in this build.", color = p.caution, fontSize = 12.sp)
+        Text("Needs automated sticks on.", color = p.caution, fontSize = 12.sp)
     }
 }

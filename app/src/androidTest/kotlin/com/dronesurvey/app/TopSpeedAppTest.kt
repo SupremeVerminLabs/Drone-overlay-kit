@@ -35,12 +35,13 @@ class TopSpeedAppTest : DemoAppTestBase() {
 
             val max = AutoSpeed.maxMs(DroneModel.DEMO)
             check(has(AutoSpeed.describe(AutoSpeed.DEFAULT_MS))) { "the default top speed isn't shown as ${AutoSpeed.describe(AutoSpeed.DEFAULT_MS)}" }
-            check(has("front sensors", substring = true)) { "the setting doesn't say what limits it" }
+            check(has("Sport mode", substring = true)) { "the setting doesn't say what limits it" }
             Ds.shot("top_speed_1_default")
 
-            repeat(10) { compose.onNodeWithTag("top-speed-up", useUnmergedTree = true).performClick(); walkSettle() }
+            repeat(25) { compose.onNodeWithTag("top-speed-up", useUnmergedTree = true).performClick(); walkSettle() }
             check(has(AutoSpeed.describe(max))) { "Faster didn't stop at the drone's limit, ${Units.mph(max)}" }
             check(Ds.app().settings.settings.value.autoTopSpeedMs == max) { "saved ${Ds.app().settings.settings.value.autoTopSpeedMs}, not $max" }
+            check(has("can't stop inside", substring = true)) { "no warning above what the front sensors can stop within" }
             Ds.shot("top_speed_2_fastest")
 
             compose.onNodeWithTag("top-speed-down", useUnmergedTree = true).performClick(); walkSettle()

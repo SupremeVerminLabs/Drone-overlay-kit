@@ -218,7 +218,7 @@ class FieldMissionTest {
         assertTrue(m.route.all { it.speedMps == 5.0 })
         assertEquals(5.0, m.settings.speedMps, 0.0)
         // faster than the ceiling is kept at it
-        val fast = built(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 12.0))
+        val fast = built(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 20.0))
         assertTrue(fast.route.all { it.speedMps == StickCommand.CEILING_MS })
     }
 

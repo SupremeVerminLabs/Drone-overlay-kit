@@ -9,15 +9,15 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * The pilot's top speed for automated flight (legs, fly-through lines, Return along my path, on-screen sticks), and the rule that
- * keeps it safe: above [StickCommand.MAX_HORIZONTAL_MS] the drone may only fly toward where a fresh obstacle sensor reading covers
- * the way, and only as fast as it can still stop before the nearest thing that sensor sees (or before the end of its range).
- * Anywhere else (no sensor that way, stale readings, a drone without front sensors) it stays at the old 3 m/s cap.
+ * The pilot's top speed for automated flight (legs, fly-through lines, Return along my path, on-screen and second phone sticks).
+ * The app sets no cap below the drone's own: the most is the drone's fastest mode or DJI's 15 m/s virtual stick limit,
+ * whichever is lower, and the drone's flight mode limits it further (Normal mode is slower than Sport).
  *
- * Second phone sticks and second phone short moves keep their own slower limits (RemoteSticks, CoPilot).
+ * [stopM] and [sensorStopMs] say how fast the drone can go and still stop inside its front sensors' range. They are shown as a
+ * warning. Slowing for what the sensors see ([allowedMs]) runs only when the pilot turns it on.
  */
 object AutoSpeed {
-    /** About 11 mph. Drones without front sensors stay at [StickCommand.MAX_HORIZONTAL_MS]. */
+    /** About 11 mph. */
     const val DEFAULT_MS = 5.0
     const val MIN_MS = 1.0
     const val STEP_MS = 0.5
@@ -43,23 +43,24 @@ object AutoSpeed {
     fun front(model: DroneModel): ObstacleSensor? = Obstacles.sensors(model).firstOrNull { it.dir == SensorDir.FRONT }
 
     /**
-     * The fastest top speed the pilot can pick for [model]: what stops inside the front sensor's precise range, no faster than the
-     * drone's normal-mode top speed or [StickCommand.CEILING_MS] (DJI's virtual sticks take up to 15 m/s), in [STEP_MS] steps.
-     * Without a front sensor: [StickCommand.MAX_HORIZONTAL_MS].
+     * The fastest top speed the pilot can pick for [model]: its fastest (Sport) mode or DJI's virtual stick limit
+     * ([StickCommand.CEILING_MS]), whichever is lower, in [STEP_MS] steps. A drone the app has no figures for: the old 3 m/s.
      */
     fun maxMs(model: DroneModel): Double {
-        val f = front(model) ?: return StickCommand.MAX_HORIZONTAL_MS
-        val normal = DroneSpecs.of(model)?.normalMs ?: return StickCommand.MAX_HORIZONTAL_MS
-        val v = minOf(speedToStopWithin(f.maxM), normal, StickCommand.CEILING_MS)
-        return max(StickCommand.MAX_HORIZONTAL_MS, floor(v / STEP_MS) * STEP_MS)
+        val fast = DroneSpecs.of(model)?.fastMs ?: return StickCommand.MAX_HORIZONTAL_MS
+        return floor(min(fast, StickCommand.CEILING_MS) / STEP_MS) * STEP_MS
     }
+
+    /** The fastest speed that still stops inside [model]'s front sensor range, in [STEP_MS] steps; null without front sensors. */
+    fun sensorStopMs(model: DroneModel): Double? = front(model)?.let { floor(speedToStopWithin(it.maxM) / STEP_MS) * STEP_MS }
 
     /** The pilot's [chosen] top speed, kept between [MIN_MS] and this drone's [maxMs]. */
     fun topMs(model: DroneModel, chosen: Double): Double =
         (if (chosen.isFinite()) chosen else DEFAULT_MS).coerceIn(MIN_MS, maxMs(model))
 
     /**
-     * How fast [c] may move across right now: never limited below [StickCommand.MAX_HORIZONTAL_MS]; above it only where a fresh
+     * With the pilot's obstacle slowdown on: how fast [c] may move across right now. Never limited below
+     * [StickCommand.MAX_HORIZONTAL_MS]; above it only where a fresh
      * reading from a sensor that looks the way the drone moves allows it. [wallMs] is the phone's clock the readings are stamped
      * with (null: readings aren't used, so no extra speed).
      */

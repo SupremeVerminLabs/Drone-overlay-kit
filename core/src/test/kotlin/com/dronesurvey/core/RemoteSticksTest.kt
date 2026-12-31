@@ -15,8 +15,8 @@ class RemoteSticksTest {
         flying = true, motorsOn = true, gpsLevel = 5, batteryPct = 80, uplinkPct = 90, downlinkPct = 90,
     )
     private val fwd = StickPositions(rightY = 1.0)
-    private fun inp(pct: Int? = 100, sticks: StickPositions = StickPositions.CENTRE, t: Telemetry = flyingT, real: Boolean = false, remoteReal: Boolean = false) =
-        StickInput(t, pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER, remote = sticks, remotePct = pct, real = real, remoteReal = remoteReal)
+    private fun inp(pct: Int? = 100, sticks: StickPositions = StickPositions.CENTRE, t: Telemetry = flyingT, real: Boolean = false) =
+        StickInput(t, pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER, remote = sticks, remotePct = pct, real = real)
 
     private val phone = Motion.Remote("Pixel")
 
@@ -168,17 +168,13 @@ class RemoteSticksTest {
         assertEquals(Authority.BRAKE, g.auth)
     }
 
-    @Test fun real_drone_needs_the_pilots_setting_and_nothing_else_flies_real() {
-        val real = inp(real = true)
-        assertEquals("Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator.",
-            AutoStickGuard().apply { turnOn() }.arm(0, real))
-        val on = inp(real = true, remoteReal = true)
+    @Test fun real_drone_flies_second_phone_sticks_at_the_pilots_top_speed() {
+        val on = inp(real = true).copy(topMs = 9.0)
         val g = armed(on)
         assertNull(g.startBlock(phone, on))
-        assertNotNull("on-screen sticks stay demo and simulator only", g.startBlock(Motion.Hand, on))
-        assertNotNull("axis checks too", g.startBlock(Motion.AxisCheck(TestMoves.all.first()), on))
+        assertNull(g.startBlock(Motion.Hand, on))
         g.toTrack(on)
-        assertEquals(StickCommand.MAX_HORIZONTAL_MS, g.tick(on.copy(remote = fwd), 5_500).send!!.forwardMs, 1e-9)
+        assertEquals(9.0, g.tick(on.copy(remote = fwd), 5_500).send!!.forwardMs, 1e-9)
     }
 
     @Test fun the_height_floor_still_holds() {

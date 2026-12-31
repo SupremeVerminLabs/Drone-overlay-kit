@@ -257,7 +257,6 @@ fun LegSheet(
         return
     }
     val n = spot.index + 1
-    val manual = v.real
     // the leg as the controller would fly it from where the drone is now (its own review when it has one)
     val spec = v.leg?.spec?.takeIf { it.spotIndex == spot.index }
     val pos = t.position?.takeIf { it.valid }
@@ -268,8 +267,8 @@ fun LegSheet(
         else -> null
     }
     MSheet("Leg to spot $n of ${session.total}", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
-        tag = if (manual) "MANUAL ONLY" else "DEMO / ONE LEG", tagColor = if (manual) p.accent else p.demo,
-        footer = { LegFooter(v, manual, onTurnOn, onArm, onDisarm, onStartLeg, onClearLock, onOpenSticks, onClose) }) {
+        tag = if (v.real) "ONE LEG" else "DEMO / ONE LEG", tagColor = if (v.real) p.accent else p.demo,
+        footer = { LegFooter(v, onTurnOn, onArm, onDisarm, onStartLeg, onClearLock, onOpenSticks, onClose) }) {
         if (spec?.turnInPlace == true || (spec == null && mission?.isTurnSpot(spot.index) == true && leg != null && leg.acrossM < 1.0))
             MNote(mission?.turnWords(spot.index) ?: "Turn in place", "Turn-and-shoot spot: the drone only turns, it doesn't move across or up and down.",
                 icon = MIcons.Waypoint, modifier = Modifier.testTag("leg-turn"))
@@ -278,21 +277,15 @@ fun LegSheet(
         Gap(6.dp)
         Text("Arrive at ${Units.ft(spot.heightM)} · Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}", color = p.text, fontSize = 14.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("leg-arrival"))
-        if (manual) {
-            Gap(6.dp)
-            MNote("Automated legs only fly the demo drone in this build.", "Fly this leg by hand. The preview is never sent.", icon = MIcons.Lock,
-                modifier = Modifier.testTag("leg-manual-only"))
-        }
         v.leg?.takeIf { it.spec.spotIndex == spot.index }?.problems?.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-        if (!manual && v.locked) { Gap(6.dp); MNote("Locked: ${v.reason ?: v.auth.label}", tone = MTone.DANGER, modifier = Modifier.testTag("leg-locked")) }
+        if (v.locked) { Gap(6.dp); MNote("Locked: ${v.reason ?: v.auth.label}", tone = MTone.DANGER, modifier = Modifier.testTag("leg-locked")) }
     }
 }
 
 @Composable
-private fun LegFooter(v: AutoSticksView, manual: Boolean, onTurnOn: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartLeg: () -> String?,
+private fun LegFooter(v: AutoSticksView, onTurnOn: () -> Unit, onArm: () -> String?, onDisarm: () -> Unit, onStartLeg: () -> String?,
                       onClearLock: () -> String?, onOpenSticks: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
-    if (manual) { MButton("Back to flight", Modifier.fillMaxWidth().testTag("leg-back"), onClick = onClose); return }
     Column {
         val (block, note) = when {
             v.auth == Authority.LAND_FIRST -> v.reason to "Land, then take off by hand before automation can be used again."

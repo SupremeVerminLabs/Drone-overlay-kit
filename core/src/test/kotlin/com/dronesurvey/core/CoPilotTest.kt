@@ -116,16 +116,14 @@ class CoPilotTest {
         assertNull(CoPilot.spec(req(MoveDir.FORWARD, 2.0), low.copy(aircraftYawDeg = null)))
     }
 
-    @Test fun movesNeverDriveARealDrone() {
+    @Test fun movesMayDriveARealDrone() {
         val t = Telemetry(connected = true, stateFresh = true, position = home, heightM = 30.0, home = home, homeSet = true, aircraftYawDeg = 0.0,
             flying = true, motorsOn = true, gpsLevel = 5, batteryPct = 80, uplinkPct = 90, downlinkPct = 90)
         val m = Motion.Nudge(CoPilot.spec(req(MoveDir.FORWARD, 2.0), t)!!, "Pixel")
         val g = AutoStickGuard().apply { turnOn() }
         val real = ok.copy(t = t, real = true)
-        assertNotNull(g.armBlock(real))
-        val sim = ok.copy(t = t.copy(simulatorActive = true), real = true)
-        assertNull(g.arm(0, sim))
-        assertNull("allowed in DJI's simulator", g.startBlock(m, sim))
+        assertNull(g.arm(0, real))
+        assertNull("allowed on a real drone", g.startBlock(m, real))
     }
 
     @Test fun wireRoundTrip() {

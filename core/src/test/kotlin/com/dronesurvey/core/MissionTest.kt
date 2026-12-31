@@ -194,11 +194,12 @@ class MissionTest {
 
     @Test fun warnsThatFastSpeedsAreSlowedToTheCap() {
         assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":5.0}""")).isEmpty())
-        val w = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":10.0}"""))
-        assertTrue(w.single(), w.single().contains("up to 22 mph") && w.single().contains("cap of 18 mph (8 m/s)"))
+        assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":12.0}""")).isEmpty())
+        val w = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":20.0}"""))
+        assertTrue(w.single(), w.single().contains("up to 45 mph") && w.single().contains("cap of 34 mph (15 m/s)"))
         // the default speed counts too
-        val d = warn(mission().replace("\"settings\":{\"speedMps\":2.0}", "\"settings\":{\"speedMps\":9.0}"))
-        assertTrue(d.single().contains("up to 20 mph"))
+        val d = warn(mission().replace("\"settings\":{\"speedMps\":2.0}", "\"settings\":{\"speedMps\":16.0}"))
+        assertTrue(d.single().contains("up to 36 mph"))
     }
 
     @Test fun warnsWhenOpenedWithTheOtherDrone() {

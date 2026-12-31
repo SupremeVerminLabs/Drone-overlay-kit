@@ -62,7 +62,7 @@ fun RetracePanel(
     }) {
         Text(RETRACE_LABEL, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("retrace-label"))
         Gap(6.dp)
-        Text("Untested in real flight. This build flies it on the demo drone and in DJI's simulator only; a real drone in the air refuses it. " +
+        Text("Untested in real flight: keep your thumbs near the sticks. " +
             "DJI's own Return home and signal-loss setting are unchanged.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
         val r = v.retrace

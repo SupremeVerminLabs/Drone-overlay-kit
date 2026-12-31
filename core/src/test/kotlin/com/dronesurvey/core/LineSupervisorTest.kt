@@ -71,13 +71,14 @@ class LineSupervisorTest {
         assertTrue(LineSupervisor.review(low, FlightEnvelope(p.area, 5.0), ok.t, requireTerrain = true).any { "floor" in it })
     }
 
-    @Test fun realDronesRefuseLines() {
+    @Test fun realDronesFlyLinesOnceTheGroundIsKnown() {
         val p = plan(home)
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], home, 30.0, 1)!!
         val g = AutoStickGuard().apply { turnOn() }
-        val i = ok.copy(real = true, t = ok.t.copy(simulatorActive = true), planRevision = 1, envelope = FlightEnvelope(p.area, 5.0))
+        val i = ok.copy(real = true, planRevision = 1, envelope = FlightEnvelope(p.area, 5.0))
         assertNull(g.arm(0, i))
-        assertEquals("Fly-through lines only fly the demo drone in this build.", g.startBlock(Motion.Line(spec), i))
+        val why = g.startBlock(Motion.Line(spec), i)
+        assertTrue("only the line's own checks: $why", why == null || !why.contains("demo"))
     }
 
     @Test fun onlyALineMayGoPastTheLegSpeedAndNothingPastTheCeiling() {
