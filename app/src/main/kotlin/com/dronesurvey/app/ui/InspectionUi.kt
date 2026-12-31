@@ -143,7 +143,7 @@ private fun BoxFrame(box: PicBox?, modifier: Modifier, thick: Float = 3f) {
 }
 
 /**
- * Menu › Tools › Inspection notes: the problems marked so far (still, box, note, where) and the report. Mark a problem
+ * Menu › Tools › Inspection notes: the problems marked so far (still, box, note, where) and the report. Mark problem
  * freezes the picture on screen; the drone keeps flying as the pilot flies it.
  */
 @Composable
@@ -173,17 +173,17 @@ fun InspectionPanel(modifier: Modifier, app: AppState, grabbing: Boolean, canGra
 
     CenterPanel("Inspection notes", onClose, modifier.testTag("inspect-panel"), tag = if (notes.isEmpty()) null else "${notes.size} MARKED", footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(if (grabbing) "Freezing…" else "Mark a problem", DsIcons.Camera, Modifier.weight(1f).testTag("inspect-mark"),
+            DsButton(if (grabbing) "Freezing…" else "Mark problem", DsIcons.Camera, Modifier.weight(1.4f).testTag("inspect-mark"),
                 style = BtnStyle.ACCENT, enabled = canGrab && !grabbing, width = null, onClick = onMark)
-            DsButton(if (busy) "Writing…" else "Share report", DsIcons.File, Modifier.weight(1f).testTag("inspect-share"),
+            DsButton(if (busy) "Writing…" else "Share", DsIcons.File, Modifier.weight(1f).testTag("inspect-share"),
                 style = BtnStyle.QUIET, enabled = notes.isNotEmpty() && !busy, width = null) { report(open = false) }
-            DsButton("Open report", DsIcons.Expand, Modifier.weight(1f).testTag("inspect-open"),
+            DsButton("Open", DsIcons.Expand, Modifier.weight(1f).testTag("inspect-open"),
                 style = BtnStyle.QUIET, enabled = notes.isNotEmpty() && !busy, width = null) { report(open = true) }
         }
     }) {
         if (notes.isEmpty()) {
-            Text("Point the camera at a problem, tap Mark a problem, draw a box round it and type a short note. Each one is pinned " +
-                "to My spots, and Share report makes one page with every still, note, place and a map.", color = p.text, fontSize = 13.sp,
+            Text("Point the camera at a problem, tap Mark problem, draw a box round it and type a short note. Each one is pinned " +
+                "to My spots, and Share or Open makes one report page with every still, note, place and a map.", color = p.text, fontSize = 13.sp,
                 modifier = Modifier.testTag("inspect-empty"))
             if (!canGrab) Text("No picture yet: link the drone or turn on demo mode.", color = p.caution, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         } else {

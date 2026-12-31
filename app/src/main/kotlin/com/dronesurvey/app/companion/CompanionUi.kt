@@ -207,7 +207,7 @@ private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, minH: androidx.co
         com.dronesurvey.app.ui.CutText("  " + when (m) {
             CompanionMode.VIEW -> "Video, map, pins, paths"
             CompanionMode.SHARED -> "Also tilt and zoom"
-            CompanionMode.FULL -> "Also photo, video, mode"
+            CompanionMode.FULL -> "Also shutter"  // short: beside the QR at 1.3x font "Also photo, video, mode" was cut
         }, color = p.secondary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -225,8 +225,8 @@ private fun PictureRow(p: Palette, m: com.dronesurvey.core.PictureMode, on: Bool
         }
         Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
         com.dronesurvey.app.ui.CutText("  " + when (m) {
-            com.dronesurvey.core.PictureMode.LIVE -> "The drone's own video, smooth. Needs strong Wi-Fi."
-            com.dronesurvey.core.PictureMode.LIGHT -> "4 small pictures a second. Weak Wi-Fi is fine."
+            com.dronesurvey.core.PictureMode.LIVE -> "Smooth video, needs strong Wi-Fi"
+            com.dronesurvey.core.PictureMode.LIGHT -> "4 pictures a second, weak Wi-Fi OK"
         }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

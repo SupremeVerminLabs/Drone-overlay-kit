@@ -526,15 +526,15 @@ W5. **Sun:** an hour before sunset, the checklist's "Sun for mapping" row should
 
 ## Inspection notes (demo first, then one hover over something you can walk to)
 
-I1. **Demo:** Menu › Tools › Inspection notes › Mark a problem. The demo's drawn picture freezes; drag a box below its
+I1. **Demo:** Menu › Tools › Inspection notes › Mark problem. The demo's drawn picture freezes; drag a box below its
     horizon, type a note, Save. The toast gives "likely within"; the note shows in the list and as "Problem 1" in My spots.
-I2. **Real drone, still quality:** hover over a roof or a fence at 20 to 30 m and mark something small. In Open report, the
+I2. **Real drone, still quality:** hover over a roof or a fence at 20 to 30 m and mark something small. In Open (the report), the
     still should be sharp enough to see what was boxed (it is the live video at 1280 px, not the full photo).
 I3. **Real drone, place:** mark something you can walk to (a parked car, a fence post), then walk to the pin. Note the
     distance off against the "likely within" figure, with the tilt used. Same limits as tap to locate (T-rows above).
 I4. **Full photo link:** take a photo, then mark within 20 seconds. The report's "Full photo" row should name that photo's
     file on the drone's card. Mark again a minute later without a photo: no "Full photo" row.
-I5. **Report:** Share report to email or Drive and open it on a PC: map, stills with boxes and notes, links to OpenStreetMap.
+I5. **Report:** Share to email or Drive and open it on a PC: map, stills with boxes and notes, links to OpenStreetMap.
     Chrome's Print › Save as PDF should keep each problem on one page.
 I6. **Never flies:** marking only reads the picture and the drone's state; the drone keeps doing what the pilot tells it.
 
