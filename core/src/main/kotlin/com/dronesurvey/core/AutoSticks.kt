@@ -154,6 +154,11 @@ sealed class Motion(val label: String) {
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
     /** The pilot flies with two on-screen sticks (default off, demo and DJI simulator only, core/ScreenSticks.kt). */
     object Hand : Motion("On-screen sticks")
+    /**
+     * The second phone flies with its sticks (default off, core/RemoteSticks.kt): like [Hand], plus the stick link must stay at
+     * 85 % or control goes back to the remote. Demo drone and DJI's simulator, or a real drone once the pilot turns that on.
+     */
+    class Remote(val from: String) : Motion("Sticks on $from")
     /** Back along the recorded path (default off, demo and DJI simulator only, core/RetracePath.kt). Stick emulation: never perfect. */
     class Retrace(val spec: RetraceSpec) : Motion("Return along my path")
 }
@@ -194,6 +199,15 @@ data class StickInput(
     val routeBlock: String? = null,
     /** The on-screen sticks' positions; only read while [Motion.Hand] is tracking. */
     val screen: StickPositions = StickPositions.CENTRE,
+    /** The second phone's sticks and its stick link quality (core/RemoteSticks.kt); only read while [Motion.Remote] runs. */
+    val remote: StickPositions = StickPositions.CENTRE,
+    val remotePct: Int? = null,
+    /** The pilot turned on second phone sticks on a real drone (off by default; untested in real flight). Only [Motion.Remote] uses it. */
+    val remoteReal: Boolean = false,
+    /** This phone's wall clock, for the age of the drone's obstacle readings; null: they aren't used. */
+    val wallMs: Long? = null,
+    /** The open mission's mapped power lines, kept clear by second phone sticks. */
+    val wires: List<MissionPowerLine> = emptyList(),
 )
 
 /** What the controller should do after a tick. */
@@ -230,6 +244,8 @@ class AutoStickGuard(
     /** What the run asked for this tick before the final filters, and after them. */
     var requested: StickCommand? = null; private set
     var filtered: StickCommand? = null; private set
+    /** Why second phone sticks are held back right now (an obstacle, the home fence, a power line), or null. */
+    var limitNote: String? = null; private set
     /** Fault lockouts since the drone was last seen on the ground; the second means land first. */
     var locksSinceLanding = 0; private set
 
@@ -301,7 +317,7 @@ class AutoStickGuard(
     /** The pilot's start hold, bound to this exact motion: begins the 5-second warning. Nothing is sent during it. */
     fun start(m: Motion, nowMs: Long, i: StickInput): String? {
         startBlock(m, i)?.let { return it }
-        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L
+        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null
         epoch++
         event(AuthEvent.startHoldValid, nowMs)
         return null
@@ -404,6 +420,8 @@ class AutoStickGuard(
         if (auth == Authority.ARRIVED || auth == Authority.CAPTURED) {
             hardStop(i)?.let { revoke(it, nowMs); return out() }
         }
+        // second phone sticks: a weak or silent stick link hands straight back to the remote (a stop, not a fault)
+        if (active && motion is Motion.Remote) RemoteSticks.linkProblem(i.remotePct)?.let { handBack(it, nowMs); return out() }
 
         // 3. qualified confirmations and the run itself
         when (auth) {
@@ -439,6 +457,7 @@ class AutoStickGuard(
                 }
                 is Motion.Nudge -> { event(AuthEvent.stop, nowMs); note = "${m.spec.spotLabel} done. The next move needs its own hold." }
                 Motion.Hand -> { event(AuthEvent.stop, nowMs); note = "On-screen sticks ended after ${ScreenSticks.IDLE_MS / 1000} s untouched. Arm again to fly them." }
+                is Motion.Remote -> { event(AuthEvent.stop, nowMs); note = "Sticks on ${m.from} ended after ${RemoteSticks.IDLE_MS / 1000} s untouched. Control is back on the remote." }
                 is Motion.Retrace -> { event(AuthEvent.stop, nowMs); note = "Back at the start of the recorded path, hovering. Land by hand or with Land." }
                 null -> event(AuthEvent.stop, nowMs)
             }
@@ -473,7 +492,7 @@ class AutoStickGuard(
                 }
             }
             is Motion.Retrace -> {
-                val s = RetracePath.step(m.spec, i.t, nowMs, stateSince, retrace)
+                val s = RetracePath.step(m.spec, i.t, nowMs, stateSince, retrace, i.wallMs ?: System.currentTimeMillis())
                 legStep = s
                 requested = s.command
                 when {
@@ -485,6 +504,12 @@ class AutoStickGuard(
                 if (i.screen.maxAbs > 0.0) handMovedAt = nowMs
                 requested = ScreenSticks.command(i.screen)
                 if (nowMs - maxOf(stateSince, handMovedAt) >= ScreenSticks.IDLE_MS) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
+            }
+            is Motion.Remote -> {
+                if (i.remote.maxAbs > 0.0) handMovedAt = nowMs
+                val (c, why) = RemoteSticks.limit(ScreenSticks.command(i.remote), i.t, i.wallMs, i.wires)
+                requested = c; limitNote = why
+                if (nowMs - maxOf(stateSince, handMovedAt) >= RemoteSticks.IDLE_MS) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
             }
             null -> revoke("No motion to run.", nowMs)
         }
@@ -533,6 +558,14 @@ class AutoStickGuard(
     private fun latch(e: AuthEvent, why: String, nowMs: Long) { reason = why; event(e, nowMs) }
 
     private fun unresolved(why: String, nowMs: Long) { reason = why; event(AuthEvent.unresolved, nowMs) }
+
+    /** Second phone sticks end because their link isn't good enough: STOP's path, so it never counts toward land first. */
+    private fun handBack(why: String, nowMs: Long) {
+        val from = (motion as? Motion.Remote)?.from ?: "the second phone"
+        stop(nowMs)
+        reason = "Sticks taken back from $from: $why"
+        note = "$why Control is back on the remote."
+    }
 
     /** Never push down near the ground or up past the height limit; the move just stops climbing or sinking there. */
     private fun guarded(c: StickCommand, t: Telemetry): StickCommand {
@@ -592,7 +625,7 @@ class AutoStickGuard(
 
     private fun planProblem(i: StickInput): String? {
         if (auth != Authority.WARN && !auth.motionCapable) return null
-        if (i.real && !i.t.simulatorActive) return "DJI's simulator stopped."
+        if (i.real && !i.t.simulatorActive && !(motion is Motion.Remote && i.remoteReal)) return "DJI's simulator stopped."
         val rev = when (val m = motion) { is Motion.Leg -> m.spec.planRevision; is Motion.Line -> m.spec.planRevision; else -> return null }
         return if (i.planRevision != rev) "The scan plan changed (for example the heights were re-measured)." else null
     }
@@ -604,7 +637,8 @@ class AutoStickGuard(
     private fun readiness(i: StickInput, forStart: Boolean, m: Motion? = null): String? {
         lastT = i.t
         val t = i.t
-        if (i.real && !t.simulatorActive) return "Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator."
+        // the one way into real flight: second phone sticks with the pilot's setting on (motionBlock refuses every other run)
+        if (i.real && !t.simulatorActive && !i.remoteReal) return "Real-flight automation is off in this build. It works in demo mode, and in DJI's simulator."
         lostReason(i)?.let { return it }
         hardStop(i)?.let { return it }
         linkProblem(t)?.let { return it }
@@ -644,6 +678,9 @@ class AutoStickGuard(
         }
         is Motion.Nudge -> if (i.real && !i.t.simulatorActive) "Second phone moves only fly the demo drone or DJI's simulator in this build." else CoPilot.review(m.spec, i.t).firstOrNull()
         Motion.Hand -> if (i.real && !i.t.simulatorActive) "On-screen sticks only fly the demo drone or DJI's simulator in this build." else null
+        is Motion.Remote -> if (i.real && !i.t.simulatorActive && !i.remoteReal)
+            "Second phone sticks fly a real drone only with \"Second phone sticks on a real drone\" turned on. It's untested in real flight."
+        else RemoteSticks.linkProblem(i.remotePct)
         is Motion.Retrace -> when {
             i.real && !i.t.simulatorActive -> "Return along my path only flies the demo drone or DJI's simulator in this build: it's untested in real flight."
             else -> RetracePath.review(m.spec, i.t).firstOrNull()
@@ -672,7 +709,7 @@ class AutoStickGuard(
         } else null
         is Motion.Nudge -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) CoPilot.firstCommand(m.spec, lastT.aircraftYawDeg) else null
         // nothing moves until a finger moves a stick
-        Motion.Hand -> null
+        Motion.Hand, is Motion.Remote -> null
         is Motion.Retrace -> if (auth == Authority.WARN || auth == Authority.ENABLING || auth == Authority.NEUTRAL) {
             val yaw = lastT.aircraftYawDeg; val pos = lastT.position
             val err = if (yaw != null && pos != null && m.spec.corners.size > 1) Geo.norm180(Geo.bearingDeg(pos, m.spec.corners[1]) - yaw) else 0.0

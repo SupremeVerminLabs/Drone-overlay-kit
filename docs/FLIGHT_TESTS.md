@@ -839,6 +839,24 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
 
+## Second phone sticks (demo, then DJI's simulator with two real phones; then one low, slow real hover)
+
+SS1. **Demo, two phones:** share from the main phone, join from a second phone on the same Wi-Fi. Turn on "Second phone can ask
+     for the sticks" and automated sticks. Press Sticks on the second phone, hold "Hold to hand over" on the main phone. After the
+     5 second warning the second phone's sticks turn live and fly the demo drone.
+SS2. **Link measure on real Wi-Fi:** note the link % on the hand-over card at 5 m, 30 m and through a wall. Note where it drops
+     under 85 % and whether that matches the video starting to stutter.
+SS3. **Handback on a weak link:** mid-session, walk the second phone away (or turn its Wi-Fi off). Control comes back to the
+     main phone within half a second; the second phone says why.
+SS4. **Simulator (Mini 2, then Air 2):** each stick direction alone from the second phone. The drone moves the way the stick
+     points, at the same speeds as the main phone's on-screen sticks.
+SS5. **Your sticks win:** mid-session, touch the remote's sticks. It hands back at once and the remote flies.
+SS6. **Obstacle hold (Air 2, simulator off, props off, on the bench):** hold a board 3 m in front of the drone; push forward on
+     the second phone in the simulator. The second phone says "Obstacle … stopped that way"; back still works.
+SS7. **Background:** press Home on the second phone mid-session, then on the main phone in another session. Each hands back.
+SS8. **Real hover (only with "Second phone sticks on a real drone" on, low, open field, pilot's thumbs on the sticks):** 20 ft
+     up, gentle stick moves from the second phone; the pilot takes over with the remote's sticks at least once.
+
 ## Return along my path (demo first, then DJI's simulator, props off; never a real automated flight yet)
 
 RT1. **Demo:** turn it on (Automated sticks › Return along my path), let the demo drone circle for a minute, then Return home ›
@@ -853,4 +871,3 @@ RT4. **Real drone, recording only:** fly a short loop by hand with the feature o
      drone. Nothing is sent.
 RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft in front of the drone on the bench while a
      return is running in the simulator: it stops with "Obstacle sensors: something … ahead".
-

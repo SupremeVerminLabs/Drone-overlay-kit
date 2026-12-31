@@ -37,7 +37,11 @@ class HudGaugesAppTest : DemoAppTestBase() {
 
         // inside the window, clear of each other, the flight column and the rail
         val win = window(s)
-        val cards = HudGauge.entries.filter { tagged(gauge(it)).isNotEmpty() }.mapNotNull { target(it.label, compose.onNodeWithTag(gauge(it), useUnmergedTree = true)) }
+        // a card that gave way to keep the camera view at most half covered (ViewCoverUi) stays in the tree but isn't placed
+        val placed = HudGauge.entries.filter { g -> tagged(gauge(g)).any { it.layoutInfo.isPlaced } }
+        Ds.log("gauges placed: $placed, gave way: ${HudGauge.entries.filter { tagged(gauge(it)).isNotEmpty() } - placed.toSet()}")
+        check(HudGauge.HOME_BATTERY in placed) { "the home battery gauge gave way; it should be the last to go" }
+        val cards = placed.mapNotNull { target(it.label, compose.onNodeWithTag(gauge(it), useUnmergedTree = true)) }
         val others = listOfNotNull(target("battery", battery()), target("Land button", button("Land")), target("Return home button", button("Return home")),
             target("Tilt up key", desc("Tilt camera up")), target("Level key", desc("Level the camera"))) +
             (if (tagged("voice-note").isNotEmpty()) listOfNotNull(target("Voice note button", compose.onNodeWithTag("voice-note", useUnmergedTree = true))) else emptyList())

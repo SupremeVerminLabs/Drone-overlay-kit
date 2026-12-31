@@ -55,6 +55,8 @@ data class AppSettings(
     val screenSticks: Boolean = false,
     /** Automated legs may fly DJI's simulator (motors off). Off until the pilot turns it on; never a real drone in the air. */
     val simLegs: Boolean = false,
+    /** Second phone sticks may fly a real drone, not only the demo drone and DJI's simulator. Off until the pilot turns it on; untested in real flight. */
+    val secondPhoneSticksReal: Boolean = false,
     /** Return along my path (virtual sticks back along the recorded track, demo drone and DJI's simulator only). Off until the pilot turns it on: untested in real flight. */
     val retraceReturn: Boolean = false,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
@@ -110,6 +112,7 @@ class SettingsStore(context: Context) {
             screenSticks = o.optBoolean("screenSticks", false),
             obstacles3d = o.optBoolean("obstacles3d", false),
             simLegs = o.optBoolean("simLegs", false),
+            secondPhoneSticksReal = o.optBoolean("spSticksReal", false),
             retraceReturn = o.optBoolean("retrace", false),
             remoteIdListen = o.optBoolean("remoteId", false),
             mavlinkTarget = o.optString("mavlinkTarget", ""),
@@ -126,7 +129,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("retrace", s.retraceReturn).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("retrace", s.retraceReturn).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
 }
 

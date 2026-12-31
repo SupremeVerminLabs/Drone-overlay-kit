@@ -37,13 +37,13 @@ It's free for anyone who wants to use it.
 
 All of these use DJI Mobile SDK 4.18 and the same app. The camera footprint, photo detail (GSD), wind and battery figures,
 gimbal range and obstacle sensors follow DJI's published specs for each one. Anything a drone doesn't have is hidden or
-says so, never shown as working.
+says so, never shown as working. In demo mode, Camera settings › More shows any of these drones' camera settings.
 
 | Drone | Camera the app plans with | Obstacle sensors shown | Notes |
 |-------|---------------------------|------------------------|-------|
 | DJI Mavic Air 2 | 1/2" 48 MP sensor, 12 MP photos, 84° | front, back, down | the main test drone; AirSense planes |
 | DJI Mini 2 | 1/2.3" 12 MP, 83° | down only | the Mini 2's SDK limits are listed below |
-| DJI Air 2S | 1" 20 MP, 22 mm, 88°, 3:2 photos | front, back, down (its upward sensor isn't shown) | AirSense planes; DJI's SDK gives apps no fly-zone data for it, so the fly-zone panel says it couldn't read them (the drone's own geofencing still works); 5.4K video isn't in the app's list |
+| DJI Air 2S | 1" 20 MP, 22 mm, 88°, 3:2 photos | front, back, down (its upward sensor isn't shown) | AirSense planes; video up to 5.4K (no zoom in 5.4K); DJI's SDK gives apps no fly-zone data for it, so the fly-zone panel says so (the drone's own geofencing still works) |
 | DJI Mini SE | 1/2.3" 12 MP, 83° | down only (no obstacle avoidance) | Wi-Fi link, so no OcuSync signal figures; video up to 2.7K |
 | DJI Mavic 2 Pro | 1" 20 MP Hasselblad, 28 mm, 77°, 3:2 photos | front, back, down (sides only work in DJI's Tripod and ActiveTrack) | gimbal up to +30° |
 | DJI Mavic 2 Zoom | 1/2.3" 12 MP, 24-48 mm | as the Mavic 2 Pro | footprint drawn at 24 mm; the app doesn't drive the optical zoom |
@@ -87,6 +87,8 @@ whole flight flow. It sends nothing.
   time. You fly with the remote's sticks as normal.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
+- **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
+  between the flight buttons and the camera keys; optional ones (obstacle card, gauges, histogram) step aside first.
 - **Rangefinder readout (like a Matrice's laser range):** a Range card gives the straight-line distance to where the
   centre cross lands, that ground's height above sea level and the likely error, from USGS lidar heights (or level ground
   without them). Hold the picture to pin the spot. A green **Home** pin also marks the take-off spot on the live video.
@@ -183,12 +185,15 @@ whole flight flow. It sends nothing.
 
 ### Phone app: sharing the flight
 
-- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path. It has no
-  sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the
-  sharing panel.
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path, and can
+  always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the sharing panel.
 - **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
   once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
   while the pilot moves the camera. The pilot takes it back with one tap.
+- **Second phone sticks:** with the pilot's OK, a co-pilot flies the drone from the second phone with two on-screen sticks
+  (DJI virtual sticks, slow limits, obstacle, home-fence and power line holds). The pilot's own sticks always win, and control
+  goes straight back to the remote if the phone-to-phone link drops below 85 %. Demo drone and DJI simulator by default; real
+  flight is a separate setting and is untested so far.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
@@ -196,6 +201,11 @@ whole flight flow. It sends nothing.
   that must stay private. It stops the app's own internet use: weather, FAA airspace and TFRs, nearby planes, map tiles,
   lidar heights, updates, crash reports and the live stream. Maps and heights already saved on the phone keep working,
   and each feature says it's off because of Local data mode. DJI's SDK still talks to DJI.
+
+| | |
+|---|---|
+| ![Second phone flying with two on-screen sticks, link 100 %, Give back sticks button](docs/images/phone-second-phone-sticks.jpg) | ![Main phone while the second phone flies: Sending: Sticks on Test phone, with STOP](docs/images/phone-second-phone-sticks-pilot.jpg) |
+
 
 ### Windows planner: planning
 

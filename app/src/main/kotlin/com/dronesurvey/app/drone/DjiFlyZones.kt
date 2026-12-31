@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.CustomUnlock
 import com.dronesurvey.core.DjiAccount
 import com.dronesurvey.core.FlyZone
@@ -95,11 +96,13 @@ internal object DjiFlyZones {
     }
 
     /** A new aircraft link: start listening to its fly-zone messages. Old messages are cleared. */
-    fun onNewLink() {
+    fun onNewLink(model: DroneModel) {
         val l = link.incrementAndGet()
         linked = true
         _view.update { it.copy(notices = emptyList(), stateText = null) }
         val m = fzm() ?: return
+        // DJI's 4.18 reference: FlyZoneManager is "not supported by DJI Air 2S", so say so instead of a read error
+        if (model == DroneModel.AIR_2S) { _view.update { it.copy(supported = false, zones = emptyList(), loading = false, error = NO_ZONES_AIR_2S) }; return }
         runCatching {
             m.setFlySafeNotificationCallback { n -> if (l == link.get()) onNotice(n) }
         }.onFailure { Log.w(TAG, "flysafe callback", it) }
@@ -116,7 +119,11 @@ internal object DjiFlyZones {
         link.incrementAndGet()
         linked = false
         _view.update { it.copy(notices = emptyList(), stateText = null, customUnlocks = emptyList()) }
+        // the next drone may give zones again
+        if (_view.value.error == NO_ZONES_AIR_2S) _view.update { it.copy(supported = fzm() != null, error = null) }
     }
+
+    const val NO_ZONES_AIR_2S = "DJI's SDK gives apps no fly-zone data for the Air 2S, so none are shown here. Check zones and unlocks in DJI Fly before you fly."
 
     /** Drops messages DJI stopped repeating. Called about once a second while a drone is linked. */
     fun prune() {

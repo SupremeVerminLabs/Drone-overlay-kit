@@ -22,6 +22,8 @@ import com.dronesurvey.core.LineSupervisor
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.PilotEdges
 import com.dronesurvey.core.PilotInput
+import com.dronesurvey.core.MissionPowerLine
+import com.dronesurvey.core.RemoteStickLink
 import com.dronesurvey.core.RetracePath
 import com.dronesurvey.core.RetraceSpec
 import com.dronesurvey.core.ScanPass
@@ -123,6 +125,10 @@ data class AutoSticksView(
     val lineBlock: String? = null,
     /** Why on-screen sticks can't start now (null when they can). */
     val handBlock: String? = null,
+    /** Second phone sticks: why they can't start now, the stick link's quality, and why they're held back right now. */
+    val remoteBlock: String? = null,
+    val remotePct: Int? = null,
+    val limitNote: String? = null,
     /** The running leg's latest step. */
     val legStep: LegStep? = null,
     /** On a real drone: what the leg would send now, worked out and never sent. */
@@ -168,9 +174,16 @@ class AutoSticksController(
     private val simLegsAllowed: () -> Boolean = { false },
     /** Take the photo a fly-through line asks for, for spot n (its result is logged with [record]). */
     private val shoot: (Int) -> Unit = {},
+    /** The pilot's setting: second phone sticks may fly a real drone (off by default; untested in real flight). */
+    private val remoteRealAllowed: () -> Boolean = { false },
+    /** The open mission's mapped power lines, which second phone sticks keep clear of. */
+    private val wires: () -> List<MissionPowerLine> = { emptyList() },
     /** Return along my path is switched on (default off). The trail is kept either way. */
     private val retraceAllowed: () -> Boolean = { false },
 ) {
+    /** The second phone's stick frames, written by the second phone link (companion/CompanionHost.kt), read on each tick. */
+    val remoteLink = RemoteStickLink()
+
     private val guards = mapOf(true to AutoStickGuard(), false to AutoStickGuard())
     private var real = false
     private val guard: AutoStickGuard get() = guards.getValue(real)
@@ -349,6 +362,8 @@ class AutoSticksController(
             spotsDone = s?.done?.keys ?: emptySet(),
             routeBlock = if (s != null) legGate() else null,
             screen = screen,
+            remote = remoteLink.sticks(n), remotePct = remoteLink.quality(n), remoteReal = remoteRealAllowed(),
+            wallMs = System.currentTimeMillis(), wires = wires(),
         )
     }
 
@@ -481,7 +496,7 @@ class AutoSticksController(
         val stopUp = g.stopShown || (vsMaybeOn && (g.enabled || g.auth.latched))
         val retrace = retraceReview(inp, n)
         if (!g.enabled && !g.auth.latched && !stopUp) {
-            _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported,
+            _view.value = AutoSticksView(auth = g.auth, reason = g.reason, note = g.note, message = message, supported = inp.supported, remotePct = inp.remotePct,
                 real = real, trace = trace.toList(), retrace = retrace)
             return
         }
@@ -500,6 +515,7 @@ class AutoSticksController(
             leg = leg, legBlock = leg?.let { g.startBlock(Motion.Leg(it.spec), inp) }, legStep = g.legStep,
             line = line, lineBlock = line?.let { g.startBlock(Motion.Line(it.spec), inp) },
             handBlock = g.startBlock(Motion.Hand, inp),
+            remoteBlock = g.startBlock(Motion.Remote("the second phone"), inp), remotePct = inp.remotePct, limitNote = g.limitNote,
             shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
             returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
             locksSinceLanding = g.locksSinceLanding, retrace = retrace,
@@ -620,6 +636,22 @@ class AutoSticksController(
         message = e; step0()
         return e
     }
+
+    /**
+     * Second phone sticks (core/RemoteSticks.kt), on the pilot's hold: arms first if needed, then the usual warning. The stick
+     * link must already be judged at 85 % or more. If it can't start, an arm made here is undone.
+     */
+    fun startRemote(from: String): String? {
+        val armedHere = guard.auth == Authority.DISARMED || guard.auth == Authority.CAPTURED
+        if (armedHere) arm()?.let { return it }
+        val e = guard.start(Motion.Remote(from), now(), input(now()))
+        if (e != null && armedHere) disarm()
+        message = e; step0()
+        return e
+    }
+
+    /** True while second phone sticks are running or in their warning. */
+    val remoteRunning: Boolean get() = guard.active && guard.motion is Motion.Remote
 
     /** The second phone's Stop: ends an automated move (or its warning) and nothing else. False when nothing was running. */
     fun stopAutomated(): Boolean { if (!guard.active) return false; stop(); return true }
