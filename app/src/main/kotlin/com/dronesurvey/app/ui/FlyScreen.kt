@@ -1466,9 +1466,10 @@ private fun FlyScreenBody(app: AppState) {
                             onClose = { sheet = Sheet.NONE },
                             linesOn = settings.flyThroughLines, onLinesOn = { on -> app.settings.update { it.copy(flyThroughLines = on) } },
                             onStartLine = { app.companion.mainActed(); app.sticks.startLine() },
-                            simLegs = settings.simLegs, onSimLegs = { on -> app.settings.update { it.copy(simLegs = on) } },
                             handOn = settings.screenSticks, onHandOn = { on -> app.settings.update { it.copy(screenSticks = on) } },
                             retraceOn = settings.retraceReturn, onRetraceOn = { on -> app.settings.update { it.copy(retraceReturn = on) } },
+                            topSpeedMs = settings.autoTopSpeedMs, model = t.model, onTopSpeed = { v -> app.settings.update { it.copy(autoTopSpeedMs = v) } },
+                            obstacleSlow = settings.obstacleSlow, onObstacleSlow = { on -> app.settings.update { it.copy(obstacleSlow = on) } },
                             // the panel closes so the sticks and the overlay's STOP have the screen
                             onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }
@@ -1560,8 +1561,8 @@ private fun FlyScreenBody(app: AppState) {
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
                         onCamera = { app.companion.cameraButton() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
-                        sticksReal = settings.secondPhoneSticksReal, onSticks = { on -> app.companion.setSticksAllowed(on) },
-                        onSticksReal = { on -> app.settings.update { it.copy(secondPhoneSticksReal = on) } }, onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
+                        onSticks = { on -> app.companion.setSticksAllowed(on) },
+                        onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
                         onAnswer = app.companion::answer, onForget = app.companion::forgetPhones,
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
@@ -1583,7 +1584,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.COMPANION_STICKS -> {
                         val at = companionView.sticksAskAt
                         if (at == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
-                        else com.dronesurvey.app.companion.SticksAskPanel(panel, companionView.peer ?: "The second phone", at, sticksView.remotePct, settings.secondPhoneSticksReal, sticksView.on,
+                        else com.dronesurvey.app.companion.SticksAskPanel(panel, companionView.peer ?: "The second phone", at, sticksView.remotePct, !settings.demo, sticksView.on,
                             onGive = { app.companion.giveSticks().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
                             onDecline = { app.companion.declineSticks(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }

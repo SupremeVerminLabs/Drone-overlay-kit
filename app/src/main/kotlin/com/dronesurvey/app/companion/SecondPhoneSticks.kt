@@ -86,22 +86,19 @@ fun SticksAskPanel(modifier: Modifier, from: String, askAt: Long, pct: Int?, rea
         }) {
         Text("Link to $from: " + (pct?.let { "$it %" } ?: "measuring") + " (needs ${RemoteSticks.HANDBACK_PCT} % to start and to keep flying).",
             color = if (pct != null && pct >= RemoteSticks.HANDBACK_PCT) p.text else p.caution, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("After the 5 second warning $from flies with its two sticks, slowly, through the usual automated-sticks checks. " +
+        Text("After the 5 second warning $from flies with its two sticks, up to your top speed, through the usual automated-sticks checks. " +
             "Your sticks, pause, STOP, Stop on the second phone, either app leaving the screen, or the link under ${RemoteSticks.HANDBACK_PCT} % " +
             "hand control straight back to your remote.", color = p.secondary, fontSize = 12.sp)
         if (!sticksOn) Text("Turn on automated sticks first: Menu › Flight › Automated sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(if (real) "Real drone: untested in real flight. Keep your thumbs on the sticks." else "Demo drone and DJI simulator only, unless you turn on real flight in the Second phone panel.",
+        Text(if (real) "Real drone: untested in real flight. Keep your thumbs on the sticks." else "Demo drone.",
             color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/** The pilot's two switches in the Second phone panel: allow the ask (off at each start), and allow real flight (saved, off by default). */
+/** The pilot's switch in the Second phone panel: allow the ask (off at each start). */
 @Composable
-fun SticksRows(allowed: Boolean, onAllowed: (Boolean) -> Unit, real: Boolean, onReal: (Boolean) -> Unit) {
+fun SticksRows(allowed: Boolean, onAllowed: (Boolean) -> Unit) {
     com.dronesurvey.app.ui.PanelRow(DsIcons.Hand, "Second phone can ask for the sticks",
         "Off at each start. Starts on your hold; your sticks take over at any time.",
         Modifier.testTag("companion-sticks-switch"), checked = allowed) { onAllowed(!allowed) }
-    if (allowed) com.dronesurvey.app.ui.PanelRow(DsIcons.Warn, "Second phone sticks on a real drone",
-        "Untested in real flight. Off: demo drone and DJI simulator only.",
-        Modifier.testTag("companion-sticks-real"), checked = real) { onReal(!real) }
 }

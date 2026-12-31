@@ -25,8 +25,8 @@ import org.junit.runner.RunWith
 
 /**
  * Planner missions, in demo mode: Menu › Open mission › Try the sample opens the bundled sample mission
- * around the demo drone's home; the review shows its waypoints and its three warnings (a waypoint above 394 ft, a speed over
- * the cap, an action the app doesn't know). Using it as a guided route puts the lead-to-spot card up. Nothing flies.
+ * around the demo drone's home; the review shows its waypoints and its two warnings (a waypoint above 394 ft and an action
+ * the app doesn't know; its 11 mph is under the automated-flight ceiling now). Using it as a guided route puts the lead-to-spot card up. Nothing flies.
  */
 @RunWith(AndroidJUnit4::class)
 class MissionDemoTest {
@@ -159,17 +159,18 @@ class MissionDemoTest {
         assertEquals("4", textOf("plan-photos"))
         val labels = listOf("DRONE", "SPOTS", "PHOTOS", "DISTANCE", "HIGHEST", "EST. TIME", "BATTERIES").filterNot { has(it) }
         assertTrue("The review is missing the estimates: $labels", labels.isEmpty())
-        assertTrue(has("3 warnings"))
+        assertTrue(has("2 warnings"))
         // every warning, one page at a time (frame 20): page through and read each
         val seen = ArrayList<String>()
-        repeat(3) { k ->
+        repeat(2) { k ->
             seen += textOf("warn-text")
-            if (k < 2) { compose.onNodeWithTag("warn-next", useUnmergedTree = true).performClick(); idle(300) }
+            if (k < 1) { compose.onNodeWithTag("warn-next", useUnmergedTree = true).performClick(); idle(300) }
         }
         val all = seen.joinToString(" | ")
-        val missing = listOf("Waypoint 5 is above 394 ft", "up to 11 mph", "\"panorama\"").filterNot { all.contains(it) }
+        val missing = listOf("Waypoint 5 is above 394 ft", "\"panorama\"").filterNot { all.contains(it) }
         assertTrue("The warnings are missing: $missing (saw: $all)", missing.isEmpty())
-        assertTrue(has("3 of 3"))
+        assertTrue(has("2 of 2"))
+        assertTrue("11 mph is under the ceiling, so no speed warning", !all.contains("up to 11 mph"))
         // the takeoff is the demo drone's home, so there's no takeoff warning
         assertTrue("unexpected takeoff warning", !all.contains("from the drone's home point") && !hasTag("takeoff-decision"))
 

@@ -949,3 +949,19 @@ PS2. **Smoothness:** with it on, the video and sticks feel the same as with it o
 PS3. **People:** a friend walks under the drone at 30 ft, 60 ft and 120 ft, camera tilted down. Note the highest height
      where the box stays on them, and any false boxes on bushes, rocks or shadows.
 PS4. **Vehicles:** a parked car at 100 ft and 200 ft away, and with the view crop at 2x.
+
+## Top speed and real-drone automated flight (demo first, then DJI's simulator, props off, then one low, slow real hover)
+
+TS1. **Demo:** Automated sticks › Top speed: Faster stops at 34 mph, Slower at 2 mph; the value survives a restart. Above
+     17 mph the setting warns that the drone can't stop inside its front sensors' range. A leg's review card says "flies at up to"
+     the picked speed.
+TS2. **Simulator, Mavic Air 2, props off:** a leg at 34 mph with the mode switch in Normal: note the fastest speed DJI reports
+     (Normal mode should hold it near 27 mph). Then try to arm with the switch already in Sport: note whether DJI takes virtual
+     sticks at all, and the fastest speed if it does.
+TS3. **Simulator:** move the mode switch during a run: virtual sticks end and control is back on the remote at once.
+TS4. **Simulator, obstacle slowdown on (Air 2 on the bench):** with a leg at 17 mph, hold a board in front of the drone 30 ft
+     away, then 15 ft: the speed sent drops and stays under 7 mph inside about 25 ft. With the slowdown off, it doesn't.
+TS5. **Real drone, first time (open field, 60 ft up, nothing within 300 ft):** one leg of about 100 ft at 11 mph, thumbs on
+     the sticks. It flies, brakes at the spot and hands back. Nudge a stick mid-leg once: it stops at once.
+TS6. **Real drone, faster:** the same leg at 22 mph, then a Return along my path over a short loop at 11 mph.
+TS7. **Real drone, second phone sticks** at 11 mph within 100 ft: the pilot's stick nudge and a weak phone link both hand back.

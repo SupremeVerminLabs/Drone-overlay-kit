@@ -127,7 +127,7 @@ object FieldPlanner {
     /** Longest straight leg the builder allows; longer legs get plain spots (the app's automated leg limit is 100 m). */
     const val MAX_LEG_M = 95.0
     const val MAX_SPOTS = MissionFormat.MAX_WAYPOINTS
-    /** The automated-sticks cap (3 m/s). */
+    /** The automated-sticks ceiling (core/AutoSpeed.kt). */
     const val SPEED_CAP_MS = MissionCheck.SPEED_CAP_MS
     const val MIN_AGL_M = 5.0
     const val MAX_AGL_M = 120.0
@@ -222,7 +222,7 @@ object FieldPlanner {
         val takeoff = d.takeoff!!
         val speed = min(d.speedMps, SPEED_CAP_MS)
         val notes = ArrayList<String>()
-        if (d.speedMps > SPEED_CAP_MS + 1e-9) notes += "Speed kept at the app's cap of ${Units.mph(SPEED_CAP_MS)} (3 m/s)."
+        if (d.speedMps > SPEED_CAP_MS + 1e-9) notes += "Speed kept at the app's cap of ${Units.mph(SPEED_CAP_MS)} (${SPEED_CAP_MS.toInt()} m/s)."
         var stats = FieldResult(null)
         val raw: List<FieldSpot> = try {
             when (d.mode) {

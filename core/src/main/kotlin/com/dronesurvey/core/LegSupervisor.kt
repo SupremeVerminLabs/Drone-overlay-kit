@@ -134,9 +134,10 @@ object LegSupervisor {
      * already within [MIN_LEG_M] across and [ARRIVE_HEIGHT_M] up or down of it is a turn in place to the spot's heading;
      * anything else is an ordinary leg (which flies to the spot first).
      */
-    fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int): LegSpec {
+    fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int, topMs: Double = SPEED_MS): LegSpec {
         val turn = MissionExtras.isTurnSpot(prev, spot) && Geo.distanceM(pos, spot.position) < MIN_LEG_M && abs(heightM - spot.heightM) < ARRIVE_HEIGHT_M
-        return LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, heightM, planRevision, if (turn) Geo.norm360(spot.yawDeg) else null)
+        return LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, heightM, planRevision, if (turn) Geo.norm360(spot.yawDeg) else null,
+            speedCapMs = topMs.coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS))
     }
 
     /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */
@@ -166,7 +167,7 @@ object LegSupervisor {
             if (envelope == null) p += "No flight boundary: the scan area is missing."
             else {
                 // the whole straight path, plus a braking margin past the spot, must stay inside the boundary (C02)
-                val brake = SPEED_MS * SPEED_MS / (2 * DECEL_MS2) + ARRIVE_M
+                val brake = spec.speedCapMs * spec.speedCapMs / (2 * DECEL_MS2) + ARRIVE_M
                 val n = max(2, (d + brake).toInt() + 1)
                 val brg = Geo.bearingDeg(pos, spec.target)
                 for (i in 0..n) {
@@ -229,7 +230,7 @@ object LegSupervisor {
         // a leg faces the spot, so sideways is only a small correction; a held-heading move flies sideways on purpose
         val right = (fwdSpeed * sin(r)).let { if (spec.holdHeading) it else it.coerceIn(-0.5, 0.5) }
         if (!progress.ok(nowMs, d)) return LegStep(StickCommand.ZERO, d, dh, fault = "Not getting closer to the spot.")
-        return LegStep(StickCommand(forward, right, level, yawRate).clamped(), d, dh, phase = if (spec.holdHeading) "Moving" else "Flying to the spot")
+        return LegStep(StickCommand(forward, right, level, yawRate).clamped(spec.speedCapMs), d, dh, phase = if (spec.holdHeading) "Moving" else "Flying to the spot")
     }
 
     /** A turn in place: only the heading moves; drifting off the spot, no turning progress or the time budget cancel it. */

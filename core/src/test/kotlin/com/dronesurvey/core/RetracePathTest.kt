@@ -166,12 +166,12 @@ class RetracePathTest {
         assertEquals(Authority.CANCELING, g.auth)
     }
 
-    @Test fun pilotSticksCancelAReturnAndRealDronesRefuseIt() {
+    @Test fun pilotSticksCancelAReturnAndRealDronesMayFlyIt() {
         val s = RetracePath.plan(lTrail(), at(40.0, 60.0))!!
         val t = base.copy(position = at(40.0, 60.0), heightM = 22.0, aircraftYawDeg = 270.0, velN = 0.0)
         val i = StickInput(t, pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER)
         val real = AutoStickGuard().apply { turnOn() }
-        assertTrue(real.arm(0, i.copy(real = true, t = t.copy(simulatorActive = false)), Motion.Retrace(s))!!.startsWith("Real-flight automation is off"))
+        assertNull(real.arm(0, i.copy(real = true, t = t.copy(simulatorActive = false)), Motion.Retrace(s)))
         val g = AutoStickGuard().apply { turnOn(); assertNull(arm(0, i, Motion.Retrace(s))) }
         assertNull(g.start(Motion.Retrace(s), 0, i))
         (0..4_900L step 100).forEach { g.tick(i, it) }

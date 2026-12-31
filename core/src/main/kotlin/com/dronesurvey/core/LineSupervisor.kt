@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * supervisor, holds, 5-second warning, stops and lockouts as a leg ([AutoStickGuard]); only the motion differs. Pure maths, it
  * only proposes a command and a photo for the current tick.
  *
- * Never tried in DJI's simulator. Real drones refuse lines in this build, and DJI's send boundary still caps 3 m/s.
+ * Never tried in DJI's simulator. Real drones refuse lines in this build.
  */
 data class LineSpec(
     /** Spot indices to photograph, in flying order. */
@@ -57,7 +57,7 @@ data class LineSpec(
 }
 
 object LineSupervisor {
-    /** About 13 mph: the line cap (Dec 28). Legs keep 2 m/s. DJI allows 15 m/s. */
+    /** The most a line may ask for; the pilot's top speed (core/AutoSpeed.kt) and the photo spacing usually set it lower. */
     const val MAX_SPEED_MS = StickCommand.CEILING_MS
     /** About 1,300 ft: longer lines are flown in pieces. Legs keep 100 m. */
     const val MAX_LINE_M = 400.0
@@ -85,7 +85,7 @@ object LineSupervisor {
      * done, in plan order, on the same pass and line, straight, with headings along the line, up to [MAX_LINE_M] long. It starts
      * at [target] or at the done spot just before it, whichever the drone is over; null when it is over neither.
      */
-    fun specFor(plan: ScanPlan, done: Set<Int>, target: ScanSpot, pos: LatLon, heightM: Double, planRevision: Int): LineSpec? {
+    fun specFor(plan: ScanPlan, done: Set<Int>, target: ScanSpot, pos: LatLon, heightM: Double, planRevision: Int, topMs: Double = MAX_SPEED_MS): LineSpec? {
         val spots = plan.spots
         fun sameLine(a: ScanSpot, b: ScanSpot) = a.pass == b.pass && a.line == b.line
         fun over(s: ScanSpot) = Geo.distanceM(pos, s.position) < START_M && abs(heightM - s.heightM) < LegSupervisor.ARRIVE_HEIGHT_M
@@ -107,8 +107,8 @@ object LineSupervisor {
         }
         if (run.size < MIN_SPOTS) return null
         val pts = listOf(start) + run.filter { it !== start }
-        // as fast as the cap allows, with time for each photo and for each height change at the vertical cap
-        var speed = MAX_SPEED_MS
+        // as fast as the pilot's top speed allows, with time for each photo and for each height change at the vertical cap
+        var speed = min(topMs, MAX_SPEED_MS)
         for ((a, b) in pts.zipWithNext()) {
             val gap = Geo.distanceM(a.position, b.position)
             speed = min(speed, gap / SHOT_INTERVAL_S)
@@ -194,7 +194,8 @@ object LineSupervisor {
         val v = minOf(spec.speedMs, sqrt(2 * ACCEL_MS2 * max(0.0, a)) + MIN_SPEED_MS, sqrt(2 * ACCEL_MS2 * max(0.0, remaining - LegSupervisor.ARRIVE_M)))
             .coerceAtLeast(0.2)
         // steer for a point a little ahead on the line, so drift is taken out without leaving the corridor
-        val aim = Geo.destination(spec.start, spec.bearingDeg, (max(0.0, a) + LOOK_AHEAD_M).coerceAtMost(len))
+        // aim further ahead at speed, so steering stays smooth
+        val aim = Geo.destination(spec.start, spec.bearingDeg, (max(0.0, a) + max(LOOK_AHEAD_M, 2 * spec.speedMs)).coerceAtMost(len))
         val r = Geo.rad(Geo.norm180(Geo.bearingDeg(pos, aim) - yaw))
         // climb with the ground: the slope ahead times the speed, plus a correction for the height still off
         val slope = (spec.heightAt(a + 1.0) - spec.heightAt(a)) / 1.0

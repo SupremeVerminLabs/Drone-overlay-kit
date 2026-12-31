@@ -353,8 +353,8 @@ object MissionCheck {
     /** The contract's height band above takeoff: 5 m (16 ft) to 120 m. */
     const val MIN_ALT_M = 5.0
     const val MAX_ALT_M = 120.0
-    /** The automated-sticks cap; legs never fly faster. */
-    const val SPEED_CAP_MS = StickCommand.MAX_HORIZONTAL_MS
+    /** The automated-sticks ceiling; legs never fly faster (they fly at the pilot's top speed, core/AutoSpeed.kt). */
+    const val SPEED_CAP_MS = StickCommand.CEILING_MS
     /** Hold, 5-second warning, turn, brake and settle, per leg (an estimate for the time shown). */
     const val SECONDS_PER_LEG = 15.0
 
@@ -380,7 +380,7 @@ object MissionCheck {
         val high = m.route.filter { it.altM > MAX_ALT_M }
         if (high.isNotEmpty()) w += "${spots(high)} above ${Units.ft(MAX_ALT_M)} (120 m) above takeoff. The app's ceiling is 400 ft: a leg above it is refused, never lowered."
         val fastest = (m.route.map { it.speedMps } + m.settings.speedMps).max()
-        if (fastest > SPEED_CAP_MS + 1e-9) w += "The mission asks for up to ${Units.mph(fastest)}. Automated legs are slowed to the app's cap of ${Units.mph(SPEED_CAP_MS)} (3 m/s), so it will take longer than planned."
+        if (fastest > SPEED_CAP_MS + 1e-9) w += "The mission asks for up to ${Units.mph(fastest)}. Automated legs are slowed to the app's cap of ${Units.mph(SPEED_CAP_MS)} (${SPEED_CAP_MS.toInt()} m/s), so it will take longer than planned."
         if (m.drone == null) w += "The mission was planned for a drone this app doesn't know (${m.droneName.ifEmpty { "none named" }.take(30)}). Photo spacing may not suit your camera."
         else if (connected != null && connected.known && connected != m.drone)
             w += "The mission was planned for a ${m.drone.label}, but a ${connected.label} is connected. Photo spacing and overlap were worked out for the other camera."

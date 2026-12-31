@@ -63,29 +63,22 @@ class AutoSticksTest {
             "virtual sticks not read back off" to ok.copy(offVerifiedAgeMs = null),
             "returning home" to ok.copy(t = flyingT.copy(goingHome = true)),
             "not supported" to ok.copy(supported = false),
-            "real flight" to ok.copy(real = true),
         )
         for ((name, bad) in cases) assertNotNull(name, g.armBlock(bad))
         assertNull(g.armBlock(ok))
-        assertNull("DJI simulator on a real drone", g.armBlock(ok.copy(real = true, t = flyingT.copy(simulatorActive = true))))
+        assertNull("a real drone", g.armBlock(ok.copy(real = true)))
     }
 
-    @Test fun legsNeverDriveARealDrone() {
+    @Test fun legsFlyARealDroneWhenTheSpotsGroundIsKnown() {
         val g = AutoStickGuard().apply { turnOn() }
-        val sim = ok.copy(real = true, t = flyingT.copy(simulatorActive = true))
-        assertNull(g.arm(0, sim))
+        val real = ok.copy(real = true)
+        assertNull(g.arm(0, real))
         val spec = LegSpec(0, "1", Geo.destination(home, 0.0, 20.0), 30.0, home, 30.0, planRevision = 7)
         val leg = Motion.Leg(spec)
-        val ready = sim.copy(planRevision = 7, spot = spotAt(spec.target, 30.0, known = false), envelope = FlightEnvelope(square(home, 60.0), 0.0))
-        assertNotNull("off by default, simulator or not", g.startBlock(leg, ready))
-        assertNull("switched on, in DJI's simulator", g.startBlock(leg, ready.copy(simLegs = true)))
-        assertNotNull("switched on, in the air", g.startBlock(leg, ready.copy(simLegs = true, t = flyingT)))
-        assertNull("axis checks run in DJI's simulator", g.startBlock(fwd, sim))
-        // the simulator stopping mid-leg ends the run and locks
-        g.toTrack(leg, ready.copy(simLegs = true))
-        g.tick(ready.copy(simLegs = true, t = flyingT), 6_600)
-        assertEquals(Authority.LOCKED, g.also { it.offVerified(6_700) }.auth)
-        assertEquals("DJI's simulator stopped.", g.reason)
+        val ready = real.copy(planRevision = 7, spot = spotAt(spec.target, 30.0, known = true), envelope = FlightEnvelope(square(home, 60.0), 0.0))
+        assertNull("a real drone in the air", g.startBlock(leg, ready))
+        assertNotNull("unknown ground height under the spot", g.startBlock(leg, ready.copy(spot = spotAt(spec.target, 30.0, known = false))))
+        assertNull("axis checks too", g.startBlock(fwd, real))
     }
 
     @Test fun offNeverClearsALatchA06() {
@@ -431,7 +424,7 @@ class AutoSticksTest {
         val s = TestMoves.all.first { it.id == "fwd" }.command.asSticks()
         assertTrue(s.rightY > 0); assertEquals(0.0, s.rightX, 0.0); assertEquals(0.0, s.leftY, 0.0)
         val yaw = TestMoves.all.first { it.id == "yawL" }.command.asSticks()
-        assertEquals(-20.0 / 30.0, yaw.leftX, 1e-9)
+        assertEquals(-20.0 / StickCommand.MAX_YAW_DEG_S, yaw.leftX, 1e-9)
         assertEquals(1.0, StickPositions.fromDji(660, 0, 0, -660).leftX, 0.0)
     }
 

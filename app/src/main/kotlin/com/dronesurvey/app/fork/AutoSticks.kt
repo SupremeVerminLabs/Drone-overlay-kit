@@ -131,8 +131,6 @@ data class AutoSticksView(
     val limitNote: String? = null,
     /** The running leg's latest step. */
     val legStep: LegStep? = null,
-    /** On a real drone: what the leg would send now, worked out and never sent. */
-    val shadow: LegStep? = null,
     val supported: Boolean = false,
     val real: Boolean = false,
     val simulator: Boolean = false,
@@ -170,16 +168,16 @@ class AutoSticksController(
     private val legGate: () -> String? = { null },
     /** Fly-through lines are switched on for the current route (default off). */
     private val linesAllowed: () -> Boolean = { false },
-    /** Legs may fly DJI's simulator (off by default); a real drone in the air refuses them either way. */
-    private val simLegsAllowed: () -> Boolean = { false },
     /** Take the photo a fly-through line asks for, for spot n (its result is logged with [record]). */
     private val shoot: (Int) -> Unit = {},
-    /** The pilot's setting: second phone sticks may fly a real drone (off by default; untested in real flight). */
-    private val remoteRealAllowed: () -> Boolean = { false },
     /** The open mission's mapped power lines, which second phone sticks keep clear of. */
     private val wires: () -> List<MissionPowerLine> = { emptyList() },
     /** Return along my path is switched on (default off). The trail is kept either way. */
     private val retraceAllowed: () -> Boolean = { false },
+    /** The pilot's top speed for automated flight, m/s (kept inside each drone's limit by core/AutoSpeed.kt). */
+    private val topSpeed: () -> Double = { com.dronesurvey.core.AutoSpeed.DEFAULT_MS },
+    /** The pilot's choice to slow for what the front sensors see (off by default). */
+    private val obstacleSlow: () -> Boolean = { false },
 ) {
     /** The second phone's stick frames, written by the second phone link (companion/CompanionHost.kt), read on each tick. */
     val remoteLink = RemoteStickLink()
@@ -227,8 +225,6 @@ class AutoSticksController(
     private var lastBeepSec: Int? = null
     private var lastAuth: Authority? = null
     private val trace = ArrayDeque<String>()
-    private val shadowProgress = LegSupervisor.Progress()
-    private var shadowSince = 0L
     private var message: String? = null
     /** The on-screen sticks as last touched; the guard reads them only while an on-screen session is tracking. */
     @Volatile private var screen = StickPositions.CENTRE
@@ -357,15 +353,17 @@ class AutoSticksController(
             appInFront = appInFront, supported = l != null, stateAgeMs = l?.stateAtMs?.let { n - it },
             // DJI's FlySafe messages live in the fly-zone view; they expire there once DJI stops repeating them
             flyZoneNotice = source.value.flyZones.value.notices.firstOrNull()?.djiText,
-            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, simLegs = simLegsAllowed(), offVerifiedAgeMs = offVerifiedAt?.let { n - it },
+            failSafeAgeMs = l?.failSafeReadAtMs?.let { n - it }, real = real, offVerifiedAgeMs = offVerifiedAt?.let { n - it },
             planRevision = s?.let { revision(it) }, spot = spot, envelope = s?.let { envelope(it) },
             spotsDone = s?.done?.keys ?: emptySet(),
             routeBlock = if (s != null) legGate() else null,
             screen = screen,
-            remote = remoteLink.sticks(n), remotePct = remoteLink.quality(n), remoteReal = remoteRealAllowed(),
-            wallMs = System.currentTimeMillis(), wires = wires(),
+            remote = remoteLink.sticks(n), remotePct = remoteLink.quality(n),
+            wallMs = System.currentTimeMillis(), wires = wires(), topMs = top(t), obstacleSlow = obstacleSlow(),
         )
     }
+
+    private fun top(t: Telemetry): Double = com.dronesurvey.core.AutoSpeed.topMs(t.model, topSpeed())
 
     /** A fingerprint of the plan's spots and boundary: re-measured heights or a moved corner cancel a reviewed leg. */
     private fun revision(s: ScanSession): Int =
@@ -502,7 +500,6 @@ class AutoSticksController(
         }
         val leg = legReview(inp)
         val line = lineReview(inp)
-        val shadow = if (real && !(t.simulatorActive && inp.simLegs) && leg != null && g.enabled && !g.active) shadowStep(leg.spec, t, n) else { shadowSince = 0L; null }
         _view.value = AutoSticksView(
             auth = g.auth, enabled = g.enabled, motion = g.motion, reason = g.reason, note = g.note, message = message,
             preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { sec(n - submittedAt) },
@@ -516,7 +513,7 @@ class AutoSticksController(
             line = line, lineBlock = line?.let { g.startBlock(Motion.Line(it.spec), inp) },
             handBlock = g.startBlock(Motion.Hand, inp),
             remoteBlock = g.startBlock(Motion.Remote("the second phone"), inp), remotePct = inp.remotePct, limitNote = g.limitNote,
-            shadow = shadow, supported = inp.supported, real = real, simulator = t.simulatorActive,
+            supported = inp.supported, real = real, simulator = t.simulatorActive,
             returnHeightM = link?.returnHeightM?.value, trace = trace.toList(), stopShown = stopUp,
             locksSinceLanding = g.locksSinceLanding, retrace = retrace,
         )
@@ -526,7 +523,7 @@ class AutoSticksController(
     private fun retracePlan(t: Telemetry, n: Long, fresh: Boolean = false): RetraceSpec? {
         (guard.motion as? Motion.Retrace)?.takeIf { guard.active }?.let { return it.spec }
         val pos = t.position?.takeIf { it.valid } ?: return null
-        if (fresh || n - retracePlanAt >= 1_000) { cachedPlan = RetracePath.plan(trail, pos); retracePlanAt = n }
+        if (fresh || n - retracePlanAt >= 1_000) { cachedPlan = RetracePath.plan(trail, pos, top(t)); retracePlanAt = n }
         return cachedPlan
     }
 
@@ -554,7 +551,7 @@ class AutoSticksController(
         val h = t.heightM ?: return null
         // a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already over it; any other
         // spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
-        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s))
+        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs)
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
             listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real && !t.simulatorActive), spotNote(spot.index))
     }
@@ -566,16 +563,9 @@ class AutoSticksController(
             if (!linesAllowed()) return null
             val target = s.targetSpot ?: return null
             val pos = inp.t.position?.takeIf { it.valid } ?: return null
-            LineSupervisor.specFor(s.plan, s.done.keys, target, pos, inp.t.heightM ?: return null, revision(s)) ?: return null
+            LineSupervisor.specFor(s.plan, s.done.keys, target, pos, inp.t.heightM ?: return null, revision(s), inp.topMs) ?: return null
         }
         return LineReview(spec, listOfNotNull(inp.routeBlock) + LineSupervisor.review(spec, inp.envelope, inp.t, requireTerrain = real))
-    }
-
-    private fun shadowStep(spec: LegSpec, t: Telemetry, n: Long): LegStep {
-        if (shadowSince == 0L) { shadowSince = n; shadowProgress.reset(n, Double.MAX_VALUE) }
-        // shadow only: worked out from the live drone with the start set to where it is now, shown, never sent
-        val s = spec.copy(start = t.position ?: spec.start, startHeightM = t.heightM ?: spec.startHeightM)
-        return LegSupervisor.step(s, t, n, n, shadowProgress)
     }
 
     /** A short beep each second of the warning and a long one as motion starts. */

@@ -193,12 +193,13 @@ class MissionTest {
     }
 
     @Test fun warnsThatFastSpeedsAreSlowedToTheCap() {
-        assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":3.0}""")).isEmpty())
-        val w = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":5.0}"""))
-        assertTrue(w.single(), w.single().contains("up to 11 mph") && w.single().contains("cap of 7 mph (3 m/s)"))
+        assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":5.0}""")).isEmpty())
+        assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":12.0}""")).isEmpty())
+        val w = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":20.0}"""))
+        assertTrue(w.single(), w.single().contains("up to 45 mph") && w.single().contains("cap of 34 mph (15 m/s)"))
         // the default speed counts too
-        val d = warn(mission().replace("\"settings\":{\"speedMps\":2.0}", "\"settings\":{\"speedMps\":4.0}"))
-        assertTrue(d.single().contains("up to 9 mph"))
+        val d = warn(mission().replace("\"settings\":{\"speedMps\":2.0}", "\"settings\":{\"speedMps\":16.0}"))
+        assertTrue(d.single().contains("up to 36 mph"))
     }
 
     @Test fun warnsWhenOpenedWithTheOtherDrone() {
@@ -320,7 +321,8 @@ class MissionTest {
         assertEquals(home, m.takeoff.position)
         val w = MissionCheck.warnings(m, home, DroneModel.DEMO)
         assertTrue(w.toString(), w.any { it.startsWith("Waypoint 5 is above 394 ft") })
-        assertTrue(w.toString(), w.any { it.contains("up to 11 mph") })
+        // its 5 m/s is under the app's ceiling now, so no speed warning
+        assertFalse(w.toString(), w.any { it.contains("up to 11 mph") })
         assertTrue(w.toString(), w.any { it.contains("\"panorama\"") })
         assertFalse(w.toString(), w.any { it.contains("home point") })
         // every spot but the high one lies within one automated leg of the takeoff

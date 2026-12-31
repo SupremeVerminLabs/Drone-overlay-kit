@@ -62,7 +62,7 @@ fun RetracePanel(
     }) {
         Text(RETRACE_LABEL, color = p.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("retrace-label"))
         Gap(6.dp)
-        Text("Untested in real flight. This build flies it on the demo drone and in DJI's simulator only; a real drone in the air refuses it. " +
+        Text("Untested in real flight: keep your thumbs near the sticks. " +
             "DJI's own Return home and signal-loss setting are unchanged.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
         val r = v.retrace
@@ -72,7 +72,7 @@ fun RetracePanel(
             else {
                 Row2("Path back", "${Units.distance(s.lengthM)} · ${s.stretches} stretches · ${s.sharpTurns} sharp turns")
                 Row2("Height", "at least the path's own, plus ${Units.ft(RetracePath.HEIGHT_MARGIN_M)} (highest ${Units.ft(s.highestM)})")
-                Row2("Speed", "${Units.mph(RetracePath.SPEED_MS)}, ${Units.mph(RetracePath.TIGHT_SPEED_MS)} at sharp turns and where you flew slowly")
+                Row2("Speed", "${Units.mph(s.speeds.max())}, ${Units.mph(RetracePath.TIGHT_SPEED_MS)} at sharp turns and where you flew slowly")
                 r.timeS?.let { Row2("Time", "about ${Units.clock(it.toInt())}") }
                 r.batteryNeedPct?.let { Row2("Battery", String.format(Locale.US, "about %.0f%%, keeping %d%% in reserve", it, RetracePath.RESERVE_PCT)) }
             }

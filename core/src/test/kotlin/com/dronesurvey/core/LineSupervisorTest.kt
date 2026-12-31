@@ -30,8 +30,8 @@ class LineSupervisorTest {
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], home, 30.0, 1)
         assertNotNull(spec)
         assertEquals((0..5).toList(), spec!!.spots)
-        // 20 m between photos allows 10 m/s at one photo per 2 s; the line cap is lower
-        assertEquals(LineSupervisor.MAX_SPEED_MS, spec.speedMs, 1e-9)
+        // 20 m between photos allows 10 m/s at one photo per 2 s, under the line cap
+        assertEquals(10.0, spec.speedMs, 1e-9)
         assertEquals(100.0, spec.lengthM, 0.5)
     }
 
@@ -71,21 +71,23 @@ class LineSupervisorTest {
         assertTrue(LineSupervisor.review(low, FlightEnvelope(p.area, 5.0), ok.t, requireTerrain = true).any { "floor" in it })
     }
 
-    @Test fun realDronesRefuseLines() {
+    @Test fun realDronesFlyLinesOnceTheGroundIsKnown() {
         val p = plan(home)
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], home, 30.0, 1)!!
         val g = AutoStickGuard().apply { turnOn() }
-        val i = ok.copy(real = true, t = ok.t.copy(simulatorActive = true), planRevision = 1, envelope = FlightEnvelope(p.area, 5.0))
+        val i = ok.copy(real = true, planRevision = 1, envelope = FlightEnvelope(p.area, 5.0))
         assertNull(g.arm(0, i))
-        assertEquals("Fly-through lines only fly the demo drone in this build.", g.startBlock(Motion.Line(spec), i))
+        val why = g.startBlock(Motion.Line(spec), i)
+        assertTrue("only the line's own checks: $why", why == null || !why.contains("demo"))
     }
 
     @Test fun onlyALineMayGoPastTheLegSpeedAndNothingPastTheCeiling() {
         assertEquals(3.0, StickCommand(forwardMs = 10.0).clamped().forwardMs, 1e-9)
-        assertEquals(6.0, StickCommand(forwardMs = 10.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
+        assertEquals(LineSupervisor.MAX_SPEED_MS, StickCommand(forwardMs = 99.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
         assertEquals(StickCommand.CEILING_MS, StickCommand(forwardMs = 99.0).clamped(99.0).forwardMs, 1e-9)
-        // the real drone's send boundary is unchanged
-        assertEquals(3.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
+        // the send boundary is only the hard ceiling: the guard caps each run before it (core/AutoSpeed.kt)
+        assertEquals(6.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
+        assertEquals(StickCommand.CEILING_MS.toFloat(), DjiVirtualStick.of(StickCommand(forwardMs = 20.0)).roll, 1e-6f)
     }
 
     /**
@@ -101,7 +103,8 @@ class LineSupervisorTest {
         val p = plan(t0.position!!) { h0 }
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], t0.position, h0, 7)!!
         val env = FlightEnvelope.of(p.area, p.spots.map { it.position })
-        fun inp(now: Long) = ok.copy(t = sim.telemetry().copy(batteryPct = 90, cameraMode = CameraMode.PHOTO), planRevision = 7, envelope = env, spotsDone = done(now), edges = edges(now))
+        fun inp(now: Long) = ok.copy(t = sim.telemetry().copy(batteryPct = 90, cameraMode = CameraMode.PHOTO), planRevision = 7, envelope = env, spotsDone = done(now), edges = edges(now),
+            topMs = LineSupervisor.MAX_SPEED_MS, wallMs = System.currentTimeMillis())
         val g = AutoStickGuard().apply { turnOn() }
         assertNull(g.arm(0, inp(0)))
         assertNull(g.start(Motion.Line(spec), 0, inp(0)))

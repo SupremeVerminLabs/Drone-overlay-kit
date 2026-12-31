@@ -230,7 +230,7 @@ private fun cellSpec(k: String, d: FieldDraft, r: FieldResult?, f: FieldMissionF
             up { it.copy(aglM = (it.aglM - 5).coerceAtLeast(FieldPlanner.MIN_AGL_M)) }, up { it.copy(aglM = (it.aglM + 5).coerceAtMost(FieldPlanner.MAX_AGL_M)) },
             d.aglM > FieldPlanner.MIN_AGL_M, d.aglM < FieldPlanner.MAX_AGL_M,
             note = "Ground heights come from USGS lidar. Where they're missing the route stays above the takeoff, and the review says so.")
-        "speed" -> CellSpec("Speed", mph(d.speedMps), "at most ${mph(FieldPlanner.SPEED_CAP_MS)} (3 m/s)",
+        "speed" -> CellSpec("Speed", mph(d.speedMps), "at most ${mph(FieldPlanner.SPEED_CAP_MS)} (${FieldPlanner.SPEED_CAP_MS.toInt()} m/s)",
             up { it.copy(speedMps = (it.speedMps - 0.5).coerceAtLeast(0.5)) }, up { it.copy(speedMps = (it.speedMps + 0.5).coerceAtMost(FieldPlanner.SPEED_CAP_MS)) },
             d.speedMps > 0.5, d.speedMps < FieldPlanner.SPEED_CAP_MS)
         "side" -> CellSpec("Pass spacing", "${d.sidePct.roundToInt()} % side overlap", r?.lineSpacingM?.let { "passes ${Units.ft(it)} apart" },

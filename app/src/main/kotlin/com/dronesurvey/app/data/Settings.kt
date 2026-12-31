@@ -53,14 +53,14 @@ data class AppSettings(
     val crashReports: Boolean = false,
     /** Automated sticks may fly a whole scan line at a steady speed with photos on the way (LineSupervisor). Off until tried in DJI's simulator. */
     val flyThroughLines: Boolean = false,
-    /** Two on-screen sticks that fly through automated sticks (demo drone and DJI's simulator only). Off until tried in the simulator. */
+    /** Two on-screen sticks that fly through automated sticks. Off until the pilot turns it on. */
     val screenSticks: Boolean = false,
-    /** Automated legs may fly DJI's simulator (motors off). Off until the pilot turns it on; never a real drone in the air. */
-    val simLegs: Boolean = false,
-    /** Second phone sticks may fly a real drone, not only the demo drone and DJI's simulator. Off until the pilot turns it on; untested in real flight. */
-    val secondPhoneSticksReal: Boolean = false,
-    /** Return along my path (virtual sticks back along the recorded track, demo drone and DJI's simulator only). Off until the pilot turns it on: untested in real flight. */
+    /** Return along my path (virtual sticks back along the recorded track). Off until the pilot turns it on: untested in real flight. */
     val retraceReturn: Boolean = false,
+    /** Top speed for automated flight, m/s; each drone keeps it inside its own limit (core/AutoSpeed.kt). */
+    val autoTopSpeedMs: Double = com.dronesurvey.core.AutoSpeed.DEFAULT_MS,
+    /** Automated flight slows for what the front sensors see (off unless the pilot turns it on; core/AutoSpeed.kt). */
+    val obstacleSlow: Boolean = false,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
     val remoteIdListen: Boolean = false,
     /** Telemetry to a laptop (MAVLink over Wi-Fi): where to send, "" for this Wi-Fi's broadcast. Sending itself is never remembered. */
@@ -115,9 +115,9 @@ class SettingsStore(context: Context) {
             flyThroughLines = o.optBoolean("lines", false),
             screenSticks = o.optBoolean("screenSticks", false),
             obstacles3d = o.optBoolean("obstacles3d", false),
-            simLegs = o.optBoolean("simLegs", false),
-            secondPhoneSticksReal = o.optBoolean("spSticksReal", false),
             retraceReturn = o.optBoolean("retrace", false),
+            autoTopSpeedMs = o.optDouble("autoTopMs", com.dronesurvey.core.AutoSpeed.DEFAULT_MS).takeIf { it.isFinite() } ?: com.dronesurvey.core.AutoSpeed.DEFAULT_MS,
+            obstacleSlow = o.optBoolean("obstacleSlow", false),
             remoteIdListen = o.optBoolean("remoteId", false),
             mavlinkTarget = o.optString("mavlinkTarget", ""),
             liveUrl = o.optString("liveUrl", ""),
@@ -134,7 +134,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("retrace", s.retraceReturn).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
         .put("spotting", s.spotting)
 }
