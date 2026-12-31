@@ -50,7 +50,7 @@ object RouteRun {
     const val ACCEL_MS2 = 1.0
     const val DECEL_MS2 = 1.0
     const val LOOK_AHEAD_M = 5.0
-    /** Facing further than this from the way to go (the start, a hairpin): turn on the spot first. Below it, turn while moving. */
+    /** Facing further than this from the way to go at the start of a run: turn on the spot first. Mid-run, keep moving. */
     const val TURN_FIRST_DEG = 75.0
     /** Room kept past the stop for an overshoot; past it by more than this cancels the run. */
     const val OVERSHOOT_M = 5.0
@@ -188,18 +188,20 @@ object RouteRun {
         val err = Geo.norm180(Geo.bearingDeg(pos, aim) - yaw)
         val yawRate = (1.5 * err).coerceIn(-StickCommand.MAX_YAW_DEG_S, StickCommand.MAX_YAW_DEG_S)
         val upHold = (0.6 * dh).coerceIn(-VERTICAL_MS, VERTICAL_MS)
-        if (abs(err) > TURN_FIRST_DEG) {
-            // facing well away (the start, or a hairpin): turn first, holding the height
+        val started = Geo.distanceM(s.corners[0], pos)
+        if (abs(err) > TURN_FIRST_DEG && i == 0 && started < PASS_M) {
+            // facing well away at the start of the run: turn first, holding the height
             pr.reset(nowMs, remaining)
             return LegStep(StickCommand(upMs = upHold, yawDegS = yawRate).clamped(StickCommand.CEILING_MS), remaining, dh, phase = "Turning onto the route", passedSpots = passed)
         }
         // speed: this stretch's, slower for the corner ahead and to stop at the end, and up from the start
         val cornerV = if (last) 0.0 else cornerMs(s, i + 1)
         val brakeTo = if (last) max(0.0, toB - LegSupervisor.ARRIVE_M) else max(0.0, toB - PASS_M)
-        val started = Geo.distanceM(s.corners[0], pos)
         var v = minOf(stretchMs(s, i), sqrt(cornerV * cornerV + 2 * DECEL_MS2 * brakeTo), sqrt(2 * ACCEL_MS2 * started) + AutoSpeed.MIN_MS)
-        // ease off while still turning, so the turn isn't flown wide
+        // ease off while still turning, so the turn isn't flown wide; round a sharp corner (nose well behind the way to go) at
+        // corner speed, moving the way to go while the nose catches up, rather than stopping to turn
         v *= cos(Geo.rad(abs(err))).coerceAtLeast(0.3)
+        if (abs(err) > TURN_FIRST_DEG) v = min(v, CORNER_MIN_MS)
         v = v.coerceAtLeast(0.3)
         // climb or come down with the route: the slope ahead times the speed, plus the height still off
         val slope = if (lenAB < 1e-6) 0.0 else (s.heights[i + 1] - s.heights[i]) / lenAB
