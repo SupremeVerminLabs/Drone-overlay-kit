@@ -36,7 +36,9 @@ class SecondPhoneSticksDemoTest : DemoAppTestBase() {
 
     /** A second phone without a screen: hello, then stick frames every 100 ms; [every] > 1 drops frames to weaken the link. */
     private class FakeSecond(pair: PairInfo) {
-        private val s = Socket().apply { connect(InetSocketAddress(pair.addresses.first(), pair.port), 3_000); tcpNoDelay = true }
+        // the link is TLS pinned to the main phone's key (docs/COMPANION.md, "Security")
+        private val s = com.dronesurvey.app.companion.LinkTls.client(Socket().apply { connect(InetSocketAddress(pair.addresses.first(), pair.port), 3_000); tcpNoDelay = true },
+            pair.addresses.first(), pair.port, pair.fp).first
         private val out = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
         @Volatile var sticks = StickPositions.CENTRE
         @Volatile var every = 1
