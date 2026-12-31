@@ -10,7 +10,8 @@ import { destination } from "./core/geo";
 import { shapeExtentPoints } from "./core/shapes";
 import { ELEVATION_SOURCE } from "./core/elevation";
 import { Store, type Tool } from "./ui/state";
-import { BASEMAPS, GEORGETOWN, MapView } from "./ui/map";
+import { BASEMAPS, DEFAULT_BASEMAP, GEORGETOWN, MapView } from "./ui/map";
+import { askGoogleKey, googleKey } from "./ui/googleKey";
 import { Draw, type Preset } from "./ui/draw";
 import { ModeChooser, type MissionMode } from "./ui/modes";
 import { Panel } from "./ui/panel";
@@ -115,8 +116,11 @@ function syncElevationSource(): void {
   store.plan.settings.elevationSource = groundModel ? groundModel.sourceLabel : ELEVATION_SOURCE;
 }
 
+/** The open 3D view's "new data arrived" (Flight studio below), so ground heights arriving rebuild it too. */
+let studioReload: (() => void) | undefined;
 const terrain = new Terrain((loadedNew) => {
   summary.setTerrainStatus(terrain.statusText());
+  studioReload?.();
   scheduleCompute(loadedNew ? 0 : 50, false);
 });
 const airspace = new Airspace(() => {
@@ -620,13 +624,22 @@ function showBasemapLabel(): void {
   layerLabel.title = b?.label ?? "";
 }
 const savedBase = localStorage.getItem(BASEMAP_KEY);
-if (savedBase && BASEMAPS.some((b) => b.id === savedBase)) { basemapSel.value = savedBase; view.setBasemap(savedBase); }
-showBasemapLabel();
-basemapSel.addEventListener("change", () => {
-  view.setBasemap(basemapSel.value);
+let shownBase = DEFAULT_BASEMAP;
+/** Shows a basemap; Google's asks for the pilot's key first and goes back to the last one if there's none or it fails. */
+async function pickBasemap(id: string, ask: boolean): Promise<void> {
+  if (id === "google") {
+    if (!googleKey() && (!ask || !(await askGoogleKey()))) { basemapSel.value = shownBase; showBasemapLabel(); return; }
+    const why = await view.useGoogle();
+    if (why) { toast(why, 8000); basemapSel.value = shownBase; view.setBasemap(shownBase); showBasemapLabel(); return; }
+  } else view.setBasemap(id);
+  shownBase = id;
+  basemapSel.value = id;
   showBasemapLabel();
-  try { localStorage.setItem(BASEMAP_KEY, basemapSel.value); } catch { /* ignore */ }
-});
+  try { localStorage.setItem(BASEMAP_KEY, id); } catch { /* ignore */ }
+}
+if (savedBase && BASEMAPS.some((b) => b.id === savedBase)) void pickBasemap(savedBase, false);
+showBasemapLabel();
+basemapSel.addEventListener("change", () => void pickBasemap(basemapSel.value, true));
 
 const airToggle = $<HTMLInputElement>("tog-airspace");
 airToggle.addEventListener("change", () => {
@@ -1274,7 +1287,7 @@ scheduleCompute(0, true);
         })[treeLidar.eptStatus],areaNote].filter(Boolean).join(" "),
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
-        onClose:()=>{treeLidar.request([],undefined,false);studioArea=[]},
+        onClose:()=>{treeLidar.request([],undefined,false);studioArea=[];studioReload=undefined},
         flights:()=>flights.all,
         toLocal:p=>toLocal(home,p),
         onCompared:(ss,spots)=>flights.setComparison(ss,spots),
@@ -1291,6 +1304,8 @@ scheduleCompute(0, true);
           setTimeout(()=>void save("mission"),0);
         }
       });
+      // Ground heights arriving after the view opened rebuild it, like the lidar and building loads do.
+      studioReload=()=>studio?.reload();
       function pSample(x:number,y:number){
         const pt=fromLocal(home,{x,y}),origin=elev(home),g=elev(pt);
         if(origin==null||g==null)return {ground:null,top:null};

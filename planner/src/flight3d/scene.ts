@@ -115,6 +115,13 @@ export class World {
   private builtColors = Object.fromEntries(Object.entries(STRUCTURE_COLORS).map(([k, c]) => [k, new T.Color(c)])) as Record<Clearance, T.Color>;
   terrain?: T.Mesh;
   private picture: T.Texture | null = null;
+  /** The ground picture is an aerial photo, so it's laid on the roofs too (walls keep their clearance colours). */
+  private photo = false;
+  /** Roof tops over the buildings, textured with the aerial photo: the real roof, seen from above like a satellite map. */
+  private roofs?: T.Mesh;
+  private roofLook = new T.MeshBasicMaterial({ side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  /** A 3D tiles mesh (Google Photorealistic 3D Tiles, flight3d/google3d.ts), drawn in place of the terrain while shown. */
+  tiles?: { group: T.Object3D; update(cameras: T.Camera[], renderer: T.WebGLRenderer): void };
   origin = new T.Vector3();
   size = 360;
   /** The pilot's chosen area, metres across (0: just round the plan). fit() keeps at least this much ground. */
@@ -191,10 +198,12 @@ export class World {
     const half = this.size * 0.8;
     return { x0: this.origin.x - half, y0: -this.origin.z - half, x1: this.origin.x + half, y1: -this.origin.z + half };
   }
-  /** Lays a picture of extent() over the terrain; null goes back to plain height colours. */
-  drape(picture: T.Texture | null) {
+  get hasPicture(): boolean { return !!this.picture; }
+  /** Lays a picture of extent() over the terrain (and the roofs, for an aerial photo); null goes back to plain height colours. */
+  drape(picture: T.Texture | null, photo = false) {
     if (this.picture !== picture) this.picture?.dispose();
     this.picture = picture;
+    this.photo = photo && !!picture;
     this.paint();
   }
   private paint() {
@@ -203,6 +212,9 @@ export class World {
     this.terrain.material = this.picture
       ? new T.MeshBasicMaterial({ map: this.picture, side: T.DoubleSide })
       : new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true });
+    this.roofLook.map = this.photo ? this.picture : null;
+    this.roofLook.needsUpdate = true;
+    if (this.roofs) this.roofs.visible = this.photo;
     this.dirty = true;
   }
   build(sample: Sample) {
@@ -330,7 +342,7 @@ export class World {
     this.bubbles.traverse((o) => { if (o instanceof T.Mesh) o.geometry.dispose(); });
     this.bubbles.clear();
     this.structures = list;
-    const parts: Array<{ geo: T.BufferGeometry; idx: number }> = [], boxes: T.BufferGeometry[] = [];
+    const parts: Array<{ geo: T.BufferGeometry; idx: number }> = [], boxes: T.BufferGeometry[] = [], tops: typeof parts = [];
     const wire = Math.max(0.25, this.size / 900);
     list.forEach((s, idx) => {
       const add = (geo: T.BufferGeometry) => parts.push({ geo, idx });
@@ -339,6 +351,7 @@ export class World {
       if (s.shape === "polygon") {
         const shape = new T.Shape(s.pts.map((p) => new T.Vector2(p.x, p.y)));
         add(new T.ExtrudeGeometry(shape, { depth: Math.max(0.5, high - low), bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0));
+        tops.push({ geo: new T.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, low + Math.max(0.5, high - low), 0), idx });
       } else {
         s.pts.forEach((p, i) => {
           const g = s.grounds[i] ?? 0;
@@ -373,7 +386,15 @@ export class World {
       mesh.userData.idxOf = idxOf;
       this.built.add(mesh);
       this.shadeBuilt([]);
-    }
+      // The roofs' photo coordinates match the terrain's: the picture covers extent(), north at the top.
+      const { geo: top, idxOf: topOf } = merge(tops), b = this.extent(), at = top.getAttribute("position"), uv = new Float32Array(at.count * 2);
+      for (let v = 0; v < at.count; v++) uv.set([(at.getX(v) - b.x0) / (b.x1 - b.x0), (-at.getZ(v) - b.y0) / (b.y1 - b.y0)], v * 2);
+      top.setAttribute("uv", new T.BufferAttribute(uv, 2));
+      this.roofs = new T.Mesh(top, this.roofLook);
+      this.roofs.userData.idxOf = topOf; // clicking a roof picks its building
+      this.roofs.visible = this.photo;
+      this.built.add(this.roofs);
+    } else this.roofs = undefined;
     if (boxes.length) this.bubbles.add(new T.Mesh(merge(boxes.map((geo) => ({ geo, idx: 0 }))).geo, this.bubbleLook));
     this.dirty = true;
   }
@@ -574,6 +595,7 @@ export class World {
       h = this.root.clientHeight;
     if (!w || !h) return;
     const r = this.renderer;
+    this.tiles?.update([this.camera, this.lens], r);
     if (
       r.domElement.clientWidth !== w ||
       r.domElement.clientHeight !== h ||
@@ -615,6 +637,7 @@ export class World {
     [this.land, this.grid, this.canopy, this.routes, this.marks, this.marker, this.aim].forEach(clear);
     this.built.traverse((o) => o instanceof T.Mesh && o.geometry.dispose());
     this.builtLook.dispose();
+    this.roofLook.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

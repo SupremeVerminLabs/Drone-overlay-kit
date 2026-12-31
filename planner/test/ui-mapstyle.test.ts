@@ -77,7 +77,7 @@ describe("map style", () => {
   it("has one raster layer per basemap, NAIP aerial shown first", () => {
     const s = style();
     const base = s.layers.filter((l) => l.id.startsWith("base-"));
-    expect(base.map((l) => l.id)).toEqual(BASEMAPS.map((b) => `base-${b.id}`));
+    expect(base.map((l) => l.id)).toEqual(BASEMAPS.filter((b) => !b.keyed).map((b) => `base-${b.id}`));
     expect(base.filter((l) => (l.layout as { visibility?: string }).visibility === "visible").map((l) => l.id)).toEqual(["base-naip"]);
     expect(DEFAULT_BASEMAP).toBe("naip");
     // USGS's cached imagery sits just under NAIP, shown with it, so tiles NAIP fails to draw aren't holes
@@ -115,6 +115,15 @@ describe("map style", () => {
       expect(dir("connect-src"), b.id).toContain(origin);
     }
     expect(dir("connect-src")).toContain("https://overpass-api.de");
+  });
+
+  it("Google's satellite map waits for the pilot's own key: not in the starting style, no key in the code", () => {
+    const g = BASEMAPS.find((b) => b.id === "google")!;
+    expect(g).toMatchObject({ keyed: true, maxzoom: 22 });
+    expect(g.label).toMatch(/your own key/);
+    expect(g.tiles).not.toMatch(/key=/);
+    expect(style().sources.google).toBeUndefined();
+    expect(BASEMAPS[0].id).toBe("naip");   // the free map stays the default
   });
 
   it("every filter and paint expression evaluates on the features the planner draws", () => {

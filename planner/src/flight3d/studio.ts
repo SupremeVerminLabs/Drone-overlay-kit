@@ -1,5 +1,7 @@
-import { SRGBColorSpace, TextureLoader } from "three";
-import { LAYERS, layerUrl, type LayerKey } from "./layers";
+import { CanvasTexture, SRGBColorSpace, TextureLoader, type Texture } from "three";
+import { LAYERS, layerUrl, QUICK_TILES, tileCover, type LayerKey } from "./layers";
+import { askGoogleKey, googleKey } from "../ui/googleKey";
+import type { Google3d } from "./google3d";
 import type { LatLon } from "../core/types";
 import "./studio.css";
 import { World, type Sample } from "./scene";
@@ -72,7 +74,13 @@ const MAX_MOVE_M = 5000;
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
 const MAX_ABOVE_HOME_M = 120;
+/** Milliseconds from opening the 3D view to each first load, read by the CI smoke run (electron/smoke.ts). */
+export interface LoadTimes { ground?: number; picture?: number; sharp?: number; trees?: number; buildings?: number }
 export function openStudio(o: Options): { reload(): void } | undefined {
+  const opened = performance.now(), loadTimes: LoadTimes = {};
+  (window as unknown as { studioLoadTimes?: LoadTimes }).studioLoadTimes = loadTimes;
+  const GOOGLE = "google3d";
+  const mark = (k: keyof LoadTimes) => { loadTimes[k] ??= Math.round(performance.now() - opened); };
   if (document.getElementById("flight3d")) return;
   const demo = !!o.seed,
     d = document.createElement("dialog");
@@ -241,33 +249,112 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     speed = n;
     rebuild();
   });
-  let shown = "";
-  /** Loads the chosen ground picture for the terrain's current box, once per box and choice. */
+  let shown = "",
+    google: Google3d | undefined,
+    googleWait = false;
+  const credits = document.createElement("div");
+  credits.className = "gcredit3";
+  credits.hidden = true;
+  stage.append(credits);
+  /** Google Photorealistic 3D Tiles in place of the terrain and its picture, with the pilot's own key. */
+  async function showGoogle() {
+    if (google || googleWait || !o.at) return;
+    googleWait = true;
+    try {
+      const key = googleKey() || (await askGoogleKey());
+      if (!key || !d.isConnected) {
+        if (d.isConnected) {
+          field("layer").value = "aerial";
+          field("layer").dispatchEvent(new Event("change"));
+        }
+        return;
+      }
+      note("Loading Google 3D…");
+      const { Google3d } = await import("./google3d");
+      if (!d.isConnected || field("layer").value !== GOOGLE) return;
+      shown = "";
+      world.drape(null);
+      let told = 0;
+      google = new Google3d(o.at(0, 0), key, () => {
+        world.dirty = true;
+        mark("picture");
+        const now = performance.now();
+        if (now - told > 1000) (told = now), (credits.textContent = "Google · " + (google?.credits() ?? ""));
+      }, (why) => note(why));
+      world.tiles = google;
+      world.scene.add(google.group);
+      world.land.visible = world.grid.visible = false;
+      credits.textContent = "Google";
+      credits.hidden = false;
+      // Google's mesh already has the houses and trees: the drawn ones would sit on top of them. Both tick back on.
+      for (const f of ["trees", "built"]) if (field(f).checked) (field(f).checked = false), field(f).dispatchEvent(new Event("change"));
+      note("Google 3D is for looking only: line of sight, tree heights and the route checks still use USGS lidar and OpenStreetMap.");
+      world.dirty = true;
+    } finally {
+      googleWait = false;
+    }
+  }
+  function hideGoogle() {
+    if (!google) return;
+    google.dispose();
+    google = world.tiles = undefined;
+    world.land.visible = world.grid.visible = true;
+    credits.hidden = true;
+    for (const f of ["trees", "built"]) if (!field(f).checked) (field(f).checked = true), field(f).dispatchEvent(new Event("change"));
+    note("");
+    world.dirty = true;
+  }
+  /**
+   * Loads the chosen ground picture for the terrain's current box, once per box and choice. A large aerial photo takes
+   * USGS a while to draw, so a small one comes first and the sharp one replaces it.
+   */
   function picture() {
-    const key = field("layer").value as LayerKey | "";
+    const key = field("layer").value as LayerKey | typeof GOOGLE | "";
+    if (key === GOOGLE) return void showGoogle();
+    hideGoogle();
     const b = world.extent();
-    const url = key && o.at ? layerUrl(key, o.at(b.x0, b.y0), o.at(b.x1, b.y1)) : "";
+    const sw = o.at?.(b.x0, b.y0), ne = o.at?.(b.x1, b.y1);
+    const url = key && sw && ne ? layerUrl(key, sw, ne) : "";
     if (url === shown) return;
     shown = url;
     world.drape(null);
-    if (!url) return;
+    if (!key || !url || !sw || !ne) return;
     note("Loading ground picture…");
-    new TextureLoader().load(
-      url,
-      (tex) => {
-        if (url !== shown || !d.isConnected) return tex.dispose();
-        tex.colorSpace = SRGBColorSpace;
-        tex.anisotropy = 8;
-        world.drape(tex);
-        note(key.startsWith("lidar") ? "USGS 3DEP bare-earth shading: trees and roofs removed. US only." : "");
-      },
-      undefined,
-      () => {
-        if (url !== shown) return;
-        shown = "";
-        note("That ground picture didn't load (no internet, or no cover here). Pick it again to retry.");
-      },
-    );
+    const done = key.startsWith("lidar") ? "USGS 3DEP bare-earth shading: trees and roofs removed. US only." : "";
+    let sharp = false;
+    const lay = (tex: Texture, best: boolean) => {
+      if (url !== shown || !d.isConnected || (sharp && !best)) return tex.dispose();
+      sharp ||= best;
+      tex.colorSpace = SRGBColorSpace;
+      tex.anisotropy = 8;
+      world.drape(tex, key === "aerial");
+      mark("picture");
+      if (best) mark("sharp");
+      note(best ? done : "Sharper photo loading…");
+    };
+    new TextureLoader().load(url, (tex) => lay(tex, true), undefined, () => {
+      if (url !== shown) return;
+      if (world.hasPicture) return note("The sharper photo didn't load, so this one is less detailed. Press Refresh ground to try again.");
+      shown = "";
+      note("That ground picture didn't load (no internet, or no cover here). Pick it again to retry.");
+    });
+    if (key === "aerial") void quickAerial(sw, ne).then((tex) => tex && lay(tex, false));
+  }
+  /** USGS's ready-made imagery tiles stitched into one picture of the box: blurrier than NAIP, but there in a moment. */
+  async function quickAerial(sw: LatLon, ne: LatLon): Promise<Texture | null> {
+    const c = tileCover(sw, ne), canvas = document.createElement("canvas"), g = canvas.getContext("2d");
+    canvas.width = Math.max(1, Math.round(c.crop.width));
+    canvas.height = Math.max(1, Math.round(c.crop.height));
+    if (!g) return null;
+    const jobs: Promise<boolean>[] = [];
+    for (let x = c.x0; x <= c.x1; x++)
+      for (let y = c.y0; y <= c.y1; y++) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = QUICK_TILES(c.z, x, y);
+        jobs.push(img.decode().then(() => (g.drawImage(img, (x - c.x0) * 256 - c.crop.left, (y - c.y0) * 256 - c.crop.top), true), () => false));
+      }
+    return (await Promise.all(jobs)).some(Boolean) ? new CanvasTexture(canvas) : null;
   }
   let found: Tree[] = [];
   // Least confidence a guessed tree needs to be shown (and counted). Low by default: hiding a real tree is the risk.
@@ -305,6 +392,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const tops = cloud.trees.filter(inBox), objects = notOnWires(tops.filter((t) => t.kind !== "measured" && notRoof(t)), built);
     found = mergeTrees([...tops.filter((t) => t.kind === "measured"), ...objects], guesses, cloud.height);
     world.raise(built);
+    if (info.coverage > 0) mark("ground");
+    if (found.length) mark("trees");
+    if (built.some((s) => s.shape === "polygon")) mark("buildings");
     text("builtstat", o.structureStatus?.() ?? "");
     hud();
     landInfo = `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID`;
@@ -982,6 +1072,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     clearTimeout(searching);
     observer.disconnect();
     window.removeEventListener("blur", blur);
+    google?.dispose();
     world.dispose();
     d.close();
     d.remove();
@@ -1065,11 +1156,12 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     };
   if (o.at) {
     for (const [key, l] of Object.entries(LAYERS)) field("layer").append(new Option(l.label, key));
+    field("layer").append(new Option("Google 3D, houses and trees (your own key)", GOOGLE));
     let saved = "aerial";
     try {
       saved = localStorage.getItem("flight3d.layer") ?? saved;
     } catch {}
-    field("layer").value = saved in LAYERS || saved === "" ? saved : "aerial";
+    field("layer").value = saved in LAYERS || saved === "" || (saved === GOOGLE && googleKey()) ? saved : "aerial";
     field("layer").onchange = () => {
       try {
         localStorage.setItem("flight3d.layer", field("layer").value);
@@ -1339,13 +1431,8 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   view(false);
   fit();
   rebuild();
-  if (o.refresh) {
-    o.refresh([...pins, pose], area());
-    reload = window.setTimeout(() => {
-      ground();
-      draw();
-    }, 2500);
-  }
+  // Opening loads exactly as Refresh ground does: the ground (and its picture) start at once, not after a wait.
+  if (o.refresh) refresh();
   stage.focus();
   frame = requestAnimationFrame(tick);
   let later = 0;
