@@ -69,7 +69,8 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
     }
     val averager = remember { PointAverager() }
     var now by remember { mutableStateOf<AveragedPoint?>(null) }
-    var id by remember(points) { mutableStateOf(GroundControl.nextId(points).toString()) }
+    // starts over when a marker is added or removed, not when one's ground height arrives (that would undo a number being typed)
+    var id by remember(points.map { it.id }) { mutableStateOf(GroundControl.nextId(points).toString()) }
     var name by remember { mutableStateOf("") }
     // markers saved with no signal get their ground height the next time this page opens with one
     LaunchedEffect(Unit) { app.scope.launch { for (cp in app.controlPoints.points.value) if (cp.groundMslM == null) fillGround(app, cp) } }
