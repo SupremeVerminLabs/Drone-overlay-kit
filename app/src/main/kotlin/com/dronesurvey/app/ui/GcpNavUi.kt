@@ -71,6 +71,8 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
     var now by remember { mutableStateOf<AveragedPoint?>(null) }
     var id by remember(points) { mutableStateOf(GroundControl.nextId(points).toString()) }
     var name by remember { mutableStateOf("") }
+    // markers saved with no signal get their ground height the next time this page opens with one
+    LaunchedEffect(Unit) { app.scope.launch { for (cp in app.controlPoints.points.value) if (cp.groundMslM == null) fillGround(app, cp) } }
 
     if (averaging) {
         DisposableEffect(Unit) {
@@ -106,14 +108,17 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
                 val r = now ?: return@DsButton
                 val n = idNum ?: return@DsButton
                 averaging = false
-                scope.launch {
-                    val ground = app.elevation.height(r.position)
-                    val cp = ControlPoint(n, GroundControl.cleanName(name, n), r.position, r.estimateM, r.used, r.durationS, ground, System.currentTimeMillis())
+                // Saved first, the ground height after: with a weak signal the lookup takes many seconds, and a pilot who left
+                // this page meanwhile lost the point. The app's own scope, so leaving the page doesn't stop it either.
+                app.scope.launch {
+                    val known = app.elevation.cached(r.position)
+                    val cp = ControlPoint(n, GroundControl.cleanName(name, n), r.position, r.estimateM, r.used, r.durationS, known, System.currentTimeMillis())
                     // a full phone mustn't crash the app: say so and keep the screen
                     if (runCatching { app.controlPoints.put(cp) }.isFailure) { toast("Couldn't save marker $n: the phone's storage may be full."); return@launch }
                     app.kml.addSpot(r.position, String.format(Locale.US, "GCP %d %s, phone GPS averaged %d fixes, likely within %s", n, cp.name, r.used, Units.distance(2 * r.estimateM)))
                     name = ""
-                    toast("Marker $n saved, ±${Units.ft(r.estimateM)}" + if (ground == null) ". No ground height was found, so it stays out of points.txt until you save it again with a signal." else ".")
+                    toast("Marker $n saved, ±${Units.ft(r.estimateM)}" + if (known == null) ". Looking up its ground height." else ".")
+                    if (known == null && !fillGround(app, cp)) toast("No ground height for marker $n yet, so it stays out of points.txt. Open this page again with a signal to fill it in.")
                 }
             }
         }
@@ -128,7 +133,7 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
                 Text(app.surveyMode.coords(cp.position) + " · ±" + Units.ft(cp.estimateM) +
                     (cp.groundMslM?.let { " · ground " + Units.ft(it) } ?: " · no ground height"), color = p.secondary, fontSize = 11.sp)
             }
-            Box(Modifier.size(44.dp).clickable { scope.launch { if (runCatching { app.controlPoints.remove(cp.id) }.isFailure) toast("Couldn't remove marker ${cp.id}: the phone's storage may be full.") } }.semantics { contentDescription = "Remove marker ${cp.id}" },
+            Box(Modifier.size(44.dp).clickable { app.scope.launch { if (runCatching { app.controlPoints.remove(cp.id) }.isFailure) toast("Couldn't remove marker ${cp.id}: the phone's storage may be full.") } }.semantics { contentDescription = "Remove marker ${cp.id}" },
                 contentAlignment = Alignment.Center) { Icon(DsIcons.Close, null, Modifier.size(18.dp), tint = p.secondary) }
         }
         Gap(6.dp)
@@ -145,6 +150,12 @@ fun GcpPage(app: AppState, toast: (String) -> Unit) {
     Gap(4.dp)
     Text("Phone GPS is good to a few feet at best; a survey-grade receiver is better for accurate maps. Open points.txt in the planner: Models › Scale › Surveyed control.",
         color = p.secondary, fontSize = 11.sp)
+}
+
+/** Looks up the ground height at [cp] and keeps it with the marker. False when there was no answer. */
+private suspend fun fillGround(app: AppState, cp: ControlPoint): Boolean {
+    val g = app.elevation.height(cp.position) ?: return false
+    return runCatching { app.controlPoints.setGround(cp, g) }.isSuccess
 }
 
 /** One end of a nav calculation: the drone, the phone, or a spot in My spots. */
