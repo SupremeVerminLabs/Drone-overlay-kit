@@ -9,7 +9,7 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticks.kt
   - planner/src/core/{estimate,missionFile,simulate,split,wpml}.ts
   - planner/test/simulate.test.ts
-  - planner/docs/RELEASE-0.12.2.md
+  - planner/docs/RELEASE-0.12.5.md
   - docs/images/fluid-*.jpg
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/RouteUi.kt
   - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticksUi.kt
@@ -17,6 +17,6 @@ paths:
   - planner/electron/smoke.ts#L355-L375
   - .github/workflows/planner.yml#L69
 started: 2026-12-31T19:10Z
-heartbeat: 2026-12-31T19:50Z
+heartbeat: 2026-12-31T20:45Z
 ttl: 6h
 pr: 239
