@@ -120,6 +120,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   faster than the front sensors can stop for or needs Sport mode. Each leg flies at its planned speed or your Top speed,
   whichever is lower, and a mission opened with another drone connected says so.
 
+![Drone cell in the phone mission builder on the demo drone: Air 2 picked, with its limits (34 mph flying by itself, 27 mph in Normal mode, front sensors stop in time up to 17 mph, 18 mph wind limit, 34 min per battery) above the drone buttons](docs/images/phone-drone-picker.jpg)
+
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
   tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
