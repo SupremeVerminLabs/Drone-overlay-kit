@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES }
 
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
@@ -153,7 +153,7 @@ fun FlyScreen(app: AppState) {
     // which cut letters off in fixed-height bars at large phone font sizes; U03). Sizes still follow the phone's font scale.
     val night by app.surveyMode.night.collectAsState()
     CompositionLocalProvider(LocalPalette provides palette(settings.brightSun, night),
-        LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { FlyScreenBody(app) }
+        LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em), LocalViewCover provides remember { ViewCoverState() }) { FlyScreenBody(app) }
 }
 
 /** The app's palette and text style for a screen other than the flying screen (the second phone's screen). */
@@ -780,8 +780,9 @@ private fun FlyScreenBody(app: AppState) {
         if (settings.demo) Box(Modifier.fillMaxSize().zIndex(4f).border(3.dp, p.demo))
 
         // ---- everything drawn over the views keeps clear of the camera cutout ----
-        BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f).windowInsetsPadding(WindowInsets.displayCutout)) {
+        BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f).windowInsetsPadding(WindowInsets.displayCutout).testTag("flight-overlays")) {
             val screenH = maxHeight
+            ViewCoverArea(if (mapMain) null else arArea)   // at most half the open camera view covered (ViewCoverUi.kt)
             val banner = sorted.firstOrNull()
             val warn = banner != null
             val sp = storageProblem
@@ -966,7 +967,7 @@ private fun FlyScreenBody(app: AppState) {
             // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
             val surveyGuideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
             if (stripShown || surveyGuideShown) {
-                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).coverAlways(), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // shown, not t: the watchdog marks state stale when reports stop arriving, so a dropped link never stays green
                         if (surveyGuideShown) GuideCard(app, shown, Modifier.widthIn(max = 520.dp))
@@ -979,7 +980,7 @@ private fun FlyScreenBody(app: AppState) {
             if ((t.goingHome || t.landing) && t.connected && centreFree && !clean && !stripShown && !routeSlotBusy) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     Row(Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp).testTag("progress-chip"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        .padding(horizontal = 12.dp).testTag("progress-chip").coverAlways(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(if (t.goingHome) DsIcons.Home else DsIcons.Land, null, Modifier.size(20.dp), tint = p.text)
                         Text(if (t.goingHome) "Returning home" + (t.distanceFromHomeM?.let { " · " + Units.distance(it) } ?: "")
                             else "Landing" + (t.heightM?.let { " · " + Units.ft(it) + " up" } ?: ""),
@@ -997,7 +998,7 @@ private fun FlyScreenBody(app: AppState) {
                 val pos = t.position ?: phoneFix?.position
                 Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop + tapeShift + Pack07.TOAST_H + 6.dp).width(centreW), contentAlignment = Alignment.TopCenter) {
                     Row(Modifier.height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
-                        .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.semantics { contentDescription = "Target ${tg.first}, tap to clear" }
+                        .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.coverAlways().semantics { contentDescription = "Target ${tg.first}, tap to clear" }
                         .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val yaw = if (fromPhone) null else t.aircraftYawDeg
                         if (pos != null && yaw != null) Icon(DsIcons.Drone, null, Modifier.size(18.dp).rotate(Geo.norm180(Geo.bearingDeg(pos, tg.second) - yaw).toFloat()), tint = p.accent)
@@ -1012,7 +1013,7 @@ private fun FlyScreenBody(app: AppState) {
             // demo label (pack 01 frame 8), at the top right of the centre so the toast lane stays free; kept in Clean
             if (settings.demo && (centreFree || clean)) {
                 Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) Pack07.EDGE else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
-                    .arKeepOut(arKeep).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    .arKeepOut(arKeep).coverAlways().clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
@@ -1028,7 +1029,7 @@ private fun FlyScreenBody(app: AppState) {
             LaunchedEffect(lb?.kind) { if (lb != null && confirm == null && sheet != Sheet.SAFETY) sheet = Sheet.NONE }
 
             // the builder's point editing over the map: what a tap does at the top of the centre, its actions in the route slot
-            val routeSlot = Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep)
+            val routeSlot = Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways()
             if (tapping && confirm == null) {
                 Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
                     com.dronesurvey.app.ui.mission.FieldTapHint(Modifier, app.fieldMissions, mui)
@@ -1090,7 +1091,7 @@ private fun FlyScreenBody(app: AppState) {
             // ---- the histogram over the video (DJI Fly keeps it on screen), top right of the centre ----
             if (!mapMain && !clean && t.connected && centreFree && !scopeVisible) {
                 histogram?.let { h ->
-                    HistogramView(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift + if (settings.demo) 34.dp else 0.dp).size(110.dp, 54.dp).arKeepOut(arKeep).testTag("histogram"))
+                    CoveredHistogram(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift + if (settings.demo) 34.dp else 0.dp).size(110.dp, 54.dp).arKeepOut(arKeep))
                 }
             }
 
@@ -1113,7 +1114,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
                 val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, rightBottom - rightTop)
                 GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
-                GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"))
+                GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"), rank = 1)
             }
 
             // ---- spoken field notes: the centre's right edge, halfway down, across the screen from Land and Return home and clear
@@ -1121,7 +1122,7 @@ private fun FlyScreenBody(app: AppState) {
             // sticks (their right stick sits just below it) unless recording; after the gauges, so its recording line is drawn over them ----
             if ((!clean && centreFree && !scopeVisible && lb == null && t.connected && !com.dronesurvey.app.fork.screenSticksShown(sticksView)) || voiceRec.recording)
                 VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = centreEnd).arKeepOut(arKeep),
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = centreEnd).arKeepOut(arKeep).coverAlways(),
                     toast = toast) {
                     // where the middle of the picture meets the ground when the recording starts, else the drone itself
                     val (fix, _) = locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM)
@@ -1154,7 +1155,7 @@ private fun FlyScreenBody(app: AppState) {
             // ---- the middle: the open panel, between the flight column and the rail, above the bottom row ----
             val centreH = centreBottom - centreTop
             Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop, end = centreEnd, bottom = maxHeight - centreBottom).fillMaxSize()
-                .zIndex(if (confirm != null) 1f else 0f).onGloballyPositioned { val r = it.boundsInRoot(); if (arArea != r) arArea = r },
+                .zIndex(if (confirm != null) 1f else 0f).onGloballyPositioned { val r = it.boundsInRoot(); if (arArea != r) arArea = r }.testTag("view-centre"),
                 contentAlignment = if (confirm != null) Alignment.BottomCenter else Alignment.TopCenter) {
                 val panel = Modifier.fillMaxWidth().heightIn(max = centreH).arKeepOut(arKeep)
                 // freezes the picture on screen with the drone's state at that moment (inspection notes, measuring)
@@ -1518,6 +1519,8 @@ private fun FlyScreenBody(app: AppState) {
                         onStart = { app.companion.start() }, onStop = { app.companion.stop() }, onMode = { m -> app.companion.setMode(m) },
                         onCamera = { app.companion.cameraButton() }, onReviewPath = { sheet = Sheet.COMPANION_PATH }, onPicture = { m -> app.companion.setPicture(m) },
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
+                        sticksReal = settings.secondPhoneSticksReal, onSticks = { on -> app.companion.setSticksAllowed(on) },
+                        onSticksReal = { on -> app.settings.update { it.copy(secondPhoneSticksReal = on) } }, onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {
@@ -1534,6 +1537,13 @@ private fun FlyScreenBody(app: AppState) {
                         else com.dronesurvey.app.companion.MoveAskPanel(panel, mv,
                             onFly = { app.companion.mainActed(); app.companion.flyMove().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
                             onDecline = { app.companion.declineMove(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
+                    }
+                    Sheet.COMPANION_STICKS -> {
+                        val at = companionView.sticksAskAt
+                        if (at == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
+                        else com.dronesurvey.app.companion.SticksAskPanel(panel, companionView.peer ?: "The second phone", at, sticksView.remotePct, settings.secondPhoneSticksReal, sticksView.on,
+                            onGive = { app.companion.giveSticks().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
+                            onDecline = { app.companion.declineSticks(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.NONE, Sheet.OFFLINE -> {}
                 } }
@@ -1555,11 +1565,12 @@ private fun FlyScreenBody(app: AppState) {
         ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
-        if (confirm == null && companionView.peer != null && !clean) com.dronesurvey.app.companion.CompanionChip(companionView,
+        // the chip sits over the top of a sheet: hidden while the sheet it opens is already showing
+        if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
             onCamera = { app.companion.cameraButton() },
-            onOpen = { sheet = if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
+            onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
         if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {
