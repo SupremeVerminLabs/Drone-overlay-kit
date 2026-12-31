@@ -1534,6 +1534,7 @@ private fun FlyScreenBody(app: AppState) {
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         sticksReal = settings.secondPhoneSticksReal, onSticks = { on -> app.companion.setSticksAllowed(on) },
                         onSticksReal = { on -> app.settings.update { it.copy(secondPhoneSticksReal = on) } }, onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
+                        onAnswer = app.companion::answer, onForget = app.companion::forgetPhones,
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {
