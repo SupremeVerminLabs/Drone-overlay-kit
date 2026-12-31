@@ -46,10 +46,6 @@ class CompanionDemoTest : DemoAppTestBase() {
         Ds.log("companion pair: ${pair?.toQr()}")
         if (pair == null || pair.addresses.isEmpty()) { assertNoProblems("CompanionDemoTest"); return }
 
-        // a wrong code is refused
-        compose.runOnUiThread { app.companionClient.connect(pair.copy(code = if (pair.code == "000000") "111111" else "000000")) }
-        waitFor("wrong code refused") { app.companionClient.view.value.error?.contains("Wrong code") == true }
-
         // a phone that found this one nearby (no code) asks the pilot; Decline refuses it. Over TLS pinned to the QR's key.
         check(pair.fp?.length == 64) { "no key fingerprint in the pairing info" }
         val answers = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -71,6 +67,10 @@ class CompanionDemoTest : DemoAppTestBase() {
         waitFor("declined phone refused") { answers.any { it.startsWith("refused") } }
         Ds.log("declined phone got: $answers")
         check(answers.firstOrNull()?.startsWith("asking") == true) { "the phone wasn't told to wait for the pilot: $answers" }
+
+        // a wrong code is refused (this opens the second phone screen, so it comes after the pilot's card)
+        compose.runOnUiThread { app.companionClient.connect(pair.copy(code = if (pair.code == "000000") "111111" else "000000")) }
+        waitFor("wrong code refused") { app.companionClient.view.value.error?.contains("Wrong code") == true }
 
         // second side: join as a phone found nearby would (no code); the pilot allows it
         compose.runOnUiThread { app.companionClient.connect(pair.nearby()) }
