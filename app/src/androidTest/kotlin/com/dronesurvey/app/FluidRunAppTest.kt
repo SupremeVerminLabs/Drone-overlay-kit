@@ -49,6 +49,14 @@ class FluidRunAppTest : DemoAppTestBase() {
             val app = Ds.app()
             check(app.telemetry.value.flying) { "the demo drone isn't flying" }
             val home = app.telemetry.value.home ?: app.telemetry.value.position ?: LatLon(38.9071, -120.8388)
+            // the demo drone circles 400 ft out; park it hovering over the takeoff, 30 m up, so the run starts within a leg's reach
+            Ds.withSim { sim ->
+                Ds.field(sim, "pos").set(sim, home)
+                Ds.field(sim, "height").set(sim, 30.0)
+                listOf("velN", "velE", "velD").forEach { Ds.field(sim, it).set(sim, 0.0) }
+                sim.holdHere()
+            }
+            waitFor("the drone to hover over the takeoff") { app.telemetry.value.position?.let { com.dronesurvey.core.Geo.distanceM(it, home) < 2.0 } == true && app.telemetry.value.horizontalSpeedMs < 0.3 }
             val sample = MissionFormat.parse(MissionDemo.sample(home))
             val bare = sample.copy(name = "Fluid run demo", route = sample.route.mapIndexed { i, w -> if (i < 2) w.copy(actions = emptyList()) else w })
             compose.runOnUiThread { app.missions.openText(MissionFormat.write(bare), "Fluid run demo.dsmission") }
