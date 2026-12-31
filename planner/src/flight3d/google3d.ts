@@ -37,6 +37,9 @@ export class Google3d {
       this.level();
       changed();
     });
+    // The view only redraws (and asks for more tiles) when something changed, so the root's arrival counts too.
+    t.addEventListener("load-root-tileset", changed);
+    t.addEventListener("tiles-load-end", changed);
     let told = false;
     t.addEventListener("load-error", (e) => {
       if (told) return;
