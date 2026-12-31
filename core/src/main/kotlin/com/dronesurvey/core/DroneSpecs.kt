@@ -32,10 +32,10 @@ object DroneSpecs {
     // shortcut: DJI's sheet gives no P-mode top speed; 50 km/h (14 m/s) is the usual Mavic 2 figure. Check with FLIGHT_TESTS W rows.
     private val MAVIC_2 = DroneSpec(31, 20.0, 8.0, -10.0, 30.0, 20.0, 35.0, 14.0, 25.0, false)
 
-    /** This drone's facts; the demo drone flies like a Mini 2. Null for a drone the app doesn't know. */
+    /** This drone's facts; the demo drone flies like a Mavic Air 2, the owner's drone (Vermin, Dec 31). Null for a drone the app doesn't know. */
     fun of(model: DroneModel): DroneSpec? = when (model) {
-        DroneModel.MINI_2, DroneModel.DEMO -> MINI_2
-        DroneModel.MAVIC_AIR_2 -> AIR_2
+        DroneModel.MINI_2 -> MINI_2
+        DroneModel.MAVIC_AIR_2, DroneModel.DEMO -> AIR_2
         DroneModel.AIR_2S -> AIR_2S
         DroneModel.MINI_SE -> MINI_SE
         DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> MAVIC_2

@@ -87,16 +87,16 @@ class PreflightAppTest : DemoAppTestBase() {
 
     @Test fun windFromTheLeanAndTheSunShowInFlight() {
         launch()
-        // the demo drone hovers in a pretend 9 m/s north-west wind, leaning into it as a Mini 2 would
-        Ds.withSim { s -> s.windMs = 9.0; s.windFromDeg = 315.0; s.holdHere() }
+        // the demo drone hovers in a pretend 7 m/s north-west wind, leaning into it as a Mavic Air 2 would (8 m/s limit)
+        Ds.withSim { s -> s.windMs = 7.0; s.windFromDeg = 315.0; s.holdHere() }
         compose.waitUntil(20_000) { Ds.app().windAloft.value != null }
         val r = Ds.app().windAloft.value!!
-        check(kotlin.math.abs(r.speedMs - 9.0) < 0.5) { "the demo wind read as ${r.speedMs} m/s" }
+        check(kotlin.math.abs(r.speedMs - 7.0) < 0.5) { "the demo wind read as ${r.speedMs} m/s" }
         check(r.text.contains("from the NW")) { "the demo wind read as ${r.text}" }
         compose.waitUntil(10_000) { has("from how the drone leans", substring = true) }
         compose.waitForIdle(); Ds.shot("wind_1_banner")
         if (!has("close to the drone's", substring = true)) { desc("Show every warning and its action").performClick(); compose.waitForIdle() }
-        check(has("close to the drone's", substring = true)) { "9 m/s on the demo drone didn't warn as close to its limit" }
+        check(has("close to the drone's", substring = true)) { "7 m/s on the demo drone didn't warn as close to its limit" }
         Ds.shot("wind_2_warning_list")
         if (shown("warning-list")) { desc("Close").performClick(); compose.waitForIdle() }
         menu("flight", "menu-weather"); waitFor("weather-panel")

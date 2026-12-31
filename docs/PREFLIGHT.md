@@ -25,7 +25,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   more up) for 5 seconds, its pitch and roll are averaged and turned into a wind speed and direction: it leans into the wind
   just enough for its thrust to hold against it. The model is tan(tilt) = a·v + b·v², with a and b solved from DJI's own
   figures for each drone (top speed and the tilt it allows, in S and N mode): Mini 2 16 m/s at 40° and 10 m/s at 25°,
-  Mavic Air 2 19 m/s at 35° and 12 m/s at 20°. The demo drone uses the Mini 2's. Other drones get no reading.
+  Mavic Air 2 19 m/s at 35° and 12 m/s at 20°. The demo drone uses the Air 2's. Other drones get no reading.
 - **How reliable.** Rough. Studies that calibrated a drone against a wind meter (DJI Phantom 4: MDPI Atmosphere 13(4) 551,
   2022; DJI Air 3S: EGUsphere 2026-5393) got within about 0.3 to 0.5 m/s. This one is not calibrated that way, and nobody
   has checked it on a Mini 2, which is much lighter than those drones: expect it off by a third or more, most in gusts. A

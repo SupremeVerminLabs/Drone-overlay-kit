@@ -40,7 +40,7 @@ class PowerAppTest : DemoAppTestBase() {
         // circling for a while gives a graph, a distance and Wh per km
         compose.waitUntil(40_000) { (app.liveFlight.value?.flownM ?: 0.0) >= PowerSummary.MIN_KM_M && (app.liveFlight.value?.power?.size ?: 0) >= 8 }
         // then a hover in wind, so the graph steps
-        Ds.withSim { it.windMs = 6.0; it.holdHere() }
+        Ds.withSim { it.windMs = 5.0; it.holdHere() }
         Thread.sleep(8_000)
         waitFor("power-graph"); compose.waitForIdle()
         check(compose.onAllNodesWithTag("power-stat", useUnmergedTree = true).fetchSemanticsNodes().size == 4) { "the four power figures aren't shown" }
