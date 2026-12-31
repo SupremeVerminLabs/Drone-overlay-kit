@@ -8,9 +8,12 @@ paths:
   - planner/test/osmObstacles.test.ts
   - planner/src/flight3d/{scene,structures}.ts
   - planner/test/structures.test.ts
+  - planner/src/flight3d/studio.ts#L150-L160
+  - planner/electron/smoke.ts#L755-L795
+  - planner/docs/RELEASE-0.12.{2,3,4}.md
   - planner/docs/images/planner-3d-houses*.jpg
   - docs/images/planner-3d-houses*.jpg
 started: 2026-12-31T19:12Z
-heartbeat: 2026-12-31T19:07Z
+heartbeat: 2026-12-31T19:20Z
 ttl: 6h
 pr:
