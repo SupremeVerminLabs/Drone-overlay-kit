@@ -113,7 +113,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   front obstacle sensors' range (17 mph on the Mavic Air 2), and that DJI turns the sensors off in Sport mode. "Slow for
   obstacles ahead" (off by default) slows it for what the front sensors see. STOP and your sticks always take over.
 
-![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons and a line saying the most is 17 mph, what can stop inside the front sensors' 72 ft](docs/images/phone-top-speed.jpg)
+![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
   tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
   breadcrumb trail of the flight and flies it back with virtual sticks, nose first, never lower than you flew plus 6 ft,
