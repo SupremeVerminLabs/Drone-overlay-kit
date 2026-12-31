@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Ignore
 import org.junit.Test
 
 /** PdfWriter, PdfText and Jpeg: the file's structure, text encoding and wrapping, and JPEG header reading. */
@@ -31,7 +32,7 @@ class PdfWriterTest {
     private fun xrefOffsets(s: String): List<Long> {
         val start = s.substringAfterLast("startxref\n").substringBefore('\n').trim().toInt()
         assertTrue("startxref points at the xref keyword", s.startsWith("xref\n", start))
-        val lines = s.substring(start).lines()
+        val lines = s.substring(start).split('\n')
         val (first, count) = lines[1].split(' ').map { it.toInt() }
         assertEquals(0, first)
         val entries = lines.subList(2, 2 + count)
@@ -165,14 +166,16 @@ class PdfWriterTest {
     }
 
     @Test fun jpegIsEmbeddedAsDctWithItsColourSpace() {
+        var id = 0
         val s = latin(pdf { w ->
             val img = w.addJpeg(jpegHeader(8, 6, comps = 1))
+            id = img.id
             assertEquals(8, img.widthPx); assertEquals(6, img.heightPx)
             w.beginPage(100.0, 100.0).also { it.image(img, 0.0, 0.0, 50.0, 40.0) }.end()
             w.finish()
         })
         assertTrue(s.contains("/Subtype /Image /Width 8 /Height 6 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"))
-        assertTrue(s.contains("/XObject << /Im5 5 0 R >>"))
+        assertTrue(s.contains("/XObject << /Im$id $id 0 R >>"))
     }
 
     @Test fun nonJpegIsRefused() {
@@ -184,5 +187,39 @@ class PdfWriterTest {
         val s = latin(pdf { w -> w.beginPage(100.0, 100.0).also { it.alpha(0.5); it.alpha(0.5); it.alpha(2.0) }.end(); w.finish() })
         assertTrue(s, s.contains("/ExtGState << /GA50 << /ca 0.5 /CA 0.5 >> /GA100 << /ca 1 /CA 1 >> >>"))
         assertFalse(s.contains("/GA200"))
+    }
+
+    // Bugs found while writing these tests. PdfWriter.kt is left as it is (Q4); each test fails today and is switched
+    // off with the reason, so a fix can switch it back on.
+
+    @Ignore("Info strings are written as WinAnsi bytes, but viewers read them as PDFDocEncoding: a typed ’ shows as ™ in Document Properties")
+    @Test fun infoStringsUsePdfDocEncoding() {
+        val s = latin(pdf { w -> w.finish(title = "Vermin\u2019s mine \u20AC5 \u2013 north") })
+        val title = Regex("/Title (\\([^\n]*?\\)) /").find(s)!!.groupValues[1]
+        assertFalse("’ written as \\222, which PDFDocEncoding reads as ™: $title", title.contains("\\222"))
+        assertFalse("€ written as \\200, a bullet in PDFDocEncoding: $title", title.contains("\\200"))
+        assertFalse("– written as \\226: $title", title.contains("\\226"))
+    }
+
+    @Ignore("wrap(maxLines = 0) throws IndexOutOfBoundsException at keep[maxLines - 1]")
+    @Test fun wrapWithZeroMaxLinesReturnsNothing() {
+        assertEquals(emptyList<String>(), PdfText.wrap("a b c", 10.0, 5.0, maxLines = 0))
+    }
+
+    @Ignore("wrap with a negative maxWidth never ends: width(\"\") = 0 > maxWidth keeps adding empty lines")
+    @Test fun wrapWithNegativeWidthEnds() {
+        var result: List<String>? = null
+        val t = Thread { result = runCatching { PdfText.wrap("ab", 10.0, -1.0) }.getOrNull() }.apply { isDaemon = true; start() }
+        t.join(2000)
+        assertFalse("wrap(maxWidth = -1) still running after 2 s", t.isAlive)
+        assertTrue(result != null)
+    }
+
+    @Ignore("Jpeg.info accepts 12-bit and lossless frames, which addJpeg then labels 8-bit DCTDecode, so the PDF shows a broken image")
+    @Test fun jpegInfoRefusesWhatDctDecodeCannotCarry() {
+        fun sof(marker: Int, precision: Int) =
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), marker.toByte(), 0, 17, precision.toByte(), 0, 2, 0, 3, 3)
+        assertNull("12-bit extended", Jpeg.info(sof(0xC1, 12)))
+        assertNull("lossless", Jpeg.info(sof(0xC3, 8)))
     }
 }
