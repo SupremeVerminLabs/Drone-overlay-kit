@@ -37,13 +37,13 @@ It's free for anyone who wants to use it.
 
 All of these use DJI Mobile SDK 4.18 and the same app. The camera footprint, photo detail (GSD), wind and battery figures,
 gimbal range and obstacle sensors follow DJI's published specs for each one. Anything a drone doesn't have is hidden or
-says so, never shown as working.
+says so, never shown as working. In demo mode, Camera settings › More shows any of these drones' camera settings.
 
 | Drone | Camera the app plans with | Obstacle sensors shown | Notes |
 |-------|---------------------------|------------------------|-------|
 | DJI Mavic Air 2 | 1/2" 48 MP sensor, 12 MP photos, 84° | front, back, down | the main test drone; AirSense planes |
 | DJI Mini 2 | 1/2.3" 12 MP, 83° | down only | the Mini 2's SDK limits are listed below |
-| DJI Air 2S | 1" 20 MP, 22 mm, 88°, 3:2 photos | front, back, down (its upward sensor isn't shown) | AirSense planes; DJI's SDK gives apps no fly-zone data for it, so the fly-zone panel says it couldn't read them (the drone's own geofencing still works); 5.4K video isn't in the app's list |
+| DJI Air 2S | 1" 20 MP, 22 mm, 88°, 3:2 photos | front, back, down (its upward sensor isn't shown) | AirSense planes; video up to 5.4K (no zoom in 5.4K); DJI's SDK gives apps no fly-zone data for it, so the fly-zone panel says so (the drone's own geofencing still works) |
 | DJI Mini SE | 1/2.3" 12 MP, 83° | down only (no obstacle avoidance) | Wi-Fi link, so no OcuSync signal figures; video up to 2.7K |
 | DJI Mavic 2 Pro | 1" 20 MP Hasselblad, 28 mm, 77°, 3:2 photos | front, back, down (sides only work in DJI's Tripod and ActiveTrack) | gimbal up to +30° |
 | DJI Mavic 2 Zoom | 1/2.3" 12 MP, 24-48 mm | as the Mavic 2 Pro | footprint drawn at 24 mm; the app doesn't drive the optical zoom |
