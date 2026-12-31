@@ -83,7 +83,8 @@ fun qrBitmap(text: String, px: Int = 360): Bitmap? = runCatching {
 @Composable
 fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop: () -> Unit, onMode: (CompanionMode) -> Unit,
                    onCamera: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
-                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {}) {
+                   onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {},
+                   sticksReal: Boolean = false, onSticks: (Boolean) -> Unit = {}, onSticksReal: (Boolean) -> Unit = {}, onReviewSticks: () -> Unit = {}) {
     val p = LocalPalette.current
     var picking by remember { mutableStateOf(false) }
     var pickingPicture by remember { mutableStateOf(false) }
@@ -157,6 +158,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
                     color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
+                SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
             }
             else -> {
                 // M3b: compact controls while connected (also in flight)
@@ -176,6 +178,8 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 else for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m); pickingPicture = false }
                 v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 MovesRow(v.movesAllowed, onMoves)
+                SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
+                if (v.sticksAskAt != null) SpButton("Hand over or keep the sticks", DsIcons.Hand, Modifier.fillMaxWidth().testTag("companion-review-sticks"), kind = SpKind.TINTED, onClick = onReviewSticks)
                 if (v.move != null) SpButton("Fly or decline: ${v.move.request.label}", DsIcons.Up, Modifier.fillMaxWidth().testTag("companion-review-move"), kind = SpKind.TINTED, onClick = onReviewMove)
                 if (v.path != null) SpButton("Review the suggested path", DsIcons.Route, Modifier.fillMaxWidth(), kind = SpKind.TINTED, onClick = onReviewPath)
             }
@@ -383,6 +387,7 @@ fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onOpen:
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val second = v.holder == CameraHolder.SECOND
         val (text, fill, fg, border) = when {
+            v.sticksAskAt != null -> Quad4("2nd phone asks for the sticks", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
             second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
             v.mode.camera && v.cameraAsked -> Quad4("2nd phone asks for the camera", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)

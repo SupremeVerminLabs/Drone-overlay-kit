@@ -176,12 +176,15 @@ whole flight flow. It sends nothing.
 
 ### Phone app: sharing the flight
 
-- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path. It has no
-  sticks, and can always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the
-  sharing panel.
+- **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path, and can
+  always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the sharing panel.
 - **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
   once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
   while the pilot moves the camera. The pilot takes it back with one tap.
+- **Second phone sticks:** with the pilot's OK, a co-pilot flies the drone from the second phone with two on-screen sticks
+  (DJI virtual sticks, slow limits, obstacle, home-fence and power line holds). The pilot's own sticks always win, and control
+  goes straight back to the remote if the phone-to-phone link drops below 85 %. Demo drone and DJI simulator by default; real
+  flight is a separate setting and is untested so far.
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
@@ -189,6 +192,11 @@ whole flight flow. It sends nothing.
   that must stay private. It stops the app's own internet use: weather, FAA airspace and TFRs, nearby planes, map tiles,
   lidar heights, updates, crash reports and the live stream. Maps and heights already saved on the phone keep working,
   and each feature says it's off because of Local data mode. DJI's SDK still talks to DJI.
+
+| | |
+|---|---|
+| ![Second phone flying with two on-screen sticks, link 100 %, Give back sticks button](docs/images/phone-second-phone-sticks.jpg) | ![Main phone while the second phone flies: Sending: Sticks on Test phone, with STOP](docs/images/phone-second-phone-sticks-pilot.jpg) |
+
 
 ### Windows planner: planning
 

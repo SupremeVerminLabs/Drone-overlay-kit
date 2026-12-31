@@ -173,7 +173,7 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to listOfNotNull(what, NO_BRAKE).joinToString(". ")
         Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
         Authority.NEUTRAL -> "Virtual sticks confirmed. Sending zero first." to what
-        Authority.TRACK -> "Sending: $what" to v.legStep?.phase
+        Authority.TRACK -> "Sending: $what" to (v.legStep?.phase ?: v.limitNote?.takeIf { v.motion is Motion.Remote })
         Authority.BRAKE -> "Braking: sending zero" to "Waiting for the drone to slow below 1 ft/s."
         Authority.RELEASE -> "Releasing virtual sticks" to "Waiting for the drone to confirm they're off."
         Authority.ARRIVED -> "Released at the spot" to when (v.motion) {
