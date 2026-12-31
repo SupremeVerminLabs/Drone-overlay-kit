@@ -96,7 +96,7 @@ describe("map style", () => {
     expect(naip.label).toMatch(/NAIP/);
     expect(naip.tiles).toContain("{bbox-epsg-3857}");
     expect(naip.tiles).toContain("size=512,512");                    // 1024 px pictures timed out at USGS
-    expect(naip.tiles).toContain("format=jpg&");
+    expect(naip.tiles).toContain("format=jpgpng&");                  // same address as the phone app: shared web cache
     expect(naip.tiles).toMatch(/^https:\/\/imagery\.nationalmap\.gov\//);
     const src = (id: string) => s.sources[id] as { tileSize: number; maxzoom: number; attribution: string };
     expect(src("naip")).toMatchObject({ tileSize: 256, minzoom: 15, maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery" });

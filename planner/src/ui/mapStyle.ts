@@ -26,9 +26,10 @@ export const BASEMAPS: Basemap[] = [
     // Speed (0.11.17): USGS draws every picture on request, often taking 10 s or timing out (HTTP 504), and 1024 px pictures
     // timed out every time in CI, so pictures stay 512 px. Below zoom 15 only USGS's quick cached imagery shows (it's as
     // sharp there), map.ts lets slow NAIP pictures wait without holding up the rest of the map, and electron/main.ts keeps
-    // NAIP pictures on disk for 30 days.
+    // NAIP pictures on disk for 30 days. The address stays exactly the phone app's, so pictures USGS's web cache already
+    // holds for anyone come back in milliseconds (new addresses got HTTP 504 on all 47 pictures in CI).
     id: "naip", label: "Aerial, USGS NAIP (US only, free)", maxzoom: 19, minzoom: 15, attribution: "USGS, USDA: NAIP orthoimagery",
-    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&transparent=false&f=image",
+    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image",
   },
   {
     // Cached worldwide imagery, sharp to zoom 19 and quick to load, for viewing online only: Esri's terms ask for an ArcGIS
