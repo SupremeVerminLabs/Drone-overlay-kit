@@ -760,7 +760,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     try {
       // a native confirm (no takeoff yet: "Use map centre … as takeoff?") would block the page, so answer it here
       await within(js("window.confirm = () => true; window.alert = (m) => console.log('alert: ' + m); document.getElementById('btn-flight3d')?.click(); true"), "studio open click");
-      await wait(9000);
+      // How long the ground, its aerial picture, trees and buildings take to show from opening (the view's own marks).
+      const opened = Date.now();
+      for (let i = 0; i < 120; i++) {
+        await wait(500);
+        const t = await js<Record<string, number> | null>("window.studioLoadTimes ?? null").catch(() => null);
+        if ((t?.picture !== undefined && t?.trees !== undefined && t?.buildings !== undefined) || Date.now() - opened > 60_000) break;
+      }
+      result.studioLoad = await js("window.studioLoadTimes ?? null").catch(() => null);
       result.studioOpen = await within(js<boolean>("!!document.querySelector('#flight3d aside')"), "studio open check");
       if (result.studioOpen) {
         await within(shot("50-studio-flight-top.png"), "50-studio-flight-top.png");

@@ -72,7 +72,12 @@ const MAX_MOVE_M = 5000;
 const ft = (m: number) => Math.round(m * 3.28084);
 /** The app flies at most this far above home. */
 const MAX_ABOVE_HOME_M = 120;
+/** Milliseconds from opening the 3D view to each first load, read by the CI smoke run (electron/smoke.ts). */
+export interface LoadTimes { ground?: number; picture?: number; sharp?: number; trees?: number; buildings?: number }
 export function openStudio(o: Options): { reload(): void } | undefined {
+  const opened = performance.now(), loadTimes: LoadTimes = {};
+  (window as unknown as { studioLoadTimes?: LoadTimes }).studioLoadTimes = loadTimes;
+  const mark = (k: keyof LoadTimes) => { loadTimes[k] ??= Math.round(performance.now() - opened); };
   if (document.getElementById("flight3d")) return;
   const demo = !!o.seed,
     d = document.createElement("dialog");
@@ -259,6 +264,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
         tex.colorSpace = SRGBColorSpace;
         tex.anisotropy = 8;
         world.drape(tex);
+        mark("picture");
         note(key.startsWith("lidar") ? "USGS 3DEP bare-earth shading: trees and roofs removed. US only." : "");
       },
       undefined,
@@ -305,6 +311,9 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const tops = cloud.trees.filter(inBox), objects = notOnWires(tops.filter((t) => t.kind !== "measured" && notRoof(t)), built);
     found = mergeTrees([...tops.filter((t) => t.kind === "measured"), ...objects], guesses, cloud.height);
     world.raise(built);
+    if (info.coverage > 0) mark("ground");
+    if (found.length) mark("trees");
+    if (built.some((s) => s.shape === "polygon")) mark("buildings");
     text("builtstat", o.structureStatus?.() ?? "");
     hud();
     landInfo = `${demo ? "SYNTHETIC" : "GROUND"} · ${info.coverage}% GRID`;
