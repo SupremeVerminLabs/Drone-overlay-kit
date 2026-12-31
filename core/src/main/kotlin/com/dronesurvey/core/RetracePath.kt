@@ -158,7 +158,8 @@ object RetracePath {
      * The way back from [pos], or null when there's no usable trail: fewer than two points, or the drone more than [START_M]
      * from every point near the end. It starts at the newest trail point within [START_M] of the drone.
      */
-    fun plan(trail: TrailRecorder, pos: LatLon): RetraceSpec? {
+    fun plan(trail: TrailRecorder, pos: LatLon, topMs: Double = SPEED_MS): RetraceSpec? {
+        val fast = topMs.coerceIn(TIGHT_SPEED_MS, StickCommand.CEILING_MS)
         val pts = trail.points
         if (pts.size < 2) return null
         val k = (pts.lastIndex downTo 0).firstOrNull { Geo.distanceM(pts[it].pos, pos) <= START_M } ?: return null
@@ -176,7 +177,7 @@ object RetracePath {
             corners += back[i].pos
             floors += max(span.maxOf { it.heightM } + HEIGHT_MARGIN_M, AutoStickGuard.MIN_HEIGHT_M)
             val slow = span.map { it.speedMs }.sorted()[span.size / 2] < TIGHT_TRAIL_MS
-            speeds += if (slow) TIGHT_SPEED_MS else SPEED_MS
+            speeds += if (slow) TIGHT_SPEED_MS else fast
         }
         if (corners.size < 2) return null
         return RetraceSpec(corners, floors, speeds, trail.version, trail.batteryRatePctS() ?: FALLBACK_RATE_PCT_S, Geo.distanceM(pos, back[0].pos))
@@ -211,14 +212,16 @@ object RetracePath {
     }
 
     /**
-     * Something the drone's obstacle sensors see ahead (the nose, which faces where it flies), closer than [OBSTACLE_STOP_M].
+     * Something the drone's obstacle sensors see ahead (the nose, which faces where it flies), closer than [OBSTACLE_STOP_M] or
+     * the room it needs to stop from its speed now (core/AutoSpeed.kt), whichever is more.
      * [wallMs] is the phone's clock, which the readings are stamped with. The demo drone's pretend tree moves with the drone and
      * isn't anywhere, so it never stops a return. Drones without front sensors (Mini 2, Mini SE) see nothing here.
      */
     fun obstacleAhead(t: Telemetry, wallMs: Long): Double? {
         val o = t.obstacles?.takeIf { it.source != ObstacleSource.DEMO } ?: return null
         if (wallMs - o.atMs !in 0..Obstacles.STALE_MS) return null
-        return listOf(-15.0, 0.0, 15.0).mapNotNull { o.at(it) }.minOrNull()?.takeIf { it < OBSTACLE_STOP_M }
+        val stop = max(OBSTACLE_STOP_M, AutoSpeed.stopM(t.horizontalSpeedMs.takeIf { it.isFinite() } ?: 0.0))
+        return listOf(-15.0, 0.0, 15.0).mapNotNull { o.at(it) }.minOrNull()?.takeIf { it < stop }
     }
 
     /** Problems before a return can start. Empty = OK to authorise. */
@@ -283,7 +286,7 @@ object RetracePath {
         pr.watch.heightReset()
 
         // nose first toward a point a little ahead on the path, so the front sensors look where it goes
-        val aim = ahead(s, i, pos, LOOK_AHEAD_M)
+        val aim = ahead(s, i, pos, max(LOOK_AHEAD_M, 1.5 * s.speeds[i]))
         val err = Geo.norm180(Geo.bearingDeg(pos, aim) - yaw)
         val yawRate = (1.0 * err).coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S)
         if (abs(err) > LegSupervisor.FACE_DEG + 10) {
@@ -300,8 +303,8 @@ object RetracePath {
         val v = min(s.speeds[i], sqrt(cornerV * cornerV + 2 * DECEL_MS2 * max(0.0, toB - if (last) ARRIVE_M else 0.0))).coerceAtLeast(0.3)
         val r = Geo.rad(err)
         if (!pr.watch.ok(nowMs, remaining)) return LegStep(StickCommand.ZERO, remaining, dh, fault = "Not getting along the path.")
-        return LegStep(StickCommand(v * cos(r), (v * sin(r)).coerceIn(-0.5, 0.5), up, yawRate).clamped(), remaining, dh,
-            phase = if (v < SPEED_MS - 0.01) "Following the path slowly" else "Following the path")
+        return LegStep(StickCommand(v * cos(r), (v * sin(r)).coerceIn(-0.5, 0.5), up, yawRate).clamped(s.speeds[i]), remaining, dh,
+            phase = if (v < s.speeds.max() - 0.01) "Following the path slowly" else "Following the path")
     }
 
     /** How far along a→b the point [p] lies, metres. */

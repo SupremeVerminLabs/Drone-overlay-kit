@@ -4,6 +4,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Automated sticks (feature fork, pre-alpha): the app may move the drone with DJI's virtual sticks for one short, reviewed
@@ -46,10 +47,13 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
 
     companion object {
         val ZERO = StickCommand()
-        /** About 6.7 mph. DJI allows 15 m/s; this app stays well under it. */
+        /**
+         * About 6.7 mph: the cap wherever no fresh obstacle sensor reading covers the way the drone moves, for second phone sticks
+         * and moves, and for drones without front sensors. Faster only up to the pilot's top speed (core/AutoSpeed.kt).
+         */
         const val MAX_HORIZONTAL_MS = 3.0
-        /** About 13 mph: the most any command may ask for, and only a fly-through line asks for more than [MAX_HORIZONTAL_MS]. */
-        const val CEILING_MS = 6.0
+        /** About 18 mph: the most any command may ask for. DJI's virtual sticks allow 15 m/s. */
+        const val CEILING_MS = 8.0
         /** DJI allows 4 m/s. */
         const val MAX_VERTICAL_MS = 1.0
         const val MAX_YAW_DEG_S = 30.0
@@ -110,8 +114,8 @@ object DjiVirtualStick {
     data class Values(val pitch: Float, val roll: Float, val yaw: Float, val verticalThrottle: Float)
 
     fun of(c: StickCommand): Values {
-        // shortcut: the real drone's send boundary stays at 3 m/s while fly-through lines are demo only; raise to CEILING_MS after simulator passes
-        val s = c.clamped()
+        // the guard has already capped the run (its top speed, the obstacle sensor rule); this is only the hard ceiling
+        val s = c.clamped(StickCommand.CEILING_MS)
         return Values(pitch = s.rightMs.toFloat(), roll = s.forwardMs.toFloat(), yaw = s.yawDegS.toFloat(), verticalThrottle = s.upMs.toFloat())
     }
 }
@@ -208,6 +212,8 @@ data class StickInput(
     val wallMs: Long? = null,
     /** The open mission's mapped power lines, kept clear by second phone sticks. */
     val wires: List<MissionPowerLine> = emptyList(),
+    /** The pilot's top speed for automated flight, already kept inside this drone's limit (core/AutoSpeed.kt). */
+    val topMs: Double = StickCommand.MAX_HORIZONTAL_MS,
 )
 
 /** What the controller should do after a tick. */
@@ -391,7 +397,7 @@ class AutoStickGuard(
 
     fun tick(i: StickInput, nowMs: Long): StickOutput {
         val t = i.t
-        lastT = t
+        lastT = t; lastIn = i
         // a fresh view of the same kind of drone on the ground, motors off, virtual sticks read back off: a ground reset
         if (t.connected && t.stateFresh && stateFresh(i) && !t.flying && !t.motorsOn && (i.offVerifiedAgeMs ?: Long.MAX_VALUE) <= OFF_FRESH_MS) {
             locksSinceLanding = 0
@@ -502,7 +508,7 @@ class AutoStickGuard(
             }
             Motion.Hand -> {
                 if (i.screen.maxAbs > 0.0) handMovedAt = nowMs
-                requested = ScreenSticks.command(i.screen)
+                requested = ScreenSticks.command(i.screen, maxMs = i.topMs)
                 if (nowMs - maxOf(stateSince, handMovedAt) >= ScreenSticks.IDLE_MS) { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
             }
             is Motion.Remote -> {
@@ -534,6 +540,7 @@ class AutoStickGuard(
     // ---------------- helpers ----------------
 
     private var lastT: Telemetry = Telemetry()
+    private var lastIn: StickInput? = null
     /** The photo the line asked for on this tick, handed out once by [out]. */
     private var shoot: Int? = null
 
@@ -573,7 +580,14 @@ class AutoStickGuard(
         val h = t.heightM
         if (h == null || (h <= MIN_HEIGHT_M && up < 0)) up = max(up, 0.0)
         if (h != null && h >= MAX_HEIGHT_M && up > 0) up = 0.0
-        return c.copy(upMs = up).clamped(if (motion is Motion.Line) LineSupervisor.MAX_SPEED_MS else StickCommand.MAX_HORIZONTAL_MS)
+        val c2 = c.copy(upMs = up)
+        // second phone sticks and moves, and axis checks, keep the old cap; the rest may go up to the pilot's top speed, and above
+        // the old cap only where a fresh obstacle reading covers the way (core/AutoSpeed.kt)
+        val top = when (motion) {
+            is Motion.Remote, is Motion.Nudge, is Motion.AxisCheck, null -> StickCommand.MAX_HORIZONTAL_MS
+            else -> max(StickCommand.MAX_HORIZONTAL_MS, lastIn?.topMs ?: StickCommand.MAX_HORIZONTAL_MS)
+        }
+        return c2.clamped(min(top, AutoSpeed.allowedMs(c2, t.model, t.obstacles, lastIn?.wallMs)))
     }
 
     private fun stateFresh(i: StickInput): Boolean = (i.stateAgeMs ?: Long.MAX_VALUE) <= STALE_MS
@@ -728,10 +742,10 @@ class AutoStickGuard(
             val yaw = lastT.aircraftYawDeg ?: return StickCommand(yawDegS = LegSupervisor.TURN_DEG_S)
             return StickCommand(yawDegS = (1.0 * Geo.norm180(want - yaw)).coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
         }
-        val yaw = lastT.aircraftYawDeg ?: return StickCommand(forwardMs = LegSupervisor.SPEED_MS)
+        val yaw = lastT.aircraftYawDeg ?: return StickCommand(forwardMs = s.speedCapMs)
         val err = Geo.norm180(s.bearingDeg - yaw)
         return if (kotlin.math.abs(err) > LegSupervisor.FACE_DEG) StickCommand(yawDegS = (1.0 * err).coerceIn(-LegSupervisor.TURN_DEG_S, LegSupervisor.TURN_DEG_S))
-        else StickCommand(forwardMs = LegSupervisor.SPEED_MS)
+        else StickCommand(forwardMs = s.speedCapMs)
     }
 
     /** Remember the newest telemetry for the filters and the preview. */

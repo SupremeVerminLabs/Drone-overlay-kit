@@ -82,7 +82,7 @@ class LineSupervisorTest {
 
     @Test fun onlyALineMayGoPastTheLegSpeedAndNothingPastTheCeiling() {
         assertEquals(3.0, StickCommand(forwardMs = 10.0).clamped().forwardMs, 1e-9)
-        assertEquals(6.0, StickCommand(forwardMs = 10.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
+        assertEquals(LineSupervisor.MAX_SPEED_MS, StickCommand(forwardMs = 10.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
         assertEquals(StickCommand.CEILING_MS, StickCommand(forwardMs = 99.0).clamped(99.0).forwardMs, 1e-9)
         // the real drone's send boundary is unchanged
         assertEquals(3.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
@@ -101,7 +101,8 @@ class LineSupervisorTest {
         val p = plan(t0.position!!) { h0 }
         val spec = LineSupervisor.specFor(p, emptySet(), p.spots[0], t0.position, h0, 7)!!
         val env = FlightEnvelope.of(p.area, p.spots.map { it.position })
-        fun inp(now: Long) = ok.copy(t = sim.telemetry().copy(batteryPct = 90, cameraMode = CameraMode.PHOTO), planRevision = 7, envelope = env, spotsDone = done(now), edges = edges(now))
+        fun inp(now: Long) = ok.copy(t = sim.telemetry().copy(batteryPct = 90, cameraMode = CameraMode.PHOTO), planRevision = 7, envelope = env, spotsDone = done(now), edges = edges(now),
+            topMs = LineSupervisor.MAX_SPEED_MS, wallMs = System.currentTimeMillis())
         val g = AutoStickGuard().apply { turnOn() }
         assertNull(g.arm(0, inp(0)))
         assertNull(g.start(Motion.Line(spec), 0, inp(0)))

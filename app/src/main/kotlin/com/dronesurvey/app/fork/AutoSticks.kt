@@ -180,6 +180,8 @@ class AutoSticksController(
     private val wires: () -> List<MissionPowerLine> = { emptyList() },
     /** Return along my path is switched on (default off). The trail is kept either way. */
     private val retraceAllowed: () -> Boolean = { false },
+    /** The pilot's top speed for automated flight, m/s (kept inside each drone's limit by core/AutoSpeed.kt). */
+    private val topSpeed: () -> Double = { com.dronesurvey.core.AutoSpeed.DEFAULT_MS },
 ) {
     /** The second phone's stick frames, written by the second phone link (companion/CompanionHost.kt), read on each tick. */
     val remoteLink = RemoteStickLink()
@@ -363,9 +365,11 @@ class AutoSticksController(
             routeBlock = if (s != null) legGate() else null,
             screen = screen,
             remote = remoteLink.sticks(n), remotePct = remoteLink.quality(n), remoteReal = remoteRealAllowed(),
-            wallMs = System.currentTimeMillis(), wires = wires(),
+            wallMs = System.currentTimeMillis(), wires = wires(), topMs = top(t),
         )
     }
+
+    private fun top(t: Telemetry): Double = com.dronesurvey.core.AutoSpeed.topMs(t.model, topSpeed())
 
     /** A fingerprint of the plan's spots and boundary: re-measured heights or a moved corner cancel a reviewed leg. */
     private fun revision(s: ScanSession): Int =
@@ -526,7 +530,7 @@ class AutoSticksController(
     private fun retracePlan(t: Telemetry, n: Long, fresh: Boolean = false): RetraceSpec? {
         (guard.motion as? Motion.Retrace)?.takeIf { guard.active }?.let { return it.spec }
         val pos = t.position?.takeIf { it.valid } ?: return null
-        if (fresh || n - retracePlanAt >= 1_000) { cachedPlan = RetracePath.plan(trail, pos); retracePlanAt = n }
+        if (fresh || n - retracePlanAt >= 1_000) { cachedPlan = RetracePath.plan(trail, pos, top(t)); retracePlanAt = n }
         return cachedPlan
     }
 
@@ -554,7 +558,7 @@ class AutoSticksController(
         val h = t.heightM ?: return null
         // a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already over it; any other
         // spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
-        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s))
+        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs)
         return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
             listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real && !t.simulatorActive), spotNote(spot.index))
     }
@@ -566,7 +570,7 @@ class AutoSticksController(
             if (!linesAllowed()) return null
             val target = s.targetSpot ?: return null
             val pos = inp.t.position?.takeIf { it.valid } ?: return null
-            LineSupervisor.specFor(s.plan, s.done.keys, target, pos, inp.t.heightM ?: return null, revision(s)) ?: return null
+            LineSupervisor.specFor(s.plan, s.done.keys, target, pos, inp.t.heightM ?: return null, revision(s), inp.topMs) ?: return null
         }
         return LineReview(spec, listOfNotNull(inp.routeBlock) + LineSupervisor.review(spec, inp.envelope, inp.t, requireTerrain = real))
     }

@@ -1456,6 +1456,7 @@ private fun FlyScreenBody(app: AppState) {
                             simLegs = settings.simLegs, onSimLegs = { on -> app.settings.update { it.copy(simLegs = on) } },
                             handOn = settings.screenSticks, onHandOn = { on -> app.settings.update { it.copy(screenSticks = on) } },
                             retraceOn = settings.retraceReturn, onRetraceOn = { on -> app.settings.update { it.copy(retraceReturn = on) } },
+                            topSpeedMs = settings.autoTopSpeedMs, model = t.model, onTopSpeed = { v -> app.settings.update { it.copy(autoTopSpeedMs = v) } },
                             // the panel closes so the sticks and the overlay's STOP have the screen
                             onStartHand = { app.companion.mainActed(); app.sticks.startHand().also { if (it == null) sheet = Sheet.NONE } })
                     }

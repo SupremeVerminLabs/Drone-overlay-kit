@@ -72,7 +72,7 @@ fun RetracePanel(
             else {
                 Row2("Path back", "${Units.distance(s.lengthM)} · ${s.stretches} stretches · ${s.sharpTurns} sharp turns")
                 Row2("Height", "at least the path's own, plus ${Units.ft(RetracePath.HEIGHT_MARGIN_M)} (highest ${Units.ft(s.highestM)})")
-                Row2("Speed", "${Units.mph(RetracePath.SPEED_MS)}, ${Units.mph(RetracePath.TIGHT_SPEED_MS)} at sharp turns and where you flew slowly")
+                Row2("Speed", "${Units.mph(s.speeds.max())}, ${Units.mph(RetracePath.TIGHT_SPEED_MS)} at sharp turns and where you flew slowly")
                 r.timeS?.let { Row2("Time", "about ${Units.clock(it.toInt())}") }
                 r.batteryNeedPct?.let { Row2("Battery", String.format(Locale.US, "about %.0f%%, keeping %d%% in reserve", it, RetracePath.RESERVE_PCT)) }
             }

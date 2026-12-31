@@ -42,7 +42,9 @@ import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.HoldBar
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.core.Authority
+import com.dronesurvey.core.AutoSpeed
 import com.dronesurvey.core.AutoStickGuard
+import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FailSafe
 import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.Motion
@@ -207,6 +209,8 @@ fun SticksPanel(
     simLegs: Boolean = false, onSimLegs: (Boolean) -> Unit = {},
     /** Return along my path (default off): the switch only; it starts from Return home's confirm. */
     retraceOn: Boolean = false, onRetraceOn: (Boolean) -> Unit = {},
+    /** Top speed for automated flight, as saved (m/s), for the connected [model]. */
+    topSpeedMs: Double = AutoSpeed.DEFAULT_MS, model: DroneModel = DroneModel.DEMO, onTopSpeed: (Double) -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -225,7 +229,33 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs, retraceOn, onRetraceOn)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs, retraceOn, onRetraceOn, topSpeedMs, model, onTopSpeed)
+    }
+}
+
+/** The top speed for legs, lines, Return along my path and on-screen sticks, in steps, inside this drone's limit (core/AutoSpeed.kt). */
+@Composable
+private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Double) -> Unit) {
+    val p = LocalPalette.current
+    val top = AutoSpeed.topMs(model, topSpeedMs)
+    val max = AutoSpeed.maxMs(model)
+    val slow = Units.mph(StickCommand.MAX_HORIZONTAL_MS)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.45f)).padding(8.dp).testTag("top-speed")) {
+        Text("Top speed for automated flight", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(AutoSpeed.describe(top), color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("top-speed-value"))
+        Gap(4.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("Slower", false, false, Modifier.weight(1f).testTag("top-speed-down"), enabled = top > AutoSpeed.MIN_MS) {
+                onTopSpeed((top - AutoSpeed.STEP_MS).coerceAtLeast(AutoSpeed.MIN_MS))
+            }
+            Chip("Faster", false, false, Modifier.weight(1f).testTag("top-speed-up"), enabled = top < max) { onTopSpeed((top + AutoSpeed.STEP_MS).coerceAtMost(max)) }
+        }
+        Gap(4.dp)
+        val sensor = AutoSpeed.front(model)
+        Text(if (sensor == null) "The ${model.short} has no front obstacle sensors, so automated flight stays at $slow."
+            else "Most for the ${model.short}: ${Units.mph(max)}, what can stop inside its front sensors' ${Units.ft(sensor.maxM)}. Faster than $slow " +
+                "only toward where those sensors read clear and fresh, and slower as something gets closer. Second phone sticks keep $slow.",
+            color = p.secondary, fontSize = 12.sp)
     }
 }
 
@@ -271,6 +301,7 @@ private fun SticksPanelOn(
     handOn: Boolean, onHandOn: (Boolean) -> Unit, onStartHand: () -> String?,
     simLegs: Boolean, onSimLegs: (Boolean) -> Unit,
     retraceOn: Boolean, onRetraceOn: (Boolean) -> Unit,
+    topSpeedMs: Double, model: DroneModel, onTopSpeed: (Double) -> Unit,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
@@ -333,7 +364,7 @@ private fun SticksPanelOn(
                 Gap(6.dp)
                 if (mode == 3 && handOn) {
                     Text("Fly with two sticks on the screen: left turns and climbs, right flies. Grab each stick at its centre. " +
-                        "Speeds stay at the app's slow limits, softer near the centre. Your remote's sticks, pause button and STOP always win. " +
+                        "A full stick flies your top speed (${Units.mph(AutoSpeed.topMs(model, topSpeedMs))}), softer near the centre. Your remote's sticks, pause button and STOP always win. " +
                         "It ends by itself after ${com.dronesurvey.core.ScreenSticks.IDLE_MS / 1000} s with both sticks centred. TEST: demo drone and DJI's simulator only.",
                         color = p.secondary, fontSize = 12.sp, modifier = Modifier.testTag("hand-about"))
                     Gap(6.dp)
@@ -402,6 +433,8 @@ private fun SticksPanelOn(
 
         if (!v.active && v.enabled) {
             Gap(10.dp)
+            TopSpeedRow(topSpeedMs, model, onTopSpeed)
+            Gap(10.dp)
             // default off: nothing here has run in DJI's simulator (docs/AUTO_STICKS.md, "Fly-through lines")
             SmallButton(if (linesOn) "Fly-through lines: on (test) · tap for off" else "Fly-through lines: off · tap to try in demo", Modifier.fillMaxWidth().testTag("lines-switch")) { onLinesOn(!linesOn) }
             Gap(6.dp)
@@ -446,7 +479,7 @@ private fun LegReviewCard(v: AutoSticksView) {
         Text("AUTO / ONE LEG · spot ${leg.number} of ${leg.total}", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text("${leg.pass.label} · ${Units.ft(leg.distanceM)} away · ${if (leg.climbM >= 0) "climb" else "descend"} ${Units.ft(kotlin.math.abs(leg.climbM))}",
             color = p.secondary, fontSize = 12.sp)
-        Text("Turns to face the spot, flies at walking pace, brakes before it, then releases virtual sticks. One leg per authorisation.",
+        Text("Turns to face the spot, flies at up to ${Units.mph(leg.spec.speedCapMs)} (${Units.mph(StickCommand.MAX_HORIZONTAL_MS)} unless the obstacle sensors read clear ahead), brakes before it, then releases virtual sticks. One leg per authorisation.",
             color = p.secondary, fontSize = 12.sp)
         leg.note?.let { Text(it, color = p.text, fontSize = 12.sp, modifier = Modifier.testTag("leg-arrival")) }
         if (leg.problems.isEmpty()) Text("Path stays inside the flight boundary with braking room.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

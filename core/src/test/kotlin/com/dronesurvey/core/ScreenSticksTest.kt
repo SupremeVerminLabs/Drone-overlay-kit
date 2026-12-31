@@ -77,6 +77,18 @@ class ScreenSticksTest {
         assertTrue(g.tick(ok, 6_600).send!!.isZero)
     }
 
+    @Test fun aFullStickFliesTheTopSpeedOnlyWhereTheFrontSensorsReadClear() {
+        val wall = 1_000_000L
+        val clear = ObstacleScan(List(360) { null }, 1.0, ObstacleSource.PERCEPTION, wall, mapOf(SensorDir.FRONT to wall, SensorDir.BACK to wall))
+        val i = ok.copy(t = flyingT.copy(model = DroneModel.MAVIC_AIR_2, obstacles = clear), topMs = 6.0, wallMs = wall)
+        val g = tracking(i)
+        assertEquals(6.0, g.tick(i.copy(screen = StickPositions(rightY = 1.0)), 5_500).send!!.forwardMs, 1e-9)
+        // sideways: no side sensors, so the old cap
+        assertEquals(StickCommand.MAX_HORIZONTAL_MS, g.tick(i.copy(screen = StickPositions(rightX = 1.0)), 5_600).send!!.rightMs, 1e-9)
+        // readings not usable: the old cap
+        assertEquals(StickCommand.MAX_HORIZONTAL_MS, g.tick(i.copy(wallMs = null, screen = StickPositions(rightY = 1.0)), 5_700).send!!.forwardMs, 1e-9)
+    }
+
     @Test fun theRemoteSticksWinAndLock() {
         val g = tracking()
         g.tick(ok.copy(screen = StickPositions(rightY = 1.0), edges = PilotEdges(stickMoved = true)), 5_500)

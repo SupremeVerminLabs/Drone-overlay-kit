@@ -59,6 +59,8 @@ data class AppSettings(
     val secondPhoneSticksReal: Boolean = false,
     /** Return along my path (virtual sticks back along the recorded track, demo drone and DJI's simulator only). Off until the pilot turns it on: untested in real flight. */
     val retraceReturn: Boolean = false,
+    /** Top speed for automated flight, m/s; each drone keeps it inside its own limit (core/AutoSpeed.kt). */
+    val autoTopSpeedMs: Double = com.dronesurvey.core.AutoSpeed.DEFAULT_MS,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
     val remoteIdListen: Boolean = false,
     /** Telemetry to a laptop (MAVLink over Wi-Fi): where to send, "" for this Wi-Fi's broadcast. Sending itself is never remembered. */
@@ -116,6 +118,7 @@ class SettingsStore(context: Context) {
             simLegs = o.optBoolean("simLegs", false),
             secondPhoneSticksReal = o.optBoolean("spSticksReal", false),
             retraceReturn = o.optBoolean("retrace", false),
+            autoTopSpeedMs = o.optDouble("autoTopMs", com.dronesurvey.core.AutoSpeed.DEFAULT_MS).takeIf { it.isFinite() } ?: com.dronesurvey.core.AutoSpeed.DEFAULT_MS,
             remoteIdListen = o.optBoolean("remoteId", false),
             mavlinkTarget = o.optString("mavlinkTarget", ""),
             liveUrl = o.optString("liveUrl", ""),
@@ -132,7 +135,7 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("retrace", s.retraceReturn).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
         .put("spotting", s.spotting)
 }

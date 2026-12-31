@@ -104,12 +104,18 @@ whole flight flow. It sends nothing.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Demo drone and DJI simulator only for now.
+- **Faster automated flight with a top speed you pick:** legs, fly-through lines, Return along my path and on-screen sticks
+  fly up to your top speed (default 11 mph; up to 17 mph on the Mavic Air 2, 18 mph on the Air 2S, 16 mph on the Mavic 2).
+  The limit is set by what the drone can stop inside its front obstacle sensors' range, so it's hardware limited, not a
+  software guess: above 7 mph it only speeds up toward where those sensors read clear and fresh, and slows as something gets
+  closer. Sideways (no side sensors) and on drones without front sensors (Mini 2, Mini SE) it stays at
+  7 mph. Second phone sticks keep their own 7 mph limit. STOP, your sticks, the 16 ft floor and DJI's limits are unchanged.
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
   tricky spots like under trees or round a building where a straight-line return home would hit something. The app keeps a
   breadcrumb trail of the flight and flies it back with virtual sticks, nose first, never lower than you flew plus 6 ft,
   slower at sharp turns and where you flew slowly. It's stick emulation, so it can't be perfect: touching the sticks, a weak
   link or GPS, too little battery for the rest, drifting 16 ft off the path or a front sensor seeing something within 16 ft
-  stops it and the drone hovers. Demo drone and DJI simulator only, and untested in real flight
+  (further at speed: the room it needs to stop) stops it and the drone hovers. Demo drone and DJI simulator only, and untested in real flight
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#return-along-my-path-demo-and-dji-simulator-only-off-by-default)).
 
 ![Return along my path on the demo drone: the overlay says it is sending the return, turning to face the path with 817 ft to go, beside a large STOP button](docs/images/phone-return-along-path.jpg)

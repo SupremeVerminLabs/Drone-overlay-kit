@@ -33,11 +33,14 @@ object ScreenSticks {
         return (1 - e) * x + e * x * x * x
     }
 
-    /** Mode 2: left stick turns (x) and climbs (y), right stick flies sideways (x) and forward (y), within the app's slow limits. */
-    fun command(s: StickPositions, k: Double = EXPO): StickCommand = StickCommand(
-        forwardMs = expo(s.rightY, k) * StickCommand.MAX_HORIZONTAL_MS,
-        rightMs = expo(s.rightX, k) * StickCommand.MAX_HORIZONTAL_MS,
+    /**
+     * Mode 2: left stick turns (x) and climbs (y), right stick flies sideways (x) and forward (y). A full right stick asks for
+     * [maxMs] (the pilot's top speed for on-screen sticks; second phone sticks keep the old cap); the guard still caps it.
+     */
+    fun command(s: StickPositions, k: Double = EXPO, maxMs: Double = StickCommand.MAX_HORIZONTAL_MS): StickCommand = StickCommand(
+        forwardMs = expo(s.rightY, k) * maxMs,
+        rightMs = expo(s.rightX, k) * maxMs,
         upMs = expo(s.leftY, k) * StickCommand.MAX_VERTICAL_MS,
         yawDegS = expo(s.leftX, k) * StickCommand.MAX_YAW_DEG_S,
-    ).clamped()
+    ).clamped(maxMs)
 }

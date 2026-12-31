@@ -901,3 +901,19 @@ PS2. **Smoothness:** with it on, the video and sticks feel the same as with it o
 PS3. **People:** a friend walks under the drone at 30 ft, 60 ft and 120 ft, camera tilted down. Note the highest height
      where the box stays on them, and any false boxes on bushes, rocks or shadows.
 PS4. **Vehicles:** a parked car at 100 ft and 200 ft away, and with the view crop at 2x.
+
+## Top speed for automated flight (demo first, then DJI's simulator, props off; never a real automated flight yet)
+
+TS1. **Demo:** Automated sticks › Top speed: Faster stops at 17 mph on the demo drone, Slower at 2 mph; the value survives a
+     restart. A leg's review card says "flies at up to" the picked speed.
+TS2. **Demo, on-screen sticks at 17 mph:** a full right stick forward reaches about 17 mph only while the demo's pretend tree
+     isn't in front; when it swings in front the speed drops toward 7 mph. Full stick sideways stays at 7 mph.
+TS3. **Simulator, Mavic Air 2, props off:** a fly-through line with 20 m photo spacing at top speed 17 mph flies at about
+     the picked speed and still takes every photo (the line slows itself when the camera can't keep up).
+TS4. **Simulator, obstacle (Mavic Air 2 on the bench):** with a leg running at 11 mph in the simulator, hold a board in front
+     of the drone 30 ft away, then 15 ft: the speed sent drops (the stick preview's LAST SENT shrinks) and never stays above
+     7 mph once the board is inside about 25 ft. Note whether DJI's own brake also acts.
+TS5. **Simulator, Mini 2:** the setting says the Mini 2 has no front sensors and stays at 7 mph; Faster is greyed out.
+TS6. **Simulator, Return along my path at 17 mph:** a board 50 ft in front stops the return (needs about 70 ft at 17 mph; at
+     11 mph about 45 ft).
+

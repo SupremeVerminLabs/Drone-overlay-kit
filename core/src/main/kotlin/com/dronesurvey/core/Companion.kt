@@ -572,7 +572,8 @@ object PathCheck {
         val legs = pts.zipWithNext().sumOf { (a, b) -> max(1, ceil(Geo.distanceM(a, b) / LegSupervisor.MAX_LEG_M).toInt()) }
         val approach = input.drone?.let { Geo.distanceM(it, pts.first()) } ?: 0.0
         val back = input.home?.let { Geo.distanceM(pts.last(), it) } ?: 0.0
-        val pathS = (r.lengthM + approach) / MissionCheck.SPEED_CAP_MS + (legs + 1) * MissionCheck.SECONDS_PER_LEG
+        // the slow cap, so the battery estimate stays on the safe side whatever top speed is picked
+        val pathS = (r.lengthM + approach) / StickCommand.MAX_HORIZONTAL_MS + (legs + 1) * MissionCheck.SECONDS_PER_LEG
         val needS = (pathS + back / RETURN_MS).roundToInt()
         val left = input.flightTimeLeftSec
         val battSrc = "DJI's flight time left, and the app's estimate (3 m/s legs, 15 s a leg, return at an assumed 5 m/s)"
