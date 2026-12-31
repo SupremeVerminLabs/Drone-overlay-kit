@@ -765,7 +765,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       for (let i = 0; i < 120; i++) {
         await wait(500);
         const t = await js<Record<string, number> | null>("window.studioLoadTimes ?? null").catch(() => null);
-        if (((t?.sharp ?? t?.picture) !== undefined && t?.trees !== undefined && t?.buildings !== undefined) || Date.now() - opened > 60_000) break;
+        if ((t?.sharp !== undefined && t?.trees !== undefined && t?.buildings !== undefined) || Date.now() - opened > 60_000) break;
       }
       result.studioLoad = await js("window.studioLoadTimes ?? null").catch(() => null);
       result.studioOpen = await within(js<boolean>("!!document.querySelector('#flight3d aside')"), "studio open check");
