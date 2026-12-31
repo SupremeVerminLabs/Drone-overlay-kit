@@ -34,7 +34,7 @@ function partTime(r: RouteWaypoint[], a: number, b: number, takeoff: LatLon): nu
     if (k > a) t += appLegTimeS(distanceM(r[k - 1], r[k]), r[k].altM - r[k - 1].altM);
     t += APP_SECONDS_PER_WAYPOINT;
   }
-  return t + appLegTimeS(distanceM(r[b], takeoff), r[b].altM);
+  return t + returnTimeS(r[b], takeoff);
 }
 
 /** A photo grid: `lines` lines of `per` spots going north, 20 m apart along a line and 30 m between lines (zigzag). */
