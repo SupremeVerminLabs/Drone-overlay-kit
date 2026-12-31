@@ -214,10 +214,10 @@ abstract class DemoAppTestBase {
     }
 
     /**
-     * Row names (tagged "row-label": menu rows, panel rows, offline choices) and tab names that are on screen stay on one
-     * line: a long one is cut with "…" (a hold shows it whole) instead of wrapping or breaking a word.
+     * Row names (tagged "row-label": menu rows, panel rows, offline choices) and tab names that are on screen are shown
+     * whole: a long one shrinks a little and then wraps, never ends in "…" (Vermin, Dec 30: no "…" in a menu).
      */
-    protected fun checkRowLabelsOneLine(where: String) {
+    protected fun checkRowLabelsWhole(where: String) {
         val inTab = SemanticsMatcher("text in a tab") { n ->
             n.config.getOrNull(SemanticsProperties.Text) != null &&
                 generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(SemanticsProperties.Role) == androidx.compose.ui.semantics.Role.Tab }
@@ -230,7 +230,8 @@ abstract class DemoAppTestBase {
             compose.runOnIdle { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results) }
             val r = results.firstOrNull() ?: continue
             val label = n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "?"
-            check(r.lineCount <= 1) { "$where: row name '$label' wraps onto ${r.lineCount} lines" }
+            val ellipsized = (0 until r.lineCount).any { r.isLineEllipsized(it) }
+            check(!ellipsized && !r.didOverflowHeight) { "$where: row name '$label' is cut off with \"…\"" }
         }
     }
 
@@ -325,7 +326,7 @@ abstract class DemoAppTestBase {
             }
         }
         checkNoTextCutVertically(where)
-        checkRowLabelsOneLine(where)
+        checkRowLabelsWhole(where)
     }
 
     private fun scrollsAlong(n: SemanticsNode, axis: androidx.compose.ui.semantics.SemanticsPropertyKey<*>): Boolean =

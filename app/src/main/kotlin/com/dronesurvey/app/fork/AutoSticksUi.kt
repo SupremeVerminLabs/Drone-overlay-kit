@@ -463,7 +463,7 @@ private fun LastSent(v: AutoSticksView, oneLine: Boolean = false) {
     val p = LocalPalette.current
     val text = if (v.lastSubmitted == null) "Last sent: nothing yet"
     else "Last sent: ${describe(v.lastSubmitted)} · ${ago(v.submittedAgoMs)} · answered ${ago(v.answeredAgoMs)}"
-    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
+    com.dronesurvey.app.ui.CutText(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
         maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 

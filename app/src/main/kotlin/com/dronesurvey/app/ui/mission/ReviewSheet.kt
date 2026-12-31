@@ -163,13 +163,12 @@ private fun Summary(modifier: Modifier, open: ReviewCopies.State.Open, onOpen: (
                 Chip("Preview", Modifier.align(Alignment.TopStart).padding(6.dp))
             }
             Column(Modifier.weight(1f)) {
-                com.dronesurvey.app.ui.CutText(info.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                com.dronesurvey.app.ui.CutText(info.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.testTag("review-name"))
                 com.dronesurvey.app.ui.CutText(listOfNotNull(info.createdBy.takeIf { it.isNotBlank() }, info.createdAt.take(10).takeIf { it.isNotBlank() }, "Read-only").joinToString(" / "),
-                    color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Gap(4.dp)
-                com.dronesurvey.app.ui.CutText(copy.layers.joinToString(", ") { ReviewChoices.label(it) }, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("review-layers"))
+                com.dronesurvey.app.ui.CutText(copy.layers.joinToString(", ") { ReviewChoices.label(it) }, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("review-layers"))
                 Text("No mission or flight controls", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(ReviewWords.scaleLine(info.scale), color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("review-scale"))
                 ReviewWords.sizeLine(info)?.let { Text(it, color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("review-size")) }

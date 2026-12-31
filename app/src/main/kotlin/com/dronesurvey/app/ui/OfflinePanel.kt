@@ -207,9 +207,8 @@ private fun ChoiceRow(text: String, on: Boolean, right: String?, sub: String? = 
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DsSwitch(on, enabled) { onClick() }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            CutText(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (sub != null) CutText(sub, color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            CutText(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 15.sp)
+            if (sub != null) CutText(sub, color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp)
         }
         if (right != null && on) Text(right, color = p.secondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
     }
@@ -220,8 +219,7 @@ private fun Stepper(label: String, value: String, canMinus: Boolean, canPlus: Bo
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            CutText(label, Modifier.testTag("row-label"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            CutText(label, Modifier.testTag("row-label"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(value, color = p.secondary, fontSize = 11.sp)
         }
         StepButton("−", "$label: less", canMinus, onMinus)

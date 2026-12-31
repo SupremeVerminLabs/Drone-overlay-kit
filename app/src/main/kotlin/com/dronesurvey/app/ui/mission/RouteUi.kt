@@ -302,8 +302,8 @@ private fun LegFooter(v: AutoSticksView, manual: Boolean, onTurnOn: () -> Unit, 
             v.auth == Authority.ARMED -> v.legBlock to "Step 3 of 3 · it won't stop for obstacles: keep the path clear"
             else -> null to statusLine(v).first
         }
-        if (block != null) Text(block, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.testTag("leg-block"))
-        else if (note != null) com.dronesurvey.app.ui.CutText(note, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (block != null) Text(block, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("leg-block"))
+        else if (note != null) com.dronesurvey.app.ui.CutText(note, color = p.secondary, fontSize = 12.sp)
         Gap(4.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             MButton(if (v.auth == Authority.ARMED) "Cancel" else "Checks", Modifier.weight(0.7f).testTag("leg-cancel")) {

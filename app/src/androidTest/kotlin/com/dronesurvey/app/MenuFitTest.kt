@@ -51,7 +51,7 @@ class MenuFitTest : DemoAppTestBase() {
                 button("Menu").performClick(); settle()
                 for (cat in MenuCategory.entries) {
                     compose.onNodeWithTag(cat.tag).performClick(); settle()
-                    checkRowLabelsOneLine("$where, menu ${cat.label}")
+                    checkRowLabelsWhole("$where, menu ${cat.label}")
                     Ds.shot("menufit_${scale.replace('.', '_')}_${cat.name.lowercase()}")
                 }
 
@@ -79,7 +79,7 @@ class MenuFitTest : DemoAppTestBase() {
                     check(compose.onAllNodes(hasContentDescription("More below")).fetchSemanticsNodes().isEmpty()) { "$where: the sharing panel shows a More below hint" }
                 }
                 checkNoTextCutVertically("$where, second phone")
-                checkRowLabelsOneLine("$where, second phone")
+                checkRowLabelsWhole("$where, second phone")
                 compose.runOnUiThread { app.companion.stop() }
                 settle()
             } finally {

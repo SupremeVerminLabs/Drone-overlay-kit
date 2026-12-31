@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
@@ -307,8 +306,8 @@ private fun ListRow(item: ListItem, onClick: () -> Unit) {
         .testTag(tag).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(icon, null, Modifier.size(22.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            com.dronesurvey.app.ui.CutText(sub, color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            com.dronesurvey.app.ui.CutText(sub, color = p.secondary, fontSize = 12.sp)
         }
         Text(badges.joinToString(" · ") { it.first }, color = badges.first().second, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
         Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)

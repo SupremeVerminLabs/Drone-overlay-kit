@@ -180,10 +180,9 @@ fun PanelRow(icon: ImageVector?, text: String, sub: String? = null, modifier: Mo
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
         Column(Modifier.weight(1f)) {
-            // the name on one line (a hold shows it whole), the note at most two, so rows don't grow or break words in a narrow panel
-            CutText(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) CutText(sub, color = p.secondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // name and note wrap and the row grows: a panel the pilot opened has room, and "…" would hide what it says
+            Text(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+            if (sub != null) Text(sub, color = p.secondary, fontSize = 11.sp)
         }
         if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
     }
@@ -281,6 +280,8 @@ fun FitText(
     weight: FontWeight = FontWeight.Bold, align: androidx.compose.ui.text.style.TextAlign? = null,
     /** A test tag for the text itself (a tag in [modifier] goes on the box round it). */
     textTag: String? = null,
+    /** Still too long at [minSp]: wrap onto more lines (menus and panels) instead of cutting it with a tappable "…". */
+    wrap: Boolean = false,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -293,8 +294,14 @@ fun FitText(
             }
             s.coerceAtLeast(minSp)
         }
-        Text(text, color = color, fontSize = sp.sp, fontWeight = weight, maxLines = 1, softWrap = false, textAlign = align,
-            modifier = (if (align != null) Modifier.fillMaxWidth() else Modifier).let { if (textTag != null) it.testTag(textTag) else it })
+        val tag = (if (align != null) Modifier.fillMaxWidth() else Modifier).let { if (textTag != null) it.testTag(textTag) else it }
+        if (wrap && maxPx != androidx.compose.ui.unit.Constraints.Infinity && measurer.measure(text, base.merge(androidx.compose.ui.text.TextStyle(fontSize = sp.sp, fontWeight = weight)), maxLines = 1, softWrap = false).size.width > maxPx) {
+            Text(text, color = color, fontSize = sp.sp, fontWeight = weight, textAlign = align, modifier = tag)
+        } else {
+            // still too long at the smallest size: cut with a tappable "…" rather than clipped mid-letter
+            CutText(text, color = color, fontSize = sp.sp, fontWeight = weight, maxLines = 1, softWrap = false, textAlign = align,
+                overflow = TextOverflow.Ellipsis, modifier = tag)
+        }
     }
 }
 
@@ -387,7 +394,7 @@ fun PagedSheet(
             Column {
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(22.dp), tint = p.accent)
-                    com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, color = p.text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
                     if (pages > 1 && !scroll) Row(Modifier.heightIn(min = 46.dp).clickable { page = (shownPage + 1) % pages }.testTag("sheet-page")
                         .semantics(mergeDescendants = true) { contentDescription = "Page ${shownPage + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),

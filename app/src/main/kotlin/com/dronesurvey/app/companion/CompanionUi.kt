@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -156,7 +157,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                     }
                 }
                 if (pair != null) com.dronesurvey.app.ui.CutText((pair.addresses.firstOrNull()?.let { "$it:${pair.port}" } ?: "No address yet") + " · same Wi-Fi or this phone's hotspot",
-                    color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("companion-pair-address"))
+                    color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-pair-address"))
                 MovesRow(v.movesAllowed, onMoves)
                 SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
             }
@@ -165,7 +166,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     com.dronesurvey.app.ui.CutText("Camera holder · " + if (v.holder == CameraHolder.SECOND) "Second phone · ${v.peer}" else "This phone",
                         color = if (v.holder == CameraHolder.SECOND) HOLDER_SECOND else p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f).testTag("companion-holder"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        modifier = Modifier.weight(1f).testTag("companion-holder"))
                     Text(listOf(v.delayMs?.let { String.format(Locale.US, "%.1f s delay", it / 1000.0) } ?: "— delay",
                         v.fps?.let { String.format(Locale.US, "%.0f fps", it) } ?: "— fps").joinToString(" · "), color = p.secondary, fontSize = 13.sp, maxLines = 1)
                 }
@@ -176,7 +177,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 if (!pickingPicture) SpButton("Picture  /  ${v.picture.label}" + if (v.pictureNow != null && v.pictureNow != v.picture) " (sending ${v.pictureNow.label.lowercase()})" else "",
                     DsIcons.Video, Modifier.fillMaxWidth().testTag("companion-change-picture")) { pickingPicture = true }
                 else for (m in com.dronesurvey.core.PictureMode.entries) PictureRow(p, m, m == v.picture) { onPicture(m); pickingPicture = false }
-                v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                v.pictureWhy?.let { if (v.picture == com.dronesurvey.core.PictureMode.LIVE) com.dronesurvey.app.ui.CutText(it, color = p.caution, fontSize = 11.sp) }
                 MovesRow(v.movesAllowed, onMoves)
                 SticksRows(v.sticksAllowed, onSticks, sticksReal, onSticksReal)
                 if (v.sticksAskAt != null) SpButton("Hand over or keep the sticks", DsIcons.Hand, Modifier.fillMaxWidth().testTag("companion-review-sticks"), kind = SpKind.TINTED, onClick = onReviewSticks)
@@ -206,13 +207,16 @@ private fun ModeRow(p: Palette, m: CompanionMode, on: Boolean, minH: androidx.co
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
+        // the note sits beside the name when it fits and drops under it when it doesn't, never cut with "…";
         // explicit line heights: the theme's 24 sp line made a row 39 dp at font scale 1.3
-        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
-        com.dronesurvey.app.ui.CutText("  " + when (m) {
-            CompanionMode.VIEW -> "Video, map, pins, paths"
-            CompanionMode.SHARED -> "Also tilt and zoom"
-            CompanionMode.FULL -> "Also shutter"  // short: beside the QR at 1.3x font "Also photo, video, mode" was cut
-        }, color = p.secondary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FlowRow(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
+            Text(when (m) {
+                CompanionMode.VIEW -> "Video, map, pins, paths"
+                CompanionMode.SHARED -> "Also tilt and zoom"
+                CompanionMode.FULL -> "Also shutter"
+            }, color = p.secondary, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.alignByBaseline())
+        }
     }
 }
 
@@ -227,11 +231,14 @@ private fun PictureRow(p: Palette, m: com.dronesurvey.core.PictureMode, on: Bool
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) p.accent else p.secondary, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Box(Modifier.size(10.dp).clip(CircleShape).background(p.accent))
         }
-        Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
-        com.dronesurvey.app.ui.CutText("  " + when (m) {
-            com.dronesurvey.core.PictureMode.LIVE -> "Smooth video, needs strong Wi-Fi"
-            com.dronesurvey.core.PictureMode.LIGHT -> "4 pictures a second, weak Wi-Fi OK"
-        }, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // the note beside the name when it fits, under it when it doesn't, never cut with "…"
+        FlowRow(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(m.label, color = if (on) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
+            Text(when (m) {
+                com.dronesurvey.core.PictureMode.LIVE -> "Smooth video, needs strong Wi-Fi"
+                com.dronesurvey.core.PictureMode.LIGHT -> "4 pictures a second, weak Wi-Fi OK"
+            }, color = p.secondary, fontSize = 11.sp, modifier = Modifier.alignByBaseline())
+        }
     }
 }
 
@@ -278,8 +285,7 @@ fun PathReviewPanel(modifier: Modifier, r: PathReview, onDecline: () -> Unit, on
                 PathThumb(req.points, Modifier.width(176.dp).height(94.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${Units.distance(req.lengthM)}  ·  ${req.points.size} points", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    com.dronesurvey.app.ui.CutText("${Units.ft(req.aglM)} above ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "", color = p.secondary, fontSize = 12.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    com.dronesurvey.app.ui.CutText("${Units.ft(req.aglM)} above ground" + if (req.note.isNotBlank()) " · “${req.note}”" else "", color = p.secondary, fontSize = 12.sp)
                     ChecksSummary(lines, r.progress, Modifier.fillMaxWidth()) { if (pages.isNotEmpty()) page = 0 }
                 }
             }
@@ -327,10 +333,10 @@ private fun CheckRow(p: Palette, l: CheckLine) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(statusIcon(l.status), null, Modifier.size(15.dp), tint = c)
             Text(l.status.label.uppercase(), color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp).width(92.dp), maxLines = 1)
-            Text(l.title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(l.title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Text(l.text, color = p.text, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
-        com.dronesurvey.app.ui.CutText("Source · " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        com.dronesurvey.app.ui.CutText("Source · " + l.source, color = p.secondary, fontSize = 10.sp, lineHeight = 12.sp)
     }
 }
 

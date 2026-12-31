@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.ui.DsIcons
@@ -138,7 +137,7 @@ fun MSheet(
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = iconTint ?: p.accent); Spacer(Modifier.width(10.dp)) }
-            com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 modifier = Modifier.padding(horizontal = 8.dp).let { if (onTag != null) it.clickable(onClick = onTag).padding(vertical = 12.dp) else it })
             if (onClose != null) Box(Modifier.size(48.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
@@ -167,8 +166,8 @@ fun MButton(label: String, modifier: Modifier = Modifier, kind: MKind = MKind.SE
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp), tint = fg); Spacer(Modifier.width(8.dp)) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            com.dronesurvey.app.ui.CutText(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            if (sub != null) Text(sub, color = fg.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            com.dronesurvey.app.ui.CutText(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (sub != null) Text(sub, color = fg.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -193,8 +192,8 @@ fun MTile(icon: ImageVector, title: String, sub: String, modifier: Modifier = Mo
         Icon(icon, null, Modifier.size(26.dp), tint = p.accent)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            com.dronesurvey.app.ui.CutText(title, color = if (accent) p.accent else p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            com.dronesurvey.app.ui.CutText(sub, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(title, color = if (accent) p.accent else p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            com.dronesurvey.app.ui.CutText(sub, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         if (chevron) Icon(MIcons.Right, null, Modifier.size(20.dp), tint = p.text)
     }
@@ -208,8 +207,8 @@ fun MCell(label: String, value: String, modifier: Modifier = Modifier, valueColo
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            com.dronesurvey.app.ui.CutText(label, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            com.dronesurvey.app.ui.CutText(value, color = valueColor ?: p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(label, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            com.dronesurvey.app.ui.CutText(value, color = valueColor ?: p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         // the chevron only where the cell is wide enough to keep the words whole
         if (onClick != null && chevron) Icon(DsIcons.Down, null, Modifier.size(16.dp), tint = p.secondary)
@@ -222,8 +221,7 @@ fun MStatCol(label: String, value: String, modifier: Modifier = Modifier, tag: S
     val p = LocalPalette.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label.uppercase(), color = p.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        com.dronesurvey.app.ui.CutText(value, color = if (value == "Unknown") p.disabledText else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
+        com.dronesurvey.app.ui.CutText(value, color = if (value == "Unknown") p.disabledText else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
     }
 }
 
