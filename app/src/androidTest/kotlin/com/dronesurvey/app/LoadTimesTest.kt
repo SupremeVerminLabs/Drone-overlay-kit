@@ -78,6 +78,9 @@ class LoadTimesTest : DemoAppTestBase() {
     @Test fun startupAndPanelTimes() {
         val oldSize = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
         val oldDensity = Regex("""Override density: (\d+)""").find(Ds.shell("wm density"))?.groupValues?.get(1)
+        val info = Ds.ctx.applicationInfo
+        Ds.log("load time: build debuggable=${info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0}, " +
+            "baseline profile in APK=${runCatching { Ds.ctx.assets.open("dexopt/baseline.prof").close(); true }.getOrDefault(false)} 0 ms")
         try {
             Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420"); Thread.sleep(2000)
 

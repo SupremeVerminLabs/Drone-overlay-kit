@@ -60,7 +60,9 @@ android {
     }
 
     buildTypes {
-        debug { isMinifyEnabled = false }
+        // The debug APK is the one published to phones (in-app update), so it is built not debuggable: Android runs a
+        // debuggable app's code much slower (no ahead-of-time compiling, slower Compose). Logs and crash reports are the same.
+        debug { isMinifyEnabled = false; isDebuggable = false }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
