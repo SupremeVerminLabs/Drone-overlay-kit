@@ -42,7 +42,7 @@ internal fun FlightDetails(modifier: Modifier, t: Telemetry, cam: CameraState, o
         Text(when(t.model) {
             DroneModel.MINI_2 -> "Mini 2 · No forward obstacle sensing."
             DroneModel.MINI_SE -> "Mini SE · No forward obstacle sensing."
-            DroneModel.MAVIC_AIR_2, DroneModel.AIR_2S, DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> "${t.model.short} · Avoidance status unverified. Branches may be missed."
+            DroneModel.MAVIC_AIR_2, DroneModel.AIR_2S, DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM, DroneModel.PHANTOM_4_PRO_V2 -> "${t.model.short} · Avoidance status unverified. Branches may be missed."
             DroneModel.DEMO -> "Practice flight · Simulated values only."
             else -> "Obstacle sensing unknown."
         }, color = p.caution, fontSize = 13.sp)

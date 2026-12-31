@@ -31,6 +31,8 @@ object DroneSpecs {
     // Mavic 2 Pro and Zoom: 31 min, 29-38 km/h wind, -10 to 40 C, -90 to +30, 72 km/h at 35 deg (S), 25 deg in P.
     // shortcut: DJI's sheet gives no P-mode top speed; 50 km/h (14 m/s) is the usual Mavic 2 figure. Check with FLIGHT_TESTS W rows.
     private val MAVIC_2 = DroneSpec(31, 20.0, 8.0, -10.0, 30.0, 20.0, 35.0, 14.0, 25.0, false)
+    // Phantom 4 Pro V2.0: 30 min, 10 m/s wind, 0 to 40 C, -90 to +30, 72 km/h at 42 deg (S), 50 km/h at 25 deg (P). No AirSense.
+    private val PHANTOM_4_PRO_V2 = DroneSpec(30, 19.0, 10.0, 0.0, 30.0, 20.0, 42.0, 14.0, 25.0, false)
 
     /** This drone's facts; the demo drone flies like a Mavic Air 2, the owner's drone (Vermin, Dec 31). Null for a drone the app doesn't know. */
     fun of(model: DroneModel): DroneSpec? = when (model) {
@@ -39,6 +41,7 @@ object DroneSpecs {
         DroneModel.AIR_2S -> AIR_2S
         DroneModel.MINI_SE -> MINI_SE
         DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> MAVIC_2
+        DroneModel.PHANTOM_4_PRO_V2 -> PHANTOM_4_PRO_V2
         DroneModel.OTHER -> null
     }
 }

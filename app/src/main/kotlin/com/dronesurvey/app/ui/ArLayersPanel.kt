@@ -45,6 +45,7 @@ fun ArLayersPanel(
     onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
     hudOff: Set<String> = emptySet(), onToggleHud: (com.dronesurvey.core.HudGauge) -> Unit = {},
     spotOn: Boolean = false, spotLine: String? = null, onToggleSpot: () -> Unit = {},
+    trafficOn: Boolean = true, trafficLine: String? = null, onToggleTraffic: () -> Unit = {},
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
@@ -74,6 +75,10 @@ fun ArLayersPanel(
         Gap(6.dp)
         PanelRow(DsIcons.Warn, "DJI fly zones", "Approximate boundary lines · DJI's warnings show either way",
             modifier = Modifier.testTag("ar-zones"), checked = zonesOn, onClick = onToggleZones)
+        Gap(6.dp)
+        // planes and other drones as pins; their banner warnings show whether this is on or off
+        PanelRow(DsIcons.Airport, "Planes and drones", trafficLine ?: "Online plane feed, AirSense and Remote ID · warnings show either way",
+            modifier = Modifier.testTag("ar-traffic"), checked = trafficOn, onClick = onToggleTraffic)
         Gap(6.dp)
         PanelRow(DsIcons.Airport, "Nearby airports", if (nearbyCount == 0) "None in range" else "$nearbyCount in range",
             modifier = Modifier.testTag("ar-airport-list"), onClick = onAirportList)
@@ -146,4 +151,13 @@ fun AirportDetailPanel(
         Text("Whether you may fly here comes from DJI's fly zones and local rules, not from this point.",
             color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/** The Planes and drones row's second line: what is in the air now, and that Remote ID needs switching on to hear drones. */
+fun trafficLine(contacts: List<com.dronesurvey.core.AirContact>, remoteIdOn: Boolean): String {
+    val planes = contacts.count { !it.drone }; val drones = contacts.count { it.drone }
+    val now = if (contacts.isEmpty()) "None in range now" else listOfNotNull(
+        planes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "plane" else "planes"}" },
+        drones.takeIf { it > 0 }?.let { "$it ${if (it == 1) "drone" else "drones"}" }).joinToString(" and ") + " in range"
+    return now + if (remoteIdOn) " · warnings show either way" else " · drones need Remote ID on (Menu › Flight)"
 }

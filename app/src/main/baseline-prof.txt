@@ -1,0 +1,4 @@
+# Compile all of the app's own code ahead of time once the phone has installed it (Android reads this through
+# androidx.profileinstaller, which Compose brings in). Library code comes with its own profiles.
+HSPLcom/dronesurvey/**;->**(**)**
+Lcom/dronesurvey/**;

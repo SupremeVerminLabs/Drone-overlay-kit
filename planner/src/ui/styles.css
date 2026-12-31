@@ -547,6 +547,7 @@ details.subcard > summary { font-size: 13px; color: var(--secondary); text-trans
 .interop-tag-third { color: var(--warning); }
 .interop-tag-interchange { color: var(--danger); }
 .interop-banner { margin: 0 0 10px; padding: 10px 12px; border-radius: var(--radius); border: var(--bw) solid var(--warning); color: var(--warning); background: rgba(255, 174, 73, 0.08); }
+.interop-drone { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
 .interop-report ul { margin: 4px 0 10px; padding-left: 20px; }
 .interop-report li { margin: 3px 0; line-height: 1.4; font-size: 13px; }
 .interop-kind { margin: 10px 0 2px; font-size: 14px; font-weight: 700; }

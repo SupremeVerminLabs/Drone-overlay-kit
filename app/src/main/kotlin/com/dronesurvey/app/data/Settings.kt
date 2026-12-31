@@ -29,6 +29,8 @@ data class AppSettings(
     val arAirports: Boolean = true,
     /** DJI fly-zone boundaries over the video. Only the drawing: DJI's warnings show whether this is on or off. */
     val arZones: Boolean = true,
+    /** Planes and other drones (online feed, AirSense, Remote ID) as pins over the video. Drawing only; their warnings show either way. */
+    val arTraffic: Boolean = true,
     /** What is drawn over the video: STANDARD, SURVEY (adds the survey viewport) or CLEAN (nothing). */
     val videoView: String = "STANDARD",
     val safetyAcknowledged: Boolean = false,
@@ -101,7 +103,7 @@ class SettingsStore(context: Context) {
                 showZones = m.optBoolean("zones", true),
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
-            arAirports = o.optBoolean("arAirports", true), arZones = o.optBoolean("arZones", true),
+            arAirports = o.optBoolean("arAirports", true), arZones = o.optBoolean("arZones", true), arTraffic = o.optBoolean("arTraffic", true),
             videoView = com.dronesurvey.core.VideoView.of(o.optString("videoView", "STANDARD")).name,
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
@@ -129,7 +131,7 @@ class SettingsStore(context: Context) {
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)

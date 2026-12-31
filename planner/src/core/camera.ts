@@ -29,6 +29,8 @@ const SPECS: Record<DroneKind, CameraSpec> = {
   MAVIC_2_PRO: { label: "DJI Mavic 2 Pro", diagonalFovDeg: 77, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31 },
   // 1/2.3" 12 MP, 24-48 mm zoom; planned at 24 mm (83°), 4000 x 3000
   MAVIC_2_ZOOM: { label: "DJI Mavic 2 Zoom", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  // 1" 20 MP with a mechanical shutter, 24 mm, 84°, 5472 x 3648
+  PHANTOM_4_PRO_V2: { label: "DJI Phantom 4 Pro V2", diagonalFovDeg: 84, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 30 },
 };
 
 /** Every drone the planner plans for, in picker order. */

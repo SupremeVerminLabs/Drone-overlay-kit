@@ -14,6 +14,14 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.wifi.WifiManager
+import android.net.wifi.aware.AttachCallback
+import android.net.wifi.aware.DiscoverySessionCallback
+import android.net.wifi.aware.PeerHandle
+import android.net.wifi.aware.SubscribeConfig
+import android.net.wifi.aware.WifiAwareManager
+import android.net.wifi.aware.WifiAwareSession
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.ParcelUuid
 import android.os.SystemClock
@@ -31,8 +39,9 @@ import kotlin.math.sin
 
 /**
  * Listens for other drones' Remote ID (core/RemoteId.kt): Bluetooth adverts (legacy and, where the phone can, long-range
- * BT5) and Wi-Fi beacons (Android 11+). Listening only; nothing is sent. All callbacks and [tick] run on the main thread.
- * shortcut: Wi-Fi NaN Remote ID isn't heard, and Wi-Fi beacons only every 30 s (Android's scan limit); add NaN if a drone needs it.
+ * BT5), Wi-Fi beacons (Android 11+) and Wi-Fi Aware (NAN) where the phone has it. Listening only; nothing is sent. All
+ * callbacks and [tick] run on the main thread.
+ * shortcut: Wi-Fi beacons are read only every 30 s (Android's scan limit).
  */
 class RemoteIdScanner(private val context: Context) {
     private val tracker = RidTracker()
@@ -46,14 +55,19 @@ class RemoteIdScanner(private val context: Context) {
     val problem: StateFlow<String?> = _problem
     private var ble: ScanCallback? = null
     private var wifi: BroadcastReceiver? = null
+    private var aware: WifiAwareSession? = null
+    private var awareStarting = false
     private var wifiAskedAt = 0L
     private var demoCount = 0
 
-    fun permissions(): Array<String> =
+    private fun needed(): Array<String> =
         if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.ACCESS_FINE_LOCATION)
         else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun allowed() = permissions().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    /** What the first prompt asks for: the needed ones, plus Nearby Wi-Fi devices on Android 13+ for Wi-Fi Aware (optional). */
+    fun permissions(): Array<String> = if (Build.VERSION.SDK_INT >= 33) needed() + Manifest.permission.NEARBY_WIFI_DEVICES else needed()
+
+    fun allowed() = needed().all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -92,6 +106,7 @@ class RemoteIdScanner(private val context: Context) {
             readWifi(wm)
         }.onFailure { Log.w(TAG, "Wi-Fi scan", it); notes += "Wi-Fi listening couldn't start." }
         else notes += "Wi-Fi Remote ID needs Android 11 or newer; only Bluetooth is heard."
+        startAware(notes)
         _problem.value = notes.joinToString(" ").takeIf { it.isNotEmpty() }
         _listening.value = true
     }
@@ -100,7 +115,8 @@ class RemoteIdScanner(private val context: Context) {
     fun stop() {
         ble?.let { cb -> runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner?.stopScan(cb) } }
         wifi?.let { runCatching { context.unregisterReceiver(it) } }
-        ble = null; wifi = null
+        aware?.let { runCatching { it.close() } }
+        ble = null; wifi = null; aware = null; awareStarting = false
         tracker.clear(); _drones.value = emptyList(); _problem.value = null
         _listening.value = false
     }
@@ -123,6 +139,41 @@ class RemoteIdScanner(private val context: Context) {
         val pos = Geo.fromEastNorth(mid, 120 * cos(a), 120 * sin(a))
         val track = Math.toDegrees(atan2(-sin(a), cos(a)))
         tracker.onBluetooth("demo-remote-id", RemoteId.encode("PRETEND-DEMO", pos, 70.0, null, 6.3, track, mid, demoCount++), nowMs)
+    }
+
+    /**
+     * Wi-Fi Aware: subscribes to the Remote ID service ("org.opendroneid.remoteid"); each drone's service info is a counter and
+     * a message pack. Many phones have no Wi-Fi Aware; then a plain note says so and Bluetooth and beacons carry on.
+     */
+    @SuppressLint("MissingPermission")
+    private fun startAware(notes: MutableList<String>) {
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE)) {
+            notes += "This phone has no Wi-Fi Aware, so drones that send Remote ID only that way aren't heard."; return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+            notes += "Wi-Fi Aware needs Nearby Wi-Fi devices allowed in Android's settings for this app."; return
+        }
+        val wam = context.getSystemService(WifiAwareManager::class.java)
+        if (wam == null || !wam.isAvailable) { notes += "Wi-Fi Aware is off right now (Wi-Fi off, or the phone is a hotspot), so it isn't listened to."; return }
+        val main = Handler(Looper.getMainLooper())
+        awareStarting = true
+        runCatching {
+            wam.attach(object : AttachCallback() {
+                override fun onAttached(session: WifiAwareSession) {
+                    if (!awareStarting) { session.close(); return }   // stopped while attaching
+                    aware = session
+                    session.subscribe(SubscribeConfig.Builder().setServiceName("org.opendroneid.remoteid").build(), object : DiscoverySessionCallback() {
+                        override fun onServiceDiscovered(peer: PeerHandle, info: ByteArray?, filter: MutableList<ByteArray>?) {
+                            if (info != null) tracker.onNan("nan-" + peer.hashCode(), info, System.currentTimeMillis())
+                        }
+                    }, main)
+                }
+                override fun onAttachFailed() {
+                    awareStarting = false; Log.w(TAG, "Wi-Fi Aware attach failed")
+                    if (_listening.value) _problem.value = listOfNotNull(_problem.value, "Wi-Fi Aware listening couldn't start.").joinToString(" ")
+                }
+            }, main)
+        }.onFailure { Log.w(TAG, "Wi-Fi Aware", it); awareStarting = false; notes += "Wi-Fi Aware listening couldn't start." }
     }
 
     private fun heard(r: ScanResult) {

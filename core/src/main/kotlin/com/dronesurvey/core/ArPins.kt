@@ -1,7 +1,9 @@
 package com.dronesurvey.core
 
 /** One pin ready to draw over the video: where it is, how high, and what to call it. */
-data class ArPin(val id: String, val name: String, val position: LatLon, val heightAboveHomeM: Double, val heightKnown: Boolean, val colorHex: String?)
+data class ArPin(val id: String, val name: String, val position: LatLon, val heightAboveHomeM: Double, val heightKnown: Boolean, val colorHex: String?,
+                 /** A second label line (planes and drones: height against ours, heading this way); null for the usual one. */
+                 val detail: String? = null)
 
 /** A pin placed on the live picture. */
 data class PlacedPin(val pin: ArPin, val screen: ScreenPoint)

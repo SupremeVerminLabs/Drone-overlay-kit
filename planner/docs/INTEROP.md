@@ -8,6 +8,7 @@ DroneSurvey Planner reads and writes three kinds of file, and the **Export…** 
 | **KML / KMZ overlay** (`.kml`, `.kmz`) | Overlay geometry for Google Earth and GIS programs. | Nobody. Not a flight file. |
 | **Litchi CSV** (`.csv`) | Third-party flight app. | Litchi, which flies waypoints on the Mavic Air 2 and Mini 2. **Not tested on the pilot's aircraft from this planner.** |
 | **DJI WPML KMZ** (`.kmz` with `wpmz/`) | Interchange only, for other planning software. | **Not the Mavic Air 2 or Mini 2.** DJI Fly waypoint KMZ files are for newer DJI Fly drones (Mini 4 Pro, Air 3 and similar) and DJI Pilot 2; neither of our aircraft can fly them. |
+| **DJI Fly waypoints** (`.kmz`, or a `.zip` of parts over 200 spots) | Flight file for DJI Fly, **untested**. | DJI Fly on the Mini 4 Pro, Mini 5 Pro, Air 3 / 3S, Mavic 3 / 3 Classic / 3 Pro and Mavic 4 Pro, which no third-party app can fly. The Mini 4K and Mini 2 SE are refused: DJI Fly has no waypoints on them. |
 
 Litchi CSV and DJI WPML exports always open a **preview** first. It lists, in three groups, what the other format
 can't hold ("Not in the file"), what was converted or rounded ("Converted"), and what the pilot has to set by hand in
@@ -147,7 +148,46 @@ planning software, and naming a DJI Fly drone would invite flying it. `wpml:elli
 height above takeoff, as other tools do; with `relativeToStartPoint` DJI doesn't use it, and the file says nothing
 about sea level. The takeoff point isn't written.
 
+## DJI Fly waypoints (untested)
+
+For the DJI drones no third-party app can fly. **Export › DJI Fly waypoints (KMZ)…** (or Export… › DJI Fly waypoints)
+asks which drone, then shows the usual preview. `exportDjiFly` (src/core/djiFly.ts) uses the same writer as the
+interchange export with these changes, all taken from files other people have read out of DJI Fly (DJI publishes no
+format for it, so none of this is confirmed by DJI):
+
+- namespace `http://www.uav.com/wpmz/1.0.2` (not `www.dji.com`) and `<wpml:author>fly</wpml:author>`;
+- `droneInfo` with `droneEnumValue` 68 and `droneSubEnumValue` 0: reported in DJI Fly's own files for the Mini 4 Pro,
+  Mini 5 Pro, Air 3S and Mavic 4 Pro. For the Air 3 and Mavic 3 nobody has reported it, and the preview says so;
+- no `takeOffSecurityHeight`, action ids from 1, `template.kml` still included (DJI Fly ignores it but refuses a file
+  without it);
+- one speed for the whole route, not held to the phone app's 3 m/s but capped at 15 m/s; DJI Fly's own top waypoint
+  speed per drone isn't published;
+- over 200 spots, numbered parts in one `.zip`, each starting on the spot the last one ended on (without its photo).
+
+What it can't carry, as the preview lists: DJI Fly doesn't follow the ground (heights are fixed above takeoff, so take
+off from the planned spot); no power line bypass, keep-out zones or obstacle warnings; shapes become plain waypoints
+with a photo at each planned photo spot; the drone stops at every spot. Spots over 120 m above takeoff and photos closer
+than the drone's shortest photo gap (Mavic 3 / 4: 0.7 s; Mini 4 / 5 Pro, Air 3 / 3S: 1 s, from one planner's table)
+are flagged.
+
+### Loading it into DJI Fly
+
+DJI Fly has no import, so the file replaces a mission DJI Fly made itself:
+
+1. With the drone on and linked, make a waypoint mission in DJI Fly with two spots anywhere and save it. Close DJI Fly.
+2. On an Android phone: `Android/data/dji.go.v5/files/waypoint/` holds one folder per mission, named by an id, with
+   `<id>.kmz` inside. Open the newest folder. On a DJI RC 2, connect it to a PC by USB (file transfer); adb doesn't work
+   there. On an iPhone, the folder is `DJI Fly/wayline_mission/`.
+3. Keep a copy of `<id>.kmz`, then put this planner's file in its place with exactly the same name.
+4. Reopen DJI Fly and open that mission. Check every spot and height on DJI Fly's map before flying. If the mission
+   doesn't show, DJI Fly refused the file: put the copy back.
+
+For a `.zip` of parts, unzip it and load each part into its own placeholder mission, in order.
+
 ## Not yet done / needs testing
+
+- **DJI Fly waypoints have never been loaded into DJI Fly from this planner.** Try a short 3-spot export on each drone
+  first (FLIGHT_TESTS DF1-DF5 in the drone app's docs).
 
 - **Import one exported Litchi CSV into Litchi Mission Hub** and compare it with the plan (heights, headings, actions,
   speeds), then fly it once in Litchi with a Mini 2 or Mavic Air 2 in a safe place. Nothing here has been checked in

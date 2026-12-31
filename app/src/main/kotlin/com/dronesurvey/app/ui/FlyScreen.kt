@@ -485,6 +485,14 @@ private fun FlyScreenBody(app: AppState) {
         if (t.connected) Traffic.warning(trafficSaved, t.position, droneAltFt, airNow, checking = t.flying && !settings.demo && t.flightTimeSec >= 30) else null,
         Traffic.airSenseWarning(t.airSense, airNow),
         if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
+    // planes and other drones for the map and the video, merged so one aircraft is drawn once; drawing only (the banner warns)
+    val planesNow = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty().let { online ->
+        val demoHome = (t.home?.takeIf { t.homeSet } ?: t.position)?.takeIf { settings.demo && it.valid }
+        com.dronesurvey.core.AirTraffic.planes(online + listOfNotNull(demoHome?.let { com.dronesurvey.core.AirTraffic.demoPlane(it, homeGround, airNow) }), t.airSense, t.position, airNow)
+    }
+    val dronesNow = com.dronesurvey.core.AirTraffic.drones(otherDrones)
+    val airContacts = t.position?.takeIf { it.valid }?.let { com.dronesurvey.core.AirTraffic.contacts(planesNow, t.airSense, dronesNow, it, t.heightM, homeGround, airNow) }.orEmpty()
+    val trafficPins = if (settings.arTraffic && arPose != null && zoomNow != null) com.dronesurvey.core.AirTraffic.pins(airContacts) else emptyList()
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
     // the sensor check's faults (compass, IMU, gimbal, DJI's diagnostics): warnings only, each can be accepted
@@ -740,8 +748,8 @@ private fun FlyScreenBody(app: AppState) {
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
-                    tfrs = tfrSaved?.value.orEmpty(), planes = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty(),
-                    otherDrones = otherDrones,
+                    tfrs = tfrSaved?.value.orEmpty(), planes = planesNow,
+                    otherDrones = dronesNow, trafficRings = airContacts.associate { it.key to it.colorHex },
                     viewPadding = if (mapMain) arArea?.let { a ->
                         val box = { r: androidx.compose.ui.geometry.Rect -> com.dronesurvey.core.ArLabels.Box(r.left, r.top, r.right, r.bottom) }
                         com.dronesurvey.core.ArLabels.sidePadding(rootSize.width.toFloat(), rootSize.height.toFloat(), box(a), arKeep.values.map(box)).toList()
@@ -774,11 +782,14 @@ private fun FlyScreenBody(app: AppState) {
             Box((if (mapMain) previewMod.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
-                    grid = settings.cameraGrid, airportPins = airportPins, zoneLines = zoneLines,
+                    grid = settings.cameraGrid, airportPins = airportPins + trafficPins, zoneLines = zoneLines,
                     view = view,
                     hudTop = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp,
                     tiltDeg = t.gimbalPitchDeg, tiltReported = t.gimbalPitchReported, aglM = groundPose?.heightM,
-                    onPinTap = { pin -> if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT } },
+                    onPinTap = { pin ->
+                        if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT }
+                        else if (confirm == null && com.dronesurvey.core.AirTraffic.isTrafficPin(pin)) sheet = if (com.dronesurvey.core.AirTraffic.isDronePin(pin)) Sheet.REMOTE_ID else Sheet.TRAFFIC
+                    },
                     onZoneTap = { id, part -> if (confirm == null) { zoneSel = id to part; sheet = Sheet.ZONE_DETAIL } },
                     viewCrop = cam.zoom.crop,
                     synth = synthFrame, synthOn = synthOn, synthOpacity = settings.syntheticOpacity, tiltKnown = t.gimbalPitchDeg != null,
@@ -1373,7 +1384,9 @@ private fun FlyScreenBody(app: AppState) {
                         hudOff = settings.hudOff, onToggleHud = { g -> app.settings.update { it.copy(hudOff = if (g.name in it.hudOff) it.hudOff - g.name else it.hudOff + g.name) } },
                         onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE },
                         spotOn = settings.spotting, spotLine = spottingLine(settings.spotting, settings.demo, sightings),
-                        onToggleSpot = { app.settings.update { it.copy(spotting = !it.spotting) } })
+                        onToggleSpot = { app.settings.update { it.copy(spotting = !it.spotting) } },
+                        trafficOn = settings.arTraffic, trafficLine = trafficLine(airContacts, settings.remoteIdListen),
+                        onToggleTraffic = { app.settings.update { it.copy(arTraffic = !it.arTraffic) } })
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRPORT -> {

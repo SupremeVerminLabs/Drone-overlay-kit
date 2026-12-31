@@ -56,6 +56,9 @@ object RemoteId {
         return message(old.copy(via = "Wi-Fi"), element, 5, nowMs)
     }
 
+    /** Wi-Fi Aware (NAN) service info: a message counter, then a message pack; null when it isn't Remote ID. */
+    fun fromNan(old: RidDrone, info: ByteArray, nowMs: Long): RidDrone? = if (info.size < 2) null else message(old.copy(via = "Wi-Fi Aware"), info, 1, nowMs)
+
     /** One message (or a message pack) starting at [at]. Unknown types are skipped; a short or broken one gives null. */
     fun message(d: RidDrone, b: ByteArray, at: Int, nowMs: Long): RidDrone? {
         if (b.size < at + 1) return null
@@ -160,6 +163,7 @@ class RidTracker {
     private val byKey = LinkedHashMap<String, RidDrone>()
     fun onBluetooth(key: String, data: ByteArray, nowMs: Long) { RemoteId.fromBluetooth(byKey[key] ?: RidDrone(key), data, nowMs)?.let { byKey[key] = it } }
     fun onWifi(key: String, element: ByteArray, nowMs: Long) { RemoteId.fromWifi(byKey[key] ?: RidDrone(key), element, nowMs)?.let { byKey[key] = it } }
+    fun onNan(key: String, info: ByteArray, nowMs: Long) { RemoteId.fromNan(byKey[key] ?: RidDrone(key), info, nowMs)?.let { byKey[key] = it } }
     fun drones(nowMs: Long): List<RidDrone> { byKey.values.removeAll { nowMs - it.lastMs > RemoteId.KEEP_MS }; return byKey.values.toList() }
     fun clear() = byKey.clear()
 }

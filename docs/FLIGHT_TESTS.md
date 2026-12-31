@@ -605,6 +605,23 @@ D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
 
+## Planes and drones on the video (demo first, then on the ground, then one short flight)
+
+AT1. **Demo:** demo mode, camera levelled: a pretend plane "DEMO1" circles ahead to the east-north-east as a pin on the video
+     and a yellow dot on the map. With Remote ID listening on, the pretend drone shows as a pin too, red or amber by distance.
+AT2. **Online plane:** near an airport or under a flight path, a plane from the feed shows on the video where you can see it in
+     the sky, within a few degrees. Note how far off it is, and whether its "ft above / below" matches what you see.
+AT3. **AirSense direction:** on the Air 2, when AirSense reports a plane that the feed doesn't have, its pin says "rough place".
+     Note whether it sits in the right compass direction from the drone or only relative to the drone's nose (the app reads it
+     as a compass point).
+AT4. **Drawn once:** a plane on both the feed and AirSense, or a Remote ID drone heard over both Bluetooth and Wi-Fi, shows one
+     pin, not two.
+AT5. **Switch:** Camera overlays › Planes and drones off hides the pins only; the banner warnings still show. Tapping a plane
+     pin opens Nearby planes, a drone pin opens Other drones.
+AT6. **Never flies:** nothing here sends anything to the drone; sticks, Return home and Stop work as usual.
+AT7. **Wi-Fi Aware:** with Remote ID listening on, Other drones says if the phone has no Wi-Fi Aware. Note what it says on the
+     OnePlus Nord and the S20 FE, and whether a drone that sends Remote ID over Wi-Fi Aware is heard ("Wi-Fi Aware" in its row).
+
 ## Past flights on the PC (after the link signal flight, S1-S4)
 
 P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white
@@ -838,6 +855,37 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
      Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
+
+## Phantom 4 Pro V2 (standard remote; on the ground first, props off, then one short hover)
+
+P4-1. **Detected:** connect with the standard remote (not the screen remote, which DJI's SDK doesn't run on). The status says
+      "Connected to DJI Phantom 4 Pro V2", not "Other DJI aircraft". Survey planning and missions name the same drone.
+P4-2. **Footprint:** hover at 100 ft, camera straight down. The map's footprint is a 3:2 shape matching the video's edges.
+P4-3. **Gimbal up:** with DJI's pitch extension on, tilt fully up. The app allows +30° and the drone agrees.
+P4-4. **Camera settings:** 3:2, 4:3 and 16:9 photos; D-Log (not D-Cinelike); C4K and 4K up to 60 fps; 1080p 120 in slow
+      motion; SmartPhoto, HDR and internal storage say "The Phantom 4 Pro doesn't have this" or similar. Note which options
+      the drone's own list adds or refuses.
+P4-5. **Obstacle view:** on the ground, hold a board in front of and behind the drone. The 3D sensor view shows it at about
+      the right distance (front and back read to 30 m). Note whether the data comes through at all: the Phantom may send the
+      older obstacle sectors instead of the Air 2's perception data.
+P4-6. **Link figures and zoom:** note which OcuSync columns the flight track fills, and whether zoom is the drone's own or
+      the app's crop of the video. No AirSense line shows.
+P4-7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The fit
+      is from DJI's 72 km/h at 42° (S) and 50 km/h at 25° (P).
+P4-8. **Model build:** build a model from Phantom photos in the planner. Rolling shutter says the mechanical shutter needs no
+      correction; the model is no softer than one from the same flight with correction forced on.
+
+## DJI Fly waypoints from the planner (Air 3 / 3S, Mavic 3 / 4 Pro, Mini 4 / 5 Pro; untested)
+
+DF1. **Loads:** export a 3-spot mission for your drone, load it in place of a 2-spot placeholder (planner/docs/INTEROP.md).
+     DJI Fly shows the mission with 3 spots. If it doesn't, note the drone, DJI Fly version and remote.
+DF2. **Heights and spots:** on DJI Fly's map every spot is where the planner put it, at the planner's height above takeoff.
+DF3. **Photos and gimbal:** fly it once, low, in an open field. A photo at each photo spot, gimbal at the planned tilt,
+     heading as planned. Note any skipped photos and the speed DJI Fly actually flew.
+DF4. **Parts:** export a mission over 200 spots, load part 1 and part 2. Part 2 starts where part 1 ended, with no repeat
+     photo.
+DF5. **Drone code:** on an Air 3 or Mavic 3, note whether the file opens at all (its drone code 68 is only reported for
+     the Mini 4 Pro, Mini 5 Pro, Air 3S and Mavic 4 Pro).
 
 ## Second phone sticks (demo, then DJI's simulator with two real phones; then one low, slow real hover)
 

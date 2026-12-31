@@ -2,7 +2,7 @@
 
 Plan drone missions on a map at your desk, then fly them with the DroneSurvey app. Like Dronelink's desktop planner,
 built for the DJI Mavic Air 2 and Mini 2, with planning profiles (camera, battery, signal range) for the Air 2S, Mini SE,
-Mavic 2 Pro and Mavic 2 Zoom too. **It only plans: it never connects to or controls a drone.**
+Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never connects to or controls a drone.**
 
 ## What it does
 

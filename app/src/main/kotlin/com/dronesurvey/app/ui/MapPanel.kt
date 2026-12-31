@@ -105,6 +105,8 @@ fun MapPanel(
     planes: List<com.dronesurvey.core.Plane> = emptyList(),
     /** Other drones heard through their Remote ID (pink), each with a thin line to its pilot. Drawing only. */
     otherDrones: List<com.dronesurvey.core.RidDrone> = emptyList(),
+    /** Threat colours for the rings round planes and drones, keyed "plane:<hex>" / "rid:<sender>" (core AirTraffic); black when missing. */
+    trafficRings: Map<String, String> = emptyMap(),
     /** Full-screen map only: the screen px each edge is covered by controls (left, top, right, bottom), from ArLabels.sidePadding. */
     viewPadding: List<Float>? = null,
 ) {
@@ -243,8 +245,8 @@ fun MapPanel(
         }
     }
     LaunchedEffect(style, tfrs) { style?.let { setData(it, "tfr", tfrGeoJson(tfrs)) } }
-    LaunchedEffect(style, planes) { style?.let { setData(it, "planes", planesGeoJson(planes)) } }
-    LaunchedEffect(style, otherDrones) { style?.let { setData(it, "rid", ridGeoJson(otherDrones)) } }
+    LaunchedEffect(style, planes, trafficRings) { style?.let { setData(it, "planes", planesGeoJson(planes, trafficRings)) } }
+    LaunchedEffect(style, otherDrones, trafficRings) { style?.let { setData(it, "rid", ridGeoJson(otherDrones, trafficRings)) } }
     LaunchedEffect(style, kml, settings.showKml) {
         val st = style ?: return@LaunchedEffect
         setData(st, "kml", if (settings.showKml) kmlGeoJson(kml) else empty())
@@ -349,18 +351,20 @@ private fun tfrGeoJson(tfrs: List<com.dronesurvey.core.Tfr>): String = fc(tfrs.f
         JSONObject().put("name", "TFR " + t.id)) }
 })
 
-private fun planesGeoJson(planes: List<com.dronesurvey.core.Plane>): String = fc(planes.filter { !it.onGround }.map { p ->
+private fun planesGeoJson(planes: List<com.dronesurvey.core.Plane>, rings: Map<String, String>): String = fc(planes.filter { !it.onGround }.map { p ->
     feature(JSONObject().put("type", "Point").put("coordinates", coord(p.pos)),
-        JSONObject().put("name", listOfNotNull(p.callsign, p.altFt?.let { "$it ft" }).joinToString(" ")))
+        JSONObject().put("name", if (p.approx) "AirSense (rough place)" else listOfNotNull(p.callsign, p.altFt?.let { "$it ft" }).joinToString(" "))
+            .put("ring", rings["plane:" + p.hex] ?: "#000000"))
 })
 
-private fun ridGeoJson(drones: List<com.dronesurvey.core.RidDrone>): String = fc(drones.flatMap { d ->
+private fun ridGeoJson(drones: List<com.dronesurvey.core.RidDrone>, rings: Map<String, String>): String = fc(drones.flatMap { d ->
     val at = d.pos ?: return@flatMap emptyList<JSONObject>()
     listOfNotNull(
         d.operator?.let { o -> feature(JSONObject().put("type", "LineString").put("coordinates", JSONArray().put(coord(at)).put(coord(o))), JSONObject().put("kind", "tie")) },
         d.operator?.let { o -> feature(JSONObject().put("type", "Point").put("coordinates", coord(o)), JSONObject().put("kind", "pilot").put("name", "pilot")) },
         feature(JSONObject().put("type", "Point").put("coordinates", coord(at)),
-            JSONObject().put("kind", "drone").put("name", listOfNotNull("Drone", d.heightM?.let { com.dronesurvey.core.Units.ft(it) }).joinToString(" "))),
+            JSONObject().put("kind", "drone").put("name", listOfNotNull("Drone", d.heightM?.let { com.dronesurvey.core.Units.ft(it) }).joinToString(" "))
+                .put("ring", rings["rid:" + d.key] ?: "#000000")),
     )
 })
 
@@ -538,14 +542,15 @@ private fun styleJson(): String {
     layers.put(layer("phone-acc", "fill", "phone", JSONObject().put("fill-color", "#2F80ED").put("fill-opacity", 0.15), eq("kind", "acc")))
     layers.put(layer("phone-dot", "circle", "phone", JSONObject().put("circle-color", "#2F80ED").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5), eq("kind", "dot")))
     // manned aircraft from the online feed, under the home point and the drone
-    layers.put(layer("plane-dot", "circle", "planes", JSONObject().put("circle-color", PLANE_COLOR).put("circle-radius", 6).put("circle-stroke-color", "#000000").put("circle-stroke-width", 2)))
+    // the ring is the threat colour (red close, amber nearby), the same as the pin on the video
+    layers.put(layer("plane-dot", "circle", "planes", JSONObject().put("circle-color", PLANE_COLOR).put("circle-radius", 6).put("circle-stroke-color", JSONArray().put("get").put("ring")).put("circle-stroke-width", 3)))
     layers.put(layer("plane-label", "symbol", "planes", JSONObject().put("text-color", PLANE_COLOR).put("text-halo-color", "#000000").put("text-halo-width", 2),
         layout = JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-allow-overlap", true)))
     // other drones from Remote ID, with their pilots, beside the planes
     layers.put(layer("rid-tie", "line", "rid", JSONObject().put("line-color", RID_COLOR).put("line-width", 1.5).put("line-dasharray", JSONArray().put(2).put(2)), eq("kind", "tie")))
     layers.put(layer("rid-pilot", "circle", "rid", JSONObject().put("circle-color", "#000000").put("circle-radius", 4).put("circle-stroke-color", RID_COLOR).put("circle-stroke-width", 2), eq("kind", "pilot")))
-    layers.put(layer("rid-dot", "circle", "rid", JSONObject().put("circle-color", RID_COLOR).put("circle-radius", 6).put("circle-stroke-color", "#000000").put("circle-stroke-width", 2), eq("kind", "drone")))
+    layers.put(layer("rid-dot", "circle", "rid", JSONObject().put("circle-color", RID_COLOR).put("circle-radius", 6).put("circle-stroke-color", JSONArray().put("get").put("ring")).put("circle-stroke-width", 3), eq("kind", "drone")))
     layers.put(layer("rid-label", "symbol", "rid", JSONObject().put("text-color", RID_COLOR).put("text-halo-color", "#000000").put("text-halo-width", 2),
         layout = JSONObject().put("text-field", JSONArray().put("get").put("name")).put("text-font", JSONArray().put(FONT)).put("text-size", 12)
             .put("text-anchor", "top").put("text-offset", JSONArray().put(0).put(0.8)).put("text-allow-overlap", true)))
