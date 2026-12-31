@@ -177,11 +177,12 @@ class RemoteSticksTest {
         assertEquals(9.0, g.tick(on.copy(remote = fwd), 5_500).send!!.forwardMs, 1e-9)
     }
 
-    @Test fun the_height_floor_still_holds() {
+    @Test fun no_height_floor_and_no_blind_descent() {
         val g = armed()
         g.toTrack()
         val low = inp(sticks = StickPositions(leftY = -1.0), t = flyingT.copy(heightM = 4.0))
-        assertEquals(0.0, g.tick(low, 5_500).send!!.upMs, 0.0)
+        assertEquals(-StickCommand.MAX_VERTICAL_MS, g.tick(low, 5_500).send!!.upMs, 1e-9)
+        assertEquals(0.0, g.tick(low.copy(t = flyingT.copy(heightM = null)), 5_600).send!!.upMs, 0.0)
     }
 
     // ---------------- the limits ----------------

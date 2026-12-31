@@ -175,7 +175,7 @@ object RetracePath {
             val span = back.subList(from, i + 1)
             if (j == 0 && Geo.distanceM(pos, back[0].pos) < 0.5) continue
             corners += back[i].pos
-            floors += max(span.maxOf { it.heightM } + HEIGHT_MARGIN_M, AutoStickGuard.MIN_HEIGHT_M)
+            floors += span.maxOf { it.heightM } + HEIGHT_MARGIN_M
             val slow = span.map { it.speedMs }.sorted()[span.size / 2] < TIGHT_TRAIL_MS
             speeds += if (slow) TIGHT_SPEED_MS else fast
         }

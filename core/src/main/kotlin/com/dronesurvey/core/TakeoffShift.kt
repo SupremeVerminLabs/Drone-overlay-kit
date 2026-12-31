@@ -120,7 +120,7 @@ object TakeoffCheck {
 
     /** Said beside the override: what it does not change. */
     val OVERRIDE_SCOPE: String = "This overrides only the takeoff check. Every automated-sticks lock stays exactly as it is: off by default, " +
-        "the arming hold, the 5-second warning, the stick-touch stop, the weak-link lockout, Land first, the 16 ft floor and 400 ft ceiling, " +
+        "the arming hold, the 5-second warning, the stick-touch stop, the weak-link lockout, Land first, the 400 ft ceiling, " +
         "your top speed (at most ${Units.mph(StickCommand.CEILING_MS)}, DJI's virtual stick limit), and ${Units.ft(LegSupervisor.MAX_LEG_M)} (100 m) per leg."
 
     const val UNDER_WIRE_NO_OVERRIDE = "This route flies under a power line, so the takeoff check can't be overridden: the clearance below the wire " +

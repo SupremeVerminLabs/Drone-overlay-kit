@@ -149,7 +149,6 @@ object LegSupervisor {
         if (pos == null || h == null || !h.isFinite()) p += "The drone's position isn't known."
         if (!spec.target.valid || !spec.targetHeightM.isFinite()) p += "The spot's position or height isn't usable."
         if (spot != null && requireTerrain && !spot.groundKnown) p += "Ground height under this spot is unknown (no lidar), so the height can't be trusted."
-        if (spec.targetHeightM < AutoStickGuard.MIN_HEIGHT_M) p += String.format(Locale.US, "The spot is below the %.0f ft floor.", AutoStickGuard.MIN_HEIGHT_M * 3.28084)
         if (spec.targetHeightM > AutoStickGuard.MAX_HEIGHT_M) p += "The spot is above 400 ft."
         if (pos != null && spec.turnInPlace) {
             // a turn in place: the drone must be over the spot already, and must start inside the boundary; nothing moves across
