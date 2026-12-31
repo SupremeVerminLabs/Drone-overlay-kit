@@ -210,13 +210,14 @@ fun ObstacleCard(t: Telemetry, modifier: Modifier = Modifier, onOpen: () -> Unit
         if (s.dir == SensorDir.DOWN) t.downTofAtMs?.let { now - it in 0..Obstacles.STALE_MS } == true
         else Obstacles.state(t.obstacles, s, now) == SensorState.FRESH
     }
-    Column(modifier.size(ObstacleUi.CARD_W, ObstacleUi.CARD_H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.72f))
+    // first in line for the open camera view (ViewCoverUi.kt): the pilot turned it on, and it is about what the drone may hit
+    CoverOptional(0, modifier) { Column(Modifier.size(ObstacleUi.CARD_W, ObstacleUi.CARD_H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.72f))
         .border(1.dp, p.border.copy(alpha = 0.7f), RoundedCornerShape(8.dp)).clickable(onClick = onOpen).testTag("obstacle-card")
         .padding(start = 6.dp, end = 4.dp, bottom = 2.dp)) {
         ObstacleView3d(t.model, t.obstacles, downNow(t, now), now, Modifier.fillMaxWidth().weight(1f), labels = false)
         for (l in lines) CutText(l, color = if (anyFresh) p.text else p.secondary, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-    }
+    } }
 }
 
 /** Menu > Flight > Obstacle sensors: the 3D drone large enough to turn, a line per sensor, and the flight screen switch. */
