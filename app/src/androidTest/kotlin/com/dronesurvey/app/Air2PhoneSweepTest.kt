@@ -26,11 +26,17 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
     private var shots = 0
     private var scaleTag = ""
 
-    @Test fun phoneFont1_0EveryScreen() = sweep("1.0", everyScreen = true)
-    @Test fun phoneFont1_3EveryScreen() = sweep("1.3", everyScreen = true)
-    @Test fun phoneFont2_0FlightScreen() = sweep("2.0", everyScreen = false)
+    // each font's walk is split in two (Map & AR + Tools, then Flight + App + Missions + second phone): one walk at this size
+    // takes about half an hour on the CI's software emulator, which is too much for one shard's 45 minutes
+    private val first = listOf(MenuCategory.MAP, MenuCategory.TOOLS)
+    private val rest = listOf(MenuCategory.FLIGHT, MenuCategory.APP)
+    @Test fun phoneFont1_0MapAndTools() = sweep("1.0", first, extras = false)
+    @Test fun phoneFont1_0FlightAppMissions() = sweep("1.0", rest, extras = true)
+    @Test fun phoneFont1_3MapAndTools() = sweep("1.3", first, extras = false)
+    @Test fun phoneFont1_3FlightAppMissions() = sweep("1.3", rest, extras = true)
+    @Test fun phoneFont2_0FlightScreen() = sweep("2.0", emptyList(), extras = false)
 
-    private fun sweep(scale: String, everyScreen: Boolean) {
+    private fun sweep(scale: String, cats: List<MenuCategory>, extras: Boolean) {
         scaleTag = scale.replace('.', '_')
         // the CI sets 540x1170 at 240 dpi before the tests (build.yml); put back whatever was set, so later tests are unaffected
         val oldSize = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
@@ -53,12 +59,9 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
             Ds.log("$where: demo camera model $model")
             check(model == DroneModel.MAVIC_AIR_2) { "$where: the demo drone's camera is $model, not the Mavic Air 2" }
 
-            screen(win, "$where: flight screen")
-            if (everyScreen) {
-                walkMenuPanels(s) { screen(win, "$where: $it") }
-                missions(s, win, where)
-                secondPhone(s, win, where)
-            }
+            if (cats.isEmpty() || extras) screen(win, "$where: flight screen")
+            walkMenuPanels(s, cats) { screen(win, "$where: $it") }
+            if (extras) { missions(s, win, where); secondPhone(s, win, where) }
         } finally {
             runCatching { scenario?.close() }; scenario = null
             Ds.shell("settings put system font_scale 1.0")

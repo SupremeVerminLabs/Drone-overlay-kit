@@ -253,8 +253,8 @@ abstract class DemoAppTestBase {
      * Opens every menu row that opens a panel, then each of the panel's tabs and pages, and calls [visit] on each screen
      * with a name like "Tools > Second phone, tab 2, page 2". Nothing here is written per feature, so later panels join in.
      */
-    protected fun walkMenuPanels(s: ActivityScenario<MainActivity>, visit: (where: String) -> Unit) {
-        for (cat in MenuCategory.entries) {
+    protected fun walkMenuPanels(s: ActivityScenario<MainActivity>, cats: List<MenuCategory> = MenuCategory.entries, visit: (where: String) -> Unit) {
+        for (cat in cats) {
             for (row in menuRows(cat)) {
                 openMenu(cat)
                 compose.onNode(hasText(row) and hasClickAction() and inMenu).performScrollTo().performClick()
