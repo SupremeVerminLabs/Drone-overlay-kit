@@ -214,9 +214,12 @@ class FieldMissionTest {
         assertEquals(listOf(MissionAction(MissionActionType.HOVER, 4.0), MissionAction(MissionActionType.PHOTO)), a.actions)
         val b = m.route[1]
         assertEquals(40.0, b.altM, 0.0); assertNull(b.headingDeg); assertTrue(b.actions.isEmpty())
-        // speed capped at 3 m/s, and the builder says so
-        assertTrue(m.route.all { it.speedMps == 3.0 })
-        assertEquals(3.0, m.settings.speedMps, 0.0)
+        // 5 m/s is under the app's ceiling, so it is kept
+        assertTrue(m.route.all { it.speedMps == 5.0 })
+        assertEquals(5.0, m.settings.speedMps, 0.0)
+        // faster than the ceiling is kept at it
+        val fast = built(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 12.0))
+        assertTrue(fast.route.all { it.speedMps == StickCommand.CEILING_MS })
     }
 
     @Test fun longLegsAreSplitBelowTheLimit() {

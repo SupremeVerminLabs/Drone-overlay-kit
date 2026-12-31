@@ -84,8 +84,9 @@ class LineSupervisorTest {
         assertEquals(3.0, StickCommand(forwardMs = 10.0).clamped().forwardMs, 1e-9)
         assertEquals(LineSupervisor.MAX_SPEED_MS, StickCommand(forwardMs = 10.0).clamped(LineSupervisor.MAX_SPEED_MS).forwardMs, 1e-9)
         assertEquals(StickCommand.CEILING_MS, StickCommand(forwardMs = 99.0).clamped(99.0).forwardMs, 1e-9)
-        // the real drone's send boundary is unchanged
-        assertEquals(3.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
+        // the send boundary is only the hard ceiling: the guard caps each run before it (core/AutoSpeed.kt)
+        assertEquals(6.0f, DjiVirtualStick.of(StickCommand(forwardMs = 6.0)).roll, 1e-6f)
+        assertEquals(StickCommand.CEILING_MS.toFloat(), DjiVirtualStick.of(StickCommand(forwardMs = 20.0)).roll, 1e-6f)
     }
 
     /**
