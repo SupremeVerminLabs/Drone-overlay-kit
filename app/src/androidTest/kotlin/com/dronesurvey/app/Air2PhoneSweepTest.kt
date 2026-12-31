@@ -14,10 +14,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The owner's own set-up: a Mavic Air 2 (the demo drone's camera) on a Galaxy S22+ (2340 x 1080 px at 440 dpi, about
- * 851 x 393 dp in landscape). At the normal font (1.0) and a large one (1.3) it opens the flight screen, every menu panel,
+ * The owner's own set-up: a Mavic Air 2 (the demo drone's camera) on their test phones, a OnePlus Nord and a Galaxy S20 FE (both
+ * 2400 x 1080 px at 420 dpi, about 914 x 411 dp in landscape). At the normal font (1.0) and a large one (1.3) it opens the flight screen, every menu panel,
  * tab and page (the same walk as ScreenFitTest), the Missions sheet and the second phone's sharing panel with its QR, takes
- * a picture of each (ds_s22_<scale>_<nnn>_<screen>.png) and runs ScreenFitTest's checks on each. At Android's largest font
+ * a picture of each (ds_phone_<scale>_<nnn>_<screen>.png) and runs ScreenFitTest's checks on each. At Android's largest font
  * (2.0) only the flight screen. Problems are collected and listed in one failure per font, so one run shows all of them.
  * One test per font, so the runner's sharding spreads them over the emulators. Demo mode only: nothing here reaches a drone.
  */
@@ -26,18 +26,18 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
     private var shots = 0
     private var scaleTag = ""
 
-    @Test fun s22Font1_0EveryScreen() = sweep("1.0", everyScreen = true)
-    @Test fun s22Font1_3EveryScreen() = sweep("1.3", everyScreen = true)
-    @Test fun s22Font2_0FlightScreen() = sweep("2.0", everyScreen = false)
+    @Test fun phoneFont1_0EveryScreen() = sweep("1.0", everyScreen = true)
+    @Test fun phoneFont1_3EveryScreen() = sweep("1.3", everyScreen = true)
+    @Test fun phoneFont2_0FlightScreen() = sweep("2.0", everyScreen = false)
 
     private fun sweep(scale: String, everyScreen: Boolean) {
         scaleTag = scale.replace('.', '_')
         // the CI sets 540x1170 at 240 dpi before the tests (build.yml); put back whatever was set, so later tests are unaffected
         val oldSize = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
         val oldDensity = Regex("""Override density: (\d+)""").find(Ds.shell("wm density"))?.groupValues?.get(1)
-        val where = "S22+ font $scale"
+        val where = "Nord/S20 FE font $scale"
         try {
-            Ds.shell("wm size 1080x2340"); Ds.shell("wm density 440")
+            Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420")
             Ds.shell("settings put system font_scale $scale")
             Thread.sleep(2000)
             val s = launch()
@@ -47,8 +47,8 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
             val dp = compose.density.density
             Ds.log("$where: window ${win.width.toInt()}x${win.height.toInt()} px = ${(win.width / dp).toInt()}x${(win.height / dp).toInt()} dp, font scale $fontScale")
             check(abs(fontScale - scale.toFloat()) < 0.01f) { "$where: the activity runs at font scale $fontScale, not $scale" }
-            // the S22+ is about 851 dp wide in landscape; less than 800 means the size change didn't take
-            check(win.width / dp > 800f) { "$where: the window is ${(win.width / dp).toInt()} dp wide, so the S22+ size didn't take effect" }
+            // the Nord / S20 FE are about 914 dp wide in landscape; less than 880 means the size change didn't take
+            check(win.width / dp > 880f) { "$where: the window is ${(win.width / dp).toInt()} dp wide, so the phone size didn't take effect" }
             val model = Ds.demoDrone().camera.value.model
             Ds.log("$where: demo camera model $model")
             check(model == DroneModel.MAVIC_AIR_2) { "$where: the demo drone's camera is $model, not the Mavic Air 2" }
@@ -66,7 +66,7 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
             Ds.shell(if (oldDensity != null) "wm density $oldDensity" else "wm density reset")
             Thread.sleep(2000)
         }
-        assertNoProblems("S22+ Air 2 sweep at font $scale")
+        assertNoProblems("Nord/S20 FE Air 2 sweep at font $scale")
     }
 
     /** Missions on the top bar: the sheet, each tab and page; a second tap closes it (Pack07FlightTest). */
@@ -115,7 +115,7 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
         val before = problems.size
         checkFits(win, where)
         shots++
-        Ds.shot("s22_${scaleTag}_%03d_".format(shots) + where.substringAfter(": ").replace(Regex("[^A-Za-z0-9]+"), "_").take(60) +
+        Ds.shot("phone_${scaleTag}_%03d_".format(shots) + where.substringAfter(": ").replace(Regex("[^A-Za-z0-9]+"), "_").take(60) +
             if (problems.size > before) "_PROBLEM" else "")
     }
 }
