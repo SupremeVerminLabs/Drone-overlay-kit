@@ -8,7 +8,7 @@ paths:
   - planner/index.html#L78-L90
   - planner/package.json
   - planner/package-lock.json
-  - planner/docs/{RELEASE-0.12.1,INTERCHANGE,INTEROP,MISSION_FORMAT}.md
+  - planner/docs/{RELEASE-0.12.2,INTERCHANGE,INTEROP,MISSION_FORMAT}.md
   - planner/test/{droneLimits,ui-state,litchi,wpml,batch,generate,warnings,djiFly,flight3d}.test.ts
   - core/src/main/kotlin/com/dronesurvey/core/{DroneSpecs,FieldMission,FlightSafety,LegSupervisor,Mission,Scan}.kt
   - core/src/test/kotlin/com/dronesurvey/core/{AutoSpeed,FieldMission,Mission}Test.kt
@@ -17,6 +17,6 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/FieldMissionDemoTest.kt
   - docs/{AUTO_STICKS,MISSION_FORMAT}.md
 started: 2026-12-31T18:30Z
-heartbeat: 2026-12-31T19:02Z
+heartbeat: 2026-12-31T19:32Z
 ttl: 12h
 pr: 238
