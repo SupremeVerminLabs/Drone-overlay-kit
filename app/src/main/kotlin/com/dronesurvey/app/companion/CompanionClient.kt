@@ -18,6 +18,8 @@ import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
 import com.dronesurvey.core.PictureMode
+import com.dronesurvey.core.RemoteSticks
+import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.TelemetryWire
 import kotlinx.coroutines.CoroutineScope
@@ -78,7 +80,14 @@ data class ClientView(
     /** The pilot lets this phone ask for short moves. */
     val movesAllowed: Boolean = false,
     val move: SentMove? = null,
+    /** Second phone sticks (core/RemoteSticks.kt): the pilot allows them, and where this phone's session stands. */
+    val sticks: SticksView = SticksView(),
 )
+
+/** off, asked (waiting for the pilot's hold), warn (the 5 second warning), live, or ending; with the link quality the main phone measures. */
+data class SticksView(val allowed: Boolean = false, val state: String = "off", val pct: Int? = null, val countdownSec: Int? = null, val limit: String? = null) {
+    val up: Boolean get() = state != "off"
+}
 
 /**
  * The second phone's side of the link (docs/COMPANION.md). It watches, asks for the camera, sends camera asks the main
@@ -215,6 +224,11 @@ class CompanionClient {
                     noteSeq = if (h != it.holder) it.noteSeq + 1 else it.noteSeq)
             }
             "toast" -> _view.update { it.copy(note = Msg.str(m, "text"), noteSeq = it.noteSeq + 1) }
+            "rsticks_state" -> {
+                val st = Msg.str(m, "state") ?: "off"
+                if (st == "off") pad = StickPositions.CENTRE
+                _view.update { it.copy(sticks = SticksView(Msg.bool(m, "allowed") == true, st, Msg.int(m, "pct"), Msg.int(m, "sec"), Msg.str(m, "limit")?.take(120))) }
+            }
             "path_state" -> _view.update { v ->
                 val p = v.path
                 if (p == null || p.request.id != Msg.str(m, "id")) v else v.copy(path = p.copy(state = Msg.str(m, "state") ?: p.state, why = Msg.str(m, "why")))
@@ -276,6 +290,42 @@ class CompanionClient {
         send(r.toMsg())
         _view.update { it.copy(move = SentMove(r)) }
     }
+    // ---------------------------------------------------------------- sticks (the main phone's guard decides everything)
+
+    @Volatile private var pad = StickPositions.CENTRE
+    private var stickJob: Job? = null
+    private var stickSeq = 0L
+
+    /** Asks the pilot for the sticks and starts sending the sticks' positions 10 times a second, centred until a finger moves. */
+    fun askSticks() {
+        pad = StickPositions.CENTRE
+        send(CompanionWire.msg("rsticks_ask"))
+        _view.update { it.copy(sticks = it.sticks.copy(state = "asked")) }
+        val o = out ?: return
+        stickJob?.cancel()
+        val started = SystemClock.elapsedRealtime()
+        stickJob = scope.launch(Dispatchers.IO) {
+            while (isActive && out === o) {
+                // the main phone's answer can lag the ask: keep sending for 3 s before an "off" counts
+                if (!_view.value.sticks.up && SystemClock.elapsedRealtime() - started > 3_000) break
+                if (runCatching { CompanionWire.write(o, RemoteSticks.frameMsg(++stickSeq, System.currentTimeMillis(), pad)) }.isFailure) break
+                delay(RemoteSticks.SEND_MS)
+            }
+        }
+    }
+
+    /** The on-screen sticks moved. Sent with the next frame. */
+    fun padSticks(p: StickPositions) { pad = p }
+
+    /** Gives the sticks back (also when this phone leaves the app): the main phone hands control back to its remote. */
+    fun endSticks() {
+        pad = StickPositions.CENTRE
+        if (!_view.value.sticks.up) return
+        stickJob?.cancel(); stickJob = null
+        send(CompanionWire.msg("rsticks_end"))
+        _view.update { it.copy(sticks = it.sticks.copy(state = "off")) }
+    }
+
     fun clearNote() = _view.update { it.copy(note = null) }
 
     fun reconnect() { lastPair?.let { connect(it) } }
@@ -284,7 +334,7 @@ class CompanionClient {
         close()
         live.reset()
         _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
-            movesAllowed = false, move = null, error = why) }
+            movesAllowed = false, move = null, sticks = SticksView(), error = why) }
     }
 
     private fun disconnect(why: String?) {
@@ -296,6 +346,7 @@ class CompanionClient {
     }
 
     private fun close() {
+        stickJob?.cancel(); stickJob = null; pad = StickPositions.CENTRE
         val s = socket
         socket = null; out = null
         job?.cancel(); job = null

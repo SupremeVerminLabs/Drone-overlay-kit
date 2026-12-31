@@ -215,6 +215,8 @@ private fun WatchView(app: AppState, v: ClientView) {
     }
 
     val hasCam = v.mode.camera && v.holder == CameraHolder.SECOND
+    // while this phone has the sticks they take the bottom corners: the map, pin and path buttons and zoom wait
+    val sticksUp = v.sticks.up
     // in a camera mode the controls always work: until the pilot gives the camera they reach the pilot as suggestions
     val canSend = v.mode.camera
     Box(Modifier.fillMaxSize()) {
@@ -239,9 +241,10 @@ private fun WatchView(app: AppState, v: ClientView) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         when {
                             hasCam -> SpChip("You have the camera", DsIcons.Video, Modifier.width(248.dp).testTag("companion-has-camera"), tint = p.onLight, border = p.accent, fill = p.accent)
-                            !v.mode.camera -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
+                            !v.mode.camera && !v.sticks.allowed -> SpChip("No flight controls", DsIcons.Info, tint = p.accent, border = p.accent)
                             // S4: one small button, not a card over the video; the pilot decides on the main phone
-                            else -> SpButton("Ask pilot for camera", DsIcons.Camera, Modifier.width(236.dp).testTag("companion-take")) { client.takeCamera() }
+                            v.mode.camera -> SpButton("Ask pilot for camera", DsIcons.Camera, Modifier.width(236.dp).testTag("companion-take")) { client.takeCamera() }
+                            else -> {}
                         }
                     }
                     val age = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
@@ -256,15 +259,16 @@ private fun WatchView(app: AppState, v: ClientView) {
                 // ---- left: mini map, Drop pin, Suggest path ----
                 val scan = ScanMapData(area = emptyList(), closed = false, drone = t.position, route = v.path?.request?.points.orEmpty(),
                     labels = v.pins.map { it.first to "P" } + (v.path?.request?.points?.mapIndexed { i, ll -> ll to "${i + 1}" } ?: emptyList()))
-                Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + Pack07.BOTTOM_H + 6.dp).size(179.dp, 122.dp)
+                if (!sticksUp) Box(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + Pack07.BOTTOM_H + 6.dp).size(179.dp, 122.dp)
                     .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))) {
                     MapPanel(Modifier.fillMaxSize(), settings.map, t, null, emptyList(), emptyList(), onUserMovedMap = {}, interactive = false, scan = scan)
                     Box(Modifier.fillMaxSize().clickable { page = Page.PIN }.testTag("companion-map-small"))
                 }
-                Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!sticksUp) Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpButton("Drop pin", DsIcons.Pin, Modifier.width(136.dp).testTag("companion-pin")) { page = Page.PIN }
                     SpButton("Suggest path", DsIcons.Route, Modifier.width(172.dp).testTag("companion-suggest")) { page = Page.PATH }
                     if (v.movesAllowed) SpButton("Move", DsIcons.Up, Modifier.width(112.dp).testTag("companion-move")) { page = Page.MOVE }
+                    if (v.sticks.allowed) SpButton("Sticks", DsIcons.Hand, Modifier.width(120.dp).testTag("companion-sticks-ask")) { client.askSticks() }
                     val sp = v.path
                     if (sp != null) {
                         val (text, c) = when (sp.state) {
@@ -299,12 +303,14 @@ private fun WatchView(app: AppState, v: ClientView) {
                             }
                         }
                     }
-                    ZoomSteps(v.zoomSteps, v.zoom, canSend, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
-                    if (hasCam) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
+                    if (!sticksUp) ZoomSteps(v.zoomSteps, v.zoom, canSend, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp).width(156.dp)) { z -> client.zoom(z) }
+                    if (hasCam && !sticksUp) SpButton("Give back", DsIcons.Hand, Modifier.align(Alignment.BottomEnd).padding(end = 176.dp, bottom = 8.dp).width(172.dp)
                         .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
                 }
 
-                v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
+                // with the sticks up, Give back sticks is this phone's Stop (it hands back the same way), so the corner stays clear
+                if (!sticksUp) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
+                if (sticksUp) SecondPhoneSticksPad(client, v.sticks)
 
                 note?.let {
                     Text(it, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.TopCenter).padding(top = 104.dp)
