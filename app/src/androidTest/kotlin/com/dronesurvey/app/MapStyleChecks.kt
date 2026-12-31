@@ -40,6 +40,10 @@ internal object MapStyleChecks {
                 if (got == null || abs(got - op) > 0.005f) p += "$where: ${l.id} raster-opacity $got, expected $op"
             }
         }
+        // quick USGS imagery sits just under the sharp NAIP background, shown only with it
+        val under = layers.indexOfFirst { it.id == com.dronesurvey.app.ui.UNDER_IMAGERY }
+        if (under < 0 || under != ids.indexOf("base:imagery") - 1) p += "$where: the quick imagery under NAIP is at #$under, expected just under base:imagery"
+        else if (layers[under].visible != (baseId == "base:imagery")) p += "$where: quick imagery under NAIP visible=${layers[under].visible} with base $baseId"
         val visibleBases = MapLayers.bases.filter { b -> layers.firstOrNull { it.id == b.id }?.visible == true }.map { it.id }
         if (visibleBases != listOf(baseId)) p += "$where: visible backgrounds $visibleBases, expected exactly [$baseId]"
         return p

@@ -121,7 +121,8 @@ whole flight flow. It sends nothing.
 - **Lidar map layers:** USGS 3DEP lidar hillshades, slope, aspect and contours over street, USGS topo, USGS satellite or
   OpenTopoMap backgrounds.
 - **Sharp satellite map (US):** free, public-domain USGS NAIP aerial photos (about 0.3 to 1 m per pixel) down to zoom 19,
-  drawn at 512 px per tile for phone screens. The quicker USGS satellite tiles (sharp only to zoom 16) stay as a second choice.
+  drawn at 512 px per tile for phone screens. The quicker USGS satellite tiles (sharp only to zoom 16) show underneath while the sharp photos load, and stay as a
+  second choice.
 - **Camera footprint on the map:** the patch of ground the camera sees, following the drone and gimbal.
 - **KML / KMZ pins** from Google Earth, My Maps or CalTopo on the map and as **AR pins over the live video**, at lidar
   ground height.

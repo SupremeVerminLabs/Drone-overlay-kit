@@ -194,6 +194,7 @@ fun MapPanel(
             val op = settings.lidarOn[l.id] ?: 1f
             runCatching { st.getLayer(l.id)?.setProperties(PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE), PropertyFactory.rasterOpacity(op)) }
         }
+        runCatching { st.getLayer(UNDER_IMAGERY)?.setProperties(PropertyFactory.visibility(if (settings.baseId == "base:imagery") Property.VISIBLE else Property.NONE)) }
     }
 
     LaunchedEffect(style, zones, settings.showZones) {
@@ -414,6 +415,12 @@ private fun kmlGeoJson(files: List<KmlFile>): String {
     return fc(out)
 }
 
+/**
+ * USGS's quick cached imagery drawn just under the sharp NAIP background while that one is chosen: USGS draws each NAIP picture
+ * on request (often 10 s, sometimes a timeout), so a square still on its way shows the blurrier picture instead of nothing.
+ */
+internal const val UNDER_IMAGERY = "under:imagery"
+
 /** The style: every picture layer (hidden), then KML, track, footprint, home and drone on top. */
 private fun styleJson(): String {
     val sources = JSONObject(); val layers = JSONArray()
@@ -421,6 +428,8 @@ private fun styleJson(): String {
     for (l in MapLayers.all) {
         sources.put(l.id, JSONObject().put("type", "raster").put("tiles", JSONArray().put(l.tiles)).put("tileSize", l.tileSize)
             .put("minzoom", l.minZoom).put("maxzoom", l.maxZoom).put("attribution", l.attribution))
+        if (l.id == "base:imagery") layers.put(JSONObject().put("id", UNDER_IMAGERY).put("type", "raster").put("source", "base:imageryFast")
+            .put("layout", JSONObject().put("visibility", "none")))
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
