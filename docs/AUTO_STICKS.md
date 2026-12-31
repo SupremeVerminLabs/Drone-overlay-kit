@@ -169,6 +169,31 @@ and centred until virtual sticks are confirmed on and zero has been sent, so a f
 Simulator steps before any real flight: each stick direction alone at half and full stick; let go mid-move (it should hold);
 touch the remote's sticks mid-move (it should lock and hand back); STOP; pull the cable.
 
+## Return along my path (demo and DJI simulator only, off by default)
+
+A "return the way you came" option for tricky spots, where DJI's own Return home (climb to the return height, then a straight
+line) could hit branches or a building. Turn it on at the bottom of the Automated sticks panel; Return home's confirm then
+offers "Return along my path instead", which opens its own panel. **Stick emulation, so it can't be perfect, and untested in
+real flight.** A real drone in the air refuses it in this build, like every automated run.
+
+- **The trail** (core/RetracePath.kt, `TrailRecorder`): a point every 2 m across or 1 m up or down while flying with GPS level 4
+  or better (weaker fixes leave a gap), kept in memory for this flight only. A new take-off starts a new trail. The return's own
+  flight isn't added; when a return stops part way, the trail is cut at the point nearest the drone, so flying on by hand
+  carries on from there.
+- **The way back:** the trail from its newest point within 10 m of the drone back to its start, simplified (Douglas-Peucker, 2 m
+  across or a height change counts as a corner). Each stretch flies no lower than the highest trail point on it plus 2 m (and
+  never under the usual 5 m floor); below that it climbs straight up first. 2 m/s, 1 m/s where the pilot flew slower than
+  1.5 m/s and into turns of more than 45°. Nose first, so a front sensor looks where it flies.
+- **Stops** (the drone then hovers; the guard releases virtual sticks as for any run): every automated-sticks stop (STOP, the
+  pilot's sticks, pause, return home, mode switch, weak or lost link, the app leaving the screen, DJI's fly-zone notices), plus
+  GPS under level 4, drifting more than 5 m off the path, no progress for 6 s, a front obstacle reading under 5 m (Mavic Air 2,
+  Air 2S, Mavic 2; the Mini 2 and Mini SE have no front sensors), and the battery: the rest of the path at the flight's own
+  battery use per second (or 0.1 %/s early in a flight) plus a third must leave 15 %, and DJI's flight time left must cover the
+  time back plus 60 s. Because it's meant for the end of a flight, it doesn't stop at the usual 35 % or need 50 % to arm; a
+  critical battery (DJI's flag or 20 %) still ends it.
+- **Ends** hovering over the start of the trail, at least 5 m up. Land by hand or with Land.
+- It never changes DJI's Return home, its return height, the signal-loss setting, fly zones or Remote ID.
+
 ## Planner missions (demo, and DJI's simulator once switched on)
 
 A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so
