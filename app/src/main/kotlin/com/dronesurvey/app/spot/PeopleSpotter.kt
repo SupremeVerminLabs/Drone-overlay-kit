@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.companion.VideoTap
-import com.dronesurvey.core.Spot
+import com.dronesurvey.core.Sighting
 import com.dronesurvey.core.Spotting
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -29,7 +29,7 @@ object PeopleSpotter {
     private const val SLOTS = 25
 
     /** What the spotter sees now, best first; empty while it's off or there's no picture. */
-    val spots = MutableStateFlow<List<Spot>>(emptyList())
+    val spots = MutableStateFlow<List<Sighting>>(emptyList())
 
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "spotter").apply { isDaemon = true } }.asCoroutineDispatcher()
     private var interpreter: Interpreter? = null
@@ -51,9 +51,9 @@ object PeopleSpotter {
     }
 
     /** Spots on one picture (any size): two looks across a wide frame, merged. */
-    suspend fun detect(ctx: Context, frame: Bitmap): List<Spot> = withContext(thread) {
+    suspend fun detect(ctx: Context, frame: Bitmap): List<Sighting> = withContext(thread) {
         val model = interpreter ?: Interpreter(load(ctx), Interpreter.Options().setNumThreads(2)).also { interpreter = it }
-        val found = ArrayList<Spot>()
+        val found = ArrayList<Sighting>()
         for (tile in Spotting.tiles(frame.width, frame.height)) {
             val x = (tile.left * frame.width).toInt(); val w = ((tile.right - tile.left) * frame.width).toInt().coerceAtLeast(1)
             val y = (tile.top * frame.height).toInt(); val h = ((tile.bottom - tile.top) * frame.height).toInt().coerceAtLeast(1)

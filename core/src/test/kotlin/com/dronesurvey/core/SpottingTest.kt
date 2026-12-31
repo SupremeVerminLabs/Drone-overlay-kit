@@ -26,7 +26,7 @@ class SpottingTest {
     }
 
     @Test fun theSameThingInBothTilesIsKeptOnce() {
-        val a = Spot(SpotKind.PERSON, 0.9f, 0.45f, 0.4f, 0.55f, 0.6f)
+        val a = Sighting(SpotKind.PERSON, 0.9f, 0.45f, 0.4f, 0.55f, 0.6f)
         val b = a.copy(score = 0.7f, left = 0.46f)
         val car = a.copy(kind = SpotKind.VEHICLE)
         val m = Spotting.merge(listOf(b, a, car))
@@ -37,7 +37,7 @@ class SpottingTest {
     }
 
     @Test fun viewCropMovesBoxesOutFromTheMiddle() {
-        val s = Spotting.inView(Spot(SpotKind.PERSON, 1f, 0.5f, 0.5f, 0.75f, 0.75f), 2f)
+        val s = Spotting.inView(Sighting(SpotKind.PERSON, 1f, 0.5f, 0.5f, 0.75f, 0.75f), 2f)
         assertEquals(0.5f, s.left, 1e-6f); assertEquals(1f, s.right, 1e-6f)
     }
 }

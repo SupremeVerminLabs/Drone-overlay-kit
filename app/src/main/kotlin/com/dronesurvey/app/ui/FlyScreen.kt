@@ -478,7 +478,7 @@ private fun FlyScreenBody(app: AppState) {
     // fresh drone state; drawing only, nothing here is sent to the drone
     // people and vehicle spotting (spot/PeopleSpotter): only on the real drone's picture; the demo drone has no camera
     LaunchedEffect(settings.spotting && !settings.demo) { if (settings.spotting && !settings.demo) com.dronesurvey.app.spot.PeopleSpotter.run(ctx, app) }
-    val spots by com.dronesurvey.app.spot.PeopleSpotter.spots.collectAsState()
+    val sightings by com.dronesurvey.app.spot.PeopleSpotter.spots.collectAsState()
     val centreRange = rememberCentreRange(shown.stateFresh && t.flying && com.dronesurvey.core.HudGauge.RANGE.name !in settings.hudOff) {
         locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM).first
     }
@@ -1350,7 +1350,7 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
                         hudOff = settings.hudOff, onToggleHud = { g -> app.settings.update { it.copy(hudOff = if (g.name in it.hudOff) it.hudOff - g.name else it.hudOff + g.name) } },
                         onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE },
-                        spotOn = settings.spotting, spotLine = spottingLine(settings.spotting, settings.demo, spots),
+                        spotOn = settings.spotting, spotLine = spottingLine(settings.spotting, settings.demo, sightings),
                         onToggleSpot = { app.settings.update { it.copy(spotting = !it.spotting) } })
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
@@ -1662,7 +1662,7 @@ private fun VideoArea(
     /** Where the pin labels keep out of and stay inside ([ArOverlay]). */
     keepOut: Collection<androidx.compose.ui.geometry.Rect> = emptyList(), labelArea: androidx.compose.ui.geometry.Rect? = null,
     /** People and vehicles the spotter found on the picture ([SpotsOverlay]). */
-    spots: List<com.dronesurvey.core.Spot> = emptyList(),
+    spots: List<com.dronesurvey.core.Sighting> = emptyList(),
     /** Tap to locate: press and hold the picture; x and y are 0..1 of the picture from its top-left. */
     onHoldAt: ((Double, Double) -> Unit)? = null,
 ) {

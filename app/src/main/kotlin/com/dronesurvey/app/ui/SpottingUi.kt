@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.dronesurvey.core.Spot
+import com.dronesurvey.core.Sighting
 import com.dronesurvey.core.SpotKind
 import com.dronesurvey.core.Spotting
 
@@ -31,7 +31,7 @@ private fun spotColor(k: SpotKind): Color = when (k) {
  * the way a panel would. [crop] is the app's view crop of the live picture (1 = none).
  */
 @Composable
-fun SpotsOverlay(modifier: Modifier, spots: List<Spot>, crop: Float = 1f) {
+fun SpotsOverlay(modifier: Modifier, spots: List<Sighting>, crop: Float = 1f) {
     if (spots.isEmpty()) return
     val d = LocalDensity.current.density
     val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; typeface = Typeface.DEFAULT_BOLD; color = android.graphics.Color.BLACK }
@@ -62,7 +62,7 @@ fun SpotsOverlay(modifier: Modifier, spots: List<Spot>, crop: Float = 1f) {
 }
 
 /** The Camera overlays row's second line while spotting is on. */
-fun spottingLine(on: Boolean, demo: Boolean, spots: List<Spot>): String? = when {
+fun spottingLine(on: Boolean, demo: Boolean, spots: List<Sighting>): String? = when {
     !on -> null
     demo -> "On · the demo drone has no camera, so nothing to spot"
     else -> "On · " + Spotting.summary(spots) + " · runs on the phone, nothing is sent"

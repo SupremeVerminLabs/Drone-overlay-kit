@@ -7,7 +7,7 @@ import kotlin.math.min
 enum class SpotKind(val label: String) { PERSON("Person"), VEHICLE("Vehicle"), BOAT("Boat") }
 
 /** One thing found on the picture: [left]..[bottom] are 0..1 of the whole frame from its top-left; [score] 0..1. */
-data class Spot(val kind: SpotKind, val score: Float, val left: Float, val top: Float, val right: Float, val bottom: Float) {
+data class Sighting(val kind: SpotKind, val score: Float, val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val area: Float get() = max(0f, right - left) * max(0f, bottom - top)
 }
 
@@ -42,20 +42,20 @@ object Spotting {
         return listOf(SpotTile(0f, 0f, half, 1f), SpotTile(1f - half, 0f, 1f, 1f))
     }
 
-    /** A box the model gave in a tile (ymin, xmin, ymax, xmax, 0..1 of the tile) as a [Spot] on the whole frame. */
-    fun inFrame(tile: SpotTile, cocoIndex: Int, score: Float, ymin: Float, xmin: Float, ymax: Float, xmax: Float): Spot? {
+    /** A box the model gave in a tile (ymin, xmin, ymax, xmax, 0..1 of the tile) as a [Sighting] on the whole frame. */
+    fun inFrame(tile: SpotTile, cocoIndex: Int, score: Float, ymin: Float, xmin: Float, ymax: Float, xmax: Float): Sighting? {
         val kind = kindOf(cocoIndex) ?: return null
         if (score < MIN_SCORE || !score.isFinite()) return null
         val tw = tile.right - tile.left; val th = tile.bottom - tile.top
         fun x(v: Float) = (tile.left + v.coerceIn(0f, 1f) * tw)
         fun y(v: Float) = (tile.top + v.coerceIn(0f, 1f) * th)
-        val s = Spot(kind, score, x(min(xmin, xmax)), y(min(ymin, ymax)), x(max(xmin, xmax)), y(max(ymin, ymax)))
+        val s = Sighting(kind, score, x(min(xmin, xmax)), y(min(ymin, ymax)), x(max(xmin, xmax)), y(max(ymin, ymax)))
         return s.takeIf { it.area > 0f }
     }
 
     /** Keeps the best of boxes that overlap (the same thing seen in both tiles), best first, at most [MAX_SPOTS]. */
-    fun merge(spots: List<Spot>): List<Spot> {
-        val kept = ArrayList<Spot>()
+    fun merge(spots: List<Sighting>): List<Sighting> {
+        val kept = ArrayList<Sighting>()
         for (s in spots.sortedByDescending { it.score }) {
             if (kept.none { it.kind == s.kind && iou(it, s) > SAME_THING_IOU }) kept += s
             if (kept.size >= MAX_SPOTS) break
@@ -63,7 +63,7 @@ object Spotting {
         return kept
     }
 
-    fun iou(a: Spot, b: Spot): Float {
+    fun iou(a: Sighting, b: Sighting): Float {
         val w = min(a.right, b.right) - max(a.left, b.left); val h = min(a.bottom, b.bottom) - max(a.top, b.top)
         if (w <= 0f || h <= 0f) return 0f
         val i = w * h
@@ -71,14 +71,14 @@ object Spotting {
     }
 
     /** Where a spot on the full picture lands when the app shows only its middle 1/[crop] (the view crop), 0..1 of the view. */
-    fun inView(s: Spot, crop: Float): Spot {
+    fun inView(s: Sighting, crop: Float): Sighting {
         val k = crop.coerceIn(1f, 8f)
         fun m(v: Float) = (v - 0.5f) * k + 0.5f
         return s.copy(left = m(s.left), top = m(s.top), right = m(s.right), bottom = m(s.bottom))
     }
 
     /** One line for the screen and for screen readers, e.g. "2 people, 1 vehicle". */
-    fun summary(spots: List<Spot>): String {
+    fun summary(spots: List<Sighting>): String {
         if (spots.isEmpty()) return "Nothing spotted"
         return SpotKind.entries.mapNotNull { k ->
             val n = spots.count { it.kind == k }
