@@ -376,6 +376,14 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await wait(800);
       result.wpmlBanner = await js<string>("document.querySelector('#interop-dialog .interop-banner')?.textContent ?? ''");
       await shot("12-wpml-preview.png");
+      await js("[...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Back')?.click(); true");
+      await wait(300);
+      await js("(() => { const r = document.getElementById('interop-fmt-djifly'); r.checked = true; r.dispatchEvent(new Event('change')); [...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Next')?.click(); return true; })()");
+      await wait(800);
+      result.djiFlyBanner = await js<string>("document.querySelector('#interop-dialog .interop-banner')?.textContent ?? ''");
+      result.djiFlyDrones = await js<number>("document.querySelectorAll('#djifly-drone option').length");
+      if (!String(result.djiFlyBanner).startsWith("DJI Fly waypoint file, untested")) errors.push(`DJI Fly export preview: banner "${result.djiFlyBanner}"`);
+      await shot("13-djifly-preview.png");
       await js("[...document.querySelectorAll('#interop-dialog button')].find(b => b.textContent === 'Cancel')?.click(); true");
       await wait(200);
       result.exportDialogClosed = await js<boolean>("!document.getElementById('interop-dialog')");

@@ -858,6 +858,18 @@ P4-7. **Wind from the lean:** hover in steady wind beside a wind meter; the app'
 P4-8. **Model build:** build a model from Phantom photos in the planner. Rolling shutter says the mechanical shutter needs no
       correction; the model is no softer than one from the same flight with correction forced on.
 
+## DJI Fly waypoints from the planner (Air 3 / 3S, Mavic 3 / 4 Pro, Mini 4 / 5 Pro; untested)
+
+DF1. **Loads:** export a 3-spot mission for your drone, load it in place of a 2-spot placeholder (planner/docs/INTEROP.md).
+     DJI Fly shows the mission with 3 spots. If it doesn't, note the drone, DJI Fly version and remote.
+DF2. **Heights and spots:** on DJI Fly's map every spot is where the planner put it, at the planner's height above takeoff.
+DF3. **Photos and gimbal:** fly it once, low, in an open field. A photo at each photo spot, gimbal at the planned tilt,
+     heading as planned. Note any skipped photos and the speed DJI Fly actually flew.
+DF4. **Parts:** export a mission over 200 spots, load part 1 and part 2. Part 2 starts where part 1 ended, with no repeat
+     photo.
+DF5. **Drone code:** on an Air 3 or Mavic 3, note whether the file opens at all (its drone code 68 is only reported for
+     the Mini 4 Pro, Mini 5 Pro, Air 3S and Mavic 4 Pro).
+
 ## Second phone sticks (demo, then DJI's simulator with two real phones; then one low, slow real hover)
 
 SS1. **Demo, two phones:** share from the main phone, join from a second phone on the same Wi-Fi. Turn on "Second phone can ask

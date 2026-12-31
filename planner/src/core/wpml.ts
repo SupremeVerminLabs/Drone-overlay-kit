@@ -371,13 +371,34 @@ const toDjiHeading = (d: number) => {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** How a WPML file is written. The defaults are the interchange file; DJI Fly waypoint files change these (core/djiFly.ts). */
+export interface WpmlStyle {
+  ns: string;
+  /** wpml:author, or null for none. */
+  author: string | null;
+  /** wpml:droneInfo enum, or null to name no drone. */
+  droneEnum: number | null;
+  /** First action id in each group. */
+  actionIdStart: number;
+  /** takeOffSecurityHeight in metres, or null to leave it out. */
+  takeOffSecurityHeightM: number | null;
+  /** Highest speed written, m/s. */
+  speedCapMps: number;
+  /** The comment at the top of each file. */
+  comment: string;
+}
+
+export const INTERCHANGE_STYLE: WpmlStyle = {
+  ns: WPML_NS, author: null, droneEnum: null, actionIdStart: 0, takeOffSecurityHeightM: 20, speedCapMps: APP_SPEED_CAP_MPS, comment: WPML_EXPORT_WARNING,
+};
+
 function actionXml(id: number, func: string, params: string): string {
   return `<wpml:action><wpml:actionId>${id}</wpml:actionId><wpml:actionActuatorFunc>${func}</wpml:actionActuatorFunc><wpml:actionActuatorFuncParam>${params}</wpml:actionActuatorFuncParam></wpml:action>`;
 }
 
-function groupXml(w: RouteWaypoint, withGimbal: boolean): string {
+function groupXml(w: RouteWaypoint, withGimbal: boolean, firstId: number): string {
   const acts: string[] = [];
-  let id = 0;
+  let id = firstId;
   if (withGimbal) {
     acts.push(actionXml(id++, "gimbalRotate", `<wpml:gimbalHeadingYawBase>north</wpml:gimbalHeadingYawBase><wpml:gimbalRotateMode>absoluteAngle</wpml:gimbalRotateMode><wpml:gimbalPitchRotateEnable>1</wpml:gimbalPitchRotateEnable><wpml:gimbalPitchRotateAngle>${numText(w.gimbalPitchDeg, 1)}</wpml:gimbalPitchRotateAngle><wpml:gimbalRollRotateEnable>0</wpml:gimbalRollRotateEnable><wpml:gimbalRollRotateAngle>0</wpml:gimbalRollRotateAngle><wpml:gimbalYawRotateEnable>0</wpml:gimbalYawRotateEnable><wpml:gimbalYawRotateAngle>0</wpml:gimbalYawRotateAngle><wpml:gimbalRotateTimeEnable>0</wpml:gimbalRotateTimeEnable><wpml:gimbalRotateTime>0</wpml:gimbalRotateTime><wpml:payloadPositionIndex>0</wpml:payloadPositionIndex>`));
   }
@@ -398,30 +419,32 @@ function headingXml(w: RouteWaypoint): string {
 
 const TURN = "<wpml:waypointTurnParam><wpml:waypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:waypointTurnMode><wpml:waypointTurnDampingDist>0</wpml:waypointTurnDampingDist></wpml:waypointTurnParam>";
 
-function speedOf(route: RouteWaypoint[], plan: Plan): number {
+export function speedOf(route: RouteWaypoint[], plan: Plan, capMps = APP_SPEED_CAP_MPS): number {
   const s = route.length ? route[0].speedMps : plan.settings.speedMps;
-  return Math.min(APP_SPEED_CAP_MPS, Math.max(0.1, s || APP_SPEED_CAP_MPS));
+  return Math.min(capMps, Math.max(0.1, s || APP_SPEED_CAP_MPS));
 }
 
-function missionConfig(plan: Plan): string {
-  // No droneInfo on purpose: this file is for other software, and naming a DJI Fly drone would invite flying it.
+function missionConfig(plan: Plan, st: WpmlStyle): string {
+  // The interchange file names no drone on purpose: it is for other software, and naming a DJI Fly drone would invite flying it.
   const finish = plan.settings.finishAction === "returnHome" ? "goHome" : "noAction";
-  return `<wpml:missionConfig><wpml:flyToWaylineMode>safely</wpml:flyToWaylineMode><wpml:finishAction>${finish}</wpml:finishAction><wpml:exitOnRCLost>executeLostAction</wpml:exitOnRCLost><wpml:executeRCLostAction>goBack</wpml:executeRCLostAction><wpml:takeOffSecurityHeight>20</wpml:takeOffSecurityHeight><wpml:globalTransitionalSpeed>${numText(speedOf([], plan), 1)}</wpml:globalTransitionalSpeed></wpml:missionConfig>`;
+  const safety = st.takeOffSecurityHeightM === null ? "" : `<wpml:takeOffSecurityHeight>${numText(st.takeOffSecurityHeightM, 1)}</wpml:takeOffSecurityHeight>`;
+  const drone = st.droneEnum === null ? "" : `<wpml:droneInfo><wpml:droneEnumValue>${st.droneEnum}</wpml:droneEnumValue><wpml:droneSubEnumValue>0</wpml:droneSubEnumValue></wpml:droneInfo>`;
+  return `<wpml:missionConfig><wpml:flyToWaylineMode>safely</wpml:flyToWaylineMode><wpml:finishAction>${finish}</wpml:finishAction><wpml:exitOnRCLost>executeLostAction</wpml:exitOnRCLost><wpml:executeRCLostAction>goBack</wpml:executeRCLostAction>${safety}<wpml:globalTransitionalSpeed>${numText(speedOf([], plan, st.speedCapMps), 1)}</wpml:globalTransitionalSpeed>${drone}</wpml:missionConfig>`;
 }
 
-const header = (plan: Plan, now: number) =>
-  `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${esc(WPML_EXPORT_WARNING)} Written by DroneSurvey Planner. -->\n<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="${WPML_NS}">\n<Document><name>${esc(plan.name || "mission")}</name><wpml:createTime>${now}</wpml:createTime><wpml:updateTime>${now}</wpml:updateTime>${missionConfig(plan)}`;
+const header = (plan: Plan, now: number, st: WpmlStyle) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${esc(st.comment)} Written by DroneSurvey Planner. -->\n<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="${st.ns}">\n<Document><name>${esc(plan.name || "mission")}</name>${st.author === null ? "" : `<wpml:author>${esc(st.author)}</wpml:author>`}<wpml:createTime>${now}</wpml:createTime><wpml:updateTime>${now}</wpml:updateTime>${missionConfig(plan, st)}`;
 
 /** The two files of a WPML KMZ. Heights are above the takeoff point (relativeToStartPoint), exactly the route's altM. */
-export function buildWpml(plan: Plan, route: RouteWaypoint[], now = Date.now()): { template: string; waylines: string } {
-  const speed = numText(speedOf(route, plan), 1);
+export function buildWpml(plan: Plan, route: RouteWaypoint[], now = Date.now(), st: WpmlStyle = INTERCHANGE_STYLE): { template: string; waylines: string } {
+  const speed = numText(speedOf(route, plan, st.speedCapMps), 1);
   const coord = (w: RouteWaypoint) => `<Point><coordinates>${numText(w.lon, 7)},${numText(w.lat, 7)}</coordinates></Point>`;
   const tPlacemarks = route.map((w) =>
-    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:ellipsoidHeight>${numText(w.altM, 2)}</wpml:ellipsoidHeight><wpml:height>${numText(w.altM, 2)}</wpml:height><wpml:useGlobalHeight>0</wpml:useGlobalHeight><wpml:useGlobalSpeed>1</wpml:useGlobalSpeed><wpml:useGlobalHeadingParam>0</wpml:useGlobalHeadingParam>${headingXml(w)}<wpml:useGlobalTurnParam>1</wpml:useGlobalTurnParam><wpml:gimbalPitchAngle>${numText(w.gimbalPitchDeg, 1)}</wpml:gimbalPitchAngle>${groupXml(w, false)}</Placemark>`).join("\n");
-  const template = `${header(plan, now)}<Folder><wpml:templateType>waypoint</wpml:templateType><wpml:templateId>0</wpml:templateId><wpml:waylineCoordinateSysParam><wpml:coordinateMode>WGS84</wpml:coordinateMode><wpml:heightMode>relativeToStartPoint</wpml:heightMode></wpml:waylineCoordinateSysParam><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed><wpml:gimbalPitchMode>usePointSetting</wpml:gimbalPitchMode><wpml:globalWaypointHeadingParam><wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode><wpml:waypointHeadingPathMode>followBadArc</wpml:waypointHeadingPathMode></wpml:globalWaypointHeadingParam><wpml:globalWaypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:globalWaypointTurnMode>\n${tPlacemarks}\n</Folder></Document>\n</kml>\n`;
+    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:ellipsoidHeight>${numText(w.altM, 2)}</wpml:ellipsoidHeight><wpml:height>${numText(w.altM, 2)}</wpml:height><wpml:useGlobalHeight>0</wpml:useGlobalHeight><wpml:useGlobalSpeed>1</wpml:useGlobalSpeed><wpml:useGlobalHeadingParam>0</wpml:useGlobalHeadingParam>${headingXml(w)}<wpml:useGlobalTurnParam>1</wpml:useGlobalTurnParam><wpml:gimbalPitchAngle>${numText(w.gimbalPitchDeg, 1)}</wpml:gimbalPitchAngle>${groupXml(w, false, st.actionIdStart)}</Placemark>`).join("\n");
+  const template = `${header(plan, now, st)}<Folder><wpml:templateType>waypoint</wpml:templateType><wpml:templateId>0</wpml:templateId><wpml:waylineCoordinateSysParam><wpml:coordinateMode>WGS84</wpml:coordinateMode><wpml:heightMode>relativeToStartPoint</wpml:heightMode></wpml:waylineCoordinateSysParam><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed><wpml:gimbalPitchMode>usePointSetting</wpml:gimbalPitchMode><wpml:globalWaypointHeadingParam><wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode><wpml:waypointHeadingPathMode>followBadArc</wpml:waypointHeadingPathMode></wpml:globalWaypointHeadingParam><wpml:globalWaypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:globalWaypointTurnMode>\n${tPlacemarks}\n</Folder></Document>\n</kml>\n`;
   const wPlacemarks = route.map((w) =>
-    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:executeHeight>${numText(w.altM, 2)}</wpml:executeHeight><wpml:waypointSpeed>${speed}</wpml:waypointSpeed>${headingXml(w)}${TURN}${groupXml(w, true)}</Placemark>`).join("\n");
-  const waylines = `${header(plan, now)}<Folder><wpml:templateId>0</wpml:templateId><wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode><wpml:waylineId>0</wpml:waylineId><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed>\n${wPlacemarks}\n</Folder></Document>\n</kml>\n`;
+    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:executeHeight>${numText(w.altM, 2)}</wpml:executeHeight><wpml:waypointSpeed>${speed}</wpml:waypointSpeed>${headingXml(w)}${TURN}${groupXml(w, true, st.actionIdStart)}</Placemark>`).join("\n");
+  const waylines = `${header(plan, now, st)}<Folder><wpml:templateId>0</wpml:templateId><wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode><wpml:waylineId>0</wpml:waylineId><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed>\n${wPlacemarks}\n</Folder></Document>\n</kml>\n`;
   return { template, waylines };
 }
 

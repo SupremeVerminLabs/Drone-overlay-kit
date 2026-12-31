@@ -865,6 +865,7 @@ $("exp-aicheck").addEventListener("click", () => void (async () => {
 })());
 $("exp-litchi").addEventListener("click", () => openExportDialog(exportDeps, "litchi"));
 $("exp-wpml").addEventListener("click", () => openExportDialog(exportDeps, "wpml"));
+$("exp-djifly").addEventListener("click", () => openExportDialog(exportDeps, "djifly"));
 
 // Edit menu and the undo/redo buttons.
 $("btn-undo").addEventListener("click", () => store.undo());
