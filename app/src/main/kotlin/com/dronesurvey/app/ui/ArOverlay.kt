@@ -99,7 +99,11 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             drawRect(Brush.verticalGradient(listOf(Color(0xFF3E5670), Color(0xFF4D6580))), size = size.copy(height = hy.coerceAtLeast(0f)))
             drawRect(Brush.verticalGradient(listOf(Color(0xFF34452C), Color(0xFF2A3824)), startY = hy, endY = h), topLeft = Offset(0f, hy.coerceAtLeast(0f)))
             drawLine(Color.White.copy(alpha = 0.5f), Offset(0f, hy), Offset(w, hy), 2f)
-            if (!compact) small.measureText("Demo view: no camera, pretend horizon").let { tw -> drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, h * 0.62f, small) }   // below the centre cross, clear of the buttons at the top
+            // below the centre cross, clear of the buttons at the top; left out where a gauge card or the strip would cover part of it
+            if (!compact) small.measureText("Demo view: no camera, pretend horizon").let { tw ->
+                val y = h * 0.62f
+                if (free(RectF((w - tw) / 2, y - small.textSize, (w + tw) / 2, y + small.descent()))) drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, y, small)
+            }
         }
         // a clean view draws nothing over the picture (the demo's pretend sky and ground above is the picture itself)
         if (view == VideoView.CLEAN) return@Canvas

@@ -129,8 +129,8 @@ object SensorCheck {
             "DJI reports a downward sensor error. Wipe the sensor windows under the drone with a soft cloth; if it stays, contact DJI.")
         val u = s.ultrasonicHeightM ?: return if (s.ultrasonicError == false) SensorRow("downward", "Downward sensor", Health.OK, "No error reported.") else null
         if (!t.flying && u > 1.0) return SensorRow("downward", "Downward sensor", Health.CAUTION,
-            String.format(Locale.US, "Reads %.1f m while on the ground. Wipe the sensor windows under the drone.", u))
-        return SensorRow("downward", "Downward sensor", Health.OK, String.format(Locale.US, "Reads %.1f m.", u))
+            "Reads ${Units.ft(u)} while on the ground. Wipe the sensor windows under the drone.")
+        return SensorRow("downward", "Downward sensor", Health.OK, "Reads ${Units.ft(u)}.")
     }
 
     fun gimbalRow(s: SensorReadings, t: Telemetry): SensorRow {
@@ -303,7 +303,7 @@ class HoverCheck(private val takeoffAboveGroundM: Double = 0.0) {
 
     /** What the pilot should do now. */
     fun prompt(): String = when (phase) {
-        Phase.WAIT -> "Fly up to 3 m or more and let go of the sticks."
+        Phase.WAIT -> "Fly up to ${Units.ft(MIN_HEIGHT_M)} or more and let go of the sticks."
         Phase.HOVER -> "Hold still, sticks centred… ${secondsIn(hover, HOVER_MS)} of ${HOVER_MS / 1000} s."
         Phase.FORWARD -> "Now push the right stick forward and fly straight at walking speed or faster… ${secondsIn(forward, FORWARD_MS)} of ${FORWARD_MS / 1000} s."
         Phase.DONE -> "Done."
@@ -347,14 +347,14 @@ class HoverCheck(private val takeoffAboveGroundM: Double = 0.0) {
         val turned = circling(hover)
         out += when {
             abs(turned) >= 300 && maxDrift >= 1.5 -> SensorRow("hold", "Holding position", Health.PROBLEM,
-                String.format(Locale.US, "It circled while hovering (drifted %.1f m, turning round). This is the usual sign of a compass that is off: land and calibrate the compass away from metal.", maxDrift), Calibration.COMPASS)
+                "It circled while hovering (drifted ${Units.ft(maxDrift)}, turning round). This is the usual sign of a compass that is off: land and calibrate the compass away from metal.", Calibration.COMPASS)
             maxDrift > 3.0 -> SensorRow("hold", "Holding position", Health.CAUTION,
-                String.format(Locale.US, "Drifted %.1f m in 10 s. Wind, weak GPS or a compass that is off; if it's calm, calibrate the compass.", maxDrift), Calibration.COMPASS)
-            else -> SensorRow("hold", "Holding position", Health.OK, String.format(Locale.US, "Held within %.1f m.", maxDrift))
+                "Drifted ${Units.ft(maxDrift)} in 10 s. Wind, weak GPS or a compass that is off; if it's calm, calibrate the compass.", Calibration.COMPASS)
+            else -> SensorRow("hold", "Holding position", Health.OK, "Held within ${Units.ft(maxDrift)}.")
         }
         val hRange = hover.maxOf { it.h } - hover.minOf { it.h }
-        out += if (hRange > 1.5) SensorRow("height", "Holding height", Health.CAUTION, String.format(Locale.US, "Rose and sank %.1f m. Gusts, or a barometer upset by prop wash or sun.", hRange))
-        else SensorRow("height", "Holding height", Health.OK, String.format(Locale.US, "Within %.1f m.", hRange))
+        out += if (hRange > 1.5) SensorRow("height", "Holding height", Health.CAUTION, "Rose and sank ${Units.ft(hRange)}. Gusts, or a barometer upset by prop wash or sun.")
+        else SensorRow("height", "Holding height", Health.OK, "Within ${Units.ft(hRange)}.")
         val rock = listOf(sd(hover.mapNotNull { it.pitch }), sd(hover.mapNotNull { it.roll })).filterNotNull().maxOrNull()
         if (rock != null) out += if (rock > 2.5) SensorRow("steady", "Steady", Health.CAUTION,
             String.format(Locale.US, "Rocking about %.1f°. Gusts, or a chipped prop or weak motor: check the props after landing.", rock))
@@ -371,8 +371,8 @@ class HoverCheck(private val takeoffAboveGroundM: Double = 0.0) {
             val diff = pairs.map { it.first - it.second }.average()
             val baro = pairs.map { it.first }.average()
             out += if (abs(diff) > maxOf(1.0, 0.25 * baro)) SensorRow("heights", "Height sensors agree", Health.CAUTION,
-                String.format(Locale.US, "Barometer says %.1f m, downward sensor %.1f m. Uneven ground below, or a dirty sensor window.", baro, baro - diff))
-            else SensorRow("heights", "Height sensors agree", Health.OK, String.format(Locale.US, "Within %.1f m.", abs(diff)))
+                "Barometer says ${Units.ft(baro)}, downward sensor ${Units.ft(baro - diff)}. Uneven ground below, or a dirty sensor window.")
+            else SensorRow("heights", "Height sensors agree", Health.OK, "Within ${Units.ft(abs(diff))}.")
         }
         if (phase == Phase.DONE) out += headingRow()
         return out

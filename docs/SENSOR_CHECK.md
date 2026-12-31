@@ -23,7 +23,7 @@ FLIGHT_TESTS.md C2 to C5 are done.
 
 - **Now (ground or air):** each part's reading against normal, plus sitting level on the ground (within 8°) and GPS
   (level 4 of 5 or better for a survey). DJI's own messages are listed as they came.
-- **Hover check (air):** 10 s hovering still at 3 m or higher, then 5 s flying straight forward. Circling while it hovers
+- **Hover check (air):** 10 s hovering still at 10 ft (3 m) or higher, then 5 s flying straight forward. Circling while it hovers
   (the drift turns through 300° or more) is the usual sign of a compass that is off; so is flying more than 25° off its
   nose. It also looks at height hold, rocking, the nose turning by itself, and the barometer against the downward sensor
   low down. The pilot flies; the app only watches. Any move over 3 m/s restarts the hover.

@@ -145,6 +145,14 @@ private fun leftColumn(screenH: Dp, warn: Boolean, actions: Int, mapMain: Boolea
 }
 
 /** How many flight actions the column shows now (two, or three while the drone waits for a landing confirmation). */
+/**
+ * Sheets that keep the camera keys beside them. Any other open panel folds the right rail, the zoom source and the zoom
+ * strip away so the panel gets their room: nobody changes photo mode while pairing a phone (Vermin, Dec 31).
+ */
+private val cameraSheets = setOf(Sheet.NONE, Sheet.CAMERA, Sheet.MEASURE, Sheet.INSPECT, Sheet.INSPECT_MARK, Sheet.STICKS, Sheet.LEG,
+    Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE)
+private fun railFolds(sheet: Sheet, confirming: Boolean) = !confirming && sheet !in cameraSheets
+
 private fun flightActionCount(t: Telemetry, switching: Boolean): Int =
     if (!switching && t.connected && t.stateFresh && t.flying && t.landingConfirmationNeeded) 3 else 2
 
@@ -803,7 +811,8 @@ private fun FlyScreenBody(app: AppState) {
             val railTop = bandBottom + if (warn) 4.dp else 6.dp                 // 54, or 88 with a warning
             val bottomRowTop = maxHeight - Pack07.EDGE - Pack07.BOTTOM_H        // 304 on the reference screen
             val centreBottom = bottomRowTop - Pack07.EDGE                       // 296
-            val centreEnd = Pack07.EDGE + Pack07.RAIL_W + Pack07.EDGE           // right margin of the centre
+            val railOff = railFolds(sheet, confirm != null)
+            val centreEnd = if (railOff) Pack07.EDGE else Pack07.EDGE + Pack07.RAIL_W + Pack07.EDGE  // right margin of the centre
             val centreW = maxWidth - Pack07.CENTRE_LEFT - centreEnd
             val col = leftColumn(maxHeight, warn, flightActionCount(t, switching) + (if (legStopShown) 1 else 0), mapMain)
             val actionH = if (warn) Pack07.ACTION_H_WARN else Pack07.ACTION_H
@@ -877,7 +886,7 @@ private fun FlyScreenBody(app: AppState) {
 
             if (!clean) {
                 // ---- right rail: tilt scale, tilt keys, camera keys (frame 01) ----
-                Row(Modifier.align(Alignment.TopEnd).padding(end = Pack07.EDGE, top = railTop), horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP)) {
+                if (!railOff) Row(Modifier.align(Alignment.TopEnd).padding(end = Pack07.EDGE, top = railTop), horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP)) {
                     val on = t.connected
                     val upLimit = if (on) t.gimbalUpLimitDeg else lastUpLimit
                     TiltScale(if (on && shown.stateFresh) t.gimbalPitchDeg else null, t.gimbalPitchReported, upLimit)
@@ -913,7 +922,7 @@ private fun FlyScreenBody(app: AppState) {
                 }
                 // ---- the zoom source above the zoom strip; one line when the rail moves down for a warning ----
                 val compactSource = railTop + Pack07.RAIL_H + 4.dp + Pack07.SOURCE_H > bottomRowTop - 4.dp
-                ZoomSource(cam, t.connected, videoSeen || settings.demo, compactSource,
+                if (!railOff) ZoomSource(cam, t.connected, videoSeen || settings.demo, compactSource,
                     Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp)
                         .height(if (compactSource) Pack07.SOURCE_H_LINE else Pack07.SOURCE_H))
 
@@ -931,7 +940,7 @@ private fun FlyScreenBody(app: AppState) {
                     Spacer(Modifier.width(Pack07.ROW_GAP))
                     TelemetryRow(shown, Modifier.weight(1f))
                     Spacer(Modifier.width(Pack07.EDGE))
-                    ZoomStrip(cam, t.connected && cam.linked) { z -> app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) }
+                    if (!railOff) ZoomStrip(cam, t.connected && cam.linked) { z -> app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) }
                 }
             }
 
@@ -976,7 +985,7 @@ private fun FlyScreenBody(app: AppState) {
             // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
             val surveyGuideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
             if (stripShown || surveyGuideShown) {
-                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).coverAlways(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // shown, not t: the watchdog marks state stale when reports stop arriving, so a dropped link never stays green
                         if (surveyGuideShown) GuideCard(app, shown, Modifier.widthIn(max = 520.dp))
@@ -988,7 +997,7 @@ private fun FlyScreenBody(app: AppState) {
             // a return or landing in progress says so in the lower centre (frame 09), beside its Stop in the flight column
             if ((t.goingHome || t.landing) && t.connected && centreFree && !clean && !stripShown && !routeSlotBusy) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
-                    Row(Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                    Row(Modifier.height(40.dp).arKeepOut(arKeep).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp).testTag("progress-chip").coverAlways(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(if (t.goingHome) DsIcons.Home else DsIcons.Land, null, Modifier.size(20.dp), tint = p.text)
                         Text(if (t.goingHome) "Returning home" + (t.distanceFromHomeM?.let { " · " + Units.distance(it) } ?: "")
@@ -1023,7 +1032,7 @@ private fun FlyScreenBody(app: AppState) {
             if (settings.demo && (centreFree || clean)) {
                 Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) Pack07.EDGE else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
                     .arKeepOut(arKeep).coverAlways().clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                    Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    ChromeFont { Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
             }
 
@@ -1658,8 +1667,8 @@ private fun PreviewTap(tag: String, description: String, label: String, onClick:
         Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
             Icon(DsIcons.Expand, null, Modifier.size(16.dp), tint = p.text)
         }
-        Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(topEnd = 6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp))
+        ChromeFont { Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(topEnd = 6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp)) }
     }
 }
 
@@ -1810,7 +1819,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
     PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size,
         footer = {
             Column {
-                Text("Accepted warnings hide until they get more serious or change, and the flight log notes them." +
+                Text("Accepted warnings hide until they change or get worse; the flight log notes them." +
                     if (accepted > 0) " $accepted accepted now." else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -43,7 +43,7 @@ fun PowerPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         else DsButton("Turn on", null, Modifier.fillMaxWidth().testTag("power-on"), style = BtnStyle.ACCENT, width = null) { app.settings.update { it.copy(powerTab = true) } }
     }) {
         if (!on) {
-            Text("Shows the watts the drone draws from its battery while you fly, a graph of the flight, and how much battery each minute and each km takes.",
+            Text("Shows the watts the drone draws from its battery while you fly, a graph of the flight, and how much battery each minute and each mile takes.",
                 color = p.text, fontSize = 13.sp)
             Gap(6.dp)
             Text(SOURCE_NOTE, color = p.secondary, fontSize = 12.sp)
@@ -85,7 +85,7 @@ fun PowerPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
                     "Energy used: ${f2(s.energyWh)} Wh over ${Units.clock(s.poweredSec)}",
                     "Average: ${s.avgW.toInt()} W · peak ${s.peakW.toInt()} W",
                     "Per minute: ${f2(s.whPerMin)} Wh",
-                    "Per km: " + (s.whPerKm?.let { "${f1(it)} Wh, ${f1(it * 1.609344)} Wh per mile (${f.flownM?.let(Units::distance)} flown)" } ?: "after ${PowerSummary.MIN_KM_M.toInt()} m of flying"),
+                    "Per mile: " + (s.whPerKm?.let { "${f1(it * 1.609344)} Wh, ${f1(it)} Wh per km (${f.flownM?.let(Units::distance)} flown)" } ?: "after ${Units.ft(PowerSummary.MIN_KM_M)} of flying"),
                 )
                 for (l in lines) Text(l, color = p.text, fontSize = 13.sp, modifier = Modifier.testTag("power-stat"))
             }

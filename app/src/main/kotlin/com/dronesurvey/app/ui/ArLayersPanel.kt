@@ -50,7 +50,7 @@ fun ArLayersPanel(
         Caption("Drawn on the phone only · nothing is sent to the drone")
         Gap(6.dp)
         // the view itself (Standard / Survey / Clean) is switched from the bottom row of the flying screen (pack 07)
-        Text("Video view: ${view.label} · change it with Fly, Survey and Clean at the bottom left.",
+        Text("Video view: ${view.label} · switch it at the bottom left",
             color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
         // the synthetic view: Survey plus the ground drawn from map data, for when the video shows nothing (fog)

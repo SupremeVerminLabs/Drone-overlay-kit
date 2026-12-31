@@ -48,7 +48,7 @@ enum class SurveyTool { MEASURE, RECORDS, FIELD_CHECK, INSPECT, LOGGING, VOICE, 
 private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS)
 
 /** The Full survey mode panel's tabs, in order. */
-enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Find again") }
+enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Revisit") }
 
 /**
  * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
@@ -86,9 +86,8 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
                     .selectable(selected = on, role = Role.Tab) { tab = t }.testTag("fs-tab-${t.name.lowercase()}").padding(4.dp),
                     contentAlignment = Alignment.Center) {
-                    // one line: a one-word name in two lines was broken mid-word
-                    com.dronesurvey.app.ui.CutText(t.label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, lineHeight = 15.sp)
+                    // shrinks first, so a one-word name isn't broken mid-word; only then wraps, never cut with "…"
+                    FitText(t.label, if (on) p.onLight else p.text, 13f, align = TextAlign.Center, wrap = true)
                 }
             }
         }

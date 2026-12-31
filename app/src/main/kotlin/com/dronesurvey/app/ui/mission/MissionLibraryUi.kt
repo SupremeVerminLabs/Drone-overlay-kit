@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.ui.Gap
@@ -167,13 +166,12 @@ private fun LibraryRow(e: LibraryEntry, onClick: () -> Unit) {
         Icon(sourceIcon(e.source), null, Modifier.size(24.dp), tint = p.accent)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1.4f)) {
-            com.dronesurvey.app.ui.CutText(e.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            com.dronesurvey.app.ui.CutText(Pack08.sourceLine(e) + if (e.checked) " · checked" else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("library-source"))
+            com.dronesurvey.app.ui.CutText(e.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            com.dronesurvey.app.ui.CutText(Pack08.sourceLine(e) + if (e.checked) " · checked" else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("library-source"))
         }
         Column(Modifier.weight(1f)) {
-            com.dronesurvey.app.ui.CutText(Pack08.droneWords(e.drone), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(Pack08.spotsWords(e.spots), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            com.dronesurvey.app.ui.CutText(Pack08.droneWords(e.drone), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(Pack08.spotsWords(e.spots), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Text(Pack08.sizeWords(e.sizeBytes), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(62.dp))
         // saved missions carry the library mark (and say so to a screen reader)
@@ -206,7 +204,7 @@ private fun LibraryDetails(modifier: Modifier, e: LibraryEntry, x: MissionExtras
             .padding(horizontal = 12.dp, vertical = 8.dp).testTag("library-details")) {
             Text("${Pack08.droneWords(e.drone)} · ${Pack08.spotsWords(e.spots)} · ${Pack08.sizeWords(e.sizeBytes)}", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(Pack08.sourceLine(e).replace(" · ", " / "), color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            com.dronesurvey.app.ui.CutText(e.fileName, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(e.fileName, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Gap(6.dp)
         Text("Opening it shows the full review again: every warning, the takeoff check and the safe start climb.", color = p.secondary, fontSize = 12.sp)
@@ -310,7 +308,7 @@ fun RunChoices(m: Mission, x: MissionExtrasUi, canStart: Boolean, onStartFromPag
                     Spacer(Modifier.width(10.dp))
                     Text("${part.from + 1}–${part.to + 1}", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.width(72.dp))
                     com.dronesurvey.app.ui.CutText("Est. ${shortTime(m.partTimeS(part))}" + (part.estimate?.photos?.let { " · $it photos" } ?: ""), color = p.secondary, fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(state.label, color = if (state == PartState.NEXT) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.testTag("part-state-${part.index}"))
                     Icon(MIcons.Right, null, Modifier.padding(start = 6.dp).size(20.dp), tint = if (canStart) p.text else p.disabledText)

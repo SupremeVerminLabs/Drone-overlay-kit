@@ -211,14 +211,14 @@ fun SticksPanel(
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
         if (!v.on) {
-            Text("The app moves the drone with DJI's virtual sticks: short axis checks, or one leg to the guided scan's (or mission's) next spot. " +
-                "This build runs them on the demo drone and in DJI's simulator (legs there only once switched on). On a real drone in the air a leg is only shown, never sent.",
+            Text("The app flies the drone with DJI's virtual sticks: short axis checks, or one leg to the next scan or mission spot. " +
+                "This build runs them on the demo drone and in DJI's simulator (legs only once allowed). On a real drone a leg is only shown, never sent.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
-            Text("• It never arms, takes off or moves without your press, and only while the drone is already flying.\n" +
-                "• Every run waits 5 seconds first, showing where it will push the sticks. Tap STOP any time; touching the sticks, pause, return home or the mode switch also stop it.\n" +
-                "• It needs the remote's link steady both ways. Any weak moment stops and locks it; weak for 5 seconds after a run means land before it can be used again.\n" +
-                "• If the signal is lost completely, the app can't reach the drone; the drone's own signal-loss setting (below, once on) decides.\n" +
+            Text("• It never arms or takes off, and moves only on your press while the drone is already flying.\n" +
+                "• Every run first shows the stick push for 5 s. STOP, your sticks, pause, return home or the mode switch stop it.\n" +
+                "• A weak link either way stops and locks it; weak for 5 s after a run means land before using it again.\n" +
+                "• If the signal is lost, the drone's own signal-loss setting (shown once on) decides.\n" +
                 "• Close DJI Fly fully first, so only this app is in charge.",
                 color = p.secondary, fontSize = 12.sp)
             Gap(8.dp)
@@ -463,7 +463,7 @@ private fun LastSent(v: AutoSticksView, oneLine: Boolean = false) {
     val p = LocalPalette.current
     val text = if (v.lastSubmitted == null) "Last sent: nothing yet"
     else "Last sent: ${describe(v.lastSubmitted)} · ${ago(v.submittedAgoMs)} · answered ${ago(v.answeredAgoMs)}"
-    Text(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
+    com.dronesurvey.app.ui.CutText(text, color = p.secondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().testTag("last-submitted"), textAlign = TextAlign.Center,
         maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 

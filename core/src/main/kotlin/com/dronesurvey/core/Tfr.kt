@@ -157,7 +157,7 @@ object TfrCheck {
             else -> "No temporary flight restriction published within a mile."
         }
         return listOf(first) + hits.mapNotNull { h -> h.tfr.text?.let { "${h.tfr.id}: $it" } } +
-            if (hits.isEmpty()) "${saved.value.size} published within 30 miles. They can be added at short notice, so check again before you fly."
+            if (hits.isEmpty()) "${saved.value.size.takeIf { it > 0 } ?: "None"} published within 30 miles. New ones can appear at short notice: check again before you fly."
             else "The FAA map shows it but not its times: it may be active now or later. Read it on the FAA page before you fly."
     }
 

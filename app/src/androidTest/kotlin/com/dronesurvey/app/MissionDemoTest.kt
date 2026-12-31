@@ -143,7 +143,7 @@ class MissionDemoTest {
         compose.onNodeWithTag("mission-panel").assertExists()
         // pack 07 frame 17: the Windows plan import comes first
         compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()
-        assertTrue(has("Import Windows plan") && has("New field mission"))
+        assertTrue(has("Import plan") && has("New field mission"))
         // Scan from planner (docs/MISSION_TRANSFER.md) sits right under it
         compose.onNodeWithTag("mission-scan", useUnmergedTree = true).assertExists()
         assertTrue(has("Scan planner QR"))

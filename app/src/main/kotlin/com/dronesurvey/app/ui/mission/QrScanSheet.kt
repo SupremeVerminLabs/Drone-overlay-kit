@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -162,8 +161,7 @@ fun QrScanSheet(modifier: Modifier, view: QrScanFeatures.View, onCode: (String) 
                                     modifier = Modifier.testTag("qr-progress"))
                                 if (view.missing.isNotEmpty()) {
                                     Text("${view.missing.size} still missing", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    com.dronesurvey.app.ui.CutText(Pack08.missingPreview(view.missing), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("qr-missing"))
+                                    com.dronesurvey.app.ui.CutText(Pack08.missingPreview(view.missing), color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("qr-missing"))
                                 }
                             }
                         }

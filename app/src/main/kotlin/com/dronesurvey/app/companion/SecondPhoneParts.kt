@@ -131,7 +131,7 @@ internal fun SpButton(
     Row(modifier.heightIn(min = height).clip(shape).background(bg).border(p.controlBorder + 0.5.dp, edge, shape).clickable(enabled = enabled, onClick = onClick)
         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(20.dp), tint = fg)
-        com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 15.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 15.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }
 
@@ -148,8 +148,8 @@ internal fun SpCard(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(24.dp), tint = color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            com.dronesurvey.app.ui.CutText(title, color = color, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (body != null) com.dronesurvey.app.ui.CutText(body, color = p.text, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            com.dronesurvey.app.ui.CutText(title, color = color, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+            if (body != null) com.dronesurvey.app.ui.CutText(body, color = p.text, fontSize = 13.sp, lineHeight = 16.sp)
         }
         if (trailing != null) trailing()
     }

@@ -98,8 +98,9 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         for (r in SensorCheck.readiness(rows, hoverDone)) {
             SLine("${r.what}: ${readyWord(r.health)}", healthColor(p, r.health), bold = true, modifier = Modifier.testTag("sensor-ready-${r.what.lowercase().replace(' ', '-')}"))
             SLine(r.text, p.secondary, 12)
+            Gap(4.dp)
         }
-        Gap(8.dp)
+        Gap(4.dp)
         SLine(if (t.flying) "Now, in the air" else "Now, on the ground", bold = true, size = 15)
         if (rows.isEmpty()) SLine("No drone linked. Turn on the drone and plug in the remote.", p.secondary)
         for (r in rows) {
@@ -115,7 +116,7 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         Gap(8.dp)
         SLine("In the air: hover check", bold = true, size = 15)
         run {
-            SLine("10 seconds hovering still, 3 m up or higher, then 5 seconds flying straight forward. It checks the drone holds its place " +
+            SLine("10 s hovering still, ${com.dronesurvey.core.Units.ft(HoverCheck.MIN_HEIGHT_M)} up or higher, then 5 s flying straight forward. It checks the drone holds its place " +
                 "and height, doesn't circle, and flies where its nose points (the compass).", p.secondary, 12)
             DsButton("Start hover check", null, Modifier.testTag("hover-start"), style = BtnStyle.ACCENT, enabled = t.flying && t.stateFresh, width = 200.dp) {
                 hover = HoverCheck(takeoffAboveGroundM)

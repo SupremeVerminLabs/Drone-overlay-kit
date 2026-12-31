@@ -86,9 +86,9 @@ object MapLayers {
 
     /** Lidar layers: any number can show over the background. */
     val lidar: List<MapLayer> = listOf(
-        lidarLayer("lidar:multi", "Lidar hillshade, lit from all sides", "Hillshade Multidirectional", 0.6f),
-        lidarLayer("lidar:gray", "Lidar hillshade, lit from the north-west", "Hillshade Gray", 0.6f),
-        lidarLayer("lidar:tinted", "Lidar hillshade coloured by height", "Hillshade Elevation Tinted", 0.6f),
+        lidarLayer("lidar:multi", "Lidar shade, all sides", "Hillshade Multidirectional", 0.6f),
+        lidarLayer("lidar:gray", "Lidar shade, from NW", "Hillshade Gray", 0.6f),
+        lidarLayer("lidar:tinted", "Lidar shade, by height", "Hillshade Elevation Tinted", 0.6f),
         lidarLayer("lidar:slope", "Slope steepness", "Slope Map", 0.55f),
         lidarLayer("lidar:aspect", "Which way slopes face", "Aspect Map", 0.5f),
         lidarLayer("lidar:c5", "Contour lines every 5 ft", "Preset 5ft Contour Interval", 1f, minZoom = 15),

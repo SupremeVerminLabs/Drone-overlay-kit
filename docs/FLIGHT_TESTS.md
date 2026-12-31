@@ -317,7 +317,7 @@ Restyle only: the same checks and locks as D1-D7 (where their wording differs, t
 normal and the bright-sun theme.
 
 P8-1. **Missions home (ground and air):** on the ground the sheet says ON THIS PHONE with **Scan planner QR** first, then
-     Import Windows plan / New field mission, Mission library / Demo sample. Take off (demo): it says IN FLIGHT, the scan
+     Import plan / New field mission, Mission library / Demo sample. Take off (demo): it says IN FLIGHT, the scan
      tile turns amber ("Scan a planner QR on the ground") and the library shows **Library locked**. An open library or
      scanner closes when the drone takes off.
 P8-2. **Scanner:** camera on the left with "Phone rear camera" and **Torch off/on** over it; Close and the X both release
@@ -526,15 +526,15 @@ W5. **Sun:** an hour before sunset, the checklist's "Sun for mapping" row should
 
 ## Inspection notes (demo first, then one hover over something you can walk to)
 
-I1. **Demo:** Menu › Tools › Inspection notes › Mark a problem. The demo's drawn picture freezes; drag a box below its
+I1. **Demo:** Menu › Tools › Inspection notes › Mark problem. The demo's drawn picture freezes; drag a box below its
     horizon, type a note, Save. The toast gives "likely within"; the note shows in the list and as "Problem 1" in My spots.
-I2. **Real drone, still quality:** hover over a roof or a fence at 20 to 30 m and mark something small. In Open report, the
+I2. **Real drone, still quality:** hover over a roof or a fence at 20 to 30 m and mark something small. In Open (the report), the
     still should be sharp enough to see what was boxed (it is the live video at 1280 px, not the full photo).
 I3. **Real drone, place:** mark something you can walk to (a parked car, a fence post), then walk to the pin. Note the
     distance off against the "likely within" figure, with the tilt used. Same limits as tap to locate (T-rows above).
 I4. **Full photo link:** take a photo, then mark within 20 seconds. The report's "Full photo" row should name that photo's
     file on the drone's card. Mark again a minute later without a photo: no "Full photo" row.
-I5. **Report:** Share report to email or Drive and open it on a PC: map, stills with boxes and notes, links to OpenStreetMap.
+I5. **Report:** Share to email or Drive and open it on a PC: map, stills with boxes and notes, links to OpenStreetMap.
     Chrome's Print › Save as PDF should keep each problem on one page.
 I6. **Never flies:** marking only reads the picture and the drone's state; the drone keeps doing what the pilot tells it.
 
@@ -672,7 +672,7 @@ M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: n
 ## Battery power (demo first, then one short flight on each drone)
 
 E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
-    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
+    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per mile (and per km) after 328 ft of flying.
 E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
     be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
 E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it
@@ -745,10 +745,10 @@ M5. **Never flies:** measuring only reads the picture and the drone's state.
 
 ## Guide to a spot and repeat a photo (demo first, then one short flight)
 
-Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Find again › pick it. The card on the flying screen says
+Q1. **Spot:** pin a spot you can see (tap to locate), Full survey mode › Revisit › pick it. The card on the flying screen says
     how far and which way to turn; fly to it and note whether "ahead" and the distance agree with what you see.
 Q2. **Circle:** for a spot with a "likely within" circle, the card says when you're inside it; look round for the thing.
-Q3. **Repeat:** take a photo, fly 30 m away, Find again › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
+Q3. **Repeat:** take a photo, fly 30 m away, Revisit › pick that photo. Follow the card (turn, climb, yaw, tilt) until it says
     "in place", take the photo, and compare the two pictures side by side. Note how far apart they look.
 Q4. **Old picture:** after a field check has read the previews on the ground, the card shows the old photo's preview for a
     repeat; without one it shows a camera icon.
@@ -877,7 +877,7 @@ RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft i
 Both phones on the same app build. Note each result and how long the join took.
 
 E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Tools › Second phone › Start sharing (allow Bluetooth
-    and Nearby devices). Second phone: Join a main phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
+    and Nearby devices). Second phone: Join a phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
     Join: the main phone shows "<phone> wants to join" with Allow / Decline. Allow: video and numbers appear.
 E2. **Remembered:** Leave on the second phone, then open Join a main phone again. It joins straight away with no Allow.
 E3. **No Wi-Fi (the field case):** turn Wi-Fi off on both phones (mobile data can stay on). Start sharing: the main phone

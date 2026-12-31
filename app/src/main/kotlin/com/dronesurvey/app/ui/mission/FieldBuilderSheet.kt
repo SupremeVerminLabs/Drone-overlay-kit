@@ -90,18 +90,14 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
 
     if (!started) {
         MSheet("New field mission", onClose, modifier.testTag("field-panel"), icon = MIcons.Plus, tag = "CHOOSE A MODE") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MTile(MIcons.Scan, "Scan an area", "Parallel passes", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-scan")) { f.newMission(FieldMode.SCAN) }
-                MTile(MIcons.Orbit, "Orbit a pin", "Circle one target", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-orbit")) { f.newMission(FieldMode.ORBIT) }
-            }
+            MPair(a = { MTile(MIcons.Scan, "Scan an area", "Parallel passes", it.heightIn(min = 74.dp).testTag("field-mode-scan")) { f.newMission(FieldMode.SCAN) } },
+                b = { MTile(MIcons.Orbit, "Orbit a pin", "Circle one target", it.heightIn(min = 74.dp).testTag("field-mode-orbit")) { f.newMission(FieldMode.ORBIT) } })
             Gap(8.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MTile(MIcons.Patrol, "Patrol an area", "Repeat a boundary", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-patrol")) { f.newMission(FieldMode.PATROL) }
-                MTile(MIcons.Waypoint, "Waypoint mission", "Link individual spots", Modifier.weight(1f).heightIn(min = 74.dp).testTag("field-mode-waypoints")) { f.newMission(FieldMode.WAYPOINTS) }
-            }
-            Gap(6.dp)
-            MPair(a={ MTile(MIcons.Scan,"Corridor","Draw or import a line",it) { shape="Corridor"; f.newMission(FieldMode.WAYPOINTS) } },
-                b={ MTile(MIcons.Orbit,"Face point","Pick a target",it) { shape="Face point"; f.newMission(FieldMode.WAYPOINTS) } })
+            MPair(a = { MTile(MIcons.Patrol, "Patrol an area", "Repeat a boundary", it.heightIn(min = 74.dp).testTag("field-mode-patrol")) { f.newMission(FieldMode.PATROL) } },
+                b = { MTile(MIcons.Waypoint, "Waypoints", "Link individual spots", it.heightIn(min = 74.dp).testTag("field-mode-waypoints")) { f.newMission(FieldMode.WAYPOINTS) } })
+            Gap(8.dp)
+            MPair(a = { MTile(MIcons.Scan, "Corridor", "Draw or import a line", it.heightIn(min = 74.dp)) { shape = "Corridor"; f.newMission(FieldMode.WAYPOINTS) } },
+                b = { MTile(MIcons.Orbit, "Face point", "Pick a target", it.heightIn(min = 74.dp)) { shape = "Face point"; f.newMission(FieldMode.WAYPOINTS) } })
             Text("Saved as a .dsmission file, the same as the Windows planner's, and opened in the same review with every warning and lock.",
                 color = p.secondary, fontSize = 12.sp)
         }

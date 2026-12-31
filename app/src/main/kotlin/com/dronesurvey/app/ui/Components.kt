@@ -134,8 +134,29 @@ fun CenterPanel(
             }
         }
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(p.border.copy(alpha = 0.6f)))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), content = body)
+        Box(Modifier.weight(1f, fill = false)) {
+            val state = rememberScrollState()
+            Column(Modifier.verticalScroll(state).padding(horizontal = 16.dp, vertical = 10.dp), content = body)
+            if (state.canScrollForward) MoreBelow()
+        }
         if (footer != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { footer() }
+    }
+}
+
+/**
+ * The bottom edge of a scrolling body that has more below: the last row fades into the panel instead of being sliced
+ * mid-line, with a small arrow in the middle (not at the side, where it covered the last row's switch). Draws only, so
+ * taps go through to the row under it.
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.MoreBelow() {
+    val p = LocalPalette.current
+    // matchParentSize: sized to the scrolling body, never widening a panel that wraps its content
+    Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().height(30.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.surface.copy(alpha = 0f), p.surface))),
+            contentAlignment = Alignment.BottomCenter) {
+            Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent)
+        }
     }
 }
 
@@ -159,10 +180,9 @@ fun PanelRow(icon: ImageVector?, text: String, sub: String? = null, modifier: Mo
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (enabled) p.text else p.disabledText)
         Column(Modifier.weight(1f)) {
-            // the name on one line (a hold shows it whole), the note at most two, so rows don't grow or break words in a narrow panel
-            CutText(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) CutText(sub, color = p.secondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // name and note wrap and the row grows: a panel the pilot opened has room, and "…" would hide what it says
+            Text(text, Modifier.testTag("row-label"), color = if (enabled) p.text else p.disabledText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+            if (sub != null) Text(sub, color = p.secondary, fontSize = 11.sp)
         }
         if (checked != null) DsSwitch(checked, enabled) { onClick() } else Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.secondary)
     }
@@ -226,14 +246,18 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
             Icon(DsIcons.Hold, null, Modifier.size(22.dp), tint = if (fill > 0.08f) p.onLight else if (enabled) p.text else p.disabledText)
             // two lines fit in the 50 dp bar, so a long label at a large font size wraps instead of being cut off (U03). The
             // label gets all the width beside the icon (centred in it); side spacers that took a share left it room for
-            // only one or two words a line at font scale 1.3, so "Hold to confirm landing · 1 s" needed three lines
-            Text(label, color = if (fill > 0.5f) p.onLight else if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
+            // only one or two words a line at font scale 1.3, so "Hold to confirm landing · 1 s" needed three lines.
+            // The time stays with the word before it, so a wrap reads "Hold to confirm / landing · 1 s", never a lone "1 s"
+            Text(holdLabelWrap(label), color = if (fill > 0.5f) p.onLight else if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
             Spacer(Modifier.width(16.dp))
         }
     }
 }
+
+/** [label] with no line break inside "word · 1 s" (non-breaking spaces round the dot and before the unit). */
+internal fun holdLabelWrap(label: String) = label.replace(" · ", "\u00A0·\u00A0").replace(Regex("(\\d) s$"), "$1\u00A0s")
 
 @Composable
 fun Caption(text: String, modifier: Modifier = Modifier) {
@@ -256,6 +280,8 @@ fun FitText(
     weight: FontWeight = FontWeight.Bold, align: androidx.compose.ui.text.style.TextAlign? = null,
     /** A test tag for the text itself (a tag in [modifier] goes on the box round it). */
     textTag: String? = null,
+    /** Still too long at [minSp]: wrap onto more lines (menus and panels) instead of cutting it with a tappable "…". */
+    wrap: Boolean = false,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -269,8 +295,14 @@ fun FitText(
             }
             s.coerceAtLeast(minSp)
         }
-        Text(text, color = color, fontSize = sp.sp, fontWeight = weight, maxLines = 1, softWrap = false, textAlign = align,
-            modifier = (if (align != null) Modifier.fillMaxWidth() else Modifier).let { if (textTag != null) it.testTag(textTag) else it })
+        val tag = (if (align != null) Modifier.fillMaxWidth() else Modifier).let { if (textTag != null) it.testTag(textTag) else it }
+        if (wrap && maxPx != androidx.compose.ui.unit.Constraints.Infinity && measurer.measure(text, base.merge(androidx.compose.ui.text.TextStyle(fontSize = sp.sp, fontWeight = weight)), maxLines = 1, softWrap = false).size.width > maxPx) {
+            Text(text, color = color, fontSize = sp.sp, fontWeight = weight, textAlign = align, modifier = tag)
+        } else {
+            // still too long at the smallest size: cut with a tappable "…" rather than clipped mid-letter
+            CutText(text, color = color, fontSize = sp.sp, fontWeight = weight, maxLines = 1, softWrap = false, textAlign = align,
+                overflow = TextOverflow.Ellipsis, modifier = tag)
+        }
     }
 }
 
@@ -363,7 +395,7 @@ fun PagedSheet(
             Column {
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(22.dp), tint = p.accent)
-                    com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, color = p.text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
                     if (pages > 1 && !scroll) Row(Modifier.heightIn(min = 46.dp).clickable { page = (shownPage + 1) % pages }.testTag("sheet-page")
                         .semantics(mergeDescendants = true) { contentDescription = "Page ${shownPage + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),
@@ -385,8 +417,7 @@ fun PagedSheet(
                     val state = rememberScrollState()
                     Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { body() }
                     // more below: a small hint, since a scrolled body has no page count
-                    if (state.canScrollForward) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f)),
-                        contentAlignment = Alignment.Center) { Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent) }
+                    if (state.canScrollForward) MoreBelow()
                 }
                 else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = body)
             }
