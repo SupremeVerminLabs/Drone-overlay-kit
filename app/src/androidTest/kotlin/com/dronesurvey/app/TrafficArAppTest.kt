@@ -39,18 +39,21 @@ class TrafficArAppTest : DemoAppTestBase() {
             compose.waitUntil(15_000) { app.remoteId.drones.value.any { it.id == "PRETEND-DEMO" } }
             Thread.sleep(1500); compose.waitForIdle()
 
-            // the same sums the flight screen does: the pretend plane and drone are in front of the levelled demo camera
-            val t = Ds.app().telemetry.value
-            val now = System.currentTimeMillis()
-            val here = t.position!!
-            val contacts = AirTraffic.contacts(listOf(AirTraffic.demoPlane(t.home?.takeIf { t.homeSet } ?: here, null, now)), null,
-                AirTraffic.drones(app.remoteId.drones.value), here, t.heightM, null, now)
-            check(contacts.count { !it.drone } == 1 && contacts.count { it.drone } == 1) { "expected one plane and one drone, got ${contacts.map { it.name }}" }
-            val pose = t.cameraPose()
-            if (pose != null) {
-                val placed = ArPins.place(pose, com.dronesurvey.core.CameraFov.of(t.model, t.cameraMode), AirTraffic.pins(contacts), Double.MAX_VALUE)
-                Ds.log("traffic pins: " + placed.joinToString { "${it.pin.name} in view ${it.screen.inView}" })
+            // the same sums the flight screen does; the demo drone circles, so wait until it faces the pretend plane or drone
+            fun inView(): List<String> {
+                val t = Ds.app().telemetry.value
+                val now = System.currentTimeMillis()
+                val here = t.position ?: return emptyList()
+                val contacts = AirTraffic.contacts(listOf(AirTraffic.demoPlane(t.home?.takeIf { t.homeSet } ?: here, null, now)), null,
+                    AirTraffic.drones(app.remoteId.drones.value), here, t.heightM, null, now)
+                check(contacts.count { !it.drone } == 1 && contacts.count { it.drone } == 1) { "expected one plane and one drone, got ${contacts.map { it.name }}" }
+                val pose = t.cameraPose() ?: return emptyList()
+                return ArPins.place(pose, com.dronesurvey.core.CameraFov.of(t.model, t.cameraMode), AirTraffic.pins(contacts), Double.MAX_VALUE)
+                    .filter { it.screen.inView }.map { it.pin.name }
             }
+            check(runCatching { compose.waitUntil(120_000) { inView().isNotEmpty() } }.isSuccess) { "the demo camera never faced the pretend plane or drone" }
+            Ds.log("traffic pins in view: ${inView()}")
+            compose.waitForIdle()
             Ds.shot("traffic_1_video_pins")
 
             // Camera overlays: the switch hides the pins only
