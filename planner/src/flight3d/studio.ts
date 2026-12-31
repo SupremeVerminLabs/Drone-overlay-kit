@@ -1,5 +1,5 @@
-import { SRGBColorSpace, TextureLoader } from "three";
-import { LAYERS, layerUrl, QUICK_PX, type LayerKey } from "./layers";
+import { CanvasTexture, SRGBColorSpace, TextureLoader, type Texture } from "three";
+import { LAYERS, layerUrl, QUICK_TILES, tileCover, type LayerKey } from "./layers";
 import { askGoogleKey, googleKey } from "../ui/googleKey";
 import type { Google3d } from "./google3d";
 import type { LatLon } from "../core/types";
@@ -322,29 +322,39 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     note("Loading ground picture…");
     const done = key.startsWith("lidar") ? "USGS 3DEP bare-earth shading: trees and roofs removed. US only." : "";
     let sharp = false;
-    const load = (u: string, best: boolean) =>
-      new TextureLoader().load(
-        u,
-        (tex) => {
-          if (url !== shown || !d.isConnected || (sharp && !best)) return tex.dispose();
-          sharp ||= best;
-          tex.colorSpace = SRGBColorSpace;
-          tex.anisotropy = 8;
-          world.drape(tex, key === "aerial");
-          mark("picture");
-          if (best) mark("sharp");
-          note(best ? done : "Sharper photo loading…");
-        },
-        undefined,
-        () => {
-          if (url !== shown || !best) return;
-          if (world.hasPicture) return note("The sharper photo didn't load, so this one is less detailed. Press Refresh ground to try again.");
-          shown = "";
-          note("That ground picture didn't load (no internet, or no cover here). Pick it again to retry.");
-        },
-      );
-    if ((LAYERS[key] as { px?: number }).px) load(layerUrl(key, sw, ne, QUICK_PX), false);
-    load(url, true);
+    const lay = (tex: Texture, best: boolean) => {
+      if (url !== shown || !d.isConnected || (sharp && !best)) return tex.dispose();
+      sharp ||= best;
+      tex.colorSpace = SRGBColorSpace;
+      tex.anisotropy = 8;
+      world.drape(tex, key === "aerial");
+      mark("picture");
+      if (best) mark("sharp");
+      note(best ? done : "Sharper photo loading…");
+    };
+    new TextureLoader().load(url, (tex) => lay(tex, true), undefined, () => {
+      if (url !== shown) return;
+      if (world.hasPicture) return note("The sharper photo didn't load, so this one is less detailed. Press Refresh ground to try again.");
+      shown = "";
+      note("That ground picture didn't load (no internet, or no cover here). Pick it again to retry.");
+    });
+    if (key === "aerial") void quickAerial(sw, ne).then((tex) => tex && lay(tex, false));
+  }
+  /** USGS's ready-made imagery tiles stitched into one picture of the box: blurrier than NAIP, but there in a moment. */
+  async function quickAerial(sw: LatLon, ne: LatLon): Promise<Texture | null> {
+    const c = tileCover(sw, ne), canvas = document.createElement("canvas"), g = canvas.getContext("2d");
+    canvas.width = Math.max(1, Math.round(c.crop.width));
+    canvas.height = Math.max(1, Math.round(c.crop.height));
+    if (!g) return null;
+    const jobs: Promise<boolean>[] = [];
+    for (let x = c.x0; x <= c.x1; x++)
+      for (let y = c.y0; y <= c.y1; y++) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = QUICK_TILES(c.z, x, y);
+        jobs.push(img.decode().then(() => (g.drawImage(img, (x - c.x0) * 256 - c.crop.left, (y - c.y0) * 256 - c.crop.top), true), () => false));
+      }
+    return (await Promise.all(jobs)).some(Boolean) ? new CanvasTexture(canvas) : null;
   }
   let found: Tree[] = [];
   // Least confidence a guessed tree needs to be shown (and counted). Low by default: hiding a real tree is the risk.
