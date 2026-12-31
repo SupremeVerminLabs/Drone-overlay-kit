@@ -119,7 +119,7 @@ fun MissionPanel(
             Text("• Opening a mission flies nothing. You see its route and every warning first.\n" +
                 "• Its waypoints become a guided route: fly to each by hand with Lead me, or one reviewed automated leg at a time " +
                 "from Auto sticks › One leg.\n" +
-                "• Every lock stays as it is: your top speed, the 16 ft floor and 400 ft ceiling, a hold and a 5-second warning before each leg. " +
+                "• Every lock stays as it is: your top speed, the 400 ft ceiling, a hold and a 5-second warning before each leg. " +
                 "A waypoint outside those limits is refused, never moved.",
                 color = pal.secondary, fontSize = 12.sp)
             return@CenterPanel

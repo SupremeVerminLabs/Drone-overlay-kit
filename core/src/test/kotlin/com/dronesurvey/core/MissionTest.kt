@@ -185,11 +185,11 @@ class MissionTest {
     }
 
     @Test fun warnsAboutHeightsOutsideTheBand() {
-        val route = listOf(4.9, 5.0, 120.0, 120.1, 200.0).joinToString(",", "[", "]") { """{"lat":38.9001,"lon":-120.84,"altM":$it}""" }
+        // no floor: low waypoints are the pilot's call; only the 400 ft ceiling warns
+        val route = listOf(1.0, 5.0, 120.0, 120.1, 200.0).joinToString(",", "[", "]") { """{"lat":38.9001,"lon":-120.84,"altM":$it}""" }
         val w = warn(mission(route = route))
-        assertEquals(2, w.size)
-        assertTrue(w[0], w[0].startsWith("Waypoint 1 is below 16 ft above takeoff") && w[0].contains("refused, never raised"))
-        assertTrue(w[1], w[1].startsWith("Waypoints 4, 5 are above 394 ft (120 m)") && w[1].contains("refused, never lowered"))
+        assertEquals(w.toString(), 1, w.size)
+        assertTrue(w[0], w[0].startsWith("Waypoints 4, 5 are above 394 ft (120 m)") && w[0].contains("refused, never lowered"))
     }
 
     @Test fun warnsThatFastSpeedsAreSlowedToTheCap() {
@@ -290,7 +290,7 @@ class MissionTest {
         val start = Geo.destination(home, 0.0, 5.0)
         val spec = LegSpec(0, "1", spot.position, spot.heightM, start, 20.0, 1)
         val problems = LegSupervisor.review(spec, spot, FlightEnvelope.of(plan.area, plan.spots.map { it.position }), flying(start, 20.0), requireTerrain = false)
-        assertTrue(problems.toString(), problems.any { it.contains("below the 16 ft floor") })
+        assertTrue("no floor: a low spot isn't refused " + problems, problems.none { it.contains("floor") })
     }
 
     @Test fun aGoodMissionLegPassesReview() {

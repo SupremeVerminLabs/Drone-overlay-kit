@@ -185,9 +185,8 @@ class DronelinkFeaturesTest {
         assertEquals(emptyList<String>(), LegSupervisor.review(spec, b, env, flyingT, requireTerrain = false))
         // already facing: nothing to do
         assertTrue(LegSupervisor.review(spec, b, env, flyingT.copy(aircraftYawDeg = 89.0), requireTerrain = false).any { it.contains("Already facing") })
-        // still every other check: outside the boundary, floor, no heading
+        // still every other check: outside the boundary, no heading
         assertTrue(LegSupervisor.review(spec, b, FlightEnvelope(listOf(at(100.0, 100.0), at(120.0, 100.0), at(120.0, 120.0)), 0.0), flyingT, false).any { it.contains("boundary") })
-        assertTrue(LegSupervisor.review(spec.copy(targetHeightM = 3.0), b, env, flyingT, false).any { it.contains("floor") })
         assertTrue(LegSupervisor.review(spec, b, env, flyingT.copy(aircraftYawDeg = null), false).any { it.contains("heading") })
         val s = LegSupervisor.step(spec, flyingT, 0, 0, LegSupervisor.Progress())
         assertNull(s.fault)

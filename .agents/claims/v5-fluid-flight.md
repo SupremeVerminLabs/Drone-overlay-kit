@@ -1,0 +1,17 @@
+agent: v5
+task: fluid flight through plan points (takes over PR 239 from v3)
+branch: drone/fluid-route
+paths:
+  - core/src/main/kotlin/com/dronesurvey/core/RouteRun.kt
+  - core/src/test/kotlin/com/dronesurvey/core/RouteRunTest.kt
+  - core/src/main/kotlin/com/dronesurvey/core/AutoSticks.kt
+  - app/src/main/kotlin/com/dronesurvey/app/AppState.kt
+  - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticks.kt
+  - planner/src/core/{estimate,missionFile,simulate,split,wpml}.ts
+  - planner/test/simulate.test.ts
+  - planner/docs/RELEASE-0.12.2.md
+  - docs/images/fluid-*.jpg
+started: 2026-12-31T19:10Z
+heartbeat: 2026-12-31T19:10Z
+ttl: 6h
+pr: 239

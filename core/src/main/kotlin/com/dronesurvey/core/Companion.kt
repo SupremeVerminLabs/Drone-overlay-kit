@@ -545,14 +545,14 @@ object PathCheck {
             }
         }
 
-        // ---- heights above takeoff (the mission review refuses anything outside 16-400 ft) ----
+        // ---- heights above takeoff (the mission review refuses anything over 400 ft) ----
         val gHome = input.home?.let(ground)
         if (gHome != null) {
             val alts = pts.mapNotNull { p -> ground(p)?.let { it + r.aglM - gHome } }
             if (alts.size == pts.size) {
                 val lo = alts.min(); val hi = alts.max()
-                val st = if (lo < MissionCheck.MIN_ALT_M || hi > MissionCheck.MAX_ALT_M) CheckStatus.PROBLEM else CheckStatus.OK
-                out += CheckLine("Height above takeoff", st, "From ${Units.ft(lo)} to ${Units.ft(hi)} (the app allows 16 ft to 400 ft; legs outside are refused).", lidar)
+                val st = if (hi > MissionCheck.MAX_ALT_M) CheckStatus.PROBLEM else CheckStatus.OK
+                out += CheckLine("Height above takeoff", st, "From ${Units.ft(lo)} to ${Units.ft(hi)} (the app allows up to 400 ft; legs above are refused).", lidar)
             }
         }
 
