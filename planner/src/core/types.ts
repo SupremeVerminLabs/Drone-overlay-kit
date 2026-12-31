@@ -28,6 +28,8 @@ export interface PathPoint extends LatLon {
   actions?: Action[];
   /** Face this point of interest: heading and tilt are worked out (overrides headingDeg and gimbalPitchDeg). */
   poiId?: string;
+  /** "Stop here": the drone stops at this point even with nothing to do (points with no action are flown through). */
+  stop?: boolean;
 }
 
 interface ItemBase {
@@ -351,6 +353,8 @@ export interface RawWaypoint extends LatLon {
   aim?: AimPoint;
   /** Split by battery: index into the file's top-level `parts` (core/split.ts). Missing = one part. */
   part?: number;
+  /** "Stop here" (saved): the drone app stops here even with nothing to do. */
+  stop?: boolean;
 }
 
 export interface PanoTag { group: string; shot: number; of: number }

@@ -91,6 +91,8 @@ data class ScanSpot(
     val yawDeg: Double, val pitchDeg: Double, val groundKnown: Boolean,
     /** A mission file's planned speed for the leg to this spot; the leg flies at it or the pilot's top speed, whichever is lower. */
     val speedMs: Double? = null,
+    /** A planner mission's waypoint that asks for nothing: a fluid run flies through it without stopping (core/RouteRun.kt). */
+    val flyThrough: Boolean = false,
 )
 
 /** Spacing between photos along a line ([forwardM]) and between lines ([sideM]). */

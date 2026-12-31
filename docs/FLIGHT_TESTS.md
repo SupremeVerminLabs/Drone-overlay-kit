@@ -965,3 +965,14 @@ TS5. **Real drone, first time (open field, 60 ft up, nothing within 300 ft):** o
      the sticks. It flies, brakes at the spot and hands back. Nudge a stick mid-leg once: it stops at once.
 TS6. **Real drone, faster:** the same leg at 22 mph, then a Return along my path over a short loop at 11 mph.
 TS7. **Real drone, second phone sticks** at 11 mph within 100 ft: the pilot's stick nudge and a weak phone link both hand back.
+
+## Fluid runs through planner missions (demo first, then DJI's simulator, props off, then one low real run)
+
+FR1. **Demo:** open a planner mission with four bare waypoints round a square, then one with a photo. The One leg card says it
+     flies through waypoints 1 to 4 and stops at 5; hold to start. It rounds each corner without stopping (the speed read-out
+     never drops to 0) and stops at 5. Waypoints 1 to 4 show done.
+FR2. **Demo:** the same with waypoint 2 set to "Stop here" in the planner: the first run stops at 2, the next starts at 3.
+FR3. **Simulator, Mavic Air 2, props off:** a run at 11 mph through a 90-degree corner: note how wide the drone swings (the app
+     cancels past 16 ft) and the slowest speed at the corner. Then STOP mid-run and a stick nudge mid-run: both stop at once.
+FR4. **Real drone (open field, 60 ft up):** a three-waypoint run at 11 mph, thumbs on the sticks. It flies through without
+     stopping and stops at the last one.

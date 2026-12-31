@@ -39,6 +39,11 @@ data class LegSpec(
     val arriveM: Double = LegSupervisor.ARRIVE_M,
     /** Fly sideways or backwards without turning the nose (a second phone's short move keeps the camera's view). */
     val holdHeading: Boolean = false,
+    /**
+     * A fluid run through a planner mission's fly-through waypoints to [spotIndex] (core/RouteRun.kt), or null for an ordinary
+     * leg. With a run, [start] is where the drone was and [target] the waypoint it stops at; the run's own review and steps apply.
+     */
+    val route: RouteSpec? = null,
 ) {
     val turnInPlace: Boolean get() = turnToYawDeg != null
     val distanceM: Double get() = Geo.distanceM(start, target)
@@ -99,6 +104,8 @@ data class LegStep(
     val phase: String = "",
     /** A fly-through line passed this spot on this tick: take its photo now (LineSupervisor). */
     val shootSpot: Int? = null,
+    /** Waypoints a fluid route run flew through on this tick: they are done (RouteRun). */
+    val passedSpots: List<Int> = emptyList(),
 )
 
 object LegSupervisor {
@@ -140,8 +147,13 @@ object LegSupervisor {
             speedCapMs = min(topMs, spot.speedMs?.takeIf { it > 0 } ?: topMs).coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS))
     }
 
+    /** The leg for a fluid [route] run: from where the drone was to the waypoint the run stops at. */
+    fun specFor(route: RouteSpec, topMs: Double): LegSpec = LegSpec(route.stopSpot, "${route.stopSpot + 1}", route.corners.last(), route.heights.last(),
+        route.corners.first(), route.heights.first(), route.planRevision, speedCapMs = topMs.coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS), route = route)
+
     /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */
     fun review(spec: LegSpec, spot: ScanSpot?, envelope: FlightEnvelope?, t: Telemetry, requireTerrain: Boolean): List<String> {
+        spec.route?.let { return RouteRun.review(it, envelope, t, requireTerrain) }
         val p = mutableListOf<String>()
         val pos = t.position?.takeIf { it.valid }
         val h = t.heightM
@@ -182,6 +194,7 @@ object LegSupervisor {
 
     /** The command for one tick of the leg. [startMs] is when TRACK began; [best] tracks progress for the convergence check. */
     fun step(spec: LegSpec, t: Telemetry, nowMs: Long, startMs: Long, progress: Progress): LegStep {
+        spec.route?.let { return RouteRun.step(it, t, nowMs, startMs, progress) }
         val pos = t.position?.takeIf { it.valid } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's position was lost.")
         val h = t.heightM?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's height was lost.")
         val yaw = t.aircraftYawDeg?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's heading was lost.")
@@ -263,8 +276,11 @@ object LegSupervisor {
         private var bestH = Double.MAX_VALUE
         /** A fly-through line's next spot to photograph (index into its spots); back to 0 at the start of a run. */
         var nextMark = 0
-        /** Starts the closing-in watch again (and, at the start of a run, the turn watch and the photo count with it). */
-        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) { bestTurn = Double.MAX_VALUE; nextMark = 0 } }
+        /** A fluid route run (core/RouteRun.kt): the stretch it's on and how many fly-through spots it has reported passed. */
+        var stretch = 0
+        var passed = 0
+        /** Starts the closing-in watch again (and, at the start of a run, the turn watch and the photo and route counts with it). */
+        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) { bestTurn = Double.MAX_VALUE; nextMark = 0; stretch = 0; passed = 0 } }
         fun heightReset() { bestH = Double.MAX_VALUE }
         private var tSince = 0L
         private var bestTurn = Double.MAX_VALUE

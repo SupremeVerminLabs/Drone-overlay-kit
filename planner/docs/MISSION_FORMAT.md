@@ -170,6 +170,7 @@ part's climb is not meant to be flown (the pilot lands and swaps the battery the
 |---|---|
 | `poiId` | The spot's `headingDeg` and `gimbalPitchDeg` were worked out to face this POI (they are still filled in). |
 | `part` | Index into `parts`. |
+| `stop` | `true`: "Stop here". The drone app stops at this waypoint even with nothing to do. A waypoint with no actions, no `pano` and no `stop` is flown through without stopping (a fluid run), unless it is the last one, the last of its part, or the next waypoint is on the same spot (under 2 m away). Missing = `false`. |
 | `pano` | `{ "group": "pano-1", "shot": 3, "of": 27 }` when the spot is one photo of a panorama (see below). |
 
 A **turn-and-shoot spot** is a spot within 0.5 m across and 0.5 m up or down of the previous spot. The drone app flies it

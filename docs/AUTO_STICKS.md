@@ -198,9 +198,18 @@ real flight.** A real drone in the air refuses it in this build, like every auto
 
 A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so
 the **One leg** card reviews its next waypoint exactly like a scan spot: spot n of N, distance and climb, plus what the plan
-asks for on arrival. Each waypoint is one leg, one review, one hold. Every rule above is unchanged: off by default, arming and
-starting holds, the 5-second warning and preview, stick-touch stop, the weak-link lockout, hover fallback, Land first, and
-shadow only on a real drone in the air in this build.
+asks for on arrival. Every rule above is unchanged: off by default, arming and starting holds, the 5-second warning and
+preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
+
+- **Fluid runs (Dec 31, `core/RouteRun.kt`):** waypoints that ask for nothing (no photo, hover, video, panorama or "Stop here")
+  are flown through without stopping. When the next waypoint is one of those, the card's one review and one hold cover a run
+  through all of them to the next waypoint that asks for something (or the end of the route or battery part), where the drone
+  brakes and stops as after a leg. The card says "Flies through waypoints 3 to 6 without stopping, then stops at 7". Corners are
+  rounded (a waypoint counts as passed within 10 ft) and taken slower the sharper they turn (a right angle at about 3 mph);
+  heights change smoothly between waypoints at up to 3 m/s up or down. Each stretch flies at its waypoint's planned speed or
+  Top speed, whichever is lower. A run is 3,300 ft at most, with no stretch over 328 ft. It cancels if it drifts 16 ft off the
+  route, overshoots the stop by 16 ft, stops getting closer for 6 s or takes twice its planned time. The whole route plus 16 ft
+  past the stop must stay inside the flight boundary. Waypoints flown through count as done as they're passed.
 
 - A mission leg flies at its waypoint's planned speed or the pilot's Top speed, whichever is lower (Dec 31): a file can slow
   a leg but never make it faster than Top speed.

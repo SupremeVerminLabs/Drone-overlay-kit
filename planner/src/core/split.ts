@@ -12,7 +12,7 @@ import { APP_MAX_ALT_M } from "./types";
 import { bearingDeg, distanceM } from "./geo";
 import { cameraSpec } from "./camera";
 import {
-  APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate,
+  APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate, stopsAt,
 } from "./estimate";
 import { DEFAULT_SAFE_START_M, STRAIGHT_UP_M } from "./safeStart";
 
@@ -118,7 +118,7 @@ export function breakRanks(route: RouteWaypoint[]): Uint8Array {
   return rank;
 }
 
-const spotCost = (w: RouteWaypoint) => APP_SECONDS_PER_WAYPOINT + w.actions.reduce((s, a) => s + (a.type === "hover" ? Math.max(0, a.seconds || 0) : 0), 0);
+const spotCost = (route: RouteWaypoint[], k: number) => (stopsAt(route, k) ? APP_SECONDS_PER_WAYPOINT : 0) + route[k].actions.reduce((s, a) => s + (a.type === "hover" ? Math.max(0, a.seconds || 0) : 0), 0);
 
 export interface SplitOptions {
   /** Flight time per battery, seconds (clamped to MIN_PART_S..MAX_PART_S). */
@@ -174,7 +174,7 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
   const legTo = new Float64Array(n + 1); // legTo[k] = sum of legs 1..k
   const spotTo = new Float64Array(n + 1); // spotTo[k + 1] = sum of spot costs 0..k
   for (let k = 0; k < n; k++) {
-    spotTo[k + 1] = spotTo[k] + spotCost(route[k]);
+    spotTo[k + 1] = spotTo[k] + spotCost(route, k);
     if (k > 0) legTo[k] = legTo[k - 1] + appLegTimeS(distanceM(route[k - 1], route[k]), route[k].altM - route[k - 1].altM);
   }
   const climbAt = (i: number): number | null => {
