@@ -1,4 +1,4 @@
-agent: v4
+agent: v5
 task: fluid flight through plan points (takes over PR 239 from v3)
 branch: drone/fluid-route
 paths:
