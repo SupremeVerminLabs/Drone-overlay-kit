@@ -130,7 +130,6 @@ object LineSupervisor {
         if (t.cameraMode != CameraMode.PHOTO || t.recording) p += "Switch the camera to photo mode: the line takes a photo at each spot."
         else if (t.shootingTimed) p += "Stop the timed shot first: the line takes its own photos."
         if (requireTerrain && !spec.groundKnown) p += "Ground height under part of this line is unknown (no lidar), so the heights can't be trusted."
-        if (spec.heights.any { it < AutoStickGuard.MIN_HEIGHT_M }) p += String.format(Locale.US, "Part of the line is below the %.0f ft floor.", AutoStickGuard.MIN_HEIGHT_M * 3.28084)
         if (spec.heights.any { it > AutoStickGuard.MAX_HEIGHT_M }) p += "Part of the line is above 400 ft."
         if (spec.lengthM > MAX_LINE_M) p += "The line is ${Units.ft(spec.lengthM)}; lines are ${Units.ft(MAX_LINE_M)} at most."
         if (spec.speedMs < MIN_SPEED_MS) p += "The photos are too close together for a fly-through line. Fly it spot by spot."

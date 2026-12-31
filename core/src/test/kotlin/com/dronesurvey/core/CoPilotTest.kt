@@ -105,10 +105,10 @@ class CoPilotTest {
         assertNotNull(CoPilot.problem(req(MoveDir.UP, 4.0)))
         assertNotNull(CoPilot.problem(req(MoveDir.TURN_LEFT, 60.0)))
         assertNull(CoPilot.problem(req(MoveDir.TURN_LEFT, 45.0)))
-        // below the 16 ft floor
+        // no floor: a move down near the ground is the pilot's call
         val low = Telemetry(position = home, heightM = 6.0, aircraftYawDeg = 0.0)
         val down = CoPilot.spec(req(MoveDir.DOWN, 3.0), low)!!
-        assertTrue(CoPilot.review(down, low).isNotEmpty())
+        assertTrue(CoPilot.review(down, low).none { it.contains("floor") })
         // the drone moved away from where the request was worked out
         val s = CoPilot.spec(req(MoveDir.FORWARD, 2.0), low.copy(heightM = 30.0))!!
         assertTrue(CoPilot.review(s, low.copy(heightM = 30.0, position = Geo.destination(home, 90.0, 10.0))).isNotEmpty())

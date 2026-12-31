@@ -583,10 +583,10 @@ class AutoStickGuard(
     private fun guarded(c: StickCommand, t: Telemetry): StickCommand {
         var up = c.upMs
         val h = t.heightM
-        if (h == null || (h <= MIN_HEIGHT_M && up < 0)) up = max(up, 0.0)
+        // no height reading: never push down blind
+        if (h == null && up < 0) up = 0.0
         if (h != null && h >= MAX_HEIGHT_M && up > 0) up = 0.0
-        // at DJI's faster vertical limits, ease in so the floor and ceiling aren't overshot: at most the room left, per second
-        if (h != null && up < 0) up = max(up, -max(0.0, h - MIN_HEIGHT_M))
+        // at DJI's faster vertical limits, ease in so the ceiling isn't overshot: at most the room left, per second
         if (h != null && up > 0) up = min(up, max(0.0, MAX_HEIGHT_M - h))
         val c2 = c.copy(upMs = up)
         // up to the pilot's top speed; slower for what the front sensors see only when the pilot turned that on (core/AutoSpeed.kt)
@@ -662,7 +662,6 @@ class AutoStickGuard(
         return when {
             up < STABLE_LINK_PCT || down < STABLE_LINK_PCT -> "Remote link must be steady: up $up%, down $down% (needs $STABLE_LINK_PCT% both ways)."
             (t.gpsLevel ?: 0) < MIN_GPS_START -> "Needs strong GPS (level $MIN_GPS_START of 5)."
-            (t.heightM ?: 0.0) < MIN_HEIGHT_M -> String.format(Locale.US, "Fly at least %.0f ft up first.", MIN_HEIGHT_M * 3.28084)
             !forStart && m !is Motion.Retrace && (t.batteryPct ?: 0) <= ARM_BATTERY -> "Battery must be over $ARM_BATTERY% to arm."
             !t.homeSet -> "No home point recorded yet."
             i.failSafe == FailSafe.UNKNOWN -> "Read the drone's signal-loss setting first."
@@ -781,7 +780,6 @@ class AutoStickGuard(
         const val MIN_GPS_START = 4
         const val MIN_GPS_RUNNING = 3
         /** About 16 ft above takeoff. Moves never push down below this. */
-        const val MIN_HEIGHT_M = 5.0
         const val MAX_HEIGHT_M = FlightSafety.LEGAL_HEIGHT_M
         /** A stick moved more than this (33 of 660) counts as the pilot taking over (spec S8). */
         const val PILOT_DEADBAND = 0.05

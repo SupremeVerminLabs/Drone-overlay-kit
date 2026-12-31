@@ -61,7 +61,7 @@ Neutral and Braking send zero; every other state sends nothing.
 
 1. **Off by default.** Turning it on is a 1-second hold (safety notes read first). Turning it off never clears a lockout, and
    a lockout is saved at once: it's still there after a restart.
-2. **Arming** is a hold and needs: flying (never takes off), 16 ft up, battery over 50 %, GPS 4+, a home point, the link at
+2. **Arming** is a hold and needs: flying (never takes off), battery over 50 %, GPS 4+, a home point, the link at
    70 %+ **both ways** (one direction missing counts as missing), the flight controller's reports arriving (receipt time,
    under 1 s), the remote reporting its sticks within 1 s and centred (no report is never "centred"), the signal-loss setting
    read in the last 15 s, virtual sticks **read back off** in the last 6 s, and nothing DJI is doing. On a real drone outside
@@ -82,7 +82,7 @@ Neutral and Braking send zero; every other state sends nothing.
 8. Other stops: the pilot touching a stick (over 5 %), pause, return home or the mode switch (latched the moment the remote
    reports them, so a quick press counts), DJI starting return home or landing, battery at 35 %, GPS under 3, a fly-zone notice,
    the app leaving the screen or losing focus (revoked at once, not on the next tick), switching demo on or off, a USB change.
-9. Commands never push down below 16 ft or up past 400 ft; caps 3 m/s (6 m/s on a fly-through line only), 1 m/s up/down, 30°/s turning.
+9. Commands never push up past 400 ft, and never down without a height reading. No floor (Vermin, Dec 31): low flying is the pilot's call. Speeds go up to the pilot's top speed, at most DJI's virtual stick limits (15 m/s across, 4 m/s up and down, 100°/s turning).
 10. One guard per drone kind: landing the demo drone can't clear a real drone's lockout.
 
 ## One leg (demo, and DJI's simulator once switched on)
@@ -213,7 +213,7 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
 
 - A mission leg flies at its waypoint's planned speed or the pilot's Top speed, whichever is lower (Dec 31): a file can slow
   a leg but never make it faster than Top speed.
-- A waypoint below 16 ft or above 400 ft above takeoff is **refused at review**, never moved to fit.
+- A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned.
 - The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
   braking room must stay inside it, and the drone must start inside it. A leg longer than 328 ft is refused.
 - The next leg never starts by itself: a photo waypoint completes when its photo is saved; one without a photo completes once

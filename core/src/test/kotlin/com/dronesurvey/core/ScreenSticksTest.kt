@@ -114,13 +114,13 @@ class ScreenSticksTest {
         assertEquals(Authority.BRAKE, g.auth)
     }
 
-    @Test fun neverBelowTheHeightFloorAndFliesARealDrone() {
-        val low = ok.copy(t = flyingT.copy(heightM = 5.0))
+    @Test fun noHeightFloorAndFliesARealDrone() {
+        val low = ok.copy(t = flyingT.copy(heightM = 2.0))
         val g = tracking()
-        assertEquals(0.0, g.tick(low.copy(screen = StickPositions(leftY = -1.0)), 5_500).send!!.upMs, eps)
-        // coming down fast eases in: never more than the height left above the floor, per second
-        val near = ok.copy(t = flyingT.copy(heightM = AutoStickGuard.MIN_HEIGHT_M + 1.0))
-        assertEquals(-1.0, g.tick(near.copy(screen = StickPositions(leftY = -1.0)), 5_600).send!!.upMs, eps)
+        assertEquals(-StickCommand.MAX_VERTICAL_MS, g.tick(low.copy(screen = StickPositions(leftY = -1.0)), 5_500).send!!.upMs, eps)
+        // near the 400 ft ceiling a climb eases in: never more than the room left, per second
+        val high = ok.copy(t = flyingT.copy(heightM = AutoStickGuard.MAX_HEIGHT_M - 1.0))
+        assertEquals(1.0, g.tick(high.copy(screen = StickPositions(leftY = 1.0)), 5_600).send!!.upMs, eps)
         val real = AutoStickGuard().apply { turnOn() }
         assertNull(real.arm(0, ok.copy(real = true)))
         assertNull("flies the real drone", real.startBlock(Motion.Hand, ok.copy(real = true)))

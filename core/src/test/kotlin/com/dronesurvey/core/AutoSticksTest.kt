@@ -54,7 +54,6 @@ class AutoSticksTest {
             "fail-safe read" to ok.copy(failSafe = FailSafe.UNKNOWN),
             "fail-safe read lately" to ok.copy(failSafeAgeMs = 60_000),
             "battery" to ok.copy(t = flyingT.copy(batteryPct = 45)),
-            "height" to ok.copy(t = flyingT.copy(heightM = 3.0)),
             "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 3)),
             "A03 no remote sticks" to ok.copy(pilot = PilotInput(sticks = null), pilotAgeMs = null),
             "A03 late remote sticks" to ok.copy(pilotAgeMs = 2_000),
@@ -264,10 +263,12 @@ class AutoSticksTest {
         assertEquals(0, g.locksSinceLanding)
     }
 
-    @Test fun neverSinksBelowFloorOrClimbsPastCeilingB06() {
+    @Test fun neverSinksBlindOrClimbsPastCeilingB06() {
         val down = Motion.AxisCheck(TestMoves.all.first { it.id == "down" })
         val g = armed(); g.toTrack(down)
-        assertEquals(0.0, g.tick(ok.copy(t = flyingT.copy(heightM = 4.9)), 5_500).send!!.upMs, 0.0)
+        // no floor any more (Dec 31), but never down without a height reading
+        assertEquals(-0.5, g.tick(ok.copy(t = flyingT.copy(heightM = 1.0)), 5_450).send!!.upMs, 1e-9)
+        assertEquals(0.0, g.tick(ok.copy(t = flyingT.copy(heightM = null)), 5_500).send!!.upMs, 0.0)
         assertEquals("the screen shows the filtered value", 0.0, g.filtered!!.upMs, 0.0)
         assertEquals(-0.5, g.tick(ok, 5_600).send!!.upMs, 1e-9)
         val up = Motion.AxisCheck(TestMoves.all.first { it.id == "up" })

@@ -241,9 +241,10 @@ private fun cellSpec(k: String, d: FieldDraft, r: FieldResult?, f: FieldMissionF
                 d.speedMps > 0.5, d.speedMps < cap,
                 note = "Each leg flies at this speed or your Top speed in Automated sticks, whichever is lower.")
         }
-        "drone" -> CellSpec("Drone", d.drone.short, "the mission's speed, flight time and photo spacing follow it",
+        // its limits first, so they show without scrolling; the drones below
+        "drone" -> CellSpec("Drone", d.drone.short, DroneSpecs.limits(d.drone),
             choices = DroneModel.entries.filter { it.known }.map { m -> ch(m.short, d.drone == m) { f.update { FieldPlanner.forDrone(it, m) } } },
-            note = DroneSpecs.limits(d.drone), perRow = 2)
+            note = "The mission's speed, flight time and photo spacing follow the drone you pick.", perRow = 2)
         "side" -> CellSpec("Pass spacing", "${d.sidePct.roundToInt()} % side overlap", r?.lineSpacingM?.let { "passes ${Units.ft(it)} apart" },
             up { it.copy(sidePct = (it.sidePct - 5).coerceAtLeast(50.0)) }, up { it.copy(sidePct = (it.sidePct + 5).coerceAtMost(90.0)) }, d.sidePct > 50, d.sidePct < 90)
         "front" -> CellSpec("Photo spacing", "${d.frontPct.roundToInt()} % front overlap", r?.photoSpacingM?.let { "a photo every ${Units.ft(it)}" },
