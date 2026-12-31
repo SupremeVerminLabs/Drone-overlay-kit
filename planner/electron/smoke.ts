@@ -84,7 +84,17 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   win.webContents.on("render-process-gone", (_e, d) => errors.push(`renderer gone: ${d.reason}`));
   // Web requests per host: ok = 2xx/304 answers, failed = other answers or network errors (with why). NAIP counted on
   // its own. "proxy" counts requests a local network proxy refused (dev containers); those say nothing about the host.
-  const hosts: Record<string, { ok: number; failed: number; proxy: number; why: Record<string, number> }> = {};
+  const hosts: Record<string, { ok: number; failed: number; proxy: number; why: Record<string, number>; ms?: number[] }> = {};
+  // How long each answered request took (first byte sent to last byte in), per host, for the tile speed line in CI.
+  const started = new Map<number, number>();
+  const took = (key: string, id: number, end: number) => {
+    const t0 = started.get(id);
+    started.delete(id);
+    if (t0 !== undefined) (hosts[key].ms ??= []).push(Math.round(end - t0));
+  };
+  const keyOf = (url: string) => {
+    try { const h = new URL(url).hostname; return h === "imagery.nationalmap.gov" && url.includes("/exportImage") ? "naip" : h; } catch { return ""; }
+  };
   const count = (url: string, ok: boolean, why = "") => {
     let host: string;
     try { host = new URL(url).hostname; } catch { return; }
@@ -97,9 +107,12 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     if (why) c.why[why] = (c.why[why] ?? 0) + 1;
   };
   const wr = win.webContents.session.webRequest;
+  wr.onSendHeaders({ urls: ["https://*/*"] }, (d) => { started.set(d.id, d.timestamp); });
   wr.onCompleted({ urls: ["https://*/*"] }, (d) => {
     const ok = (d.statusCode >= 200 && d.statusCode < 300) || d.statusCode === 304;
     count(d.url, ok, ok ? "" : `HTTP ${d.statusCode}`);
+    const k = keyOf(d.url);
+    if (k && hosts[k] && !d.fromCache) took(k, d.id, d.timestamp);
   });
   wr.onErrorOccurred({ urls: ["https://*/*"] }, (d) => { if (d.error !== "net::ERR_ABORTED") count(d.url, false, d.error); });
   const js = <T>(code: string) => win.webContents.executeJavaScript(code) as Promise<T>;
