@@ -95,11 +95,11 @@ describe("map style", () => {
     expect(naip.id).toBe("naip");
     expect(naip.label).toMatch(/NAIP/);
     expect(naip.tiles).toContain("{bbox-epsg-3857}");
-    expect(naip.tiles).toContain("size=1024,1024");                  // 2x pixels per 512 px tile: a quarter of the requests
+    expect(naip.tiles).toContain("size=512,512");                    // 1024 px pictures timed out at USGS
     expect(naip.tiles).toContain("format=jpg&");
     expect(naip.tiles).toMatch(/^https:\/\/imagery\.nationalmap\.gov\//);
     const src = (id: string) => s.sources[id] as { tileSize: number; maxzoom: number; attribution: string };
-    expect(src("naip")).toMatchObject({ tileSize: 512, minzoom: 15, maxzoom: 18, attribution: "USGS, USDA: NAIP orthoimagery" });
+    expect(src("naip")).toMatchObject({ tileSize: 256, minzoom: 15, maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery" });
     expect(s.layers.find((l) => l.id === "base-naip")).toMatchObject({ minzoom: 15 });   // quick USGS imagery alone below 15
     expect(src("esri")).toMatchObject({ maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics" });
     expect(BASEMAPS.find((b) => b.id === "esri")?.label).toMatch(/online only/);   // Esri's terms: no saving its tiles

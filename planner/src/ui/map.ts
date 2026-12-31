@@ -80,6 +80,10 @@ export class MapView {
   private basemap = "usgsImagery";
 
   constructor(container: HTMLElement, start: LatLon, zoom: number) {
+    // MapLibre lets 16 pictures load at once across every layer. USGS NAIP pictures can take 10 s or more each, so they
+    // filled all 16 slots and the quick imagery, terrain and the rest waited behind them. The browser still asks each
+    // host for at most 6 at a time, so a higher limit only lets the quick hosts through.
+    maplibregl.setMaxParallelImageRequests(64);
     this.map = new maplibregl.Map({
       container,
       style: style(),

@@ -1,3 +1,3 @@
 # DroneSurvey Planner 0.11.17
 
-- **Faster aerial map.** USGS draws each NAIP aerial picture on request, which made the map slow to fill. The planner now asks for a quarter as many pictures (each covers four times the ground at the same detail), shows USGS's quick ready-made imagery when zoomed out (below zoom 15), and keeps NAIP pictures on the PC for 30 days, so places you've looked at come back straight away.
+- **Faster aerial map.** USGS draws each NAIP aerial picture on request, and many take 10 seconds or more. Those slow pictures were holding up the rest of the map, including USGS's quick imagery underneath. Now the quick imagery and the rest load straight away while NAIP pictures arrive in their own time, NAIP is only asked for when zoomed in (zoom 15 and closer; zoomed out the quick imagery is just as sharp), and NAIP pictures are kept on the PC for 30 days, so places you've looked at come back at once.

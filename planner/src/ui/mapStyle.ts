@@ -23,11 +23,12 @@ export const BASEMAPS: Basemap[] = [
     // USDA/USGS NAIP orthoimagery (public domain, about 0.3-1 m per pixel, US only), drawn on the fly by an ArcGIS
     // ImageServer. Each 256-px tile asks for a 512x512 picture, so it stays sharp on high-DPI screens and at deep zoom.
     // The default since 0.11.16: free for anyone with no account, like the phone app's satellite map.
-    // Speed (0.11.17): every picture is drawn on request (about 1-3 s each, and the browser asks one host for 6 at a time),
-    // so tiles are 512 map pixels with 1024 px JPEG pictures (a quarter of the requests, same detail), and below zoom 15
-    // only USGS's quick cached imagery shows. Pictures are kept on disk for 30 days (electron/main.ts).
-    id: "naip", label: "Aerial, USGS NAIP (US only, free)", maxzoom: 18, minzoom: 15, tileSize: 512, attribution: "USGS, USDA: NAIP orthoimagery",
-    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&transparent=false&f=image",
+    // Speed (0.11.17): USGS draws every picture on request, often taking 10 s or timing out (HTTP 504), and 1024 px pictures
+    // timed out every time in CI, so pictures stay 512 px. Below zoom 15 only USGS's quick cached imagery shows (it's as
+    // sharp there), map.ts lets slow NAIP pictures wait without holding up the rest of the map, and electron/main.ts keeps
+    // NAIP pictures on disk for 30 days.
+    id: "naip", label: "Aerial, USGS NAIP (US only, free)", maxzoom: 19, minzoom: 15, attribution: "USGS, USDA: NAIP orthoimagery",
+    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpg&transparent=false&f=image",
   },
   {
     // Cached worldwide imagery, sharp to zoom 19 and quick to load, for viewing online only: Esri's terms ask for an ArcGIS
