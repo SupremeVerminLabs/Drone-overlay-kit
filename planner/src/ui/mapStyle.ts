@@ -10,6 +10,10 @@ export interface Basemap {
   tiles: string;
   /** Deepest zoom the source serves; MapLibre stretches (overzooms) its tiles beyond this. */
   maxzoom: number;
+  /** Shallowest zoom it's drawn at (default 0). */
+  minzoom?: number;
+  /** Map pixels per tile (default 256). */
+  tileSize?: number;
   attribution: string;
 }
 
@@ -18,9 +22,12 @@ export const BASEMAPS: Basemap[] = [
   {
     // USDA/USGS NAIP orthoimagery (public domain, about 0.3-1 m per pixel, US only), drawn on the fly by an ArcGIS
     // ImageServer. Each 256-px tile asks for a 512x512 picture, so it stays sharp on high-DPI screens and at deep zoom.
-    // The default since 0.11.16: free for anyone with no account, like the phone app's satellite map. Slower than Esri.
-    id: "naip", label: "Aerial, USGS NAIP (US only, free, can load slowly)", maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery",
-    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image",
+    // The default since 0.11.16: free for anyone with no account, like the phone app's satellite map.
+    // Speed (0.11.17): every picture is drawn on request (about 1-3 s each, and the browser asks one host for 6 at a time),
+    // so tiles are 512 map pixels with 1024 px JPEG pictures (a quarter of the requests, same detail), and below zoom 15
+    // only USGS's quick cached imagery shows. Pictures are kept on disk for 30 days (electron/main.ts).
+    id: "naip", label: "Aerial, USGS NAIP (US only, free)", maxzoom: 18, minzoom: 15, tileSize: 512, attribution: "USGS, USDA: NAIP orthoimagery",
+    tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&transparent=false&f=image",
   },
   {
     // Cached worldwide imagery, sharp to zoom 19 and quick to load, for viewing online only: Esri's terms ask for an ArcGIS
@@ -57,9 +64,9 @@ export function style(): StyleSpecification {
   const sources: StyleSpecification["sources"] = {};
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
-    sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
+    sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: b.tileSize ?? 256, minzoom: b.minzoom ?? 0, maxzoom: b.maxzoom, attribution: b.attribution };
     if (b.id === "naip") layers.push({ id: NAIP_UNDERLAY, type: "raster", source: "usgsImagery", layout: { visibility: DEFAULT_BASEMAP === "naip" ? "visible" : "none" } });
-    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
+    layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, ...(b.minzoom ? { minzoom: b.minzoom } : {}), layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
   for (const id of ["airspace", "obstacles", "conflicts", "zones", "groundmodel", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
 

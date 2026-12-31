@@ -63,6 +63,16 @@ function createWindow() {
   // Links and new windows never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  // USGS NAIP pictures are drawn on request and come back marked "don't keep", so every visit drew them again. They're
+  // public domain and change once every few years: keep them in the browser's disk cache for 30 days.
+  win.webContents.session.webRequest.onHeadersReceived(
+    { urls: ["https://imagery.nationalmap.gov/arcgis/rest/services/*/ImageServer/exportImage*"] },
+    (d, cb) => {
+      if (d.statusCode !== 200) return cb({});
+      const h = Object.fromEntries(Object.entries(d.responseHeaders ?? {}).filter(([k]) => !/^(cache-control|pragma|expires)$/i.test(k)));
+      cb({ responseHeaders: { ...h, "Cache-Control": ["public, max-age=2592000"] } });
+    },
+  );
   void win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   if (process.env.PLANNER_SMOKE) win.webContents.once("did-finish-load", () => void runSmoke(win!, process.env.PLANNER_SMOKE!));
   win.on("closed", () => { win = null; rendererReady = false; stopSend(); });

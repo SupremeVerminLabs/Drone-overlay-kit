@@ -824,10 +824,13 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
   const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;
   result.naipProxyBlocked = naipProxyBlocked;
-  // The default map (NAIP, since 0.11.16) must load at least some tiles when the network works; single slow tiles are fine.
-  const othersOk = Object.entries(hosts).some(([k, c]) => k !== "naip" && c.ok > 0);
-  if (naip.ok === 0 && othersOk && !naipProxyBlocked) {
-    errors.push(`The default aerial map (NAIP) never loaded (${naip.failed} failed: ${JSON.stringify(naip.why)}) while other hosts did`);
+  // The default aerial map (USGS quick imagery below zoom 15, NAIP from 15, since 0.11.17) must load some pictures when the
+  // network works; single slow NAIP tiles are fine.
+  const quick = hosts["basemap.nationalmap.gov"] ?? { ok: 0, failed: 0, proxy: 0, why: {} };
+  const aerialKeys = ["naip", "basemap.nationalmap.gov"];
+  const othersOk = Object.entries(hosts).some(([k, c]) => !aerialKeys.includes(k) && c.ok > 0);
+  if (naip.ok + quick.ok === 0 && othersOk && !naipProxyBlocked) {
+    errors.push(`The default aerial map never loaded (NAIP ${naip.failed} failed: ${JSON.stringify(naip.why)}; USGS quick ${quick.failed} failed) while other hosts did`);
   }
   if (result.wpSelectedMarkers !== 2) errors.push(`Ctrl+click on two path markers selected ${String(result.wpSelectedMarkers)} points`);
   if (result.wpBatchOk !== true) errors.push(`batch raise +10 m changed rows ${JSON.stringify(result.wpChangedRows)} (expected only 2nd and 3rd)`);
