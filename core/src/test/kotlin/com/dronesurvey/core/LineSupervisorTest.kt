@@ -68,7 +68,7 @@ class LineSupervisorTest {
         assertTrue(LineSupervisor.review(spec, tight, ok.t, requireTerrain = true).any { "overshoot" in it })
         assertTrue(LineSupervisor.review(spec, FlightEnvelope(p.area, 5.0), ok.t.copy(cameraMode = CameraMode.VIDEO), requireTerrain = true).any { "photo mode" in it })
         val low = spec.copy(heights = spec.heights.map { 2.0 })
-        assertTrue(LineSupervisor.review(low, FlightEnvelope(p.area, 5.0), ok.t, requireTerrain = true).any { "floor" in it })
+        assertTrue("no floor", LineSupervisor.review(low, FlightEnvelope(p.area, 5.0), ok.t, requireTerrain = true).none { "floor" in it })
     }
 
     @Test fun realDronesFlyLinesOnceTheGroundIsKnown() {

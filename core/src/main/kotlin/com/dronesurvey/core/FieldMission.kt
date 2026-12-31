@@ -277,8 +277,6 @@ object FieldPlanner {
         if (route.size > MAX_SPOTS) return stats.copy(problem = "That needs ${route.size} spots; the app takes at most $MAX_SPOTS. Make it smaller, fly higher or lower the overlap.", spots = route.size)
         val high = route.count { it.altM > MissionCheck.MAX_ALT_M }
         if (high > 0) notes += "$high spot${if (high == 1) " is" else "s are"} over ${Units.ft(MissionCheck.MAX_ALT_M)} above the takeoff (the ground rises): the review will refuse ${if (high == 1) "it" else "them"}."
-        val low = route.count { it.altM < MissionCheck.MIN_ALT_M }
-        if (low > 0) notes += "$low spot${if (low == 1) " is" else "s are"} under ${Units.ft(MissionCheck.MIN_ALT_M)} above the takeoff (the ground falls away): the review will refuse ${if (low == 1) "it" else "them"}."
 
         val name = d.name.trim().take(120).ifEmpty { "${d.mode.label} ${SimpleDateFormat("MMM d HH:mm", Locale.US).format(Date(nowMs))}" }
         val base = Mission(

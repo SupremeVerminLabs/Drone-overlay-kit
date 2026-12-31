@@ -28,7 +28,7 @@ data class MoveRequest(val id: String, val dir: MoveDir, val amount: Double, val
 /**
  * Second phone co-pilot moves. Pure rules: what a request may be, the one leg it becomes, and the checks before it flies.
  * The main phone runs the leg through [AutoStickGuard] as [Motion.Nudge], so every lock a leg has applies: automated sticks on,
- * the pilot's hold, the 5 second warning, the remote's sticks and STOP win, the 16 ft floor and 400 ft ceiling, and real
+ * the pilot's hold, the 5 second warning, the remote's sticks and STOP win, the 400 ft ceiling, and real
  * flight stays off in this build (demo drone and DJI's simulator only).
  */
 object CoPilot {
@@ -82,7 +82,6 @@ object CoPilot {
         val pos = t.position?.takeIf { it.valid }
         if (pos == null || t.heightM?.isFinite() != true) p += "The drone's position isn't known."
         if (t.aircraftYawDeg?.isFinite() != true) p += "The drone's heading isn't known."
-        if (s.targetHeightM < AutoStickGuard.MIN_HEIGHT_M) p += String.format(Locale.US, "That would go below the %.0f ft floor.", AutoStickGuard.MIN_HEIGHT_M * 3.28084)
         if (s.targetHeightM > AutoStickGuard.MAX_HEIGHT_M) p += "That would go above 400 ft."
         if (s.distanceM > MAX_ACROSS_M + ARRIVE_M) p += "The move is longer than ${Units.ft(MAX_ACROSS_M)}."
         if (abs(s.targetHeightM - s.startHeightM) > MAX_UPDOWN_M + 0.01) p += "The move goes up or down more than ${Units.ft(MAX_UPDOWN_M)}."

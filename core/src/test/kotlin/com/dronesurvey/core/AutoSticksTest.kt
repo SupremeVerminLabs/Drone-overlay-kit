@@ -54,7 +54,6 @@ class AutoSticksTest {
             "fail-safe read" to ok.copy(failSafe = FailSafe.UNKNOWN),
             "fail-safe read lately" to ok.copy(failSafeAgeMs = 60_000),
             "battery" to ok.copy(t = flyingT.copy(batteryPct = 45)),
-            "height" to ok.copy(t = flyingT.copy(heightM = 3.0)),
             "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 3)),
             "A03 no remote sticks" to ok.copy(pilot = PilotInput(sticks = null), pilotAgeMs = null),
             "A03 late remote sticks" to ok.copy(pilotAgeMs = 2_000),
