@@ -767,7 +767,7 @@ private fun FlyScreenBody(app: AppState) {
                     synth = synthFrame, synthOn = synthOn, synthOpacity = settings.syntheticOpacity, tiltKnown = t.gimbalPitchDeg != null,
                     onSynthOpacity = cycleSynthOpacity,
                     keepOut = arKeep.values, labelArea = arArea,
-                    spots = if (settings.spotting) spots else emptyList(),
+                    spots = if (settings.spotting) sightings else emptyList(),
                     onHoldAt = { x, y ->
                         if (confirm == null) locateAndPin(app, scope, t, groundPose, shown.stateFresh, fov, zoomNow != null, x, y, homeGround,
                             settings.map.takeoffAboveGroundM, settings.demo, toast)
