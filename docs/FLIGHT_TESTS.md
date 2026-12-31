@@ -605,6 +605,23 @@ D4. **Warning:** another drone within 600 m gives a caution banner, within 150 m
     shows up. Advice only: nothing is sent to either drone.
 D5. **Off:** Stop listening clears the list and the map dots. Your own drone's Remote ID is unchanged (check in DJI Fly).
 
+## Planes and drones on the video (demo first, then on the ground, then one short flight)
+
+AT1. **Demo:** demo mode, camera levelled: a pretend plane "DEMO1" circles ahead to the east-north-east as a pin on the video
+     and a yellow dot on the map. With Remote ID listening on, the pretend drone shows as a pin too, red or amber by distance.
+AT2. **Online plane:** near an airport or under a flight path, a plane from the feed shows on the video where you can see it in
+     the sky, within a few degrees. Note how far off it is, and whether its "ft above / below" matches what you see.
+AT3. **AirSense direction:** on the Air 2, when AirSense reports a plane that the feed doesn't have, its pin says "rough place".
+     Note whether it sits in the right compass direction from the drone or only relative to the drone's nose (the app reads it
+     as a compass point).
+AT4. **Drawn once:** a plane on both the feed and AirSense, or a Remote ID drone heard over both Bluetooth and Wi-Fi, shows one
+     pin, not two.
+AT5. **Switch:** Camera overlays › Planes and drones off hides the pins only; the banner warnings still show. Tapping a plane
+     pin opens Nearby planes, a drone pin opens Other drones.
+AT6. **Never flies:** nothing here sends anything to the drone; sticks, Return home and Stop work as usual.
+AT7. **Wi-Fi Aware:** with Remote ID listening on, Other drones says if the phone has no Wi-Fi Aware. Note what it says on the
+     OnePlus Nord and the S20 FE, and whether a drone that sends Remote ID over Wi-Fi Aware is heard ("Wi-Fi Aware" in its row).
+
 ## Past flights on the PC (after the link signal flight, S1-S4)
 
 P1. **Import:** copy the saved _v2.csv to the PC; planner File › Past flights › Add flight… draws it where you flew, white

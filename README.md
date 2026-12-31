@@ -180,6 +180,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Sensor check:** compass, motion sensors and gimbal health, calibration steps and help with a stuck gimbal
   ([docs/SENSOR_CHECK.md](docs/SENSOR_CHECK.md)).
 - **Other drones:** listens for Remote ID round you and shows other drones and their pilots on the map.
+- **Planes and drones in AR:** nearby planes (free ADS-B feed and the Air 2's AirSense) and other drones (Remote ID heard
+  by the phone over Bluetooth and Wi-Fi) as labelled pins on the live video and rings on the map: callsign or ID, distance,
+  height above or below your drone, "heading this way", red when close and amber when nearby. One aircraft heard two ways is
+  drawn once. Warnings only; the drone is never moved. Switch in Camera overlays › Planes and drones.
 - **DJI fly zones** on the map with DJI's own warnings. DJI's limits are never switched off.
 - **Warnings you can accept:** each warning can be accepted for the flight, and accepted ones are listed and logged.
 - **Flight log:** each flight and each battery's history, with CSV, GPX and KML exports and a detailed track for Airdata
