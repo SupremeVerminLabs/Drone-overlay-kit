@@ -55,6 +55,9 @@ class ElevationOfflineTest {
 
     @Test fun m02_offlineGroundHeightIsNullNotZero() {
         assertTrue("could not take the emulator off-line (svc wifi/data disable, airplane mode); the test would not test offline", Mk.goOffline())
+        // the test before can leave a height lookup running that saves the cache file after @Before deleted it; clear it now
+        // that nothing can answer (same as m02_demoPinsOfflineAreFlaggedHeightUnknown)
+        Mk.resetApp(); cacheFile.delete(); offlineDir.deleteRecursively()
         val e = Elevation(Mk.ctx)
         assertNull("nothing cached before the lookup", e.cached(georgetown))
         val h = runBlocking { e.height(georgetown) }

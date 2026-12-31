@@ -92,7 +92,8 @@ object OfflineCatalog {
         when (b.id) {
             "base:osm" -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 15_000L, OSM_NO)
             "base:opentopo" -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 30_000L, OTM_NO)
-            "base:imagery" -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 28_000L)
+            "base:imagery" -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 90_000L)   // 512 px photos
+            "base:imageryFast" -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 28_000L)
             else -> OfflineItem(b.id, b.label, b.minZoom, b.maxZoom, 22_000L)
         }
     }

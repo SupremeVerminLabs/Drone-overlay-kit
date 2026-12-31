@@ -10,6 +10,9 @@ describe("3D ground layers", () => {
     expect(u.searchParams.get("size")).toBe("2048,1024");
     expect(JSON.parse(u.searchParams.get("renderingRule")!).rasterFunction).toBe("Hillshade Multidirectional");
   });
+  it("asks for the aerial photo at the service's 4000 px limit, so 0.3-1 m NAIP stays sharp", () => {
+    expect(new URL(layerUrl("aerial", sw, ne)).searchParams.get("size")).toBe("4000,2000");
+  });
   it("only uses hosts the app's security policy allows", () => {
     const csp = readFileSync("index.html", "utf8");
     for (const k of Object.keys(LAYERS) as LayerKey[]) {
