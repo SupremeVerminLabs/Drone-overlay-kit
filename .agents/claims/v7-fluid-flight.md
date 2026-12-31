@@ -1,5 +1,5 @@
 agent: v7
-task: fluid flight through plan points (takes over PR 239 from v3)
+task: fluid flight (PR 239) + next: Smooth/Normal/Sport, fluid legs, real time estimates (branch drone/flight-feel)
 branch: drone/fluid-route
 paths:
   - core/src/main/kotlin/com/dronesurvey/core/RouteRun.kt
@@ -16,7 +16,14 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/FluidRunAppTest.kt
   - planner/electron/smoke.ts#L355-L375
   - .github/workflows/planner.yml#L69
+  - core/src/main/kotlin/com/dronesurvey/core/{LegSupervisor,AutoSpeed,Mission,MissionExtras}.kt
+  - core/src/test/kotlin/com/dronesurvey/core/{LegSupervisor,AutoSpeed,Mission}Test.kt
+  - app/src/main/kotlin/com/dronesurvey/app/data/Settings.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt#L1465-L1480
+  - app/src/androidTest/kotlin/com/dronesurvey/app/TopSpeedAppTest.kt
+  - docs/AUTO_STICKS.md
+  - planner/test/estimate.test.ts
 started: 2026-12-31T19:10Z
-heartbeat: 2026-12-31T20:45Z
+heartbeat: 2026-12-31T21:05Z
 ttl: 6h
 pr: 239
