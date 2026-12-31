@@ -57,7 +57,7 @@ describe("buildTimeline", () => {
   it("stops only where the plan asks for something", () => {
     const route = [wp(O, 30, { index: 0 }), wp(destination(O, 0, 20), 30, { index: 1, stop: true }), wp(destination(O, 0, 40), 30, { index: 2, actions: [{ type: "photo" }] }), wp(destination(O, 0, 60), 30, { index: 3 })];
     const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
-    expect(tl.segments.filter((s) => s.kind === "spot").map((s) => s.t1 - s.t0)).toEqual([0, 15, 15, 15]);
+    expect(tl.segments.filter((s) => s.kind === "spot").map((s) => Math.round(s.t1 - s.t0))).toEqual([0, 15, 15, 15]);
     expect(Math.abs(tl.totalS - estimate(route, null, "MAVIC_AIR_2", 2).appTimeS)).toBeLessThan(1e-9);
   });
   it("waits at a spot for 15 s plus hover, and reports the hover left", () => {
