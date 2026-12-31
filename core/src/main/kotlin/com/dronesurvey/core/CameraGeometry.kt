@@ -31,6 +31,8 @@ enum class DroneModel(
     MAVIC_2_PRO("DJI Mavic 2 Pro", "Mavic 2 Pro", 77.0, true, 3.0 / 2.0, 5472),
     /** 1/2.3-inch 12 MP, 24-48 mm optical zoom: about 83 degrees at 24 mm, the end the app plans and draws with. */
     MAVIC_2_ZOOM("DJI Mavic 2 Zoom", "Mavic 2 Zoom", 83.0, true),
+    /** 1-inch 20 MP with a mechanical shutter, 24 mm equivalent, 84 degrees, 5472 x 3648 (3:2). */
+    PHANTOM_4_PRO_V2("DJI Phantom 4 Pro V2", "Phantom 4 Pro", 84.0, true, 3.0 / 2.0, 5472),
     OTHER("Other DJI aircraft", "DJI drone", 84.0, false),
     DEMO("Demo drone (no aircraft)", "Demo", 83.0, true);
 
@@ -49,6 +51,7 @@ enum class DroneModel(
             "DJI_MINI_SE" -> MINI_SE
             "MAVIC_2_PRO" -> MAVIC_2_PRO
             "MAVIC_2_ZOOM" -> MAVIC_2_ZOOM
+            "PHANTOM_4_PRO_V2" -> PHANTOM_4_PRO_V2
             else -> OTHER
         }
     }

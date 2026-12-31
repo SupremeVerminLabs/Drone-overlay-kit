@@ -73,6 +73,7 @@ export const DRONE_RANGE_M: Record<DroneKind, Record<Region, number>> = {
   MINI_SE: { FCC: 4000, CE: 2000 },
   MAVIC_2_PRO: { FCC: 8000, CE: 5000 },
   MAVIC_2_ZOOM: { FCC: 8000, CE: 5000 },
+  PHANTOM_4_PRO_V2: { FCC: 8000, CE: 5000 },
 };
 
 /** The built-in model for a drone: DEFAULT_MODEL with that drone's published range. */

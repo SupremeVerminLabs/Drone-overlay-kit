@@ -109,8 +109,8 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         tap("camera-settings")
         waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
         tap("camtab-MORE")
-        for (id in listOf("air2", "mini2", "air_2s", "mini_se", "mavic_2_pro", "mavic_2_zoom")) tag("campreview-$id").assertExists()
-        pageTo("campreview-mavic_2_zoom")
+        for (id in listOf("air2", "mini2", "air_2s", "mini_se", "mavic_2_pro", "mavic_2_zoom", "phantom_4_pro_v2")) tag("campreview-$id").assertExists()
+        pageTo("campreview-phantom_4_pro_v2")
         checkNoTextCutVertically("camera preview chips")
         Ds.shot("camera_7_air2s_chips")
         tap("campreview-air_2s")
@@ -128,5 +128,48 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         checkNoTextCutVertically("Air 2S video tab")
         Ds.shot("camera_9_air2s_video")
         assertNoProblems("air2s_camera_preview")
+    }
+
+    /** The Phantom 4 Pro V2 preview at the OnePlus Nord / S20 FE size: 3:2 and 4:3 photos, D-Log, C4K. The Air 2 stays as it was. */
+    @Test fun phantom4ProV2_camera_preview() {
+        // the CI sets a small screen before the tests (build.yml); use the primary test phones' size here, then put it back
+        val oldSize = Regex("""Override size: (\d+x\d+)""").find(Ds.shell("wm size"))?.groupValues?.get(1)
+        val oldDensity = Regex("""Override density: (\d+)""").find(Ds.shell("wm density"))?.groupValues?.get(1)
+        try {
+            Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420"); Thread.sleep(2000)
+            launch()
+            check(cam().model == com.dronesurvey.core.DroneModel.MAVIC_AIR_2) { "demo camera starts as the Mavic Air 2, not ${cam().model}" }
+            tap("camera-settings")
+            waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
+            tap("camtab-MORE")
+            tap("campreview-phantom_4_pro_v2")
+            waitFor("Phantom preview") { cam().model == com.dronesurvey.core.DroneModel.PHANTOM_4_PRO_V2 }
+            pageTo("campreview-phantom_4_pro_v2")
+            checkNoTextCutVertically("Phantom chips")
+            Ds.shot("camera_10_p4p_chips")
+            tap("camtab-PHOTO")
+            check(CameraBook.options(cam(), CamKey.ASPECT).map { it.id } == listOf("RATIO_3_2", "RATIO_4_3", "RATIO_16_9")) { "Phantom photo shapes" }
+            check(CameraBook.options(cam(), CamKey.PHOTO_MODE).first { it.id == "PHOTO_SMART" }.unavailable != null) { "SmartPhoto greyed on the Phantom" }
+            checkNoTextCutVertically("Phantom photo tab")
+            Ds.shot("camera_11_p4p_photo")
+            tap("camtab-VIDEO")
+            check(CameraBook.options(cam(), CamKey.COLOR).map { it.id } == listOf("NONE", "D_LOG")) { "Phantom colour is D-Log" }
+            val c4k = "RESOLUTION_4096x2160|FRAME_RATE_59_DOT_940_FPS"
+            tap("camopt-RES_FPS-$c4k")
+            waitFor("C4K 60 set") { cam()[CamKey.RES_FPS] == c4k }
+            pageTo("camopt-RES_FPS-$c4k")
+            checkNoTextCutVertically("Phantom video tab")
+            Ds.shot("camera_12_p4p_video")
+            // back to the Air 2: its own colour list is unchanged
+            tap("camtab-MORE")
+            tap("campreview-air2")
+            waitFor("Air 2 again") { cam().model == com.dronesurvey.core.DroneModel.MAVIC_AIR_2 }
+            check(CameraBook.options(cam(), CamKey.COLOR).map { it.id } == listOf("NONE", "D_CINELIKE")) { "Air 2 colour list unchanged" }
+        } finally {
+            Ds.shell(if (oldSize != null) "wm size $oldSize" else "wm size reset")
+            Ds.shell(if (oldDensity != null) "wm density $oldDensity" else "wm density reset")
+            Thread.sleep(2000)
+        }
+        assertNoProblems("phantom4ProV2_camera_preview")
     }
 }

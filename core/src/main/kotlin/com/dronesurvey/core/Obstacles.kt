@@ -72,6 +72,11 @@ object Obstacles {
     private val MAVIC2_BACK = ObstacleSensor(SensorDir.BACK, "Back", 180.0, 60.0, 77.0, 0.5, 16.0)
     private val MAVIC2_DOWN = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.5, 11.0)
     // Mini SE: downward vision only, 0.5-10 m. DJI says it has no obstacle avoidance.
+    // Phantom 4 Pro V2: forward and backward 0.7-30 m, 60 x 54 deg; downward 0.5-10 m. Its left and right infrared sensors (0.2-7 m)
+    // only work in Beginner and Tripod modes, and DJI's SDK doesn't report them.
+    private val P4P_FRONT = ObstacleSensor(SensorDir.FRONT, "Front", 0.0, 60.0, 54.0, 0.7, 30.0)
+    private val P4P_BACK = ObstacleSensor(SensorDir.BACK, "Back", 180.0, 60.0, 54.0, 0.7, 30.0)
+    private val P4P_DOWN = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.5, 10.0)
     private val MINI_SE_DOWN = ObstacleSensor(SensorDir.DOWN, "Down", 180.0, 50.0, 50.0, 0.5, 10.0)
 
     /** DJI's own furthest detection (beyond the precise range); readings past it are noise. */
@@ -95,6 +100,7 @@ object Obstacles {
         DroneModel.AIR_2S -> listOf(AIR2S_FRONT, AIR2S_BACK, DOWN_TOF)
         DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> listOf(MAVIC2_FRONT, MAVIC2_BACK, MAVIC2_DOWN)
         DroneModel.MINI_SE -> listOf(MINI_SE_DOWN)
+        DroneModel.PHANTOM_4_PRO_V2 -> listOf(P4P_FRONT, P4P_BACK, P4P_DOWN)
         DroneModel.OTHER -> emptyList()
     }
 
@@ -205,6 +211,7 @@ object Obstacles {
             DroneModel.MINI_2, DroneModel.MINI_SE -> "The ${model.short} has no forward, backward or side obstacle sensors. Only the ground below is measured."
             DroneModel.AIR_2S -> "Not sensed on the Air 2S: left and right. Its upward sensor isn't shown."
             DroneModel.MAVIC_2_PRO, DroneModel.MAVIC_2_ZOOM -> "Not sensed on the Mavic 2 in normal flight: left and right (DJI uses its side sensors only in Tripod and ActiveTrack). Its upward sensor isn't shown."
+            DroneModel.PHANTOM_4_PRO_V2 -> "Not sensed on the Phantom 4 Pro V2: up, and left and right in normal flight (its side sensors work only in Beginner and Tripod modes)."
             else -> "Not sensed on the Mavic Air 2: up, left and right."
         } + listOfNotNull(sidesNote(scan))
     }
