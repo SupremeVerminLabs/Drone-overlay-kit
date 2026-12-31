@@ -606,6 +606,9 @@ dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 
 .stick-view { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 336px; padding: 8px 8px 6px;
   background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
 .stick-view[hidden] { display: none; }
+/* Clicks go through to the map underneath (drawing, picking spots); only the mode picker takes them. */
+.stick-view { pointer-events: none; }
+.stick-view select { pointer-events: auto; }
 .stick-view .sv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .stick-view .sv-title { font-weight: 700; }
 .stick-view .sv-art svg { display: block; width: 100%; height: auto; }
