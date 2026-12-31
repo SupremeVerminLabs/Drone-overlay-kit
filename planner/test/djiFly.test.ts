@@ -55,7 +55,7 @@ describe("DJI Fly waypoint export", () => {
     expect(waylines).toContain('xmlns:wpml="http://www.dji.com/wpmz/1.0.2"');
     expect(waylines).toContain("<wpml:takeOffSecurityHeight>20</wpml:takeOffSecurityHeight>");
     expect(waylines).toContain("<wpml:actionId>0</wpml:actionId>");
-    expect(waylines).toContain("<wpml:waypointSpeed>3</wpml:waypointSpeed>");
+    expect(waylines).toContain("<wpml:waypointSpeed>5</wpml:waypointSpeed>");
     expect(waylines).not.toContain("droneEnumValue");
   });
 

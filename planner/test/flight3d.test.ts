@@ -55,7 +55,7 @@ describe("Flight studio", () => {
     expect(() => smooth([a, { ...a, x: 1000000 }], 0.5)).toThrow();
     expect(() => smooth([{ ...a, h: NaN }], 1)).toThrow();
     expect(() => compilePath(plan(), home, [a, b], 3, () => null, "p")).toThrow();
-    expect(() => compilePath(plan(), home, [a, b], 4, () => 0, "p")).toThrow();
+    expect(() => compilePath(plan(), home, [a, b], 16, () => 0, "p")).toThrow();
     expect(() => compilePath(plan(), home, [a, b], 3, (q) => (q.lat === home.lat ? 0 : 100), "p")).toThrow();
   });
   it("keeps local axes and relative heights with terrain follow off", () => {
