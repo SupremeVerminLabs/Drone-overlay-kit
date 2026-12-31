@@ -180,6 +180,9 @@ class AutoSticksController(
     private val topSpeed: () -> Double = { com.dronesurvey.core.AutoSpeed.DEFAULT_MS },
     /** The pilot's choice to slow for what the front sensors see (off by default). */
     private val obstacleSlow: () -> Boolean = { false },
+    /** The pilot's Smooth, Normal or Sport feel, and Fight wind (core/AutoSpeed.kt FlightFeel, core/RouteRun.kt). */
+    private val feel: () -> com.dronesurvey.core.FlightFeel = { com.dronesurvey.core.FlightFeel.NORMAL },
+    private val fightWind: () -> Boolean = { false },
     /** A fluid route run flew through waypoint n of the running mission: count it done. */
     private val passed: (Int) -> Unit = {},
 ) {
@@ -365,7 +368,7 @@ class AutoSticksController(
             routeBlock = if (s != null) legGate() else null,
             screen = screen,
             remote = remoteLink.sticks(n), remotePct = remoteLink.quality(n),
-            wallMs = System.currentTimeMillis(), wires = wires(), topMs = top(t), obstacleSlow = obstacleSlow(),
+            wallMs = System.currentTimeMillis(), wires = wires(), topMs = top(t), obstacleSlow = obstacleSlow(), feel = feel(), fightWind = fightWind(),
         )
     }
 
@@ -558,8 +561,9 @@ class AutoSticksController(
         // a planner mission's waypoints that ask for nothing are flown through in one fluid run to the next one that does
         // (core/RouteRun.kt); a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already
         // over it; any other spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
-        val spec = running ?: RouteRun.specFor(s.plan, s.done.keys, spot, pos, h, revision(s), inp.topMs)?.let { LegSupervisor.specFor(it, inp.topMs) }
-            ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs)
+        val max = com.dronesurvey.core.AutoSpeed.maxMs(t.model)
+        val spec = running ?: RouteRun.specFor(s.plan, s.done.keys, spot, pos, h, revision(s), inp.topMs, inp.feel, inp.fightWind, max)?.let { LegSupervisor.specFor(it, inp.topMs) }
+            ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs, inp.feel, inp.fightWind, max)
         val stop = s.plan.spots.getOrNull(spec.spotIndex) ?: spot
         val run = spec.route
         val note = listOfNotNull(run?.let(::runNote), spotNote(stop.index)).joinToString(" ").ifEmpty { null }

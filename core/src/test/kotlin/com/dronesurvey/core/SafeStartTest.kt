@@ -8,8 +8,8 @@ import org.junit.Test
 import kotlin.math.abs
 
 /**
- * Safe start (feature fork): a leg climbs straight up before it moves across and comes down only over the spot, and field
- * missions start with a climb straight above the takeoff. Synthetic centre.
+ * Safe start (feature fork): field missions start with a climb straight above the takeoff, and a leg climbs or comes down on
+ * its way (since Dec 31; it no longer climbs first). Synthetic centre.
  */
 class SafeStartTest {
     private val home = LatLon(40.0, -105.0)
@@ -21,25 +21,22 @@ class SafeStartTest {
 
     // ---------------- how a leg flies ----------------
 
-    @Test fun aHigherSpotClimbsStraightUpBeforeMovingAcross() {
+    @Test fun aHigherSpotIsClimbedToWhileMovingAcross() {
+        // Dec 31 (Vermin: "it shouldnt pause anywhere its not told to"): the climb is flown on the way, not first
         val spec = LegSpec(0, "1", at(0.0, 40.0), 50.0, home, 3.0, 1)
         val s = LegSupervisor.step(spec, t(home, 3.0), 0, 0, LegSupervisor.Progress())
         assertNull(s.fault)
-        assertEquals(0.0, s.command.forwardMs, 1e-9)
-        assertEquals(0.0, s.command.rightMs, 1e-9)
+        assertTrue("forward: ${s.command.forwardMs}", s.command.forwardMs > 0.1)
         assertTrue("climbing: ${s.command.upMs}", s.command.upMs > 0.5)
-        assertTrue(s.phase, s.phase.startsWith("Climbing"))
-        // once at the spot's height it flies across
-        val across = LegSupervisor.step(spec, t(home, 49.5), 1_000, 0, LegSupervisor.Progress())
-        assertTrue("forward: ${across.command.forwardMs}", across.command.forwardMs > 0.1)
     }
 
-    @Test fun aLowerSpotHoldsHeightAcrossThenComesDownOverIt() {
+    @Test fun aLowerSpotIsComeDownToOnTheWayAndOverIt() {
         val spec = LegSpec(0, "1", at(0.0, 40.0), 20.0, home, 50.0, 1)
         val s = LegSupervisor.step(spec, t(home, 50.0), 0, 0, LegSupervisor.Progress())
         assertNull(s.fault)
-        assertEquals("holds its height on the way across", 0.0, s.command.upMs, 1e-9)
+        assertTrue("coming down on the way: ${s.command.upMs}", s.command.upMs < -0.1)
         assertTrue(s.command.forwardMs > 0.1)
+        // over the spot with height still to lose: straight down
         val over = LegSupervisor.step(spec, t(at(0.0, 39.5), 50.0), 1_000, 0, LegSupervisor.Progress())
         assertTrue("coming down: ${over.command.upMs}", over.command.upMs < -0.5)
         assertEquals(0.0, over.command.forwardMs, 1e-9)
@@ -65,14 +62,16 @@ class SafeStartTest {
         assertNotNull("no height gained for over 6 s", LegSupervisor.step(spec, t(home, 10.0), 6_500, 0, p).fault)
     }
 
-    @Test fun appTimeAddsTheClimbToTheMoveAcross() {
+    @Test fun appTimeFliesTheClimbOnTheWayAcross() {
         val m = Mission(
             version = 1, name = "t", createdBy = "t", createdAt = "t", drone = DroneModel.MAVIC_AIR_2, droneName = "MAVIC_AIR_2",
             takeoff = MissionTakeoff(home, null), settings = MissionSettings(),
             route = listOf(MissionWaypoint(0, at(0.0, 40.0), 50.0, speedMps = 2.0)), items = emptyList(),
         )
-        // 50 m climb at 1 m/s, then 40 m at 2 m/s, plus one leg's fixed time
-        assertEquals(50.0 + 20.0 + MissionCheck.SECONDS_PER_LEG, m.appTimeS, 1e-6)
+        // 40 m at 2 m/s (the 50 m climb at 3 m/s fits inside it), then the stop: slowing from 2 m/s and the stop's time
+        assertEquals(20.0 + 2.0 / FlightFeel.NORMAL.accelMs2 + MissionCheck.SECONDS_PER_STOP, m.appTimeS, 1e-6)
+        // Smooth climbs at 2 m/s, so the climb is the longer part
+        assertEquals(25.0 + 2.0 / FlightFeel.SMOOTH.accelMs2 + MissionCheck.SECONDS_PER_STOP, m.timeS(5.0, FlightFeel.SMOOTH), 1e-6)
     }
 
     // ---------------- field missions ----------------

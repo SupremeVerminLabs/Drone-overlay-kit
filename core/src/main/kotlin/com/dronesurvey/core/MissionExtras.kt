@@ -142,22 +142,8 @@ fun Mission.partOf(i: Int): MissionPart = partsOrWhole.firstOrNull { i in it } ?
 /** The POI a spot faces, or null. */
 fun Mission.poiOf(w: MissionWaypoint): MissionPoi? = w.poiId?.let { id -> pois.firstOrNull { it.id == id } }
 
-/**
- * The app's own time for one part, flown as automated legs (the first leg from the spot before the part, or the takeoff).
- * Same pace and per-leg allowance as [Mission.appTimeS].
- */
-fun Mission.partTimeS(p: MissionPart): Double {
-    val start = if (p.from == 0) takeoff.position to 0.0 else route[p.from - 1].let { it.position to it.altM }
-    val pts = listOf(start) + route.subList(p.from, p.to + 1).map { it.position to it.altM }
-    var s = 0.0
-    for ((a, b) in pts.zipWithNext()) {
-        val across = Geo.distanceM(a.first, b.first) / LegSupervisor.SPEED_MS
-        val dh = abs(b.second - a.second)
-        s += if (dh > LegSupervisor.ARRIVE_HEIGHT_M) across + dh / LegSupervisor.CLIMB_MS else maxOf(across, dh / LegSupervisor.CLIMB_MS)
-    }
-    val spots = route.subList(p.from, p.to + 1)
-    return s + spots.size * MissionCheck.SECONDS_PER_LEG + spots.sumOf { it.hoverSeconds }
-}
+/** The app's own time for one part, the same way as [Mission.appTimeS] (the first stretch from the spot before it, or the takeoff). */
+fun Mission.partTimeS(p: MissionPart): Double = timeS(FlightPace.topMs, FlightPace.feel, p.from, p.to)
 
 /** "Part 2 of 3 · spots 42–80" or "One part · 120 spots". */
 fun Mission.partWords(p: MissionPart): String =

@@ -97,8 +97,10 @@ class MissionTest {
     @Test fun distanceAndOwnTime() {
         val m = MissionFormat.parse(mission())
         assertEquals(Geo.distanceM(home, LatLon(38.9005, -120.84)), m.distanceM, 1e-6)
-        // a 40 m climb at 1 m/s first, then the distance across at 2 m/s, plus one leg's overhead
-        assertEquals(40.0 + m.distanceM / 2.0 + MissionCheck.SECONDS_PER_LEG, m.appTimeS, 0.5)
+        // one fluid run: across at its 2 m/s with the 40 m climb on the way (3 m/s up), then its stop: slowing down and the stop's time
+        assertEquals(m.distanceM / 2.0 + 2.0 / FlightFeel.NORMAL.accelMs2 + MissionCheck.SECONDS_PER_STOP, m.appTimeS, 0.5)
+        // Sport climbs faster, and a faster Top speed doesn't beat the waypoint's own 2 m/s
+        assertEquals(m.appTimeS, m.timeS(15.0, FlightFeel.NORMAL), 1e-9)
     }
 
     // ---------------- refusals ----------------
@@ -219,9 +221,11 @@ class MissionTest {
 
     @Test fun warnsAboutLegsTooLongForOneAutomatedLeg() {
         val a = """{"lat":38.9001,"lon":-120.84,"altM":30}"""
-        val b = """{"lat":38.9020,"lon":-120.84,"altM":30}"""   // about 211 m north of a
-        val w = warn(mission(route = "[$a,$b]"))
-        assertTrue(w.single(), w.single().startsWith("1 leg is longer than 328 ft (first: to waypoint 2)"))
+        val b = """{"lat":38.9020,"lon":-120.84,"altM":30}"""   // about 211 m north of a: one hold covers it since Dec 31
+        assertTrue(warn(mission(route = "[$a,$b]")).isEmpty())
+        val c = """{"lat":38.9110,"lon":-120.84,"altM":30}"""   // about 1.2 km north of a
+        val w = warn(mission(route = "[$a,$c]"))
+        assertTrue(w.single(), w.single().startsWith("1 leg is longer than ${Units.ft(LegSupervisor.MAX_LEG_M)} (first: to waypoint 2)"))
     }
 
     @Test fun warnsThatTheAppHoversInsteadOfReturningHome() {

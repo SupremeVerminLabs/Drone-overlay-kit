@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +48,7 @@ import com.dronesurvey.core.AutoSpeed
 import com.dronesurvey.core.AutoStickGuard
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FailSafe
+import com.dronesurvey.core.FlightFeel
 import com.dronesurvey.core.HoldGate
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.StickCommand
@@ -212,6 +215,8 @@ fun SticksPanel(
     topSpeedMs: Double = AutoSpeed.DEFAULT_MS, model: DroneModel = DroneModel.DEMO, onTopSpeed: (Double) -> Unit = {},
     /** Slow for what the front sensors see (off by default). */
     obstacleSlow: Boolean = false, onObstacleSlow: (Boolean) -> Unit = {},
+    /** Smooth / Normal / Sport, Fight wind and the wind at the drone. */
+    pace: PaceControls = PaceControls(),
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -230,13 +235,21 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, retraceOn, onRetraceOn, topSpeedMs, model, onTopSpeed, obstacleSlow, onObstacleSlow)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, retraceOn, onRetraceOn, topSpeedMs, model, onTopSpeed, obstacleSlow, onObstacleSlow, pace)
     }
 }
 
+/** The pilot's feel for automated flight (Smooth, Normal, Sport), Fight wind, and the wind at the drone (null: no reading). */
+data class PaceControls(
+    val feel: FlightFeel = FlightFeel.NORMAL, val onFeel: (FlightFeel) -> Unit = {},
+    val fightWind: Boolean = false, val onFightWind: (Boolean) -> Unit = {},
+    val windMs: Double? = null,
+)
+
 /** The top speed for automated flight, in steps up to this drone's own limit, and the optional obstacle slowdown (core/AutoSpeed.kt). */
 @Composable
-private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Double) -> Unit, obstacleSlow: Boolean, onObstacleSlow: (Boolean) -> Unit) {
+private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Double) -> Unit, obstacleSlow: Boolean, onObstacleSlow: (Boolean) -> Unit,
+                        pace: PaceControls = PaceControls()) {
     val p = LocalPalette.current
     val top = AutoSpeed.topMs(model, topSpeedMs)
     val max = AutoSpeed.maxMs(model)
@@ -244,9 +257,25 @@ private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Doub
     val sensor = AutoSpeed.front(model)
     val safe = AutoSpeed.sensorStopMs(model)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.45f)).padding(8.dp).testTag("top-speed")) {
+        // Smooth, Normal, Sport: how it speeds up, brakes, turns and climbs; picking one also sets its top speed
+        Text("Flight feel", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlightFeel.entries.forEach { f ->
+                Chip(f.label, pace.feel == f, false, Modifier.weight(1f).testTag("feel-${f.name.lowercase()}")) { pace.onFeel(f); onTopSpeed(f.speedMs(model)) }
+            }
+        }
+        Text(when (pace.feel) {
+            FlightFeel.SMOOTH -> "Gentle starts, stops and turns, for steady video."
+            FlightFeel.NORMAL -> "Brisk starts and stops."
+            FlightFeel.SPORT -> "Fastest starts, stops, turns and climbs."
+        }, color = p.secondary, fontSize = 12.sp)
+        Gap(6.dp)
         Text("Top speed for automated flight", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(AutoSpeed.describe(top), color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("top-speed-value"))
-        Gap(4.dp)
+        val steps = ((max - AutoSpeed.MIN_MS) / AutoSpeed.STEP_MS).toInt()
+        Slider(top.toFloat(), { x -> onTopSpeed((Math.round(x / AutoSpeed.STEP_MS) * AutoSpeed.STEP_MS).coerceIn(AutoSpeed.MIN_MS, max)) },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("top-speed-slider"), valueRange = AutoSpeed.MIN_MS.toFloat()..max.toFloat(),
+            steps = (steps - 1).coerceAtLeast(0), colors = SliderDefaults.colors(thumbColor = p.text, activeTrackColor = p.accent, inactiveTrackColor = p.base))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("Slower", false, false, Modifier.weight(1f).testTag("top-speed-down"), enabled = top > AutoSpeed.MIN_MS) {
                 onTopSpeed((top - AutoSpeed.STEP_MS).coerceAtLeast(AutoSpeed.MIN_MS))
@@ -262,6 +291,15 @@ private fun TopSpeedRow(topSpeedMs: Double, model: DroneModel, onTopSpeed: (Doub
             else -> "In Sport mode DJI turns the obstacle sensors off."
         }
         Text(warn, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("top-speed-warning"))
+        Gap(4.dp)
+        SmallButton(if (pace.fightWind) "Fight wind: on · tap for off" else "Fight wind: off · tap for on", Modifier.fillMaxWidth().testTag("fight-wind")) {
+            pace.onFightWind(!pace.fightWind)
+        }
+        Text("Asks for up to ${Units.mph(max)} to hold ${Units.mph(top)} over the ground in a headwind. Flying into wind uses the battery faster.",
+            color = p.secondary, fontSize = 12.sp)
+        val wind = pace.windMs
+        if (wind != null && wind > max - top) Text("Wind at the drone is about ${Units.mph(wind)}: even at ${Units.mph(max)} it can't hold ${Units.mph(top)} into it.",
+            color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("fight-wind-warning"))
         if (sensor != null) {
             Gap(4.dp)
             SmallButton(if (obstacleSlow) "Slow for obstacles ahead: on · tap for off" else "Slow for obstacles ahead: off · tap for on",
@@ -313,6 +351,7 @@ private fun SticksPanelOn(
     retraceOn: Boolean, onRetraceOn: (Boolean) -> Unit,
     topSpeedMs: Double, model: DroneModel, onTopSpeed: (Double) -> Unit,
     obstacleSlow: Boolean, onObstacleSlow: (Boolean) -> Unit,
+    pace: PaceControls,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
@@ -444,7 +483,7 @@ private fun SticksPanelOn(
 
         if (!v.active && v.enabled) {
             Gap(10.dp)
-            TopSpeedRow(topSpeedMs, model, onTopSpeed, obstacleSlow, onObstacleSlow)
+            TopSpeedRow(topSpeedMs, model, onTopSpeed, obstacleSlow, onObstacleSlow, pace)
             Gap(10.dp)
             // default off: nothing here has run in DJI's simulator (docs/AUTO_STICKS.md, "Fly-through lines")
             SmallButton(if (linesOn) "Fly-through lines: on · tap for off" else "Fly-through lines: off · tap for on", Modifier.fillMaxWidth().testTag("lines-switch")) { onLinesOn(!linesOn) }

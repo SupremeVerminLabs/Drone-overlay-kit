@@ -97,7 +97,7 @@ class TakeoffShiftTest {
         assertTrue(TakeoffCheck.overrideWarning(s).contains("33 ft (10 m)"))
         assertTrue(TakeoffCheck.logLine(st, s).contains("overridden"))
         for (lock in listOf("only the takeoff check", "off by default", "arming hold", "5-second warning", "stick-touch stop", "weak-link lockout",
-            "Land first", "400 ft ceiling", "34 mph", "328 ft (100 m)"))
+            "Land first", "400 ft ceiling", "34 mph", "${Units.ft(LegSupervisor.MAX_LEG_M)} (1000 m)"))
             assertTrue(lock, TakeoffCheck.OVERRIDE_SCOPE.contains(lock))
     }
 

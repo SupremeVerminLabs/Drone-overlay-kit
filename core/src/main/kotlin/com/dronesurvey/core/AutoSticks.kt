@@ -212,6 +212,10 @@ data class StickInput(
     val topMs: Double = StickCommand.MAX_HORIZONTAL_MS,
     /** The pilot's choice to slow for what the front sensors see (off by default; core/AutoSpeed.kt). */
     val obstacleSlow: Boolean = false,
+    /** How automated legs and runs speed up, brake, turn and climb (Smooth, Normal or Sport; core/AutoSpeed.kt). */
+    val feel: FlightFeel = FlightFeel.NORMAL,
+    /** Fight wind: a run may ask for more than Top speed, up to the drone's most, to hold Top speed over the ground (core/RouteRun.kt). */
+    val fightWind: Boolean = false,
 )
 
 /** What the controller should do after a tick. */
@@ -591,7 +595,8 @@ class AutoStickGuard(
         val c2 = c.copy(upMs = up)
         // up to the pilot's top speed; slower for what the front sensors see only when the pilot turned that on (core/AutoSpeed.kt)
         val i = lastIn
-        val top = i?.topMs ?: StickCommand.MAX_HORIZONTAL_MS
+        // a run fighting the wind may ask for more than Top speed to hold it over the ground, never past the drone's most
+        val top = max(i?.topMs ?: StickCommand.MAX_HORIZONTAL_MS, (motion as? Motion.Leg)?.spec?.route?.takeIf { it.fightWind }?.maxMs ?: 0.0)
         return c2.clamped(if (i?.obstacleSlow == true) min(top, AutoSpeed.allowedMs(c2, t.model, t.obstacles, i.wallMs)) else top)
     }
 

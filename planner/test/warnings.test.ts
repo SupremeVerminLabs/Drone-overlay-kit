@@ -74,7 +74,7 @@ describe("checkMission", () => {
     expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/takeoff to spot 1 is 150 m long/);
     expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/Terrain follow is on/);
     const many = Array.from({ length: 200 }, (_, i) => rw(T, 60, i));
-    expect(texts(checkMission(plan(), many, [], true))).toMatch(/about 3 batteries/);
+    expect(texts(checkMission(plan(), many, [], true))).toMatch(/about 2 batteries/);
   });
 
   it("coarse grid GSD is info", () => {

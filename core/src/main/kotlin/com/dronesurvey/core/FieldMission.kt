@@ -124,7 +124,7 @@ data class FieldSpot(
 )
 
 object FieldPlanner {
-    /** Longest straight leg the builder allows; longer legs get plain spots (the app's automated leg limit is 100 m). */
+    /** Longest straight leg the builder allows; longer legs get plain spots, which a fluid run flies through without stopping. */
     const val MAX_LEG_M = 95.0
     const val MAX_SPOTS = MissionFormat.MAX_WAYPOINTS
     /** The automated-sticks ceiling (core/AutoSpeed.kt). */

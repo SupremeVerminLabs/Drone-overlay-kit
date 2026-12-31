@@ -12,7 +12,7 @@ import { APP_MAX_ALT_M } from "./types";
 import { bearingDeg, distanceM } from "./geo";
 import { cameraSpec } from "./camera";
 import {
-  APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, estimate, stopsAt,
+  APP_HORIZONTAL_MPS, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, appSpeed, estimate, stopsAt,
 } from "./estimate";
 import { DEFAULT_SAFE_START_M, STRAIGHT_UP_M } from "./safeStart";
 
@@ -55,15 +55,15 @@ export function defaultPartTimeS(drone: DroneKind): number {
   return BATTERY_BUDGET_SHARE * cameraSpec(drone).ratedFlightMin * 60;
 }
 
-/** Time the drone app takes for one leg (climb first, move across, come down last), as core/estimate.ts works it out. */
-export function appLegTimeS(acrossM: number, upDownM: number): number {
-  const climb = Math.abs(upDownM);
-  return climb > APP_LEVEL_M ? acrossM / APP_HORIZONTAL_MPS + climb / APP_VERTICAL_MPS : Math.max(acrossM / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
+/** Time the drone app takes for one leg (climbing or coming down on the way), as core/estimate.ts works it out. */
+export function appLegTimeS(acrossM: number, upDownM: number, speedMps = APP_HORIZONTAL_MPS): number {
+  return Math.max(acrossM / appSpeed({ speedMps }), Math.abs(upDownM) / APP_VERTICAL_MPS);
 }
 
 /** Time from a part's last spot back to the takeoff: across at the app's speed at that height, then straight down. */
 export function returnTimeS(w: RouteWaypoint, takeoff: LatLon | null): number {
-  return takeoff ? appLegTimeS(distanceM(w, takeoff), w.altM) : 0;
+  // flown home by the pilot or DJI's Return home: across, then straight down
+  return takeoff ? distanceM(w, takeoff) / APP_HORIZONTAL_MPS + w.altM / APP_VERTICAL_MPS : 0;
 }
 
 /** True when spot i is a turn in place after spot i-1. */
@@ -175,7 +175,7 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
   const spotTo = new Float64Array(n + 1); // spotTo[k + 1] = sum of spot costs 0..k
   for (let k = 0; k < n; k++) {
     spotTo[k + 1] = spotTo[k] + spotCost(route, k);
-    if (k > 0) legTo[k] = legTo[k - 1] + appLegTimeS(distanceM(route[k - 1], route[k]), route[k].altM - route[k - 1].altM);
+    if (k > 0) legTo[k] = legTo[k - 1] + appLegTimeS(distanceM(route[k - 1], route[k]), route[k].altM - route[k - 1].altM, route[k].speedMps);
   }
   const climbAt = (i: number): number | null => {
     if (!opts.climbEachPart || !takeoff || i === 0) return null;
@@ -187,8 +187,8 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
     if (!takeoff) return 0;
     const across = distanceM(takeoff, route[i]);
     const c = climbAt(i);
-    if (c == null) return appLegTimeS(across, route[i].altM);
-    return appLegTimeS(0, c) + APP_SECONDS_PER_WAYPOINT + appLegTimeS(across, route[i].altM - c);
+    if (c == null) return appLegTimeS(across, route[i].altM, route[i].speedMps);
+    return appLegTimeS(0, c) + APP_SECONDS_PER_WAYPOINT + appLegTimeS(across, route[i].altM - c, route[i].speedMps);
   };
   const backTime = (j: number) => returnTimeS(route[j], takeoff);
   /** Out, through spots i..j, and back home. */

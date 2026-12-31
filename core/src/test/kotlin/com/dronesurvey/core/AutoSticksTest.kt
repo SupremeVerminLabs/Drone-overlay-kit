@@ -326,7 +326,10 @@ class AutoSticksTest {
         val spec = LegSpec(3, "4", tgt, 30.0, home, 30.0, 1)
         val s = LegSupervisor.step(spec, flyingT.copy(aircraftYawDeg = 350.0), 0, 0, LegSupervisor.Progress())
         assertTrue(s.command.yawDegS > 0)
-        assertEquals(0.0, s.command.forwardMs, 0.0)
+        // 20 degrees off: it turns while it starts moving (Dec 31: no stop to turn first)
+        assertTrue(s.command.forwardMs > 0.0)
+        // facing the other way: it turns first
+        assertEquals(0.0, LegSupervisor.step(spec, flyingT.copy(aircraftYawDeg = 190.0), 0, 0, LegSupervisor.Progress()).command.forwardMs, 0.0)
     }
 
     @Test fun driftAndNoProgressCancelC04() {

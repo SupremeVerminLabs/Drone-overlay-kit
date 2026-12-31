@@ -175,6 +175,8 @@ class AppState(private val context: Context) {
         retraceAllowed = { settings.settings.value.retraceReturn },
         topSpeed = { settings.settings.value.autoTopSpeedMs },
         obstacleSlow = { settings.settings.value.obstacleSlow },
+        feel = { com.dronesurvey.core.FlightFeel.of(settings.settings.value.autoFeel) },
+        fightWind = { settings.settings.value.fightWind },
         passed = { i -> scan.markDone(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
@@ -212,6 +214,13 @@ class AppState(private val context: Context) {
             }
         }
         missions.log = { line -> sticks.record(line) }
+        // mission time estimates follow the pilot's Top speed and feel (core/Mission.kt FlightPace)
+        scope.launch {
+            settings.settings.collect { st ->
+                com.dronesurvey.core.FlightPace.topMs = com.dronesurvey.core.AutoSpeed.topMs(telemetry.value.model, st.autoTopSpeedMs)
+                com.dronesurvey.core.FlightPace.feel = com.dronesurvey.core.FlightFeel.of(st.autoFeel)
+            }
+        }
         DjiDrone.start(context)
         setDemo(settings.settings.value.demo)
         scope.launch {

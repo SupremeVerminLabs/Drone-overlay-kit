@@ -79,3 +79,29 @@ object AutoSpeed {
     fun describe(topMs: Double): String =
         String.format(Locale.US, "%s (%.1f m/s) · stops within %s", Units.mph(topMs), topMs, Units.ft(stopM(topMs)))
 }
+
+/**
+ * How automated flight feels (Dec 31, Vermin: "smooth, normal, sport selection"): how hard it speeds up and brakes, how fast it
+ * turns and climbs, and the top speed that picking it sets (the pilot's Top speed slider can change that afterwards).
+ */
+enum class FlightFeel(val label: String, val accelMs2: Double, val yawDegS: Double, val verticalMs: Double) {
+    SMOOTH("Smooth", 0.8, 30.0, 2.0),
+    NORMAL("Normal", 1.5, 60.0, 3.0),
+    // under the guard's 4 m/s vertical limit so that limit is never the one that bites
+    SPORT("Sport", 2.5, 100.0, 3.5);
+
+    /** The top speed picking this sets for [model]: 11 mph, the drone's Normal mode speed, or its most ([AutoSpeed.maxMs]). */
+    fun speedMs(model: DroneModel): Double {
+        val max = AutoSpeed.maxMs(model)
+        return when (this) {
+            SMOOTH -> AutoSpeed.DEFAULT_MS.coerceAtMost(max)
+            NORMAL -> (DroneSpecs.of(model)?.normalMs?.let { floor(it / AutoSpeed.STEP_MS) * AutoSpeed.STEP_MS } ?: AutoSpeed.DEFAULT_MS).coerceIn(AutoSpeed.MIN_MS, max)
+            SPORT -> max
+        }
+    }
+
+    companion object {
+        fun of(name: String?): FlightFeel = entries.firstOrNull { it.name == name } ?: NORMAL
+    }
+}
+
