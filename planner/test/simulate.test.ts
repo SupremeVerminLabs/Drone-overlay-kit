@@ -50,9 +50,15 @@ describe("buildTimeline", () => {
   it("flies across first, then comes down, on a descending leg", () => {
     const route = [wp(O, 60, { index: 0 }), wp(destination(O, 0, 40), 30, { index: 1 })];
     const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
-    const mid = stateAt(tl, 15 + 10); // 15 s at spot 1, then 10 s of the 20 s across
+    const mid = stateAt(tl, 10); // spot 1 asks for nothing, so no stop there: 10 s of the 20 s across
     expect(mid.altM).toBeCloseTo(60, 6);
     expect(distanceM(mid.pos, O)).toBeCloseTo(20, 0);
+  });
+  it("stops only where the plan asks for something", () => {
+    const route = [wp(O, 30, { index: 0 }), wp(destination(O, 0, 20), 30, { index: 1, stop: true }), wp(destination(O, 0, 40), 30, { index: 2, actions: [{ type: "photo" }] }), wp(destination(O, 0, 60), 30, { index: 3 })];
+    const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
+    expect(tl.segments.filter((s) => s.kind === "spot").map((s) => Math.round(s.t1 - s.t0))).toEqual([0, 15, 15, 15]);
+    expect(Math.abs(tl.totalS - estimate(route, null, "MAVIC_AIR_2", 2).appTimeS)).toBeLessThan(1e-9);
   });
   it("waits at a spot for 15 s plus hover, and reports the hover left", () => {
     const route = [wp(O, 30, { actions: [{ type: "hover", seconds: 10 }] }), wp(destination(O, 0, 20), 30, { index: 1, headingDeg: 45 })];

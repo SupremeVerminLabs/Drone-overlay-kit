@@ -174,7 +174,8 @@ class AppState(private val context: Context) {
         wires = { missions.open.value?.mission?.powerLines.orEmpty() },
         retraceAllowed = { settings.settings.value.retraceReturn },
         topSpeed = { settings.settings.value.autoTopSpeedMs },
-        obstacleSlow = { settings.settings.value.obstacleSlow })
+        obstacleSlow = { settings.settings.value.obstacleSlow },
+        passed = { i -> scan.markDone(i) })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
     private fun linePhoto(i: Int) {

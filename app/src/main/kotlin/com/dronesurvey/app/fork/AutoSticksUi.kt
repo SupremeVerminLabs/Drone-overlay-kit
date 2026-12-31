@@ -487,7 +487,8 @@ private fun LegReviewCard(v: AutoSticksView) {
         Text("AUTO / ONE LEG · spot ${leg.number} of ${leg.total}", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text("${leg.pass.label} · ${Units.ft(leg.distanceM)} away · ${if (leg.climbM >= 0) "climb" else "descend"} ${Units.ft(kotlin.math.abs(leg.climbM))}",
             color = p.secondary, fontSize = 12.sp)
-        Text("Turns to face the spot, flies at up to ${Units.mph(leg.spec.speedCapMs)}, brakes before it, then releases virtual sticks. One leg per authorisation.",
+        Text(if (leg.spec.route != null) "Flies through the waypoints without stopping at up to ${Units.mph(leg.spec.speedCapMs)}, corners rounded, brakes before spot ${leg.number}, then releases virtual sticks. One run per authorisation."
+            else "Turns to face the spot, flies at up to ${Units.mph(leg.spec.speedCapMs)}, brakes before it, then releases virtual sticks. One leg per authorisation.",
             color = p.secondary, fontSize = 12.sp)
         leg.note?.let { Text(it, color = p.text, fontSize = 12.sp, modifier = Modifier.testTag("leg-arrival")) }
         if (leg.problems.isEmpty()) Text("Path stays inside the flight boundary with braking room.", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

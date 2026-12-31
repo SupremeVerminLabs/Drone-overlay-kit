@@ -119,6 +119,12 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   wind limit and minutes per battery from one table that a test keeps the same in both. The planner warns when a plan is
   faster than the front sensors can stop for or needs Sport mode. Each leg flies at its planned speed or your Top speed,
   whichever is lower, and a mission opened with another drone connected says so.
+- **Fluid flight through a plan:** waypoints with nothing to do are flown through without stopping, corners rounded and
+  taken slower the sharper they turn, heights blended between waypoints. The drone stops only where a waypoint takes a photo,
+  hovers, starts or stops video, or is set to "Stop here" in the planner, so one hold flies a whole stretch of the route.
+  The planner's preview and its DJI Fly and WPML exports fly through the same waypoints.
+
+![Demo drone on a OnePlus Nord sized screen flying through waypoint 2 without stopping: the bar says Spot 3 of 5, Flying through waypoint 2, 179 ft left, then hover 3 s and take a photo, with a Stop button](docs/images/phone-fluid-flying-through.jpg)
 
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for

@@ -80,6 +80,8 @@ data class MissionWaypoint(
     /** Above-obstacles mode: highest surface near this spot, metres above sea level (null: unknown or not given), and its source id. */
     val surfaceM: Double? = null,
     val surfaceSource: String? = null,
+    /** The planner's "Stop here": the drone stops at this waypoint even with nothing to do there (MISSION_FORMAT.md). */
+    val stop: Boolean = false,
 ) {
     val takesPhoto: Boolean get() = actions.any { it.type == MissionActionType.PHOTO }
     val hoverSeconds: Double get() = actions.filter { it.type == MissionActionType.HOVER }.sumOf { it.seconds ?: 0.0 }
@@ -262,7 +264,7 @@ object MissionFormat {
         val part = (m["part"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 && it == Math.floor(it) }?.toInt()
         return MissionWaypoint(i, pos, alt, num(m, "aglM", "Waypoint $n's height above ground"), num(m, "groundM", "Waypoint $n's ground height"),
             speed, heading, pitch, actions, item, poiId, part, MissionExtras.pano(m["pano"]),
-            surfaceM = MissionSurface.num(m["surfaceM"]), surfaceSource = (m["surfaceSource"] as? String)?.take(80))
+            surfaceM = MissionSurface.num(m["surfaceM"]), surfaceSource = (m["surfaceSource"] as? String)?.take(80), stop = m["stop"] == true)
     }
 
     internal fun position(m: Map<*, *>): LatLon? {
@@ -303,6 +305,7 @@ object MissionFormat {
                 "item" to w.item).apply {
                 w.poiId?.let { put("poiId", it) }
                 w.part?.let { put("part", it) }
+                if (w.stop) put("stop", true)
                 w.pano?.let { put("pano", linkedMapOf<String, Any?>("group" to it.group, "shot" to it.shot, "of" to it.of)) }
                 if (m.settings.surface != null || w.surfaceM != null) { put("surfaceM", w.surfaceM); put("surfaceSource", w.surfaceSource) }
             }
@@ -436,8 +439,20 @@ object MissionRoute {
             pass = if (w.gimbalPitchDeg <= -85.0) ScanPass.NADIR else ScanPass.WAYPOINT,
             line = w.item ?: 0, position = w.position, heightM = w.altM + heightOffsetM, aboveGroundM = w.aglM ?: w.altM,
             yawDeg = Geo.norm360(w.headingDeg ?: travel), pitchDeg = w.gimbalPitchDeg,
-            groundKnown = w.groundM != null && m.takeoff.groundM != null, speedMs = w.speedMps,
+            groundKnown = w.groundM != null && m.takeoff.groundM != null, speedMs = w.speedMps, flyThrough = flyThrough(m, i),
         )
+    }
+
+    /**
+     * Whether a fluid run flies through waypoint [i] without stopping: it asks for nothing (no action, no panorama, no "Stop
+     * here"), and the next waypoint exists, is in the same battery part and isn't on the same spot (a turn-and-shoot there
+     * needs the drone stopped first).
+     */
+    fun flyThrough(m: Mission, i: Int): Boolean {
+        val w = m.route[i]
+        val next = m.route.getOrNull(i + 1) ?: return false
+        return !w.stop && w.actions.isEmpty() && w.pano == null && next.part == w.part &&
+            Geo.distanceM(w.position, next.position) >= LegSupervisor.MIN_LEG_M
     }
 
     /**

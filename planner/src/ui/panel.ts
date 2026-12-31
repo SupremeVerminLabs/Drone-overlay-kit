@@ -483,6 +483,8 @@ export class Panel {
     box.append(
       h("h4", {}, "On arrival"),
       this.check("Take a photo", () => has("photo"), (v) => setActions(v, hoverS(), has("videoStart"), has("videoStop"))),
+      this.check("Stop here", () => !!P()?.stop || !!P()?.actions?.length, (v) => { const p = P(); if (p) { if (v) p.stop = true; else delete p.stop; } },
+        "The drone stops here. Points with a photo, hover or video always stop; points with nothing to do are flown through without stopping, corners rounded."),
       this.slider({ label: "Hover", min: 0, max: 60, step: 1, key: `${it.id}:${idx}:hover`, get: hoverS, set: (v) => setActions(has("photo"), v, has("videoStart"), has("videoStop")), suffix: "s", note: (v) => (v > 0 ? "" : "No hover") }),
       this.check("Start video", () => has("videoStart"), (v) => setActions(has("photo"), hoverS(), v, has("videoStop"))),
       this.check("Stop video", () => has("videoStop"), (v) => setActions(has("photo"), hoverS(), has("videoStart"), v)),

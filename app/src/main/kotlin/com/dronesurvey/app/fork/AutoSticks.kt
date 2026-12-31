@@ -26,6 +26,7 @@ import com.dronesurvey.core.MissionPowerLine
 import com.dronesurvey.core.RemoteStickLink
 import com.dronesurvey.core.RetracePath
 import com.dronesurvey.core.RetraceSpec
+import com.dronesurvey.core.RouteRun
 import com.dronesurvey.core.ScanPass
 import com.dronesurvey.core.ScanSession
 import com.dronesurvey.core.ScanSpot
@@ -36,6 +37,7 @@ import com.dronesurvey.core.StickPositions
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.TestMoves
 import com.dronesurvey.core.TrailRecorder
+import com.dronesurvey.core.Units
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -178,6 +180,8 @@ class AutoSticksController(
     private val topSpeed: () -> Double = { com.dronesurvey.core.AutoSpeed.DEFAULT_MS },
     /** The pilot's choice to slow for what the front sensors see (off by default). */
     private val obstacleSlow: () -> Boolean = { false },
+    /** A fluid route run flew through waypoint n of the running mission: count it done. */
+    private val passed: (Int) -> Unit = {},
 ) {
     /** The second phone's stick frames, written by the second phone link (companion/CompanionHost.kt), read on each tick. */
     val remoteLink = RemoteStickLink()
@@ -292,6 +296,8 @@ class AutoSticksController(
         }
         // a fly-through line passed a spot: its photo, only for the run that asked
         out.shootSpot?.let { i -> if (out.epoch == guard.epoch) { log("Line: photo asked for spot ${i + 1}"); shoot(i) } }
+        // a route run flew through waypoints: they're done, only for the run that passed them
+        if (out.epoch == guard.epoch) out.passedSpots.forEach { i -> log("Route: flew through waypoint ${i + 1}"); passed(i) }
 
         traceChanges()
         persist()
@@ -549,11 +555,23 @@ class AutoSticksController(
         val t = inp.t
         val pos = t.position?.takeIf { it.valid } ?: return null
         val h = t.heightM ?: return null
-        // a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already over it; any other
-        // spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
-        val spec = running ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs)
-        return LegReview(spec, spot.index + 1, s.total, spot.pass, Geo.distanceM(pos, spot.position), spot.heightM - h,
-            listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, spot, inp.envelope, t, requireTerrain = real && !t.simulatorActive), spotNote(spot.index))
+        // a planner mission's waypoints that ask for nothing are flown through in one fluid run to the next one that does
+        // (core/RouteRun.kt); a turn-and-shoot spot (where the spot before it is) is a turn in place when the drone is already
+        // over it; any other spot is an ordinary leg. Same review, holds, warning and stops either way (core/LegSupervisor.kt)
+        val spec = running ?: RouteRun.specFor(s.plan, s.done.keys, spot, pos, h, revision(s), inp.topMs)?.let { LegSupervisor.specFor(it, inp.topMs) }
+            ?: LegSupervisor.specFor(spot, s.plan.spots.getOrNull(spot.index - 1), pos, h, revision(s), inp.topMs)
+        val stop = s.plan.spots.getOrNull(spec.spotIndex) ?: spot
+        val run = spec.route
+        val note = listOfNotNull(run?.let(::runNote), spotNote(stop.index)).joinToString(" ").ifEmpty { null }
+        return LegReview(spec, stop.index + 1, s.total, stop.pass, run?.lengthM ?: Geo.distanceM(pos, stop.position), stop.heightM - h,
+            listOfNotNull(inp.routeBlock) + LegSupervisor.review(spec, stop, inp.envelope, t, requireTerrain = real && !t.simulatorActive), note)
+    }
+
+    /** "Flies through waypoints 3 to 6 without stopping (420 ft, about 30 s), then stops at 7." */
+    private fun runNote(r: com.dronesurvey.core.RouteSpec): String {
+        val through = r.spots.dropLast(1).map { it + 1 }
+        val which = if (through.size == 1) "waypoint ${through[0]}" else "waypoints ${through.first()} to ${through.last()}"
+        return "Flies through $which without stopping (${Units.ft(r.lengthM)}, about ${RouteRun.timeS(r).toInt()} s), then stops at ${r.stopSpot + 1}."
     }
 
     /** The line from where the drone is, when lines are on and it is at the start of one (or the one running). */

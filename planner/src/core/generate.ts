@@ -49,6 +49,7 @@ function genWaypoints(item: WaypointsItem, itemIndex: number, pois?: Poi[]): Raw
       gimbalPitchDeg: p.gimbalPitchDeg ?? item.gimbalPitchDeg,
       actions: p.actions ? p.actions.map((a) => ({ ...a })) : [],
       item: itemIndex,
+      ...(p.stop ? { stop: true } : {}),
     };
     // Face a POI: heading and tilt worked out from the spot (a POI that was deleted leaves the spot as set).
     const poi = findPoi(pois, p.poiId);

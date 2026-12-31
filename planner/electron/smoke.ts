@@ -356,6 +356,19 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       }
       result.boxSelected = await js<number>("document.querySelectorAll('.h-wp.msel').length");
       await shot("11-box-select.png");
+      // One point on its own: its On arrival card has the Stop here switch (fluid flight flies through points with nothing to do).
+      win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+      win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+      await wait(200);
+      if (all[2]) {
+        win.webContents.sendInputEvent({ type: "mouseMove", x: all[2].x, y: all[2].y });
+        win.webContents.sendInputEvent({ type: "mouseDown", x: all[2].x, y: all[2].y, button: "left", clickCount: 1 });
+        win.webContents.sendInputEvent({ type: "mouseUp", x: all[2].x, y: all[2].y, button: "left", clickCount: 1 });
+        await wait(500);
+      }
+      result.stopHere = await js<boolean>("(() => { const l = [...document.querySelectorAll('#panel label')].find(e => e.textContent?.includes('Stop here')); l?.scrollIntoView({ block: 'center' }); return !!l; })()");
+      await wait(300);
+      await shot("14-stop-here.png");
     } catch (e) {
       errors.push(`waypoint batch/playback smoke: ${(e as Error).message}`);
     }

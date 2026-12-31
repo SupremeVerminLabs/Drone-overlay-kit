@@ -1,10 +1,10 @@
 // Playback of a route, for the preview bar under the map. Purely visual: it never talks to a drone.
 // buildTimeline turns the route into moving and waiting segments; stateAt says where the drone is at a given second.
 // "app" pace matches core/estimate.ts appTimeS exactly (the drone app's own pace: each leg at 2 m/s across or 1 m/s up
-// and down, whichever is slower, then 15 s per spot plus any hover). "planned" pace flies each leg at its planned speed
+// and down, whichever is slower, then 15 s at each spot it stops at (core/estimate.ts stopsAt) plus any hover). "planned" pace flies each leg at its planned speed
 // (climbs at 3 m/s), 2 s per photo plus hovers, and stops at the last spot (no return or landing shown).
 import type { DroneKind, LatLon, RouteWaypoint } from "./types";
-import { APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO } from "./estimate";
+import { APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO, stopsAt } from "./estimate";
 import { cameraSpec, halfFovTangents } from "./camera";
 import { bearingDeg, distanceM, lerp, rad, type XY } from "./geo";
 
@@ -80,7 +80,8 @@ export function buildTimeline(route: RouteWaypoint[], takeoff: LatLon | null, dr
       }
     }
     const hover = hoverOf(w);
-    const wait = (pace === "app" ? APP_SECONDS_PER_WAYPOINT : SECONDS_PER_PHOTO * photosOf(w)) + hover;
+    // the app stops only where the plan asks for something; other spots are flown through
+    const wait = (pace === "app" ? (stopsAt(route, i) ? APP_SECONDS_PER_WAYPOINT : 0) : SECONDS_PER_PHOTO * photosOf(w)) + hover;
     segments.push({ kind: "spot", t0: t, t1: t + wait, from: to, to, spot: i, hoverS: hover });
     t += wait;
     prev = to;
