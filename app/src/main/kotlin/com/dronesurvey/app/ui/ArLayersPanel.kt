@@ -44,6 +44,7 @@ fun ArLayersPanel(
     view: VideoView = VideoView.STANDARD, onView: (VideoView) -> Unit = {}, synthOpacity: Int = 70, onSynthOpacity: () -> Unit = {},
     onToggleKml: () -> Unit, onToggleAirports: () -> Unit, onToggleZones: () -> Unit, onAirportList: () -> Unit, onClose: () -> Unit,
     hudOff: Set<String> = emptySet(), onToggleHud: (com.dronesurvey.core.HudGauge) -> Unit = {},
+    spotOn: Boolean = false, spotLine: String? = null, onToggleSpot: () -> Unit = {},
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
@@ -76,6 +77,10 @@ fun ArLayersPanel(
         Gap(6.dp)
         PanelRow(DsIcons.Airport, "Nearby airports", if (nearbyCount == 0) "None in range" else "$nearbyCount in range",
             modifier = Modifier.testTag("ar-airport-list"), onClick = onAirportList)
+        Gap(6.dp)
+        // on-phone detection of people and vehicles on the live picture; nothing leaves the phone or goes to the drone
+        PanelRow(DsIcons.Center, "Spot people and vehicles", spotLine ?: "Boxes on the live video · runs on the phone, nothing is sent",
+            modifier = Modifier.testTag("ar-spotting"), checked = spotOn, onClick = onToggleSpot)
         // the flight gauges: each shows only in flight and when it has something to show; all are the phone's estimates
         Gap(12.dp)
         Caption("Flight gauges · estimates only · DJI's own warnings and return home are unchanged")

@@ -36,15 +36,19 @@ object VideoTap {
 
     /** One frame as JPEG, or null when there is no picture yet. The demo drone gets a drawn picture. */
     suspend fun jpegFrame(app: AppState, width: Int = WIDTH, quality: Int = QUALITY): ByteArray? {
-        val bmp: Bitmap = if (app.source.value is DemoDrone) demoFrame(app, width) else withContext(Dispatchers.Main) {
-            val v = view?.get()?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return@withContext null
-            val h = max(1, width * v.height / v.width)
-            runCatching { v.getBitmap(width, h) }.getOrNull()
-        } ?: return null
+        val bmp = frame(app, width) ?: return null
         return try {
             ByteArrayOutputStream(48 * 1024).also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
         } finally { bmp.recycle() }
     }
+
+    /** One frame [width] wide (the whole picture DJI decodes, before any view crop), or null with no picture. The caller recycles it. */
+    suspend fun frame(app: AppState, width: Int = WIDTH): Bitmap? =
+        if (app.source.value is DemoDrone) demoFrame(app, width) else withContext(Dispatchers.Main) {
+            val v = view?.get()?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return@withContext null
+            val h = max(1, width * v.height / v.width)
+            runCatching { v.getBitmap(width, h) }.getOrNull()
+        }
 
     private val sky = Paint().apply { color = Color.rgb(96, 132, 170) }
     private val ground = Paint().apply { color = Color.rgb(98, 104, 62) }

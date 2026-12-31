@@ -46,7 +46,7 @@ jobs:
           # Flight control: automated sticks, on-screen sticks, STOP, Land and Return home (flight screen), the stick guard and
           # line/leg supervisors, flight safety and missions, second-phone moves, the drone layer, low battery, any emulator test,
           # and the build itself. A change here keeps the full emulator suite on its PR.
-          FLIGHT: '^(app/src/main/kotlin/com/dronesurvey/app/(drone|companion|fork)/|app/src/main/kotlin/com/dronesurvey/app/(ui/(FlyScreen|FlightShell)|MainActivity)\.kt|app/src/main/kotlin/com/dronesurvey/app/ui/mission/(MissionState|RouteUi)\.kt|core/src/main/kotlin/com/dronesurvey/core/(AutoSticks|CoPilot|Companion|ScreenSticks|StickAuthority|LegSupervisor|LineSupervisor|FlightSafety|Mission[A-Za-z]*|PowerLines)\.kt|app/src/androidTest/|\.github/workflows/build\.yml|(app/|core/)?build\.gradle\.kts|settings\.gradle\.kts|gradle/)'
+          FLIGHT: '^(app/src/main/kotlin/com/dronesurvey/app/(drone|companion|fork)/|app/src/main/kotlin/com/dronesurvey/app/(ui/(FlyScreen|FlightShell)|MainActivity)\.kt|app/src/main/kotlin/com/dronesurvey/app/ui/mission/(MissionState|RouteUi)\.kt|core/src/main/kotlin/com/dronesurvey/core/(AutoSticks|CoPilot|Companion|ScreenSticks|StickAuthority|LegSupervisor|LineSupervisor|FlightSafety|Mission[A-Za-z]*|PowerLines)\.kt|app/src/androidTest/|\.github/workflows/build\.yml|tools/ci/|(app/|core/)?build\.gradle\.kts|settings\.gradle\.kts|gradle/)'
         run: |
           RUN=true
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -183,8 +183,9 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && needs.gate.outputs.emulator == 'true'
     runs-on: ubuntu-latest
-    # shard 0's three slow classes now take about 24 min after a 6 min build and emulator start (Dec 30 main run hit 30)
-    timeout-minutes: 45
+    # shard 0's three slow classes now take about 24 min after a 6 min build and emulator start (Dec 30 main run hit 30);
+    # room for running them a second time when the emulator's Android dies
+    timeout-minutes: 75
     # A newer push replaces this shard's run for an older one. On main the run in progress finishes (so something always
     # reaches publishing even when merges come fast), and only the newest waiting commit runs next; skipped ones are
     # covered by it, since it holds them.
@@ -246,9 +247,8 @@ jobs:
           ram-size: 3072M
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
-          # one line, so the logs and screenshots are collected even when the test fails
-          script: |
-            adb shell settings put secure immersive_mode_confirmations confirmed; adb shell settings put global hide_error_dialogs 1; for o in $(adb shell cmd overlay list | tr -d '\r' | grep -o 'com.android.internal.display.cutout.emulation[^ ]*'); do adb shell cmd overlay disable "$o"; done; adb shell wm size reset; adb shell wm density reset; sleep 2; adb shell wm size 540x1170; adb shell wm density 240; sleep 2; echo "cutout check:"; adb shell dumpsys display | grep -i cutout | head -3; adb logcat -c; ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace ${{ matrix.args }}; R=$?; mkdir -p shots; for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pull /data/local/tmp/$f shots/; done; adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150; echo "test times:"; adb logcat -d | grep -E 'TestRunner: (started|finished):'; exit $R
+          # logs and screenshots are collected even when a test fails; one more try only if the emulator's Android itself died
+          script: bash tools/ci/emulator-tests.sh ${{ matrix.args }}
       # Small JPEG copies of the screenshots printed into the log (base64), so they can be looked at without downloading artifacts
       - name: Screenshots
         if: always()

@@ -1,0 +1,8 @@
+efficientdet_lite0.tflite
+
+EfficientDet-Lite0 object detector (COCO classes) with TensorFlow Lite metadata, from TensorFlow Hub
+(tensorflow/lite-model/efficientdet/lite0/detection/metadata/1), as published in the TensorFlow Lite
+task library examples. Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+SHA-256: 2e04c53bfeac0ac2a30c057c7e2a777594ce39baaac35a92f74fb1e8c4fc4e0b

@@ -484,6 +484,9 @@ private fun FlyScreenBody(app: AppState) {
         com.dronesurvey.core.SensorCheck.warnings(sensorReadings, t)
     // the flight gauges (core/FlightGauges.kt): estimates from the same values the map, footprint and wind warning use, only from
     // fresh drone state; drawing only, nothing here is sent to the drone
+    // people and vehicle spotting (spot/PeopleSpotter): only on the real drone's picture; the demo drone has no camera
+    LaunchedEffect(settings.spotting && !settings.demo) { if (settings.spotting && !settings.demo) com.dronesurvey.app.spot.PeopleSpotter.run(ctx, app) }
+    val sightings by com.dronesurvey.app.spot.PeopleSpotter.spots.collectAsState()
     val centreRange = rememberCentreRange(shown.stateFresh && t.flying && com.dronesurvey.core.HudGauge.RANGE.name !in settings.hudOff) {
         locatePoint(app, t, groundPose, shown.stateFresh, fov, zoomNow != null, 0.5, 0.5, homeGround, settings.map.takeoffAboveGroundM).first
     }
@@ -772,6 +775,7 @@ private fun FlyScreenBody(app: AppState) {
                     synth = synthFrame, synthOn = synthOn, synthOpacity = settings.syntheticOpacity, tiltKnown = t.gimbalPitchDeg != null,
                     onSynthOpacity = cycleSynthOpacity,
                     keepOut = arKeep.values, labelArea = arArea,
+                    spots = if (settings.spotting) sightings else emptyList(),
                     onHoldAt = { x, y ->
                         if (confirm == null) locateAndPin(app, scope, t, groundPose, shown.stateFresh, fov, zoomNow != null, x, y, homeGround,
                             settings.map.takeoffAboveGroundM, settings.demo, toast)
@@ -1358,7 +1362,9 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleAirports = { app.settings.update { it.copy(arAirports = !it.arAirports) } },
                         onToggleZones = { app.settings.update { it.copy(arZones = !it.arZones) } },
                         hudOff = settings.hudOff, onToggleHud = { g -> app.settings.update { it.copy(hudOff = if (g.name in it.hudOff) it.hudOff - g.name else it.hudOff + g.name) } },
-                        onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE })
+                        onAirportList = { sheet = Sheet.AIRPORTS }, onClose = { sheet = Sheet.NONE },
+                        spotOn = settings.spotting, spotLine = spottingLine(settings.spotting, settings.demo, sightings),
+                        onToggleSpot = { app.settings.update { it.copy(spotting = !it.spotting) } })
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRPORT -> {
@@ -1686,6 +1692,8 @@ private fun VideoArea(
     onSynthOpacity: () -> Unit = {},
     /** Where the pin labels keep out of and stay inside ([ArOverlay]). */
     keepOut: Collection<androidx.compose.ui.geometry.Rect> = emptyList(), labelArea: androidx.compose.ui.geometry.Rect? = null,
+    /** People and vehicles the spotter found on the picture ([SpotsOverlay]). */
+    spots: List<com.dronesurvey.core.Sighting> = emptyList(),
     /** Tap to locate: press and hold the picture; x and y are 0..1 of the picture from its top-left. */
     onHoldAt: ((Double, Double) -> Unit)? = null,
 ) {
@@ -1709,6 +1717,7 @@ private fun VideoArea(
                     view = if (!clean && !arOn && !view.survey) com.dronesurvey.core.VideoView.CLEAN else view,
                     hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM, keepOut = keepOut, labelArea = labelArea)
                 if (!small && !clean) GridOverlay(grid, Modifier.fillMaxSize())
+                if (!small && !clean) SpotsOverlay(Modifier.fillMaxSize(), spots)
                 if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
@@ -1734,6 +1743,7 @@ private fun VideoArea(
                     onPinTap = if (small) null else onPinTap, onZoneTap = if (small) null else onZoneTap,
                     view = view, hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM, keepOut = keepOut, labelArea = labelArea)
                 if (!small && videoSeen && !clean) GridOverlay(grid, Modifier.fillMaxSize())
+                if (!small && videoSeen && !clean) SpotsOverlay(Modifier.fillMaxSize(), spots, viewCrop.toFloat())
                 if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {

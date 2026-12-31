@@ -25,6 +25,8 @@ zxingEmbedded = "4.3.0"
 zxing = "3.5.3"
 # crash reports (docs/PREFLIGHT.md): the core module only, so session replay and native crash handling aren't in the app at all
 sentry = "8.69.1"
+# people and vehicle spotting on the live video (Apache 2.0): the plain interpreter, the model's own post-processing does the rest
+tflite = "2.16.1"
 
 [libraries]
 dji-sdk = { module = "com.dji:dji-sdk", version.ref = "djiSdk" }
@@ -37,6 +39,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry" }
+tensorflow-lite = { module = "org.tensorflow:tensorflow-lite", version.ref = "tflite" }
 
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "constraintlayout" }

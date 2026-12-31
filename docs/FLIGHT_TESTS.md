@@ -892,3 +892,12 @@ E6. **Fallbacks:** Bluetooth off on the second phone: the QR still joins (and wo
     Typed address and code still join on the same Wi-Fi.
 E7. **Range and drop:** walk the second phone away until the link drops: the main phone says it lost the second phone and
     keeps all control. Walk back and tap Reconnect: it joins without asking.
+
+## People spotting (on the ground first, then one hover; nothing is sent to the drone)
+
+PS1. **Switch:** Camera overlays › Spot people and vehicles on. Its line says what it sees ("2 people, 1 vehicle") while
+     the video shows; off again, every box goes.
+PS2. **Smoothness:** with it on, the video and sticks feel the same as with it off. Note if the phone gets hot over 10 min.
+PS3. **People:** a friend walks under the drone at 30 ft, 60 ft and 120 ft, camera tilted down. Note the highest height
+     where the box stays on them, and any false boxes on bushes, rocks or shadows.
+PS4. **Vehicles:** a parked car at 100 ft and 200 ft away, and with the view crop at 2x.
