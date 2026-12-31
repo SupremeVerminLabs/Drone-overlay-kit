@@ -80,7 +80,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Core unit tests (pure Kotlin)
-        run: ./gradlew :core:test --no-daemon --stacktrace
+        run: bash tools/ci/gradle-retry.sh :core:test --no-daemon --stacktrace
 
       # Builds must be signed with the same key to install over each other on the phone. The key comes from the optional
       # SIGNING_KEYSTORE_B64 secret; without it, one debug key is made once and kept in the Actions cache (not in the repo).
@@ -141,7 +141,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           if [ -z "$DJI_API_KEY" ]; then echo "::warning::No DJI_API_KEY secret: this APK can't connect to a drone (demo mode still works). See docs/DJI_APP_KEY.md"; fi
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          bash tools/ci/gradle-retry.sh :app:assembleDebug --no-daemon --stacktrace
 
       - name: Check the APK carries DJI's native libraries extracted and the key placeholder filled
         run: |
@@ -217,7 +217,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true; df -h /
       # built before the emulator starts, so the build doesn't share the CPU with it; the test run below finds it up to date
       - name: Build the app and test APKs
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+        run: bash tools/ci/gradle-retry.sh :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
       # The emulator action downloads these from Google each time and stops for good when a download arrives broken
       # ("Error reading Zip content"); fetched here with retries first, the action finds them already installed.
       - name: Download the emulator and system image

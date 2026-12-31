@@ -42,7 +42,9 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         askPermissions()
-        handleUsb(intent)
+        // only when really opened: Android can rebuild this screen mid-flight (a theme change) and hands it the same "remote
+        // plugged in" intent again, which must not ask for the remote a second time
+        if (savedInstanceState == null) handleUsb(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 // a phone joined to another phone as its second phone shows that screen instead of the flying screen

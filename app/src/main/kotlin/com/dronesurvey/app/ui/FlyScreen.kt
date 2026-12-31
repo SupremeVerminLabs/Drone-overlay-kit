@@ -112,6 +112,15 @@ import kotlinx.coroutines.withContext
 
 private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE }
 
+/** Panels about one passing thing (a tapped zone, a scan, a request, a leg about to start): not reopened by [SheetSaver]. */
+private val passingSheets = setOf(Sheet.ZONE_DETAIL, Sheet.AIRPORT, Sheet.QR_SCAN, Sheet.INSPECT_MARK, Sheet.LEG, Sheet.RETRACE, Sheet.STICKS,
+    Sheet.COMPANION_PATH, Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS)
+
+/** Keeps the open panel open when Android rebuilds the screen by itself (it does when the phone's theme colours change). */
+private val SheetSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<Sheet>, String>(
+    save = { (if (it.value in passingSheets) Sheet.NONE else it.value).name },
+    restore = { n -> mutableStateOf(Sheet.entries.firstOrNull { it.name == n } ?: Sheet.NONE) })
+
 /** A routine message waiting for the toast lane, and when it was posted (only the newest is kept). */
 private class Notice(val text: String, val atMs: Long)
 /** A queued routine message is dropped if the lane hasn't been free for this long. */
@@ -252,7 +261,7 @@ private fun FlyScreenBody(app: AppState) {
     var unlockBusy by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
 
-    var mapMain by remember { mutableStateOf(false) }
+    var mapMain by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // a fly zone tapped on the map (its ID and the tapped part), and a one-off move of the map for "View on map"
     var zoneSel by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
     // the airport whose details are open (its id)
@@ -268,7 +277,7 @@ private fun FlyScreenBody(app: AppState) {
     // what the AR pin labels keep clear of (gauges, Note, the open panel, the route card) and the centre they stay in, root px
     val arKeep = remember { androidx.compose.runtime.mutableStateMapOf<Any, androidx.compose.ui.geometry.Rect>() }
     var arArea by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    val sheetState = remember { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
+    val sheetState = androidx.compose.runtime.saveable.rememberSaveable(saver = SheetSaver) { mutableStateOf(if (settings.safetyAcknowledged) Sheet.NONE else Sheet.SAFETY) }
     var sheet by sheetState
     // Survey records opened from Full survey mode's Field check row starts on the field check
     val checkFirstState = remember { mutableStateOf(false) }
