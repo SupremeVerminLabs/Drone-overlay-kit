@@ -22,8 +22,11 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt#L1465-L1480
   - app/src/androidTest/kotlin/com/dronesurvey/app/TopSpeedAppTest.kt
   - docs/AUTO_STICKS.md
-  - planner/test/estimate.test.ts
+  - planner/test/{estimate,split}.test.ts
+  - planner/docs/RELEASE-0.12.6.md
+  - planner/package{,-lock}.json
+  - README.md#L118-L130
 started: 2026-12-31T19:10Z
-heartbeat: 2026-12-31T21:05Z
+heartbeat: 2026-12-31T21:30Z
 ttl: 6h
-pr: 239
+pr: 239, 245
