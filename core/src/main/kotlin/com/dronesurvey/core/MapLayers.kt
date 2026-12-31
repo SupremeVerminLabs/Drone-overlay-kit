@@ -57,6 +57,16 @@ object Usgs3dep {
     }
 }
 
+/**
+ * USGS NAIP Plus: NAIP and finer state aerial photos (about 0.3 m in many places, 1 m elsewhere), public domain, US only.
+ * An ArcGIS ImageServer that draws a picture for any box, so each 256-px tile asks for a 512 px picture. Same service as the planner.
+ */
+object Naip {
+    const val ATTRIBUTION = "USGS, USDA: NAIP orthoimagery (public domain)"
+    const val TILES = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage" +
+        "?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image"
+}
+
 object MapLayers {
     /** Backgrounds: exactly one shows at a time. */
     val bases: List<MapLayer> = listOf(
@@ -64,7 +74,11 @@ object MapLayers {
             "© OpenStreetMap contributors", 1f),
         MapLayer("base:topo", "USGS topo (US only)", LayerGroup.BASE,
             "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", 256, 0, 16, "USGS The National Map", 1f),
-        MapLayer("base:imagery", "USGS satellite imagery (US only)", LayerGroup.BASE,
+        // NAIP and state aerial photos, about 0.3-1 m per pixel, drawn per tile at 512 px so they stay sharp on phone screens.
+        MapLayer("base:imagery", "Satellite, sharp (USGS aerial photos, US only)", LayerGroup.BASE, Naip.TILES, 256, 0, 19,
+            Naip.ATTRIBUTION, 1f),
+        // USGS's ready-made tiles: quick, but they stop at zoom 16 (about 2 m per pixel) and blur when zoomed in.
+        MapLayer("base:imageryFast", "Satellite, quick (USGS, less detail, US only)", LayerGroup.BASE,
             "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", 256, 0, 16, "USGS The National Map", 1f),
         MapLayer("base:opentopo", "OpenTopoMap (contours and trails)", LayerGroup.BASE, "https://tile.opentopomap.org/{z}/{x}/{y}.png", 256, 0, 17,
             "© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)", 1f),

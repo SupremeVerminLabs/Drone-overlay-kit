@@ -37,6 +37,7 @@ class OfflineTest {
         assertFalse(OfflineCatalog.byId("base:opentopo")!!.allowed)
         assertTrue(OfflineCatalog.byId("base:topo")!!.allowed)
         assertTrue(OfflineCatalog.byId("base:imagery")!!.allowed)
+        assertTrue(OfflineCatalog.byId("base:imageryFast")!!.allowed)
         for (l in MapLayers.lidar) assertTrue(l.id, OfflineCatalog.byId(l.id)!!.allowed)
         // a not-allowed layer adds nothing to the estimate
         assertEquals(0L, OfflineCatalog.estimate(box, listOf("base:osm"), 10, 17).tiles)
@@ -52,6 +53,13 @@ class OfflineTest {
         assertFalse(e.tooMany)
         val huge = OfflineCatalog.estimate(GeoBox(38.0, -122.0, 40.0, -120.0), listOf("lidar:multi"), 8, 17)
         assertTrue(huge.tooMany)
+    }
+
+    @Test fun sharpSatelliteGoesDeeperThanTheQuickOne() {
+        val sharp = MapLayers.byId("base:imagery")!!
+        assertEquals(19, sharp.maxZoom)                                         // NAIP is ~0.3-1 m; USGS's cached tiles stop at 16
+        assertTrue(sharp.tiles.contains("size=512,512") && sharp.tileSize == 256)  // twice the pixels per tile on phone screens
+        assertEquals(16, MapLayers.byId("base:imageryFast")!!.maxZoom)
     }
 
     @Test fun zoom17IsAboutHalfAMetrePerPixel() {
