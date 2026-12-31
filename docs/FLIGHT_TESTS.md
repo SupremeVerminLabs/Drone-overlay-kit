@@ -838,3 +838,12 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
      Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
+
+## People spotting (on the ground first, then one hover; nothing is sent to the drone)
+
+PS1. **Switch:** Camera overlays › Spot people and vehicles on. Its line says what it sees ("2 people, 1 vehicle") while
+     the video shows; off again, every box goes.
+PS2. **Smoothness:** with it on, the video and sticks feel the same as with it off. Note if the phone gets hot over 10 min.
+PS3. **People:** a friend walks under the drone at 30 ft, 60 ft and 120 ft, camera tilted down. Note the highest height
+     where the box stays on them, and any false boxes on bushes, rocks or shadows.
+PS4. **Vehicles:** a parked car at 100 ft and 200 ft away, and with the view crop at 2x.
