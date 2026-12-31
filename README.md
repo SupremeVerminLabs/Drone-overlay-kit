@@ -50,7 +50,8 @@ says so, never shown as working. In demo mode, Camera settings › More shows an
 | DJI Phantom 4 Pro V2 | 1" 20 MP, mechanical shutter, 24 mm, 84°, 3:2 photos (4:3 and 16:9 too) | front and back to 30 m, down (side sensors only work in DJI's Beginner and Tripod modes) | standard remote only (DJI's SDK doesn't run on the screen remote); D-Log and C4K video; 10 m/s wind limit; the planner skips rolling shutter correction for its photos |
 
 Not supported yet: the original Phantom 4 Pro and Phantom 4 Advanced, and Mini 3, Mini 3 Pro and Mini 4 Pro, which need DJI's newer SDK.
-Mini 4K, Mini 2 SE, Air 3 / 3S, Mavic 3 and Mavic 4 can't be flown by any app other than DJI's own.
+Mini 4K, Mini 2 SE, Air 3 / 3S, Mavic 3 and Mavic 4 can't be flown by any app other than DJI's own. For the Air 3 / 3S,
+Mavic 3 / 4 Pro, Mini 4 Pro and Mini 5 Pro, the planner can export a DJI Fly waypoint file (untested; see below).
 
 ## Install
 
@@ -240,6 +241,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   zoomed in, USGS's quick imagery when zoomed out, and pictures kept on the PC for 30 days. Esri World Imagery stays as a worldwide choice for viewing online only, as Esri's terms ask.
 - **Airspace awareness:** FAA LAANC ceilings and national-security no-fly areas.
 - **Files:** `.dsmission`, KML / KMZ, Litchi CSV and DJI WPML KMZ import and export.
+- **DJI Fly waypoints (untested):** export a mission for drones no other app can fly (Air 3 / 3S, Mavic 3 / 4 Pro,
+  Mini 4 Pro / 5 Pro), loaded into DJI Fly by replacing a placeholder mission. Plain waypoints only: DJI Fly doesn't
+  follow the ground and none of the planner's safety checks go with it (planner/docs/INTEROP.md).
 - **Send to phone** by one QR code, a series of codes, the same Wi-Fi with a match code, or a file.
 
 ![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)

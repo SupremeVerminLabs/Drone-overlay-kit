@@ -2,19 +2,22 @@
 //   - flight file: the .dsmission the DroneSurvey app flies on the Mavic Air 2 / Mini 2,
 //   - overlay geometry: KML/KMZ for Google Earth and GIS,
 //   - other software: Litchi CSV (a third-party flight app) and DJI WPML KMZ (interchange only; DJI Fly waypoint files
-//     can't be flown by a Mavic Air 2 or Mini 2).
+//     can't be flown by a Mavic Air 2 or Mini 2),
+//   - DJI Fly waypoints (untested) for the DJI drones no other app can fly (Air 3, Mavic 3 / 4, Mini 4 / 5 Pro).
 // Litchi and WPML always go through a preview that lists what the other format can't hold, before anything is saved.
 import type { AnyFileKind, OpenedFile } from "../../electron/bridge";
 import type { Plan } from "../core/types";
 import type { ImportResult, LossNote } from "../core/importCommon";
 import { exportLitchiCsv, importLitchiCsv, LITCHI_LABEL } from "../core/litchi";
 import { exportWpmlKmz, WPML_EXPORT_WARNING } from "../core/wpml";
+import { DJI_FLY_DRONES, DJI_FLY_WARNING, exportDjiFly, type DjiFlyDroneId } from "../core/djiFly";
 import { baseName, type Opened } from "./files";
 import type { Computed } from "./compute";
 import { btn, h } from "./dom";
 
 type NativeKind = "mission" | "kml" | "kmz";
-type FormatId = NativeKind | "litchi" | "wpml";
+type FormatId = NativeKind | "litchi" | "wpml" | "djifly";
+type OtherFormat = "litchi" | "wpml" | "djifly";
 
 export interface ExportDeps {
   plan(): Plan;
@@ -51,7 +54,14 @@ export const EXPORT_FORMATS: readonly Format[] = [
     id: "wpml", name: "DJI WPML KMZ", ext: ".kmz", tag: "Interchange only", tagClass: "interchange",
     text: "For other planning software. DJI Fly waypoint KMZ files can't be flown by a Mavic Air 2 or Mini 2; use the DroneSurvey mission for that. Shows what's lost before saving.",
   },
+  {
+    id: "djifly", name: "DJI Fly waypoints", ext: ".kmz", tag: "Flight file: DJI Fly (untested)", tagClass: "third",
+    text: "For drones no other app can fly: Air 3 and 3S, Mavic 3 and 4 Pro, Mini 4 Pro and 5 Pro. DJI Fly flies it as a plain waypoint route, with none of this planner's safety checks. Shows what's lost before saving.",
+  },
 ];
+
+/** The DJI Fly drone picked last, for the next export. */
+let djiFlyPick: DjiFlyDroneId = "MINI_4_PRO";
 
 const KIND_LABEL: Record<LossNote["kind"], string> = { lost: "Not in the file", changed: "Converted", check: "Set or check by hand" };
 
@@ -77,7 +87,7 @@ function dialogShell(title: string): { dlg: HTMLDialogElement; body: HTMLElement
 }
 
 /** Shows the Export… dialog. */
-export function openExportDialog(deps: ExportDeps, initial?: "litchi" | "wpml"): void {
+export function openExportDialog(deps: ExportDeps, initial?: OtherFormat): void {
   const { body, foot } = dialogShell("Export");
   let choice: FormatId = initial ?? "mission";
   const list = h("div", { class: "interop-formats", role: "radiogroup" });
@@ -107,16 +117,21 @@ export function openExportDialog(deps: ExportDeps, initial?: "litchi" | "wpml"):
     if (c.route.length === 0) { window.alert("There's nothing to export yet: the route is empty. Add a shape first."); return; }
     // Same block as saving a flight file: with terrain follow on and ground heights missing, no file is written.
     if (c.heights.blocked || c.surfaceReport?.blocked) { showBlocked(deps, c, choice); return; }
-    if (choice === "litchi") showLitchiPreview(deps, c);
-    else await showWpmlPreview(deps, c);
+    await showOther(deps, c, choice);
   }
   // Export > Litchi CSV or DJI WPML: straight to that format's preview (Back returns to the list).
   if (initial) void next();
 }
 
 /** Export blocked: terrain follow is on but the heights can't all be set against the ground. */
-function showBlocked(deps: ExportDeps, c: Computed, choice: "litchi" | "wpml"): void {
-  const { body, foot } = dialogShell(choice === "litchi" ? "Export for Litchi" : "Export DJI WPML KMZ (interchange only)");
+function showOther(deps: ExportDeps, c: Computed, choice: OtherFormat): Promise<void> | void {
+  if (choice === "litchi") return showLitchiPreview(deps, c);
+  if (choice === "djifly") return showDjiFlyPreview(deps, c);
+  return showWpmlPreview(deps, c);
+}
+
+function showBlocked(deps: ExportDeps, c: Computed, choice: OtherFormat): void {
+  const { body, foot } = dialogShell(choice === "litchi" ? "Export for Litchi" : choice === "djifly" ? "Export DJI Fly waypoints (untested)" : "Export DJI WPML KMZ (interchange only)");
   const above = !!c.surfaceReport?.blocked;
   body.append(
     h("p", { class: "interop-banner", text: above ? "Can't export yet: heights are set above obstacles, but the obstacle heights aren't complete." : "Can't export yet: terrain follow is on, but the heights can't all be set against the ground." }),
@@ -130,8 +145,7 @@ function showBlocked(deps: ExportDeps, c: Computed, choice: "litchi" | "wpml"): 
       deps.launchRelative();
       const again = deps.computed();
       if (again.heights.blocked || again.surfaceReport?.blocked) showBlocked(deps, again, choice);
-      else if (choice === "litchi") showLitchiPreview(deps, again);
-      else void showWpmlPreview(deps, again);
+      else void showOther(deps, again, choice);
     }, "danger"),
   );
 }
@@ -151,8 +165,9 @@ function reportList(notes: LossNote[], c: Computed): HTMLElement {
   return wrap;
 }
 
-function previewShell(deps: ExportDeps, title: string, banner: string, notes: LossNote[], c: Computed, sample: string, sampleTitle: string, saveText: string, onSave: () => Promise<void>) {
+function previewShell(deps: ExportDeps, title: string, banner: string, notes: LossNote[], c: Computed, sample: string, sampleTitle: string, saveText: string, onSave: () => Promise<void>, top?: HTMLElement) {
   const { body, foot } = dialogShell(title);
+  if (top) body.append(top);
   body.append(
     h("p", { class: "interop-banner", text: banner }),
     reportList(notes, c),
@@ -186,6 +201,34 @@ async function showWpmlPreview(deps: ExportDeps, c: Computed): Promise<void> {
     const name = await writeAny(`${baseName(plan)} (DJI WPML interchange)`, "kmz", out.bytes);
     if (name) { closeDialog(); deps.toast(`Exported ${name}. Interchange only: a Mavic Air 2 or Mini 2 can't fly it.`); }
   });
+}
+
+async function showDjiFlyPreview(deps: ExportDeps, c: Computed): Promise<void> {
+  const plan = deps.plan();
+  const pick = h("select", { id: "djifly-drone", "aria-label": "Drone in DJI Fly" });
+  for (const d of DJI_FLY_DRONES) {
+    const o = h("option", { value: d.id, text: d.waypoints ? d.label : `${d.label} (no waypoints in DJI Fly)` });
+    o.selected = d.id === djiFlyPick;
+    pick.append(o);
+  }
+  pick.addEventListener("change", () => { djiFlyPick = pick.value as DjiFlyDroneId; void showDjiFlyPreview(deps, c); });
+  const top = h("label", { class: "interop-drone" }, "Drone: ", pick);
+  let out: Awaited<ReturnType<typeof exportDjiFly>>;
+  try {
+    out = await exportDjiFly(plan, c.route, djiFlyPick);
+  } catch (e) {
+    const { body, foot } = dialogShell("Export DJI Fly waypoints (untested)");
+    body.append(top, h("p", { class: "interop-banner", text: (e as Error).message }));
+    foot.append(btn("Back", () => openExportDialog(deps)), btn("Cancel", closeDialog));
+    return;
+  }
+  const lines = out.first.waylines.split("\n");
+  const sample = lines.slice(0, 6).map((l) => (l.length > 400 ? `${l.slice(0, 400)}…` : l)).join("\n") + (lines.length > 6 ? `\n… ${lines.length - 6} more line${lines.length - 6 === 1 ? "" : "s"}` : "");
+  const label = DJI_FLY_DRONES.find((d) => d.id === djiFlyPick)!.label.replace(/^DJI /, "");
+  previewShell(deps, "Export DJI Fly waypoints (untested)", DJI_FLY_WARNING, out.report, c, sample, out.zipped ? `Start of part 1 of ${out.parts}` : "Start of wpmz/waylines.wpml", out.zipped ? "Save .zip…" : "Save .kmz…", async () => {
+    const name = await writeAny(`${baseName(plan)} (DJI Fly, ${label})`, out.zipped ? "zip" : "kmz", out.bytes);
+    if (name) { closeDialog(); deps.toast(`Exported ${name} for DJI Fly. Untested: check the route on DJI Fly's map before flying.`); }
+  }, top);
 }
 
 const EXT: Record<AnyFileKind, string> = { mission: ".dsmission", kml: ".kml", kmz: ".kmz", csv: ".csv", zip: ".zip" };
