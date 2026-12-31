@@ -151,7 +151,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             val airport = Airports.isAirportPin(p.pin)
             val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
             // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
-            val sub = if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
+            val sub = p.pin.detail ?: if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
             titles[p] = title to sub
             val tw = maxOf(label.measureText(title), sub?.let { small.measureText(it) } ?: 0f) + 20f * d0
             val th = (if (sub == null) 26f else 40f) * d0

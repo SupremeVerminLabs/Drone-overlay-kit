@@ -6,6 +6,8 @@ import java.util.Locale
 data class Plane(
     val hex: String, val callsign: String?, val pos: LatLon, val altFt: Int?, val onGround: Boolean,
     val speedKt: Double?, val trackDeg: Double?, val ageSec: Double,
+    /** True for a plane placed only from AirSense's rough direction and distance (no position of its own). */
+    val approx: Boolean = false,
 )
 
 /** A plane seen from the drone: how far, which way, how high above the drone, and whether it is heading closer. */
