@@ -3,6 +3,7 @@ package com.dronesurvey.app
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,14 @@ class ScreenRestartTest : DemoAppTestBase() {
         compose.waitUntil(10_000) { shown(panel) }
     }
 
+    /** The view buttons' text sizes (sp): FitText picks them to fit. */
+    private fun fitted(): Map<String, Float> = listOf("Survey", "Clean", "SVS").mapNotNull { t ->
+        val n = compose.onAllNodes(androidx.compose.ui.test.hasText(t), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
+        val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.runOnIdle { n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(out) }
+        out.firstOrNull()?.let { t to it.layoutInput.style.fontSize.value }
+    }.toMap()
+
     @Test fun controllerAndTextSizeDontRebuildTheScreen() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val handled = ctx.packageManager.getActivityInfo(ComponentName(ctx, MainActivity::class.java), PackageManager.GET_META_DATA).configChanges
@@ -47,6 +56,14 @@ class ScreenRestartTest : DemoAppTestBase() {
             check(before === after) { "the flight screen was rebuilt by a text size change" }
             check(shown("tfr-panel")) { "the open panel closed on a text size change" }
             Ds.shot("restart_1_font")
+            // text that is shrunk to fit its place is fitted again, to the same size a freshly opened screen gives it
+            val live = fitted()
+            s.recreate()
+            compose.waitUntil(15_000) { shown("tfr-panel") && fitted().size == live.size }
+            compose.waitForIdle()
+            val fresh = fitted()
+            Ds.log("fitted sizes at 1.3: live $live, freshly opened $fresh")
+            check(live == fresh) { "text sizes after a live text size change $live differ from a freshly opened screen's $fresh" }
         } finally { Ds.shell("settings put system font_scale 1.0"); Thread.sleep(1000) }
         assertNoProblems("text size change")
     }

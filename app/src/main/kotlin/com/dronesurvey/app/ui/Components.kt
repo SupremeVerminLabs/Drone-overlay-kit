@@ -261,7 +261,8 @@ fun FitText(
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         val base = androidx.compose.material3.LocalTextStyle.current
         val maxPx = constraints.maxWidth
-        val sp = remember(text, maxPx, base, maxSp, minSp) {
+        // the measurer is new when the phone's text size changes, which no longer rebuilds the screen: then fit again
+        val sp = remember(text, maxPx, base, maxSp, minSp, weight, measurer) {
             var s = maxSp
             if (maxPx != androidx.compose.ui.unit.Constraints.Infinity) {
                 while (s > minSp && measurer.measure(text, base.merge(androidx.compose.ui.text.TextStyle(fontSize = s.sp, fontWeight = weight)), maxLines = 1, softWrap = false).size.width > maxPx) s -= 0.5f
