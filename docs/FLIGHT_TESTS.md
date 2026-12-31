@@ -857,6 +857,21 @@ SS7. **Background:** press Home on the second phone mid-session, then on the mai
 SS8. **Real hover (only with "Second phone sticks on a real drone" on, low, open field, pilot's thumbs on the sticks):** 20 ft
      up, gentle stick moves from the second phone; the pilot takes over with the remote's sticks at least once.
 
+## Return along my path (demo first, then DJI's simulator, props off; never a real automated flight yet)
+
+RT1. **Demo:** turn it on (Automated sticks › Return along my path), let the demo drone circle for a minute, then Return home ›
+     Return along my path instead. Arm, start: after the 5-second warning it turns round and follows the circle back, the
+     overlay counting the distance down. STOP hovers it at once.
+RT2. **Simulator, an L-shaped flight:** fly 100 m out, turn 90°, 50 m on with a climb over an imagined tree. The return climbs
+     first where the trail was higher, follows both legs and stops over the take-off point, never lower than flown plus 6 ft.
+RT3. **Simulator, stops:** during a return, nudge a stick (stops at once), weaken the link (stops), and start one with too
+     little battery for the way back (refused with the battery line).
+RT4. **Real drone, recording only:** fly a short loop by hand with the feature on, hover at the end and open Return home ›
+     Return along my path instead. The path length and stretches match what you flew, and the panel refuses to start on a real
+     drone. Nothing is sent.
+RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft in front of the drone on the bench while a
+     return is running in the simulator: it stops with "Obstacle sensors: something … ahead".
+
 ## Second phone joining by itself (two real phones on the ground; no drone needed)
 
 Both phones on the same app build. Note each result and how long the join took.

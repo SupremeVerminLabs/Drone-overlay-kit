@@ -173,7 +173,8 @@ class AppState(private val context: Context) {
         simLegsAllowed = { settings.settings.value.simLegs },
         shoot = { i -> linePhoto(i) },
         remoteRealAllowed = { settings.settings.value.secondPhoneSticksReal },
-        wires = { missions.open.value?.mission?.powerLines.orEmpty() })
+        wires = { missions.open.value?.mission?.powerLines.orEmpty() },
+        retraceAllowed = { settings.settings.value.retraceReturn })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
     private fun linePhoto(i: Int) {
