@@ -53,7 +53,12 @@ import org.junit.runner.RunWith
  */
 abstract class DemoAppTestBase {
     protected val compose = createEmptyComposeRule(MainEffects.context())
-    protected val grant = GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT)
+    // second phone: Start sharing asks for Bluetooth advertising and Nearby devices, the join screen for Bluetooth scanning
+    protected val grant = GrantPermissionRule.grant(*buildList {
+        add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION); add(Manifest.permission.BLUETOOTH_CONNECT)
+        if (android.os.Build.VERSION.SDK_INT >= 31) { add(Manifest.permission.BLUETOOTH_ADVERTISE); add(Manifest.permission.BLUETOOTH_SCAN) }
+        if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    }.toTypedArray())
     @get:Rule val chain: RuleChain = RuleChain.outerRule(grant).around(compose)
 
     protected var scenario: ActivityScenario<MainActivity>? = null

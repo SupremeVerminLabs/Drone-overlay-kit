@@ -58,7 +58,6 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Inet4Address
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -102,6 +101,10 @@ data class HostView(
     val movesAllowed: Boolean = false,
     /** The move waiting for the pilot's hold, or null. */
     val move: MoveAsk? = null,
+    /** A phone that found this one nearby and asks to join: the pilot taps Allow or Decline. */
+    val asking: String? = null,
+    /** Second phones the pilot allowed before; they join without asking. */
+    val remembered: Int = 0,
     /** The pilot lets the second phone ask for the sticks (core/RemoteSticks.kt). Off whenever sharing starts. */
     val sticksAllowed: Boolean = false,
     /** When the second phone asked for the sticks (elapsed realtime), waiting for the pilot's hold; null: no ask. */
@@ -119,7 +122,7 @@ data class HostView(
  * through [com.dronesurvey.app.fork.AutoSticksController] and its guard: the second phone's Stop (it can only end an automated
  * move) and a short move it asked for, which flies only on the pilot's hold here, with the setting on (core/CoPilot.kt).
  */
-class CompanionHost(private val app: AppState) {
+class CompanionHost(private val app: AppState, private val ctx: android.content.Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handoff = CameraHandoff()
     private val _view = MutableStateFlow(HostView())
@@ -131,6 +134,11 @@ class CompanionHost(private val app: AppState) {
     private var wrongCodes = 0
     private var checkJob: Job? = null
     private val cells = HashMap<String, Double?>()
+    private val beacon = HostBeacon(ctx)
+    /** Second phones the pilot allowed: their id -> the key this phone gave them. */
+    private val allowed = ctx.getSharedPreferences("companion_allowed", android.content.Context.MODE_PRIVATE)
+    private var asked: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private var ownJob: Job? = null
 
     private class Link(val socket: Socket, val out: DataOutputStream, val name: String) {
         @Volatile var lastRx = SystemClock.elapsedRealtime()
@@ -144,6 +152,7 @@ class CompanionHost(private val app: AppState) {
     }
 
     init {
+        _view.update { it.copy(remembered = allowed.all.size) }
         // the remote's gimbal wheel counts as the pilot moving the camera: the second phone's asks pause, it keeps the camera
         scope.launch {
             app.telemetry.collect { t ->
@@ -158,14 +167,27 @@ class CompanionHost(private val app: AppState) {
         if (_view.value.sharing) return
         wrongCodes = 0
         scope.launch {
+            val fp = withContext(Dispatchers.IO) { runCatching { LinkTls.ownFingerprint() } }.getOrElse {
+                Log.w(TAG, "keystore", it); note("Couldn't start sharing: this phone's key store failed (${it.message})."); return@launch
+            }
             val opened = withContext(Dispatchers.IO) { open() }
             if (opened == null) { note("Couldn't start sharing: no free port on this phone."); return@launch }
             val addrs = withContext(Dispatchers.IO) { localAddresses() }
-            if (addrs.isEmpty()) note("This phone isn't on Wi-Fi or a hotspot yet. Turn one on; the address shows here once it has one.")
-            val pair = PairInfo(addrs, opened.localPort, Pairing.newCode(), phoneName())
+            val pair = PairInfo(addrs, opened.localPort, Pairing.newCode(), phoneName(), fp = fp)
             server = opened
-            _view.update { it.copy(sharing = true, pair = pair, peer = null, holder = CameraHolder.MAIN, why = null) }
+            _view.update { it.copy(sharing = true, pair = pair, peer = null, holder = CameraHolder.MAIN, why = null, remembered = allowed.all.size) }
             acceptJob = scope.launch(Dispatchers.IO) { acceptLoop(opened) }
+            // phones nearby find this one by itself: same Wi-Fi (mDNS) or Bluetooth, which also hands out this phone's own
+            // Wi-Fi when it has none
+            beacon.info = { _view.value.pair }
+            beacon.start(opened.localPort, pair.name, fp)?.let { note(it) }
+            if (addrs.isEmpty()) beacon.openOwnWifi { why ->
+                note(why?.let { "No Wi-Fi here. $it Turn on Wi-Fi or the hotspot." } ?: "No Wi-Fi here, so this phone opened its own. Second phones join it by themselves.")
+            }
+            ownJob?.cancel()
+            ownJob = scope.launch {
+                beacon.own.collect { w -> _view.update { v -> v.pair?.let { p -> v.copy(pair = p.copy(ssid = w?.ssid, pass = w?.pass, wpa3 = w?.wpa3 == true)) } ?: v } }
+            }
             // the address can change (hotspot turned on later): refresh it while nobody has joined
             scope.launch {
                 while (isActive && _view.value.sharing) {
@@ -181,15 +203,18 @@ class CompanionHost(private val app: AppState) {
 
     fun stop(why: String = "Sharing stopped. All control is on this phone.") {
         drop(why, bye = true)
+        beacon.stop()
+        ownJob?.cancel(); ownJob = null
+        asked?.complete(false)
         acceptJob?.cancel(); acceptJob = null
         runCatching { server?.close() }; server = null
         checkJob?.cancel()
-        _view.update { HostView(mode = it.mode, note = why, noteSeq = it.noteSeq + 1) }
+        _view.update { HostView(mode = it.mode, note = why, noteSeq = it.noteSeq + 1, remembered = allowed.all.size) }
     }
 
     private fun open(): ServerSocket? {
         for (port in CompanionWire.DEFAULT_PORT..CompanionWire.LAST_PORT) {
-            val s = runCatching { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(port)) } }.getOrNull()
+            val s = runCatching { LinkTls.serverSocket(port) }.getOrNull()
             if (s != null) return s
         }
         return null
@@ -210,11 +235,12 @@ class CompanionHost(private val app: AppState) {
     private suspend fun acceptLoop(ss: ServerSocket) {
         while (scope.isActive && !ss.isClosed) {
             val s = runCatching { ss.accept() }.getOrNull() ?: break
-            runCatching { greet(s) }.onFailure { Log.w(TAG, "join failed", it); runCatching { s.close() } }
+            // each phone on its own, so one waiting for the pilot's Allow doesn't hold up the next
+            scope.launch(Dispatchers.IO) { runCatching { greet(s) }.onFailure { Log.w(TAG, "join failed", it); runCatching { s.close() } } }
         }
     }
 
-    private fun greet(s: Socket) {
+    private suspend fun greet(s: Socket) {
         s.tcpNoDelay = true
         s.soTimeout = 5_000
         val input = DataInputStream(BufferedInputStream(s.getInputStream()))
@@ -224,16 +250,38 @@ class CompanionHost(private val app: AppState) {
         val pair = _view.value.pair
         if (hello?.type != "hello" || pair == null) return refuse("That isn't a DroneSurvey second phone.")
         if (link != null) return refuse("This phone already has a second phone joined.")
-        if (Msg.str(hello.msg, "code") != pair.code) {
-            wrongCodes++
-            if (wrongCodes >= Pairing.MAX_WRONG_CODES) scope.launch { stop("Sharing stopped after $wrongCodes wrong codes. Start again for a new code.") }
-            return refuse("Wrong code.")
-        }
         val name = (Msg.str(hello.msg, "name") ?: "Second phone").take(30).ifBlank { "Second phone" }
+        // the second phone's own id; it gets a key once the pilot allows it (or it had the one-time code)
+        val id = Msg.str(hello.msg, "id")?.take(40)?.takeIf { it.isNotBlank() }
+        val code = Msg.str(hello.msg, "code").orEmpty()
+        val known = id != null && Pairing.sameKey(allowed.getString(id, null), Msg.str(hello.msg, "key"))
+        when {
+            known -> {}
+            code.isNotEmpty() -> if (code != pair.code) {
+                wrongCodes++
+                if (wrongCodes >= Pairing.MAX_WRONG_CODES) scope.launch { stop("Sharing stopped after $wrongCodes wrong codes. Start again for a new code.") }
+                return refuse("Wrong code.")
+            }
+            id == null -> return refuse("Update the app on this phone to join without the code.")
+            else -> {
+                CompanionWire.write(out, CompanionWire.msg("asking", "main" to pair.name))
+                when (askPilot(name)) {
+                    null -> return refuse("The pilot is answering another phone. Try again in a moment.")
+                    false -> return refuse("The pilot didn't allow this phone.")
+                    true -> {}
+                }
+                if (link != null) return refuse("This phone already has a second phone joined.")
+            }
+        }
+        val key = id?.let { allowed.getString(it, null) ?: Pairing.newKey().also { k -> allowed.edit().putString(id, k).apply() } }
         s.soTimeout = 0
-        CompanionWire.write(out, CompanionWire.msg("welcome", "mode" to handoff.mode.wire, "main" to pair.name, "version" to BuildConfig.VERSION_NAME))
+        CompanionWire.write(out, CompanionWire.msg("welcome", "mode" to handoff.mode.wire, "main" to pair.name, "version" to BuildConfig.VERSION_NAME, "key" to key))
         val l = Link(s, out, name).apply { canLive = Msg.int(hello.msg, "live") == 1 }
-        link = l
+        synchronized(this) {
+            if (link != null) return refuse("This phone already has a second phone joined.")
+            link = l
+        }
+        _view.update { it.copy(remembered = allowed.all.size) }
         scope.launch {
             _view.update { it.copy(peer = name, note = "$name joined.", noteSeq = it.noteSeq + 1) }
             sendCamera()
@@ -390,6 +438,27 @@ class CompanionHost(private val app: AppState) {
     }
 
     // ---------------------------------------------------------------- the pilot
+
+    /** Shows the pilot "<name> wants to join" and waits up to a minute for Allow or Decline. One phone asks at a time. */
+    private suspend fun askPilot(name: String): Boolean? {
+        val d = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val mine = withContext(Dispatchers.Main) {
+            if (asked != null) false else { asked = d; _view.update { it.copy(asking = name) }; true }
+        }
+        if (!mine) return null
+        val yes = withTimeoutOrNull(ASK_TIMEOUT_MS) { d.await() } ?: false
+        withContext(Dispatchers.Main) {
+            asked = null
+            _view.update { it.copy(asking = null, note = if (yes) it.note else "$name wasn't allowed to join.", noteSeq = it.noteSeq + if (yes) 0 else 1) }
+        }
+        return yes
+    }
+
+    /** The pilot's answer to a phone asking to join. */
+    fun answer(allow: Boolean) { asked?.complete(allow) }
+
+    /** Forgets every second phone allowed before: each asks again next time. */
+    fun forgetPhones() { allowed.edit().clear().apply(); _view.update { it.copy(remembered = 0, note = "Second phones forgotten. Each asks again next time.", noteSeq = it.noteSeq + 1) } }
 
     fun setMode(m: CompanionMode) {
         handoff.setMode(m)
@@ -730,6 +799,8 @@ class CompanionHost(private val app: AppState) {
 
     companion object {
         private const val TAG = "DroneSurvey/Companion"
+        /** How long a phone that asks to join waits for the pilot. */
+        const val ASK_TIMEOUT_MS = 60_000L
         /** Live stream bytes allowed to wait for the link before they are dropped (a few frames at most). */
         private const val MAX_QUEUED = 384 * 1024
         /** The longest the path checks wait for ground heights. */

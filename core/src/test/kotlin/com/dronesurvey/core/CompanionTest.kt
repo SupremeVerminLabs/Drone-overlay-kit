@@ -70,13 +70,40 @@ class CompanionTest {
     }
 
     @Test fun qrRefusesPublicAddressesAndBadCodes() {
-        assertNull(PairInfo.fromQr("dscompanion:1?a=8.8.8.8&p=47470&c=123456&n=x"))
-        assertNull(PairInfo.fromQr("dscompanion:1?a=192.168.1.4&p=47470&c=12345&n=x"))
-        assertNull(PairInfo.fromQr("dscompanion:1?a=192.168.1.4&p=80&c=123456&n=x"))
-        assertNull(PairInfo.fromQr("dscompanion:2?a=192.168.1.4&p=47470&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:2?a=8.8.8.8&p=47470&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:2?a=192.168.1.4&p=47470&c=12345&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:2?a=192.168.1.4&p=80&c=123456&n=x"))
+        assertNull(PairInfo.fromQr("dscompanion:3?a=192.168.1.4&p=47470&c=123456&n=x"))
         assertNull(PairInfo.fromQr("http://192.168.1.4:47470/"))
         // public addresses are dropped, private ones kept
-        assertEquals(listOf("172.20.1.2"), PairInfo.fromQr("dscompanion:1?a=1.2.3.4,172.20.1.2&p=47470&c=123456&n=")!!.addresses)
+        assertEquals(listOf("172.20.1.2"), PairInfo.fromQr("dscompanion:2?a=1.2.3.4,172.20.1.2&p=47470&c=123456&n=")!!.addresses)
+    }
+
+    @Test fun nearbyInfoCarriesKeyAndOwnWifiButNoCode() {
+        val fp = "ab".repeat(32)
+        val p = PairInfo(emptyList(), 47470, "123456", "Pilot", fp = fp, ssid = "AndroidShare_1234", pass = "pa ss&word=1", wpa3 = true)
+        val near = PairInfo.fromQr(p.nearby().toQr())!!
+        assertEquals("", near.code)
+        assertEquals(fp, near.fp)
+        assertEquals("AndroidShare_1234", near.ssid)
+        assertEquals("pa ss&word=1", near.pass)
+        assertTrue(near.wpa3)
+        assertEquals(p, PairInfo.fromQr(p.toQr()))
+        // no address and no Wi-Fi of its own: nothing to join
+        assertNull(PairInfo.fromQr(p.copy(ssid = null).toQr()))
+        // a bad key fingerprint is dropped, not trusted
+        assertNull(PairInfo.fromQr("dscompanion:2?a=192.168.1.4&p=47470&c=&n=x&f=zz")!!.fp)
+        assertTrue(PairInfo.olderVersion("dscompanion:1?a=192.168.1.4&p=47470&c=123456&n=x"))
+        assertFalse(PairInfo.olderVersion(p.toQr()))
+    }
+
+    @Test fun pairingKeys() {
+        val k = Pairing.newKey()
+        assertEquals(32, k.length)
+        assertTrue(Pairing.sameKey(k, String(k.toCharArray())))
+        assertFalse(Pairing.sameKey(k, Pairing.newKey()))
+        assertFalse(Pairing.sameKey(null, k))
+        assertFalse(Pairing.sameKey("", ""))
     }
 
     @Test fun typedAddress() {
