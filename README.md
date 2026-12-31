@@ -185,6 +185,7 @@ whole flight flow. It sends nothing.
   it with one Android prompt. The pilot taps Allow once per new phone, and the link is encrypted (TLS pinned to the main
   phone's key). QR and typed code stay as fallbacks.
   ![Second phone asking to join: Allow or Decline on the main phone](docs/images/phone-second-phone-ask.jpg)
+  ![Second phone's join screen: the main phone found on the same Wi-Fi, waiting for the pilot's Allow](docs/images/phone-second-phone-found.jpg)
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
