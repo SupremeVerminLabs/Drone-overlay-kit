@@ -4,6 +4,7 @@
 import type { LatLon } from "./types";
 import type { BBox } from "./geo";
 import type { Obstacle, ObstacleGeometry, ObstacleKind } from "./obstacleTypes";
+import type { RoofTags } from "./roofs";
 
 /** The public Overpass server. Free to use for small areas; it asks for no key. */
 export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
@@ -308,6 +309,8 @@ export interface Footprint {
   /** True when mapHeightM came from a height tag, false when counted from floors. */
   mapHeightKnown: boolean;
   name: string;
+  /** The map's roof tags, for drawing the roof's shape in the 3D view (core/roofs.ts). */
+  roof?: RoofTags;
 }
 
 /** Every building outline in the box (no heights needed). */
@@ -336,7 +339,12 @@ export function parseBuildings(json: unknown): Footprint[] {
     const levels = parseOsmHeightM(tags["building:levels"]);
     const mapHeightM = h ?? (levels != null ? levels * FLOOR_HEIGHT_M + (parseOsmHeightM(tags["roof:height"]) ?? ROOF_HEIGHT_M) : null);
     seen.add(id);
-    out.push({ id, ring: g.ring, mapHeightM, mapHeightKnown: h != null, name: typeof tags.name === "string" && tags.name.trim() ? tags.name.trim().slice(0, 80) : "Building" });
+    const roof: RoofTags = { building: String(tags.building) };
+    if (typeof tags["roof:shape"] === "string") roof.shape = tags["roof:shape"].trim().toLowerCase();
+    const rh = parseOsmHeightM(tags["roof:height"]);
+    if (rh != null) roof.heightM = rh;
+    if (tags["roof:orientation"] === "across") roof.across = true;
+    out.push({ id, ring: g.ring, mapHeightM, mapHeightKnown: h != null, roof, name: typeof tags.name === "string" && tags.name.trim() ? tags.name.trim().slice(0, 80) : "Building" });
   }
   return out;
 }
