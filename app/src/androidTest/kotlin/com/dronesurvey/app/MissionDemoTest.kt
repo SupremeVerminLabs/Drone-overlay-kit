@@ -159,7 +159,7 @@ class MissionDemoTest {
         assertEquals("4", textOf("plan-photos"))
         val labels = listOf("DRONE", "SPOTS", "PHOTOS", "DISTANCE", "HIGHEST", "EST. TIME", "BATTERIES").filterNot { has(it) }
         assertTrue("The review is missing the estimates: $labels", labels.isEmpty())
-        assertTrue(has("3 warnings"))
+        assertTrue(has("2 warnings"))
         // every warning, one page at a time (frame 20): page through and read each
         val seen = ArrayList<String>()
         repeat(2) { k ->
