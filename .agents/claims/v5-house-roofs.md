@@ -1,4 +1,4 @@
-agent: v4
+agent: v5
 task: planner 3D houses with real roof shapes (free: OSM roof tags + lidar), after PR 237
 branch: v/house-roofs
 paths:
