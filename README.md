@@ -268,6 +268,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   you can set by hand. Areas up to 3 × 3 km, movable off the plan.
 - **Real roofs:** with the aerial photo on, each building's roof shows its own aerial photo; walls keep their clearance
   colours. A quick picture shows first and the sharp one replaces it.
+- **3D houses with real roof shapes (free):** gabled, hip, pyramid and lean-to roofs, read from OpenStreetMap's roof tags,
+  else fitted to the USGS lidar over each house, else a gable for a small house with neither. The aerial photo lies on the
+  slopes, so from above houses look much like Google Earth's, with no key. Route checks keep using each roof's highest point.
 - **Google Earth-style 3D with your own key (optional):** Google Photorealistic 3D Tiles (real houses, trees and hills)
   in place of the lidar ground. For looking only: line of sight, tree heights and route checks keep using USGS lidar and
   OpenStreetMap. Needs your own Google Maps Platform key with billing set up (about 1,000 3D view openings free a month).

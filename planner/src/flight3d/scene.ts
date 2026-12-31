@@ -5,6 +5,7 @@ import type { DroneKind } from "../core/types";
 import type { Pose } from "./path";
 import type { Clearance, SurfacePoint, Tree } from "./trees";
 import type { Structure } from "./structures";
+import { roofFaces } from "../core/roofs";
 import { EYE_M } from "./sight";
 import type { Quality, Sheet } from "./signal";
 
@@ -183,6 +184,19 @@ export class World {
     this.orbit.update();
     this.dirty = true;
   }
+  /** Close up on the house with the most pitched-roof neighbours within 50 m (the CI smoke run's houses picture). */
+  lookAtHouses(): boolean {
+    const mid = (st: Structure) => ({ x: st.pts.reduce((m, p) => m + p.x, 0) / st.pts.length, y: st.pts.reduce((m, p) => m + p.y, 0) / st.pts.length, g: st.grounds[0] ?? 0 });
+    const homes = this.structures.filter((st) => st.shape === "polygon" && st.roof && st.roof.shape !== "flat").map(mid);
+    if (!homes.length) return false;
+    const near = (a: { x: number; y: number }) => homes.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 50).length;
+    const h = homes.reduce((a, b) => (near(b) > near(a) ? b : a));
+    this.orbit.target.set(h.x, h.g + 3, -h.y);
+    this.camera.position.set(h.x + 32, h.g + 28, -h.y + 32);
+    this.orbit.update();
+    this.dirty = true;
+    return true;
+  }
   reset() {
     this.orbit.target.copy(this.origin);
     this.camera.position.copy(this.origin).addScaledVector(new T.Vector3(0.37, 0.68, 0.83), this.size);
@@ -331,7 +345,7 @@ export class World {
     this.dirty = true;
   }
   /**
-   * Buildings as blocks from their lowest ground to their roof, power lines as poles with a wire between their tops,
+   * Buildings as blocks from their lowest ground to their roof (pitched roofs with their own shape), power lines as poles with a wire between their tops,
    * towers as poles. Each part keeps its structure's index for picking.
    */
   raise(list: Structure[]) {
@@ -348,7 +362,23 @@ export class World {
       const add = (geo: T.BufferGeometry) => parts.push({ geo, idx });
       const low = Math.min(...s.grounds),
         high = Math.max(...s.grounds) + s.heightM;
-      if (s.shape === "polygon") {
+      if (s.shape === "polygon" && s.roof && s.roof.shape !== "flat") {
+        // A pitched roof (core/roofs.ts): walls up to the roof's edge, then its sloped faces up to the ridge at `high`.
+        const { faces, walls } = roofFaces(s.pts, s.roof), base = high - s.heightM;
+        const at = (h: number) => Math.max(low + 0.5, base + Math.min(h, s.heightM));
+        const wall: number[] = [], roof: number[] = [];
+        walls.forEach((a, i) => {
+          const b = walls[(i + 1) % walls.length], ta = at(a.h), tb = at(b.h);
+          wall.push(a.x, low, -a.y, b.x, low, -b.y, b.x, tb, -b.y, a.x, low, -a.y, b.x, tb, -b.y, a.x, ta, -a.y);
+        });
+        for (const f of faces)
+          for (const tri of T.ShapeUtils.triangulateShape(f.pts.map((p) => new T.Vector2(p.x, p.y)), []))
+            for (const k of tri) roof.push(f.pts[k].x, at(f.h[k]), -f.pts[k].y);
+        const mesh = (xyz: number[]) => new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+        add(mesh(wall));
+        add(mesh(roof));
+        tops.push({ geo: mesh(roof), idx });
+      } else if (s.shape === "polygon") {
         const shape = new T.Shape(s.pts.map((p) => new T.Vector2(p.x, p.y)));
         add(new T.ExtrudeGeometry(shape, { depth: Math.max(0.5, high - low), bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0));
         tops.push({ geo: new T.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, low + Math.max(0.5, high - low), 0), idx });

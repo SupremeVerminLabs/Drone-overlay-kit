@@ -153,6 +153,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   let world: World;
   try {
     world = new World(stage, o.drone);
+    (window as unknown as { studioLookAtHouses?: () => boolean }).studioLookAtHouses = () => world.lookAtHouses();
   } catch (e) {
     d.remove();
     throw e;

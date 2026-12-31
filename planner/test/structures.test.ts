@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { inside, roofHeight, structureGap, toStructures, type Structure } from "../src/flight3d/structures";
+import { inside, probes, roofHeight, structureGap, toStructures, type Structure } from "../src/flight3d/structures";
 import { makeMeasured, parseMeasured, withMeasured } from "../src/core/measured";
 import { overpassBuildingsQuery, parseBuildings } from "../src/core/osmObstacles";
 import type { Obstacle } from "../src/core/obstacleTypes";
@@ -40,6 +40,17 @@ describe("3D buildings and lines", () => {
       ["osm:way/1", "assumed", 25], ["osm:way/2", "lidar", 9], ["osm:way/3", "floors", 6],
     ]);
     expect(out[1].checkedM).toBe(15);
+    // The flat lidar roof stays flat; the outline with no lidar or tags has no house guess.
+    expect(out[1].roof?.shape).toBe("flat");
+    expect(out[2].roof?.shape).toBe("flat");
+  });
+  it("gives houses a roof shape whose ridge is the height the checks use", () => {
+    const fp = { id: "osm:way/5", ring: [ll(100, 100), ll(112, 100), ll(112, 108), ll(100, 108)], mapHeightM: 8, mapHeightKnown: false,
+      name: "Building", roof: { building: "house" } };
+    const [house] = toStructures([], [fp], toXY, () => ({ ground: 0, top: null }));
+    expect(house.roof).toMatchObject({ shape: "gabled", source: "guess", ridgeM: 8 });
+    expect(house.heightM).toBe(8);
+    expect(probes(house).every((p) => p.top === 8)).toBe(true);
   });
   it("measures the line against a roof's middle, not only its edges", () => {
     const big: Structure = { id: "b", kind: "building", name: "Warehouse", shape: "polygon", pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }],
