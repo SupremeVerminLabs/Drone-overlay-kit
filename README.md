@@ -200,6 +200,12 @@ whole flight flow. It sends nothing.
   (DJI virtual sticks, slow limits, obstacle, home-fence and power line holds). The pilot's own sticks always win, and control
   goes straight back to the remote if the phone-to-phone link drops below 85 %. Demo drone and DJI simulator by default; real
   flight is a separate setting and is untested so far.
+- **Second phone joins by itself:** no typing and no QR. The second phone finds the main phone on the same Wi-Fi or over
+  Bluetooth and lists it with a Join button; with no Wi-Fi around, the main phone opens its own and the second phone joins
+  it with one Android prompt. The pilot taps Allow once per new phone, and the link is encrypted (TLS pinned to the main
+  phone's key). QR and typed code stay as fallbacks.
+  ![Second phone asking to join: Allow or Decline on the main phone](docs/images/phone-second-phone-ask.jpg)
+  ![Second phone's join screen: the main phone found on the same Wi-Fi, waiting for the pilot's Allow](docs/images/phone-second-phone-found.jpg)
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

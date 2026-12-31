@@ -17,6 +17,12 @@
     <!-- Other drones (Menu > Flight): hears their Remote ID over Bluetooth while the pilot has it on. The broadcasts carry
          positions, so this is not marked neverForLocation (Android would hide them). -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Second phone (docs/COMPANION.md): the main phone shows itself to second phones over Bluetooth LE and opens a Wi-Fi of
+         its own when it has none; the second phone joins that Wi-Fi with one Android prompt -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- spoken field notes: the Note button records only while it is held, and asks for the microphone the first time -->

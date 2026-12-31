@@ -80,6 +80,10 @@ data class ClientView(
     /** The pilot lets this phone ask for short moves. */
     val movesAllowed: Boolean = false,
     val move: SentMove? = null,
+    /** Joined the main phone's link and waits for the pilot to tap Allow there. */
+    val waiting: Boolean = false,
+    /** What the join is doing right now ("Joining the main phone's Wi-Fi"), while connecting. */
+    val step: String? = null,
     /** Second phone sticks (core/RemoteSticks.kt): the pilot allows them, and where this phone's session stands. */
     val sticks: SticksView = SticksView(),
 )
@@ -94,7 +98,7 @@ data class SticksView(val allowed: Boolean = false, val state: String = "off", v
  * phone may refuse, drops pins and suggests paths. It sends no stick commands. It can press Stop, which only ends an automated
  * move on the main phone, and, when the pilot allows it, ask for a short move that flies only after the pilot's hold there.
  */
-class CompanionClient {
+class CompanionClient(private val ctx: android.content.Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _view = MutableStateFlow(ClientView())
     val view: StateFlow<ClientView> = _view
@@ -103,6 +107,19 @@ class CompanionClient {
     @Volatile private var out: DataOutputStream? = null
     private var job: Job? = null
     private var lastPair: PairInfo? = null
+    /** This phone's id, and the keys main phones gave it (by their fingerprint), so it joins again without asking. */
+    private val prefs = ctx.getSharedPreferences("companion_join", android.content.Context.MODE_PRIVATE)
+    private val myId: String by lazy { prefs.getString("id", null) ?: com.dronesurvey.core.Pairing.newKey().also { prefs.edit().putString("id", it).apply() } }
+    private val finder = MainPhoneFinder(ctx)
+    private val ownWifi = OwnWifiJoin(ctx)
+    /** Main phones found nearby while the join screen is open. */
+    val found: StateFlow<List<FoundPhone>> = finder.found
+
+    /** Starts looking for main phones nearby; returns why Bluetooth can't look, or null. */
+    fun startLooking(): String? = finder.start()
+    fun stopLooking() = finder.stop()
+    /** This phone has joined that main phone before, so it joins without the pilot's Allow. */
+    fun knows(p: PairInfo): Boolean = p.fp != null && prefs.contains("key." + p.fp)
 
     // the live stream: decoded on this phone onto the screen's surface (LiveDecoder); a failure asks for the light picture
     private var liveCount = 0
@@ -134,28 +151,57 @@ class CompanionClient {
     fun open() = _view.update { ClientView(active = true) }
 
     /** Leaves the second phone screen. */
-    fun leave() { disconnect("Left."); _view.value = ClientView() }
+    fun leave() { disconnect("Left."); stopLooking(); ownWifi.release(); _view.value = ClientView() }
 
     fun connect(pair: PairInfo) {
         disconnect(null)
         lastPair = pair
         _view.update { it.copy(active = true, connecting = true, connected = false, error = null) }
         job = scope.launch {
-            val opened = withContext(Dispatchers.IO) { dial(pair) }
+            dialProblem = null
+            var opened = if (pair.addresses.isEmpty()) null else withContext(Dispatchers.IO) { dial(pair, null) }
+            // not on the same network: join the Wi-Fi the main phone opened itself (Android asks once), then try again on it
+            if (opened == null && dialProblem == null && pair.ssid != null && pair.pass != null) {
+                _view.update { it.copy(step = "Joining the main phone's Wi-Fi. Tap Connect when Android asks.") }
+                val net = ownWifi.join(OwnWifi(pair.ssid!!, pair.pass!!, pair.wpa3)) { why -> dialProblem = why }
+                if (net != null) {
+                    _view.update { it.copy(step = "On its Wi-Fi. Reaching the main phone…") }
+                    opened = withContext(Dispatchers.IO) {
+                        var o: Opened? = null
+                        // its address can take a moment to show; the Wi-Fi's gateway is the main phone too
+                        for (i in 0 until 3) {
+                            val p2 = pair.copy(addresses = (pair.addresses + listOfNotNull(ownWifi.gateway(net))).distinct())
+                            o = dial(p2, net); if (o != null || dialProblem != null) break
+                            delay(1_500)
+                        }
+                        o
+                    }
+                }
+            }
             if (opened == null) {
-                _view.update { it.copy(connecting = false, error = "Couldn't reach ${pair.addresses.joinToString(" or ")}. Are both phones on the same Wi-Fi, or this one on the main phone's hotspot?") }
+                _view.update { it.copy(connecting = false, step = null, error = dialProblem ?: "Couldn't reach ${pair.addresses.joinToString(" or ").ifBlank { pair.name.ifBlank { "the main phone" } }}. Are both phones on the same Wi-Fi, or this one on the main phone's hotspot?") }
                 return@launch
             }
             val (s, input, o) = opened
             socket = s; out = o
-            val first = withContext(Dispatchers.IO) { runCatching { s.soTimeout = 5_000; CompanionWire.read(input) as? CompanionFrame.Json }.getOrNull() }
-            if (first?.type != "welcome") {
-                val why = first?.let { Msg.str(it.msg, "why") } ?: "The main phone didn't answer."
-                close(); _view.update { it.copy(connecting = false, error = why) }; return@launch
+            var first = withContext(Dispatchers.IO) { runCatching { s.soTimeout = 5_000; CompanionWire.read(input) as? CompanionFrame.Json }.getOrNull() }
+            val ask = first
+            if (ask?.type == "asking") {
+                // found nearby, first time: the pilot taps Allow on the main phone
+                _view.update { it.copy(waiting = true, main = Msg.str(ask.msg, "main"), step = null) }
+                first = withContext(Dispatchers.IO) { runCatching { s.soTimeout = (CompanionHost.ASK_TIMEOUT_MS + 5_000).toInt(); CompanionWire.read(input) as? CompanionFrame.Json }.getOrNull() }
+                _view.update { it.copy(waiting = false) }
+            }
+            if (socket !== s) return@launch
+            Msg.str(first?.msg ?: emptyMap(), "key")?.let { k -> opened.fp.let { prefs.edit().putString("key.$it", k).apply() } }
+            val welcome = first
+            if (welcome?.type != "welcome") {
+                val why = welcome?.let { Msg.str(it.msg, "why") } ?: "The main phone didn't answer."
+                close(); _view.update { it.copy(connecting = false, step = null, error = why) }; return@launch
             }
             s.soTimeout = 0
             lastRx = SystemClock.elapsedRealtime()
-            _view.update { it.copy(connecting = false, connected = true, main = Msg.str(first.msg, "main"), mode = CompanionMode.of(Msg.str(first.msg, "mode")) ?: CompanionMode.VIEW,
+            _view.update { it.copy(connecting = false, step = null, connected = true, main = Msg.str(welcome.msg, "main"), mode = CompanionMode.of(Msg.str(welcome.msg, "mode")) ?: CompanionMode.VIEW,
                 holder = CameraHolder.MAIN, why = null, error = null) }
             launch(Dispatchers.IO) { readLoop(s, input) }
             // ping every second; no message for 3 s: the link is lost
@@ -167,19 +213,31 @@ class CompanionClient {
         }
     }
 
-    private data class Opened(val s: Socket, val input: DataInputStream, val out: DataOutputStream)
+    private data class Opened(val s: Socket, val input: DataInputStream, val out: DataOutputStream, val fp: String)
 
-    private fun dial(p: PairInfo): Opened? {
+    /** Why the last dial failed in a way trying another address won't fix (the main phone's key didn't match). */
+    @Volatile private var dialProblem: String? = null
+
+    /** Connects to the first address that answers (on [net] when given), over TLS pinned to the main phone's key. */
+    private fun dial(p: PairInfo, net: android.net.Network?): Opened? {
         for (a in p.addresses) {
-            val s = Socket()
-            val ok = runCatching { s.connect(InetSocketAddress(a, p.port), 3_000); s.tcpNoDelay = true }.isSuccess
-            if (!ok) { runCatching { s.close() }; continue }
+            val plain = net?.socketFactory?.createSocket() ?: Socket()
+            val ok = runCatching { plain.connect(InetSocketAddress(a, p.port), 3_000); plain.tcpNoDelay = true }.isSuccess
+            if (!ok) { runCatching { plain.close() }; continue }
+            val (s, fp) = runCatching { plain.soTimeout = 5_000; LinkTls.client(plain, a, p.port, p.fp) }.getOrElse { e ->
+                runCatching { plain.close() }
+                if (e.message?.contains(LinkTls.KEY_CHANGED) == true || e.cause?.message?.contains(LinkTls.KEY_CHANGED) == true) { dialProblem = LinkTls.KEY_CHANGED; return null }
+                dialProblem = "The main phone didn't answer securely. Update the app on both phones."
+                continue
+            }
+            dialProblem = null
             val o = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 16 * 1024))
             val i = DataInputStream(BufferedInputStream(s.getInputStream(), 128 * 1024))
-            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME, "live" to 1)) }.isFailure) {
+            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME,
+                    "live" to 1, "id" to myId, "key" to prefs.getString("key.$fp", null))) }.isFailure) {
                 runCatching { s.close() }; continue
             }
-            return Opened(s, i, o)
+            return Opened(s, i, o, fp)
         }
         return null
     }
@@ -333,7 +391,7 @@ class CompanionClient {
     private fun lost(why: String) {
         close()
         live.reset()
-        _view.update { it.copy(connected = false, connecting = false, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
+        _view.update { it.copy(connected = false, connecting = false, waiting = false, step = null, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
             movesAllowed = false, move = null, sticks = SticksView(), error = why) }
     }
 

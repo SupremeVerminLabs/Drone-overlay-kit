@@ -872,6 +872,27 @@ RT4. **Real drone, recording only:** fly a short loop by hand with the feature o
 RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft in front of the drone on the bench while a
      return is running in the simulator: it stops with "Obstacle sensors: something … ahead".
 
+## Second phone joining by itself (two real phones on the ground; no drone needed)
+
+Both phones on the same app build. Note each result and how long the join took.
+
+E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Tools › Second phone › Start sharing (allow Bluetooth
+    and Nearby devices). Second phone: Join a main phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
+    Join: the main phone shows "<phone> wants to join" with Allow / Decline. Allow: video and numbers appear.
+E2. **Remembered:** Leave on the second phone, then open Join a main phone again. It joins straight away with no Allow.
+E3. **No Wi-Fi (the field case):** turn Wi-Fi off on both phones (mobile data can stay on). Start sharing: the main phone
+    says it opened its own Wi-Fi and shows its name under the QR. Second phone: it shows up as "Bluetooth · it opened its
+    own Wi-Fi". Tap Join, tap Connect on Android's prompt: it joins. Check the second phone's map tiles still load over
+    mobile data, and note the live stream's frame rate and delay against the same-Wi-Fi run.
+E4. **Main phone's own hotspot on:** with the main phone's normal hotspot on and the second phone joined to it, does it show
+    as "Same Wi-Fi" (mDNS through the hotspot)? If not, does the Bluetooth entry still join?
+E5. **Decline and forget:** Decline once: the second phone says the pilot didn't allow it. Then Forget allowed phones
+    (panel, before sharing): the next join asks again.
+E6. **Fallbacks:** Bluetooth off on the second phone: the QR still joins (and works on the main phone's own Wi-Fi too).
+    Typed address and code still join on the same Wi-Fi.
+E7. **Range and drop:** walk the second phone away until the link drops: the main phone says it lost the second phone and
+    keeps all control. Walk back and tap Reconnect: it joins without asking.
+
 ## People spotting (on the ground first, then one hover; nothing is sent to the drone)
 
 PS1. **Switch:** Camera overlays › Spot people and vehicles on. Its line says what it sees ("2 people, 1 vehicle") while
