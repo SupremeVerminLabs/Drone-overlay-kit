@@ -28,15 +28,46 @@ class LoadTimesTest : DemoAppTestBase() {
 
     private val inMenu = hasAnyAncestor(hasTestTag("menu-panel"))
 
+    /**
+     * Samples the main thread's stack every 5 ms while [block] runs and logs the app's own methods seen most often (each
+     * counted once per sample, so a composable counts with everything it calls) and the methods most often on top.
+     */
+    private fun <T> profiled(what: String, block: () -> T): T {
+        val main = android.os.Looper.getMainLooper().thread
+        val incl = HashMap<String, Int>(); val top = HashMap<String, Int>()
+        var samples = 0
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sampler = Thread {
+            while (running.get()) {
+                val st = main.stackTrace
+                if (st.isNotEmpty()) {
+                    samples++
+                    st.firstOrNull()?.let { val k = "${it.className}.${it.methodName}"; top[k] = (top[k] ?: 0) + 1 }
+                    st.filter { it.className.startsWith("com.dronesurvey") && !it.className.contains("LoadTimesTest") }
+                        .map { "${it.className.substringAfterLast('.')}.${it.methodName}" }.toSet()
+                        .forEach { incl[it] = (incl[it] ?: 0) + 1 }
+                }
+                Thread.sleep(5)
+            }
+        }.apply { isDaemon = true; start() }
+        try { return block() } finally {
+            running.set(false); sampler.join(500)
+            Ds.log("load hot: $what, $samples samples, app methods: " + incl.entries.sortedByDescending { it.value }.take(18).joinToString(" | ") { "${it.key} ${it.value}" })
+            Ds.log("load hot: $what, on top: " + top.entries.sortedByDescending { it.value }.take(8).joinToString(" | ") { "${it.key} ${it.value}" })
+        }
+    }
+
     /** Launch to the flying screen showing the demo drone, split into Android opening the screen and the first full frame. */
     private fun timedLaunch(label: String): ActivityScenario<MainActivity> {
         Ds.seed(demo = true)
         val t0 = SystemClock.elapsedRealtimeNanos()
-        val s = ActivityScenario.launch(MainActivity::class.java)
+        val s = profiled("$label, screen opened") { ActivityScenario.launch(MainActivity::class.java) }
         scenario = s
         val t1 = SystemClock.elapsedRealtimeNanos()
-        compose.waitUntil(30_000) { Ds.appOrNull()?.source?.value is DemoDrone && has("DEMO") }
-        compose.waitForIdle()
+        profiled("$label, flying screen drawn") {
+            compose.waitUntil(30_000) { Ds.appOrNull()?.source?.value is DemoDrone && has("DEMO") }
+            compose.waitForIdle()
+        }
         val t2 = SystemClock.elapsedRealtimeNanos()
         note("$label, screen opened (AppState built)", t1 - t0)
         note("$label, flying screen drawn", t2 - t1)
@@ -55,7 +86,7 @@ class LoadTimesTest : DemoAppTestBase() {
             s.close(); scenario = null; Ds.resetApp(); Thread.sleep(1000)
             s = timedLaunch("second launch")
 
-            timed("menu open") { compose.onNodeWithTagClick("top-menu") }
+            timed("menu open") { profiled("menu open") { compose.onNodeWithTagClick("top-menu") } }
             val panels = listOf(
                 MenuCategory.MAP to "Map layers", MenuCategory.MAP to "KML / KMZ files", MenuCategory.MAP to "Camera overlays",
                 MenuCategory.MAP to "Airports", MenuCategory.MAP to "Fly zones",
@@ -69,7 +100,7 @@ class LoadTimesTest : DemoAppTestBase() {
                 openMenu(cat)
                 val node = compose.onNode(hasText(row) and hasClickAction() and inMenu)
                 runCatching { node.performScrollTo() }
-                timed("panel ${cat.label} > $row") { node.performClick(); compose.waitForIdle() }
+                timed("panel ${cat.label} > $row") { profiled("panel $row") { node.performClick(); compose.waitForIdle() } }
                 closePanel(s)
             }
             s.close(); scenario = null
@@ -78,7 +109,7 @@ class LoadTimesTest : DemoAppTestBase() {
             Ds.resetApp()
             val ctx = Ds.ctx
             Ds.instr.runOnMainSync {
-                val a = timed("AppState alone") { AppState(ctx) }
+                val a = timed("AppState alone") { profiled("AppState alone") { AppState(ctx) } }
                 runCatching { (Ds.field(a, "demo").get(a) as DemoDrone?)?.stop() }
                 a.scope.cancel()
                 timed("part SettingsStore") { com.dronesurvey.app.data.SettingsStore(ctx) }
