@@ -965,3 +965,5 @@ TS5. **Real drone, first time (open field, 60 ft up, nothing within 300 ft):** o
      the sticks. It flies, brakes at the spot and hands back. Nudge a stick mid-leg once: it stops at once.
 TS6. **Real drone, faster:** the same leg at 22 mph, then a Return along my path over a short loop at 11 mph.
 TS7. **Real drone, second phone sticks** at 11 mph within 100 ft: the pilot's stick nudge and a weak phone link both hand back.
+TS8. **No floor (simulator first):** a leg to a spot 6 ft above takeoff flies down to it; on-screen sticks full down keep
+     coming down near the ground (DJI's own landing protection takes over at the bottom). Note what DJI does at about 1 ft.

@@ -350,8 +350,7 @@ object MissionFormat {
 object MissionCheck {
     /** Takeoff this far from the drone's home point: heights would be off. */
     const val TAKEOFF_HOME_M = 30.0
-    /** The contract's height band above takeoff: 5 m (16 ft) to 120 m. */
-    const val MIN_ALT_M = 5.0
+    /** The highest a waypoint may be above takeoff: 120 m. Low waypoints are the pilot's call (no floor since Dec 31). */
     const val MAX_ALT_M = 120.0
     /** The automated-sticks ceiling; legs never fly faster (they fly at the pilot's top speed, core/AutoSpeed.kt). */
     const val SPEED_CAP_MS = StickCommand.CEILING_MS
@@ -375,8 +374,6 @@ object MissionCheck {
             if (d > TAKEOFF_HOME_M) w += "The planned takeoff is ${Units.ft(d)} from the drone's home point (more than ${Units.ft(TAKEOFF_HOME_M)}). " +
                 "Heights are measured from the planned takeoff, so they would be off by the difference in ground height."
         }
-        val low = m.route.filter { it.altM < MIN_ALT_M }
-        if (low.isNotEmpty()) w += "${spots(low)} below ${Units.ft(MIN_ALT_M)} above takeoff. The app's floor is 16 ft: a leg below it is refused, never raised."
         val high = m.route.filter { it.altM > MAX_ALT_M }
         if (high.isNotEmpty()) w += "${spots(high)} above ${Units.ft(MAX_ALT_M)} (120 m) above takeoff. The app's ceiling is 400 ft: a leg above it is refused, never lowered."
         val fastest = (m.route.map { it.speedMps } + m.settings.speedMps).max()

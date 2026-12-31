@@ -111,7 +111,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   mode speed or DJI's 15 m/s (34 mph) virtual stick limit, whichever is lower, and the drone's flight mode limits it further.
   It's hardware limited, not software limited. The setting warns when the speed is more than the drone can stop inside its
   front obstacle sensors' range (17 mph on the Mavic Air 2), and that DJI turns the sensors off in Sport mode. "Slow for
-  obstacles ahead" (off by default) slows it for what the front sensors see. STOP and your sticks always take over.
+  obstacles ahead" (off by default) slows it for what the front sensors see. There's no height floor: automated runs can fly
+  as low as you plan them, and the 400 ft ceiling stays. STOP and your sticks always take over.
 
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for
@@ -343,6 +344,7 @@ there are unconfirmed. DJI's geofencing is still enforced by the drone itself.
   files and transfer.
 - `app/` Android: `drone/DjiDrone.kt` is the only file that talks to DJI; `ui/` is the Compose screen and MapLibre map.
 - `planner/` the Windows planner (Electron, TypeScript, MapLibre): see [planner/README.md](planner/README.md).
+- AI agents (or people) helping out: claim your files on the board in [.agents/](.agents/PROTOCOL.md) before you edit.
 
 Every merge to `main` builds the APK on GitHub Actions; once that commit passes the full emulator test suite it's published
 to the releases page and the in-app updater. The planner publishes when `planner/package.json`'s version goes up.
