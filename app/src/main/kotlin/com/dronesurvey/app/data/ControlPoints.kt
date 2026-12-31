@@ -26,25 +26,29 @@ class ControlPoints(private val context: Context) {
     private fun load(): List<ControlPoint> = runCatching { if (file.exists()) file.readLines().mapNotNull { GroundControl.fromJson(it) } else emptyList() }
         .getOrElse { Log.w(TAG, "read", it); emptyList() }
 
-    // one save at a time: two overlapping saves of the same tmp file could lose the newer list or the file
+    // one change at a time, each made to the list the one before it left: overlapping ones would drop a point or the file
     private val saving = kotlinx.coroutines.sync.Mutex()
 
-    private suspend fun save(list: List<ControlPoint>) = saving.withLock { withContext(Dispatchers.IO) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(list.joinToString("") { GroundControl.toJson(it) + "\n" })
-        if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the control points") }
-    } }
-
-    /** Adds or replaces (same marker number) a point. Main thread. */
-    suspend fun put(p: ControlPoint) {
-        val n = (_points.value.filter { it.id != p.id } + p).sortedBy { it.id }
-        save(n); _points.value = n
+    private suspend fun edit(change: (List<ControlPoint>) -> List<ControlPoint>) = saving.withLock {
+        val list = change(_points.value)
+        withContext(Dispatchers.IO) {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(list.joinToString("") { GroundControl.toJson(it) + "\n" })
+            if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the control points") }
+        }
+        _points.value = list
     }
 
-    suspend fun remove(id: Int) {
-        val n = _points.value.filter { it.id != id }
-        save(n); _points.value = n
+    /** Adds or replaces (same marker number) a point. Main thread. */
+    suspend fun put(p: ControlPoint) = edit { l -> (l.filter { it.id != p.id } + p).sortedBy { it.id } }
+
+    suspend fun remove(id: Int) = edit { l -> l.filter { it.id != id } }
+
+    /** Fills in [p]'s ground height once it is known, unless that marker was removed or saved again meanwhile. */
+    suspend fun setGround(p: ControlPoint, groundMslM: Double) {
+        if (_points.value.none { it.id == p.id && it.epochMs == p.epochMs }) return
+        edit { l -> l.map { if (it.id == p.id && it.epochMs == p.epochMs) it.copy(groundMslM = groundMslM) else it } }
     }
 
     /** Writes points.txt to the share folder and returns Android's share sheet for it. */

@@ -2,7 +2,7 @@
 import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { FeatureCollection } from "geojson";
-import { BASEMAPS, empty, style } from "./mapStyle";
+import { BASEMAPS, NAIP_UNDERLAY, empty, style } from "./mapStyle";
 import type { LatLon, Plan, PlanZone, RouteWaypoint } from "../core/types";
 import { zoneLabelPoint, zoneRing } from "../core/zones";
 import type { Zone } from "../core/airspace";
@@ -108,6 +108,7 @@ export class MapView {
     this.basemap = id;
     const apply = () => {
       for (const b of BASEMAPS) this.map.setLayoutProperty(`base-${b.id}`, "visibility", b.id === id ? "visible" : "none");
+      this.map.setLayoutProperty(NAIP_UNDERLAY, "visibility", id === "naip" ? "visible" : "none");
     };
     if (this.loaded) apply(); else void this.ready.then(apply);
   }

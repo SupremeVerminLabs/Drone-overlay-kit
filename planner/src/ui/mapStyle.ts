@@ -16,16 +16,17 @@ export interface Basemap {
 /** Shown in the picker in this order. The first one is the default. */
 export const BASEMAPS: Basemap[] = [
   {
-    // Cached worldwide imagery, sharp to zoom 19 in most of the US and quick to load. The default since Dec 25: the
-    // NAIP service below is drawn on the fly and timed out (HTTP 502/504) in CI's first real-internet test.
-    id: "esri", label: "Aerial, sharp (Esri World Imagery)", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
-    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  },
-  {
     // USDA/USGS NAIP orthoimagery (public domain, about 0.3-1 m per pixel, US only), drawn on the fly by an ArcGIS
     // ImageServer. Each 256-px tile asks for a 512x512 picture, so it stays sharp on high-DPI screens and at deep zoom.
-    id: "naip", label: "Aerial, USGS NAIP (US only, can load slowly)", maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery",
+    // The default since 0.11.16: free for anyone with no account, like the phone app's satellite map. Slower than Esri.
+    id: "naip", label: "Aerial, USGS NAIP (US only, free, can load slowly)", maxzoom: 19, attribution: "USGS, USDA: NAIP orthoimagery",
     tiles: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image",
+  },
+  {
+    // Cached worldwide imagery, sharp to zoom 19 and quick to load, for viewing online only: Esri's terms ask for an ArcGIS
+    // account and forbid saving or bulk-downloading its tiles, so nothing in the planner caches it for offline use.
+    id: "esri", label: "Aerial, Esri World Imagery (worldwide, online only)", maxzoom: 19, attribution: "Esri, Maxar, Earthstar Geographics",
+    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
   },
   {
     // Cached tiles stop at zoom 16; deeper than that they're stretched.
@@ -44,6 +45,10 @@ export const BASEMAPS: Basemap[] = [
 
 export const DEFAULT_BASEMAP = BASEMAPS[0].id;
 
+/** USGS's quick cached imagery drawn under NAIP, so a NAIP tile the server fails (it answers some with HTTP 502) shows a
+ *  blurrier picture instead of a hole. MapLibre GL JS doesn't retry failed tiles by itself. */
+export const NAIP_UNDERLAY = "under-naip";
+
 export const GEORGETOWN: LatLon = { lat: 38.906, lon: -120.838 };
 
 export const empty = (): FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -53,6 +58,7 @@ export function style(): StyleSpecification {
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution };
+    if (b.id === "naip") layers.push({ id: NAIP_UNDERLAY, type: "raster", source: "usgsImagery", layout: { visibility: DEFAULT_BASEMAP === "naip" ? "visible" : "none" } });
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
   }
   for (const id of ["airspace", "obstacles", "conflicts", "zones", "groundmodel", "plan", "route", "spots", "drawing", "edit", "sim", "focus"]) sources[id] = { type: "geojson", data: empty() };
