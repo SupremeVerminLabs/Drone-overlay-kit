@@ -44,7 +44,7 @@ class TopSpeedAppTest : DemoAppTestBase() {
             check(Ds.app().settings.settings.value.autoTopSpeedMs == AutoSpeed.maxMs(DroneModel.DEMO)) { "Sport didn't set the drone's most" }
             compose.onNodeWithTag("fight-wind", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
             check(Ds.app().settings.settings.value.fightWind) { "Fight wind didn't turn on" }
-            compose.onNodeWithTag("top-speed", useUnmergedTree = true).performScrollTo(); walkSettle()
+            compose.onNodeWithTag("feel-sport", useUnmergedTree = true).performScrollTo(); walkSettle()
             Ds.shot("feel_1_sport_fight_wind")
             compose.onNodeWithTag("feel-smooth", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
             check(Ds.app().settings.settings.value.autoTopSpeedMs == AutoSpeed.DEFAULT_MS) { "Smooth didn't set 11 mph" }
