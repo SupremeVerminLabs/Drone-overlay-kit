@@ -83,6 +83,8 @@ describe("house roofs", () => {
     expect(house.ridgeM - house.eaveM).toBeCloseTo(4 * Math.tan(Math.PI / 6));
     expect(chooseRoof(ring, 7, { building: "commercial" }).shape).toBe("flat");
     expect(chooseRoof(rect(40, 30), 7, { building: "house" }).shape).toBe("flat");
+    expect(chooseRoof(ring, 7, { building: "yes" }).shape).toBe("gabled");
+    expect(chooseRoof(rect(20, 20), 7, { building: "yes" }).shape).toBe("flat");
   });
 
   it("keeps the map's roof tags with each outline", () => {

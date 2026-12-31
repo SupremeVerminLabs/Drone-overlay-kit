@@ -36,6 +36,8 @@ const OSM_SHAPES: Record<string, RoofShape> = {
 const HOUSES = new Set(["house", "detached", "semidetached_house", "terrace", "bungalow", "residential", "farm", "cabin", "garage", "shed", "barn", "hut", "church", "chapel"]);
 /** Biggest outline still guessed to be a house, square metres, and the guessed pitch (about 30 degrees). */
 const HOUSE_MAX_AREA_M2 = 400;
+/** A building=yes outline this small (square metres) is guessed to be a house too. */
+const YES_HOUSE_MAX_M2 = 300;
 const GUESS_PITCH = Math.tan((30 * Math.PI) / 180);
 /** A guessed or tagged-only roof never takes more than this, nor leaves walls lower than WALL_MIN_M. */
 const ROOF_MAX_M = 6;
@@ -191,7 +193,9 @@ export function chooseRoof(ring: XY[], heightM: number, tags: RoofTags = {}, hei
     const fit = fitRoof(ring, heightM, rect, heights);
     if (fit) return fit;
   }
-  if (tags.building && HOUSES.has(tags.building) && area(ring) <= HOUSE_MAX_AREA_M2 && most > 0.5) {
+  // building=yes is most US outlines: guess a house only at a house's size.
+  const a = area(ring), houseSized = tags.building === "yes" && a >= 40 && a <= YES_HOUSE_MAX_M2;
+  if (tags.building && (HOUSES.has(tags.building) || houseSized) && a <= HOUSE_MAX_AREA_M2 && most > 0.5) {
     const r = Math.min(most, rect.halfW * GUESS_PITCH);
     return { shape: "gabled", eaveM: heightM - r, ridgeM: heightM, angle: rect.angle, source: "guess" };
   }

@@ -185,17 +185,19 @@ export class World {
     this.dirty = true;
   }
   /** Close up on the house with the most pitched-roof neighbours within 50 m (the CI smoke run's houses picture). */
-  lookAtHouses(): boolean {
+  lookAtHouses(): { aimed: boolean; roofs: Record<string, number> } {
+    const roofs: Record<string, number> = {};
+    for (const st of this.structures) if (st.roof) roofs[`${st.roof.shape}/${st.roof.source}`] = (roofs[`${st.roof.shape}/${st.roof.source}`] ?? 0) + 1;
     const mid = (st: Structure) => ({ x: st.pts.reduce((m, p) => m + p.x, 0) / st.pts.length, y: st.pts.reduce((m, p) => m + p.y, 0) / st.pts.length, g: st.grounds[0] ?? 0 });
     const homes = this.structures.filter((st) => st.shape === "polygon" && st.roof && st.roof.shape !== "flat").map(mid);
-    if (!homes.length) return false;
+    if (!homes.length) return { aimed: false, roofs };
     const near = (a: { x: number; y: number }) => homes.filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < 50).length;
     const h = homes.reduce((a, b) => (near(b) > near(a) ? b : a));
     this.orbit.target.set(h.x, h.g + 3, -h.y);
     this.camera.position.set(h.x + 32, h.g + 28, -h.y + 32);
     this.orbit.update();
     this.dirty = true;
-    return true;
+    return { aimed: true, roofs };
   }
   reset() {
     this.orbit.target.copy(this.origin);

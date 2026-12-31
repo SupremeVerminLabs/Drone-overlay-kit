@@ -781,7 +781,8 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
         result.studioSignalHeight = await within(js<number>("document.querySelector('#flight3d aside').scrollHeight"), "studio");
         // Houses with their roof shapes (core/roofs.ts), close up, with the aerial photo on the roofs.
         await within(js("document.getElementById('tabflight3')?.click(); true"), "studio");
-        result.studioHouses = await within(js<boolean>("window.studioLookAtHouses?.() ?? false"), "studio houses");
+        result.studioHouses = await within(js("window.studioLookAtHouses?.() ?? null"), "studio houses");
+        console.log("studio houses", JSON.stringify(result.studioHouses));
         await wait(2500);
         await within(shot("53-studio-houses.png"), "53-studio-houses.png");
         await within(js("document.getElementById('close3')?.click(); true"), "studio");
