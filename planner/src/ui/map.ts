@@ -3,6 +3,7 @@ import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { FeatureCollection } from "geojson";
 import { BASEMAPS, NAIP_UNDERLAY, empty, style } from "./mapStyle";
+import { googleKey } from "./googleKey";
 import type { LatLon, Plan, PlanZone, RouteWaypoint } from "../core/types";
 import { zoneLabelPoint, zoneRing } from "../core/zones";
 import type { Zone } from "../core/airspace";
@@ -12,7 +13,7 @@ import { parseLatLon } from "./units";
 import { corridorEdges, orbitOutline, shapeExtentPoints } from "../core/shapes";
 import { icon } from "./icons";
 
-export { BASEMAPS, GEORGETOWN } from "./mapStyle";
+export { BASEMAPS, DEFAULT_BASEMAP, GEORGETOWN } from "./mapStyle";
 
 type FC = FeatureCollection;
 const ll = (p: LatLon): [number, number] => [p.lon, p.lat];
@@ -89,7 +90,7 @@ export class MapView {
       style: style(),
       center: ll(start),
       zoom,
-      maxZoom: 21,
+      maxZoom: 22,
       attributionControl: { compact: false },
       doubleClickZoom: true,
     });
@@ -111,12 +112,63 @@ export class MapView {
     if (!BASEMAPS.some((b) => b.id === id)) return;
     this.basemap = id;
     const apply = () => {
-      for (const b of BASEMAPS) this.map.setLayoutProperty(`base-${b.id}`, "visibility", b.id === id ? "visible" : "none");
+      for (const b of BASEMAPS) if (this.map.getLayer(`base-${b.id}`)) this.map.setLayoutProperty(`base-${b.id}`, "visibility", b.id === id ? "visible" : "none");
+      this.googleCredit.hidden = id !== "google";
       this.map.setLayoutProperty(NAIP_UNDERLAY, "visibility", id === "naip" ? "visible" : "none");
     };
     if (this.loaded) apply(); else void this.ready.then(apply);
   }
   get currentBasemap(): string { return this.basemap; }
+
+  private googleCredit = Object.assign(document.createElement("div"), { className: "gcredit", hidden: true, textContent: "Google" });
+  private googleSession = "";
+  /**
+   * Adds Google's satellite map with the pilot's key (a session first, as Google's Map Tiles API asks) and shows it.
+   * Resolves to null, or to why it couldn't.
+   * shortcut: the session is made once per run and lasts about two weeks; a planner left open longer needs a restart.
+   */
+  async useGoogle(): Promise<string | null> {
+    const key = googleKey(), b = BASEMAPS.find((x) => x.id === "google")!;
+    if (!key) return "No Google key is saved.";
+    await this.ready;
+    if (!this.map.getSource("google")) {
+      try {
+        const r = await fetch(`https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(key)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mapType: "satellite", language: navigator.language || "en-US", region: "US" }),
+        });
+        if (!r.ok) return r.status === 400 || r.status === 403
+          ? "Google turned the key down. Check that the Map Tiles API is on for it and its project has billing set up."
+          : `Google's map didn't start (HTTP ${r.status}).`;
+        this.googleSession = ((await r.json()) as { session?: string }).session ?? "";
+      } catch {
+        return "Google's map couldn't be reached (no internet?).";
+      }
+      if (this.map.getSource("google")) return null;
+      this.map.addSource("google", {
+        type: "raster", tiles: [`${b.tiles}?session=${this.googleSession}&key=${encodeURIComponent(key)}`],
+        tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution,
+      });
+      this.map.addLayer({ id: "base-google", type: "raster", source: "google", layout: { visibility: "none" } }, "airspace-fill");
+      this.map.getContainer().append(this.googleCredit);
+      // Google asks for the copyright of what's on screen to be shown with its map.
+      this.map.on("moveend", () => void this.googleCopyright(key));
+    }
+    this.setBasemap("google");
+    void this.googleCopyright(key);
+    return null;
+  }
+
+  private async googleCopyright(key: string): Promise<void> {
+    if (this.basemap !== "google" || !this.googleSession) return;
+    const b = this.map.getBounds(), z = Math.min(22, Math.round(this.map.getZoom()));
+    try {
+      const r = await fetch(`https://tile.googleapis.com/tile/v1/viewport?session=${this.googleSession}&key=${encodeURIComponent(key)}&zoom=${z}`
+        + `&north=${b.getNorth()}&south=${b.getSouth()}&east=${b.getEast()}&west=${b.getWest()}`);
+      const c = r.ok ? ((await r.json()) as { copyright?: string }).copyright : "";
+      this.googleCredit.textContent = c ? `Google · ${c}` : "Google";
+    } catch { /* keeps the last line */ }
+  }
 
   private set(id: string, data: FC): void {
     if (!this.loaded) { void this.ready.then(() => this.set(id, data)); return; }

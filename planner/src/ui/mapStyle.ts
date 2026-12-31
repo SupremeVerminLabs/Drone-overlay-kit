@@ -15,6 +15,8 @@ export interface Basemap {
   /** Map pixels per tile (default 256). */
   tileSize?: number;
   attribution: string;
+  /** Needs the pilot's own key and a session made at run time (ui/map.ts useGoogle), so it isn't in the starting style. */
+  keyed?: boolean;
 }
 
 /** Shown in the picker in this order. The first one is the default. */
@@ -47,6 +49,12 @@ export const BASEMAPS: Basemap[] = [
     tiles: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
   },
   {
+    // Google's satellite map with the pilot's own Google Maps Platform key (ui/googleKey.ts): sharp to zoom 22 where Google
+    // has it, quick, worldwide. Session and key are added to the address at run time. Never saved for offline use (Google's terms).
+    id: "google", label: "Satellite, Google (your own key)", maxzoom: 22, keyed: true, attribution: "Google",
+    tiles: "https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}",
+  },
+  {
     id: "osm", label: "OpenStreetMap", maxzoom: 19, attribution: "© OpenStreetMap contributors",
     tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   },
@@ -66,6 +74,7 @@ export function style(): StyleSpecification {
   const sources: StyleSpecification["sources"] = {};
   const layers: StyleSpecification["layers"] = [{ id: "bg", type: "background", paint: { "background-color": "#1b2026" } }];
   for (const b of BASEMAPS) {
+    if (b.keyed) continue;
     sources[b.id] = { type: "raster", tiles: [b.tiles], tileSize: b.tileSize ?? 256, minzoom: b.minzoom ?? 0, maxzoom: b.maxzoom, attribution: b.attribution };
     if (b.id === "naip") layers.push({ id: NAIP_UNDERLAY, type: "raster", source: "usgsImagery", layout: { visibility: DEFAULT_BASEMAP === "naip" ? "visible" : "none" } });
     layers.push({ id: `base-${b.id}`, type: "raster", source: b.id, ...(b.minzoom ? { minzoom: b.minzoom } : {}), layout: { visibility: b.id === DEFAULT_BASEMAP ? "visible" : "none" } });
