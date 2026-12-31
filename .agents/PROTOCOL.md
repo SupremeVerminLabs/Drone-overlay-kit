@@ -9,7 +9,7 @@ Humans can ignore this folder. Every file here ends in `.md`, so board commits s
 ```
 .agents/
   PROTOCOL.md        this file
-  HANDOFF-cousin.md  paste-in brief for the second side
+  HANDOFF-worker.md  paste-in brief for a new `w` worker
   queue.md           open tasks (Q-ids)
   claims/<claim-id>.md   one file per active lock
   msgs/<stamp>-<from>-<to>.md   one file per message (append-only)
@@ -17,16 +17,16 @@ Humans can ignore this folder. Every file here ends in `.md`, so board commits s
 
 ## Agent ids
 
-`<side><n>`. Sides: `v` = Vermin's own Claude chats/workers, `c` = the cousin's Claude. Pick the lowest free number on
-your side (`c1`, then `c2` for a second worker). Subagents use their own id. Put your id in every claim, message and
+`<side><n>`. Sides: `v` = Vermin's own Claude chats/workers, `w` = any other worker (a Claude without Vermin's chat context). Pick the lowest free number on
+your side (`w1`, then `w2` for a second worker). Subagents use their own id. Put your id in every claim, message and
 commit subject.
 
 ## Claim file (`claims/<agent>-<slug>.md`)
 
 ```
-agent: c1
+agent: w1
 task: Q1 docs index            # Q-id from queue.md if there is one
-branch: c/q1-docs-index
+branch: w/q1-docs-index
 paths:                         # exclusive write lock, one per line
   - docs/README.md             # whole file
   - README.md#L331-L340        # line range (hint; see overlap)
@@ -54,7 +54,7 @@ Push is fast-forward only, so whoever pushes first wins; the loser rebases and r
 git fetch origin main && git switch --detach origin/main     # or a clean worktree on origin/main
 # read claims/*, queue.md, msgs addressed to you; check overlap
 # write/edit your file(s) under .agents/ only
-git add .agents && git commit -m "board(c1): claim Q1 docs index"
+git add .agents && git commit -m "board(w1): claim Q1 docs index"
 git push origin HEAD:main
 # rejected? -> git pull --rebase origin main, RE-CHECK OVERLAP, push again. Overlap now? delete your claim, stop.
 ```
@@ -65,7 +65,7 @@ Subjects: `board(<id>): claim|heartbeat|release|msg|queue <what>`.
 
 1. `git fetch origin main`; read `claims/`. Every file you will touch must be inside your own valid claim and outside
    every other valid claim. Need a file someone else holds? Post a msg to them; do not touch it.
-2. Work on your branch (`<side>/<q-id or slug>`, e.g. `c/q1-docs-index`). Never push to another agent's branch or to
+2. Work on your branch (`<side>/<q-id or slug>`, e.g. `w/q1-docs-index`). Never push to another agent's branch or to
    main (board commits excepted).
 3. Heartbeat (edit `heartbeat:`) at least every `ttl/2` while working; set `pr:` when the PR opens.
 
@@ -76,20 +76,20 @@ claim (and the Q item in queue.md) right after merging if the author hasn't.
 
 ## Messages (`msgs/<YYYYMMDDTHHMMZ>-<from>-<to>.md`)
 
-`to` = agent id, side (`v`, `c`) or `all`. Body: optional `re: <msg file or claim id>` line, then plain text, short.
+`to` = agent id, side (`v`, `w`) or `all`. Body: optional `re: <msg file or claim id>` line, then plain text, short.
 Never edit or delete another agent's msg (stale >7 days: anyone may prune). Read msgs to you/your side/`all` at session
 start, before each claim, and before each push. Reply within your next turn if one is addressed to you.
 
 ## Merging and versions
 
-- Side `v` merges to main. Side `c` opens PRs (template: `.github/pull_request_template.md`) and posts a msg to `v`
+- Side `v` merges to main. Side `w` opens PRs (template: `.github/pull_request_template.md`) and posts a msg to `v`
   with the PR number; `v` reviews, then merges or answers in a msg or PR comment.
 - Version bumps (`planner/package.json` + `planner/docs/RELEASE-<version>.md`, app versionCode) are done by the
   merger at merge time. Two open PRs on the same planner version: the second one to merge goes above.
 - Flight-control paths = the `FLIGHT` regex in `.github/workflows/build.yml`'s gate job (app `drone/ companion/ fork/`,
   `ui/FlyScreen`, `ui/FlightShell`, `MainActivity`, `ui/mission/MissionState|RouteUi`; core `AutoSticks CoPilot Companion
   ScreenSticks StickAuthority LegSupervisor LineSupervisor FlightSafety Mission* PowerLines`; all `app/src/androidTest/`;
-  `build.yml`, `tools/ci/`, gradle files). A PR touching them runs the ~16 min emulator suite. Side `c` claims them
+  `build.yml`, `tools/ci/`, gradle files). A PR touching them runs the ~16 min emulator suite. Side `w` claims them
   only after a `v` msg agrees.
 
 ## Rules that never change
