@@ -15,8 +15,8 @@ describe("estimate", () => {
 
   it("app time: climbing on the way across per leg + 8 s per stop + hovers", () => {
     const e = estimate(route, T, "MAVIC_AIR_2", 3);
-    // leg 1: 80 m at 5 m/s = 16 s, but the 60 m climb at 3 m/s takes 20 s. leg 2: 40 m / 5 = 8 s (10 m up takes 3.3 s).
-    expect(e.appTimeS).toBeCloseTo(20 + 8 + 8 * 2 + 10, 3);
+    // at the spots' planned 3 m/s: leg 1: 80 m = 26.7 s (the 60 m climb at 3 m/s fits in it). leg 2: 40 m = 13.3 s.
+    expect(e.appTimeS).toBeCloseTo(80 / 3 + 40 / 3 + 8 * 2 + 10, 3);
     expect(e.flightTimeS).toBe(e.appTimeS);
     expect(e.distanceM).toBeCloseTo(120, 1);
     expect(e.photos).toBe(2);
@@ -44,7 +44,7 @@ describe("estimate", () => {
 
   it("no takeoff: starts at the first spot", () => {
     const e = estimate(route, null, "MAVIC_AIR_2", 3);
-    expect(e.appTimeS).toBeCloseTo(8 + 16 + 10, 3); // 40 m across (and 10 m up on the way), two stops, the hover
+    expect(e.appTimeS).toBeCloseTo(40 / 3 + 16 + 10, 3); // 40 m across at 3 m/s (10 m up on the way), two stops, the hover
     expect(e.distanceM).toBeCloseTo(40, 1);
   });
 });

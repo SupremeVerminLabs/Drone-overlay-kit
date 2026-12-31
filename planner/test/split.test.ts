@@ -17,7 +17,7 @@ const flat: ElevationFn = () => 1600;
 function wp(p: LatLon, i: number, altM = 40, extra: Partial<RouteWaypoint> = {}): RouteWaypoint {
   return {
     lat: p.lat, lon: p.lon, index: i, item: 0, altM, aglM: altM, groundM: 1600, heightRef: "terrain",
-    speedMps: 3, headingDeg: null, gimbalPitchDeg: -90, actions: [{ type: "photo" }], ...extra,
+    speedMps: 5, headingDeg: null, gimbalPitchDeg: -90, actions: [{ type: "photo" }], ...extra,
   };
 }
 
@@ -138,17 +138,17 @@ describe("split by battery", () => {
 
 describe("split by battery: the way home and where the cut falls (Astra 11)", () => {
   it("counts the flight back home in each part: far spots that fit one way don't fit out and back", () => {
-    // 6 spots 600 m out: out + spots alone fit 250 s, out and back don't.
+    // 6 spots 600 m out: out + spots alone fit 300 s, out and back don't.
     const far = destination(C, 0, 600);
     const r = Array.from({ length: 6 }, (_, i) => wp(destination(far, 90, i * 20), i));
     const oneWay = appLegTimeS(distanceM(C, r[0]), 40) + 5 * appLegTimeS(20, 0) + 6 * APP_SECONDS_PER_WAYPOINT;
-    expect(oneWay).toBeLessThan(250);
-    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(250);
-    const s = splitByBattery(r, C, { budgetS: 250, climbEachPart: false });
+    expect(oneWay).toBeLessThan(300);
+    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(300);
+    const s = splitByBattery(r, C, { budgetS: 300, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
     expect(s.tooFar).toEqual([]);
     for (const p of s.parts) {
-      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(250 + 1e-6);
+      expect(partTime(s.route, p.from, p.to, C)).toBeLessThanOrEqual(300 + 1e-6);
       // The file's estimate includes the way back.
       expect(p.estimate.flightTimeS).toBe(Math.round(partTime(s.route, p.from, p.to, C)));
     }
@@ -156,7 +156,7 @@ describe("split by battery: the way home and where the cut falls (Astra 11)", ()
 
   it("the way back is across at the app's speed, then down at its vertical speed", () => {
     const w = wp(destination(C, 0, 200), 0, 60);
-    expect(returnTimeS(w, C)).toBeCloseTo(200 / 2 + 60 / 1, 1);
+    expect(returnTimeS(w, C)).toBeCloseTo(200 / 5 + 60 / 3, 1);
     expect(returnTimeS(w, null)).toBe(0);
   });
 

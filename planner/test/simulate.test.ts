@@ -33,9 +33,9 @@ describe("buildTimeline", () => {
     const a = destination(O, 90, 100);
     const route = [wp(a, 40, { index: 0 })];
     const tl = buildTimeline(route, O, "MAVIC_AIR_2", "app");
-    // 100 m at 5 m/s = 20 s; the 40 m climb at 3 m/s fits inside it
-    expect(tl.segments[0].t1).toBeCloseTo(20, 6);
-    const s = stateAt(tl, 10);
+    // 100 m at the spot's 2 m/s = 50 s; the 40 m climb at 3 m/s fits inside it
+    expect(tl.segments[0].t1).toBeCloseTo(50, 6);
+    const s = stateAt(tl, 25);
     expect(s.phase).toBe("move");
     expect(distanceM(s.pos, O)).toBeCloseTo(50, 0);
     expect(s.altM).toBeCloseTo(20, 6);
@@ -46,8 +46,8 @@ describe("buildTimeline", () => {
   it("comes down on the way across on a descending leg", () => {
     const route = [wp(O, 60, { index: 0 }), wp(destination(O, 0, 40), 30, { index: 1 })];
     const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
-    // 40 m at 5 m/s = 8 s, but 30 m down at 3 m/s takes 10 s; spot 1 asks for nothing, so no stop there
-    const mid = stateAt(tl, 5);
+    // 40 m at the spot's 2 m/s = 20 s (30 m down at 3 m/s fits in it); spot 1 asks for nothing, so no stop there
+    const mid = stateAt(tl, 10);
     expect(mid.altM).toBeCloseTo(45, 6);
     expect(distanceM(mid.pos, O)).toBeCloseTo(20, 0);
   });
@@ -65,7 +65,7 @@ describe("buildTimeline", () => {
     const s = stateAt(tl, 13);
     expect(s.phase).toBe("spot");
     expect(s.hoverLeftS).toBeCloseTo(5, 6);
-    expect(stateAt(tl, 25).headingDeg).toBe(45);
+    expect(stateAt(tl, 30).headingDeg).toBe(45);
     const end = stateAt(tl, 1e9);
     expect(end.phase).toBe("done");
     expect(end.remainingS).toBe(0);

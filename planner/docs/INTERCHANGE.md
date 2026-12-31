@@ -24,14 +24,14 @@ Android core code itself on a synthetic fixture. Contract: `docs/MISSION_FORMAT.
 parsed: version=1 name="Basic test pattern (synthetic)" drone=MAVIC_AIR_2 createdBy="DroneSurvey Planner 0.3.0"
 takeoff: lat=40.0 lon=-105.0 groundM=1600.0
 settings: MissionSettings(speedMps=1.0, terrainFollow=true, elevationSource=AWS Terrain Tiles (USGS 3DEP in the US), finishAction=hover, maxLegM=95.0)
-estimate: MissionEstimate(distanceM=49.0, flightTimeS=170.0, photos=0, batteries=1)
+estimate: MissionEstimate(distanceM=49.0, flightTimeS=129.0, photos=0, batteries=1)
 route: 5 waypoints; items=1 types=[waypoints]
   wp1: lat=40.0 lon=-105.0 altM=45.72 aglM=45.72 groundM=1600.0 speed=1.0 heading=0.0 pitch=0.0 actions=[hover 5 s] item=0
   wp2: lat=40.0001096 lon=-105.0 altM=46.94 aglM=45.72 groundM=1601.22 speed=1.0 heading=0.0 pitch=0.0 actions=[hover 5 s] item=0
   wp3: lat=40.0 lon=-105.0 altM=45.72 aglM=45.72 groundM=1600.0 speed=1.0 heading=0.0 pitch=0.0 actions=[hover 5 s] item=0
   wp4: lat=40.0 lon=-104.9998569 altM=45.72 aglM=45.72 groundM=1600.0 speed=1.0 heading=0.0 pitch=0.0 actions=[hover 5 s] item=0
   wp5: lat=40.0 lon=-105.0 altM=45.72 aglM=45.72 groundM=1600.0 speed=1.0 heading=0.0 pitch=0.0 actions=[hover 5 s] item=0
-app: distance=48.753 m appTime=170.1 s hover=25.0 s photos=0 skipped=[]
+app: distance=48.753 m appTime=132.3 s hover=25.0 s photos=0 skipped=[]
 shapes: [Line:Test pattern]
 warnings (home = planned takeoff, connected MAVIC_AIR_2):
   (none)

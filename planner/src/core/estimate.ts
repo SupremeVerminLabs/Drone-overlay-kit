@@ -18,6 +18,8 @@ export interface MissionEstimate extends Estimate {
 export const APP_HORIZONTAL_MPS = 5.0;
 export const APP_VERTICAL_MPS = 3.0;
 export const APP_SECONDS_PER_WAYPOINT = 8;
+/** The app's speed to a waypoint: its planned speed or the app's default Top speed, whichever is lower. */
+export const appSpeed = (w: { speedMps: number }): number => Math.min(APP_HORIZONTAL_MPS, w.speedMps > 0 ? w.speedMps : APP_HORIZONTAL_MPS);
 /** Smooth-flight assumptions. */
 export const CLIMB_MPS = 3;
 export const SECONDS_PER_PHOTO = 2;
@@ -40,8 +42,8 @@ export function stopsAt(route: { lat: number; lon: number; actions: unknown[]; s
  */
 export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: DroneKind, plannedSpeedMps: number): MissionEstimate {
   const speed = plannedSpeedMps > 0 ? plannedSpeedMps : 3;
-  const path: { p: LatLon; altM: number }[] = route.map((w) => ({ p: w, altM: w.altM }));
-  if (takeoff) path.unshift({ p: takeoff, altM: 0 });
+  const path: { p: LatLon; altM: number; v: number }[] = route.map((w) => ({ p: w, altM: w.altM, v: appSpeed(w) }));
+  if (takeoff) path.unshift({ p: takeoff, altM: 0, v: APP_HORIZONTAL_MPS });
 
   let dist = 0;
   let appTime = 0;
@@ -51,7 +53,7 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
     const climb = Math.abs(path[i].altM - path[i - 1].altM);
     dist += h;
     // The app climbs or comes down while it moves across.
-    appTime += Math.max(h / APP_HORIZONTAL_MPS, climb / APP_VERTICAL_MPS);
+    appTime += Math.max(h / path[i].v, climb / APP_VERTICAL_MPS);
     if (takeoff && i === 1) smooth += climb / CLIMB_MPS + h / speed; // straight up first, then across
     else smooth += Math.max(h / speed, climb / CLIMB_MPS);
   }
