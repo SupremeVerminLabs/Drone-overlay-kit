@@ -239,9 +239,9 @@ fun FieldBuilderPanel(modifier: Modifier, f: FieldMissionFeatures, onSave: () ->
         FTwo({ FStep("Height above ground", ftm(d.aglM), it, tag = "field-height", canMinus = d.aglM > FieldPlanner.MIN_AGL_M, canPlus = d.aglM < FieldPlanner.MAX_AGL_M,
                 onMinus = { f.update { x -> x.copy(aglM = (x.aglM - 5).coerceAtLeast(FieldPlanner.MIN_AGL_M)) } },
                 onPlus = { f.update { x -> x.copy(aglM = (x.aglM + 5).coerceAtMost(FieldPlanner.MAX_AGL_M)) } }) },
-            { FStep("Speed (at most ${FieldPlanner.SPEED_CAP_MS.toInt()} m/s)", mphms(d.speedMps), it, canMinus = d.speedMps > 0.5, canPlus = d.speedMps < FieldPlanner.SPEED_CAP_MS,
+            { FStep("Speed (at most ${Units.ms(FieldPlanner.speedCapMs(d))})", mphms(d.speedMps), it, canMinus = d.speedMps > 0.5, canPlus = d.speedMps < FieldPlanner.speedCapMs(d),
                 onMinus = { f.update { x -> x.copy(speedMps = (x.speedMps - 0.5).coerceAtLeast(0.5)) } },
-                onPlus = { f.update { x -> x.copy(speedMps = (x.speedMps + 0.5).coerceAtMost(FieldPlanner.SPEED_CAP_MS)) } }) })
+                onPlus = { f.update { x -> x.copy(speedMps = (x.speedMps + 0.5).coerceAtMost(FieldPlanner.speedCapMs(x))) } }) })
         Gap(8.dp)
         // Safe start: climb straight up over the takeoff before moving toward the first spot (clear the trees first).
         Box(Modifier.testTag("field-safe-start")) {

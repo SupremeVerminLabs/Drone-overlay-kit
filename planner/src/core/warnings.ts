@@ -1,12 +1,15 @@
 // Plain-English checks on a mission before it is saved. "danger" means the drone app would refuse it or it is unsafe;
 // "caution" means look again; "info" is just good to know.
-import type { Plan, RouteWaypoint, Warning } from "./types";
+import type { DroneKind, Plan, RouteWaypoint, Warning } from "./types";
 import { APP_MAX_ALT_M, APP_MAX_WAYPOINTS, APP_MIN_ALT_M } from "./types";
 import type { LegClearance } from "./heights";
 import { distanceM } from "./geo";
-import { gsdCmPerPx } from "./camera";
-import { estimate } from "./estimate";
+import { cameraSpec, gsdCmPerPx, maxSpeedMps, sensorStopMps } from "./camera";
+import { BATTERY_BUDGET_SHARE, estimate } from "./estimate";
 import { spotList } from "./missionFile";
+
+/** The drone app's Top speed for automated flight out of the box (core/AutoSpeed.kt DEFAULT_MS, 11 mph). */
+export const APP_DEFAULT_TOP_MPS = 5;
 
 /** Legal height limit in the US (400 ft). */
 export const LEGAL_MAX_AGL_M = 120;
@@ -103,6 +106,8 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
   }
   listed(out, "danger", long, (n) => `${n} more legs are over ${APP_MAX_LEG_M} m long.`);
 
+  out.push(...speedWarnings(plan, route));
+
   if (route.length > 0) {
     const est = estimate(route, plan.takeoff, plan.drone, plan.settings.speedMps);
     if (est.batteries > 1) {
@@ -118,6 +123,34 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
     }
   });
 
+  return out;
+}
+
+const mph = (v: number) => `${Math.round(v * 2.23694)} mph (${v.toFixed(1)} m/s)`;
+
+/** The limits a plan for [drone] is held to, in one line (planner settings and the drone picker's tip). */
+export function droneLimitsText(drone: DroneKind): string {
+  const s = cameraSpec(drone), stop = sensorStopMps(drone);
+  const top = maxSpeedMps(drone);
+  return `${s.label.replace(/^DJI /, "")}: the drone app flies it by itself at up to ${Math.round(top * 2.23694)} mph `
+    + `(${top.toFixed(1)} m/s, ${top < s.sportMps ? "DJI's stick limit" : "Sport mode"}), ${mph(s.normalMps)} in Normal mode; `
+    + (stop != null ? `front sensors can stop in time up to ${mph(stop)}; ` : "no front sensors; ")
+    + `wind limit ${mph(s.windLimitMps)}; DJI rates ${s.ratedFlightMin} min per battery and plans here use ${Math.round(BATTERY_BUDGET_SHARE * s.ratedFlightMin)}.`;
+}
+
+/** What the fastest planned speed means on the chosen drone: Sport mode, its front sensors and the app's Top speed. */
+export function speedWarnings(plan: Plan, route: RouteWaypoint[]): Warning[] {
+  const out: Warning[] = [];
+  const s = cameraSpec(plan.drone), name = s.label.replace(/^DJI /, "");
+  const fast = route.reduce((a, w) => (w.speedMps > (a?.speedMps ?? 0) ? w : a), null as RouteWaypoint | null);
+  if (!fast) return out;
+  const v = fast.speedMps, stop = sensorStopMps(plan.drone);
+  if (v > s.normalMps + 1e-9) {
+    out.push({ level: "caution", waypoint: fast.index, text: `${cap(spot(fast.index))} is flown at ${mph(v)}, faster than the ${name}'s Normal mode top of ${mph(s.normalMps)}. Switch the drone to Sport mode for that; Sport mode turns its obstacle sensors off.` });
+  } else if (stop != null && v > stop + 1e-9) {
+    out.push({ level: "caution", waypoint: fast.index, text: `${cap(spot(fast.index))} is flown at ${mph(v)}, faster than the ${name}'s front sensors can stop for (${mph(stop)}). Something seen ahead may be too close to stop for.` });
+  }
+  if (v > APP_DEFAULT_TOP_MPS + 1e-9) out.push({ level: "info", text: `The drone app flies each leg at its planned speed or the pilot's Top speed (Menu > Flight > Automated sticks, ${mph(APP_DEFAULT_TOP_MPS)} out of the box), whichever is lower. Raise Top speed to ${mph(v)} to fly this plan as planned.` });
   return out;
 }
 

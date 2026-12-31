@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkMission, fmtHeight } from "../src/core/warnings";
+import { checkMission, droneLimitsText, fmtHeight, speedWarnings } from "../src/core/warnings";
 import { defaultPlan, newItem } from "../src/core/missionFile";
 import { applyHeights, legClearances } from "../src/core/heights";
 import { generateRoute } from "../src/core/generate";
@@ -81,5 +81,24 @@ describe("checkMission", () => {
     const g = { ...(newItem("grid", T, "MAVIC_AIR_2") as GridItem), aglM: 150, name: "Big field" };
     const w = checkMission(plan({ items: [g] }), [rw(destination(T, 0, 10), 60, 0)], [], true);
     expect(w.find((x) => x.level === "info" && /Big field/.test(x.text))?.text).toMatch(/cm per pixel/);
+  });
+});
+
+describe("speedWarnings", () => {
+  const fast = (v: number) => [{ ...rw(destination(T, 0, 50), 60, 0), speedMps: v }];
+  it("Mavic Air 2: slow is quiet; past 17 mph the front sensors can't stop in time; past 27 mph it needs Sport mode", () => {
+    expect(speedWarnings(plan(), fast(3))).toEqual([]);
+    const mid = speedWarnings(plan(), fast(10));
+    expect(texts(mid)).toMatch(/front sensors can stop for \(17 mph/);
+    expect(texts(mid)).toMatch(/Raise Top speed to 22 mph/);
+    const sport = speedWarnings(plan(), fast(15));
+    expect(texts(sport)).toMatch(/Normal mode top of 27 mph.*Sport mode turns its obstacle sensors off/);
+    expect(texts(sport)).not.toMatch(/front sensors can stop/);
+  });
+  it("a drone without front sensors gets no sensor line", () => {
+    expect(texts(speedWarnings(plan({ drone: "MINI_2" }), fast(8)))).not.toMatch(/front sensors/);
+  });
+  it("lists the drone's limits", () => {
+    expect(droneLimitsText("MAVIC_AIR_2")).toBe("Mavic Air 2: the drone app flies it by itself at up to 34 mph (15.0 m/s, DJI's stick limit), 27 mph (12.0 m/s) in Normal mode; front sensors can stop in time up to 17 mph (7.5 m/s); wind limit 18 mph (8.0 m/s); DJI rates 34 min per battery and plans here use 24.");
   });
 });

@@ -44,4 +44,13 @@ object DroneSpecs {
         DroneModel.PHANTOM_4_PRO_V2 -> PHANTOM_4_PRO_V2
         DroneModel.OTHER -> null
     }
+
+    /** The limits a plan for [model] follows, in one line (the mission builder's drone picker); null for a drone the app doesn't know. */
+    fun limits(model: DroneModel): String? {
+        val s = of(model) ?: return null
+        val top = AutoSpeed.maxMs(model)
+        val sensors = AutoSpeed.sensorStopMs(model)?.let { "Front sensors can stop in time up to ${Units.mph(it)}." } ?: "No front sensors."
+        return "Flies by itself at up to ${Units.mph(top)} (${if (top < s.fastMs) "DJI's 15 m/s stick limit" else "Sport mode"}), ${Units.mph(s.normalMs)} in Normal mode. " +
+            "$sensors Wind limit ${Units.mph(s.windLimitMs)}. DJI rates ${s.ratedMin} min per battery; the app plans on ${s.usableMin.toInt()}."
+    }
 }

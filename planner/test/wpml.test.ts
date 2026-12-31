@@ -18,12 +18,12 @@ const config = `<wpml:missionConfig><wpml:flyToWaylineMode>safely</wpml:flyToWay
 
 const waylines = `<?xml version="1.0" encoding="UTF-8"?>
 <kml ${NS}><Document>${config}
-<Folder><wpml:templateId>0</wpml:templateId><wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode><wpml:waylineId>0</wpml:waylineId><wpml:autoFlightSpeed>5</wpml:autoFlightSpeed>
-<Placemark><Point><coordinates>-105.0,40.0</coordinates></Point><wpml:index>0</wpml:index><wpml:executeHeight>40</wpml:executeHeight><wpml:waypointSpeed>5</wpml:waypointSpeed>${heading("followWayline", 0)}<wpml:waypointTurnParam><wpml:waypointTurnMode>toPointAndPassWithContinuityCurvature</wpml:waypointTurnMode></wpml:waypointTurnParam>
+<Folder><wpml:templateId>0</wpml:templateId><wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode><wpml:waylineId>0</wpml:waylineId><wpml:autoFlightSpeed>20</wpml:autoFlightSpeed>
+<Placemark><Point><coordinates>-105.0,40.0</coordinates></Point><wpml:index>0</wpml:index><wpml:executeHeight>40</wpml:executeHeight><wpml:waypointSpeed>20</wpml:waypointSpeed>${heading("followWayline", 0)}<wpml:waypointTurnParam><wpml:waypointTurnMode>toPointAndPassWithContinuityCurvature</wpml:waypointTurnMode></wpml:waypointTurnParam>
 ${group(0, 0, act("gimbalRotate", "<wpml:gimbalPitchRotateEnable>1</wpml:gimbalPitchRotateEnable><wpml:gimbalPitchRotateAngle>-60</wpml:gimbalPitchRotateAngle>") + act("takePhoto") + act("zoom", "<wpml:focalLength>48</wpml:focalLength>"))}</Placemark>
-<Placemark><Point><coordinates>-105.0,40.0005</coordinates></Point><wpml:index>2</wpml:index><wpml:executeHeight>55.5</wpml:executeHeight><wpml:waypointSpeed>5</wpml:waypointSpeed>${heading("smoothTransition", -90)}
+<Placemark><Point><coordinates>-105.0,40.0005</coordinates></Point><wpml:index>2</wpml:index><wpml:executeHeight>55.5</wpml:executeHeight><wpml:waypointSpeed>20</wpml:waypointSpeed>${heading("smoothTransition", -90)}
 ${group(2, 2, act("hover", "<wpml:hoverTime>4</wpml:hoverTime>") + act("stopRecord"))}</Placemark>
-<Placemark><Point><coordinates>-105.0005,40.00025</coordinates></Point><wpml:index>1</wpml:index><wpml:executeHeight>40</wpml:executeHeight><wpml:waypointSpeed>5</wpml:waypointSpeed>${heading("followWayline")}
+<Placemark><Point><coordinates>-105.0005,40.00025</coordinates></Point><wpml:index>1</wpml:index><wpml:executeHeight>40</wpml:executeHeight><wpml:waypointSpeed>20</wpml:waypointSpeed>${heading("followWayline")}
 ${group(1, 1, act("rotateYaw", "<wpml:aircraftHeading>-170</wpml:aircraftHeading><wpml:aircraftPathMode>clockwise</wpml:aircraftPathMode>") + act("startRecord"))}${group(5, 1, act("takePhoto"), "multipleDistance", 2)}</Placemark>
 </Folder></Document></kml>`;
 
@@ -41,7 +41,7 @@ describe("DJI WPML import", () => {
     expect(it0.points[0].actions).toEqual([{ type: "photo" }]);
     expect(it0.points[1].actions).toEqual([{ type: "videoStart" }]);
     expect(it0.points[2].actions).toEqual([{ type: "hover", seconds: 4 }, { type: "videoStop" }]);
-    expect(it0.speedMps).toBe(3);
+    expect(it0.speedMps).toBe(15);
     expect(res.takeoff).toEqual({ lat: 39.9995, lon: -105.0005 });
     expect(res.heightRef).toBe("aboveTakeoff");
     const n = res.notes.join("\n");
@@ -52,7 +52,7 @@ describe("DJI WPML import", () => {
     expect(n).toMatch(/pass-through/);
     expect(n).toMatch(/goHome/);
     expect(n).toMatch(/model code 68/);
-    expect(n).toMatch(/above the DroneSurvey app's 3 m\/s limit/);
+    expect(n).toMatch(/above the DroneSurvey app's 15 m\/s limit/);
   });
 
   it("prefers the template's above-ground heights over the waylines' ellipsoid heights", () => {

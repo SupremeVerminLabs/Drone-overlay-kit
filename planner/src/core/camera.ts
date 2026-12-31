@@ -1,6 +1,6 @@
 // Camera maths for the supported drones: how much ground one photo covers, how sharp it is (GSD),
 // and how far apart photos and flight lines sit for a given overlap. Same field-of-view maths as the Android app.
-import type { DroneKind } from "./types";
+import { APP_SPEED_CAP_MPS, type DroneKind } from "./types";
 import { rad } from "./geo";
 
 export interface CameraSpec {
@@ -15,22 +15,31 @@ export interface CameraSpec {
   minPhotoIntervalS: number;
   /** Maker's rated flight time on one battery, minutes. */
   ratedFlightMin: number;
+  /** Top speed in Sport mode and in Normal mode, m/s. */
+  sportMps: number;
+  normalMps: number;
+  /** Low end of DJI's wind resistance range, m/s. */
+  windLimitMps: number;
+  /** Front obstacle sensor range, metres; null without front sensors. */
+  frontSensorM: number | null;
 }
 
 // DJI's published specs. Photo interval is 2 s JPEG for all: no per-drone figure is sourced.
+// The flight figures (rated time, speeds, wind, front sensor) are the drone app's core/DroneSpecs.kt and core/Obstacles.kt;
+// test/droneLimits.test.ts reads those Kotlin files and fails if the two tables drift apart.
 const SPECS: Record<DroneKind, CameraSpec> = {
-  MAVIC_AIR_2: { label: "DJI Mavic Air 2", diagonalFovDeg: 84, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000, 8000], minPhotoIntervalS: 2, ratedFlightMin: 34 },
-  MINI_2: { label: "DJI Mini 2", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  MAVIC_AIR_2: { label: "DJI Mavic Air 2", diagonalFovDeg: 84, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000, 8000], minPhotoIntervalS: 2, ratedFlightMin: 34, sportMps: 19, normalMps: 12, windLimitMps: 8, frontSensorM: 22 },
+  MINI_2: { label: "DJI Mini 2", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31, sportMps: 16, normalMps: 10, windLimitMps: 10.5, frontSensorM: null },
   // 1" 20 MP, 22 mm, 5472 x 3648
-  AIR_2S: { label: "DJI Air 2S", diagonalFovDeg: 88, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  AIR_2S: { label: "DJI Air 2S", diagonalFovDeg: 88, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31, sportMps: 19, normalMps: 15, windLimitMps: 8.5, frontSensorM: 23.8 },
   // 1/2.3" 12 MP, 24 mm, 4000 x 3000
-  MINI_SE: { label: "DJI Mini SE", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 30 },
+  MINI_SE: { label: "DJI Mini SE", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 30, sportMps: 13, normalMps: 8, windLimitMps: 8.5, frontSensorM: null },
   // 1" 20 MP, 28 mm, 5472 x 3648
-  MAVIC_2_PRO: { label: "DJI Mavic 2 Pro", diagonalFovDeg: 77, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  MAVIC_2_PRO: { label: "DJI Mavic 2 Pro", diagonalFovDeg: 77, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 31, sportMps: 20, normalMps: 14, windLimitMps: 8, frontSensorM: 20 },
   // 1/2.3" 12 MP, 24-48 mm zoom; planned at 24 mm (83°), 4000 x 3000
-  MAVIC_2_ZOOM: { label: "DJI Mavic 2 Zoom", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31 },
+  MAVIC_2_ZOOM: { label: "DJI Mavic 2 Zoom", diagonalFovDeg: 83, photoAspect: 4 / 3, defaultPhotoWidthPx: 4000, photoWidthOptions: [4000], minPhotoIntervalS: 2, ratedFlightMin: 31, sportMps: 20, normalMps: 14, windLimitMps: 8, frontSensorM: 20 },
   // 1" 20 MP with a mechanical shutter, 24 mm, 84°, 5472 x 3648
-  PHANTOM_4_PRO_V2: { label: "DJI Phantom 4 Pro V2", diagonalFovDeg: 84, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 30 },
+  PHANTOM_4_PRO_V2: { label: "DJI Phantom 4 Pro V2", diagonalFovDeg: 84, photoAspect: 3 / 2, defaultPhotoWidthPx: 5472, photoWidthOptions: [5472], minPhotoIntervalS: 2, ratedFlightMin: 30, sportMps: 20, normalMps: 14, windLimitMps: 10, frontSensorM: 30 },
 };
 
 /** Every drone the planner plans for, in picker order. */
@@ -41,6 +50,24 @@ export const isDroneKind = (v: unknown): v is DroneKind => typeof v === "string"
 /** Camera and battery facts for a drone. */
 export function cameraSpec(drone: DroneKind): CameraSpec {
   return SPECS[drone] ?? SPECS.MAVIC_AIR_2;
+}
+
+const STEP_MPS = 0.5;
+const floorStep = (v: number) => Math.floor(v / STEP_MPS + 1e-9) * STEP_MPS;
+
+/** Fastest speed the drone app flies [drone] by itself: its Sport mode or DJI's stick limit (core/AutoSpeed.kt maxMs). */
+export function maxSpeedMps(drone: DroneKind): number {
+  return floorStep(Math.min(cameraSpec(drone).sportMps, APP_SPEED_CAP_MPS));
+}
+
+/**
+ * Fastest speed that still stops inside the front sensors' range (core/AutoSpeed.kt sensorStopMs: 1 s to react, 2.5 m/s²
+ * braking, 3 m left over). null for a drone without front sensors.
+ */
+export function sensorStopMps(drone: DroneKind): number | null {
+  const d = cameraSpec(drone).frontSensorM;
+  if (d == null || d <= 3) return d == null ? null : 0;
+  return floorStep(2.5 * (-1 + Math.sqrt(1 + (2 * (d - 3)) / 2.5)));
 }
 
 /** Tangents of half the horizontal (long side) and vertical (short side) field of view. */

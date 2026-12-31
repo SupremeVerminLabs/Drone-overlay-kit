@@ -23,6 +23,20 @@ class AutoSpeedTest {
         assertEquals(7.5, AutoSpeed.sensorStopMs(DroneModel.MAVIC_AIR_2)!!, 0.0)
         assertTrue(AutoSpeed.stopM(AutoSpeed.sensorStopMs(DroneModel.AIR_2S)!!) <= 23.8)
         assertEquals(null, AutoSpeed.sensorStopMs(DroneModel.MINI_2))
+        assertEquals("Flies by itself at up to 34 mph (DJI's 15 m/s stick limit), 27 mph in Normal mode. Front sensors can stop in time up to 17 mph. " +
+            "Wind limit 18 mph. DJI rates 34 min per battery; the app plans on 22.", DroneSpecs.limits(DroneModel.MAVIC_AIR_2))
+        assertEquals(null, DroneSpecs.limits(DroneModel.OTHER))
+    }
+
+    @Test fun aMissionLegFliesAtItsPlannedSpeedOrTheTopSpeedWhicheverIsLower() {
+        val home = LatLon(38.9, -120.84)
+        fun spot(v: Double?) = ScanSpot(0, ScanPass.WAYPOINT, 0, Geo.fromEastNorth(home, 0.0, 40.0), 30.0, 30.0, 0.0, -90.0, true, speedMs = v)
+        fun cap(v: Double?, top: Double) = LegSupervisor.specFor(spot(v), null, home, 30.0, 1, top).speedCapMs
+        assertEquals(3.0, cap(3.0, 5.0), 0.0)
+        assertEquals(5.0, cap(12.0, 5.0), 0.0)
+        assertEquals(12.0, cap(12.0, 15.0), 0.0)
+        assertEquals(5.0, cap(null, 5.0), 0.0) // the app's own scans have no planned speed
+        assertEquals(AutoSpeed.MIN_MS, cap(0.5, 5.0), 0.0)
     }
 
     @Test fun stopDistanceAndItsInverseAgree() {

@@ -196,7 +196,10 @@ class MissionTest {
         assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":5.0}""")).isEmpty())
         assertTrue(warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":12.0}""")).isEmpty())
         val w = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":20.0}"""))
-        assertTrue(w.single(), w.single().contains("up to 45 mph") && w.single().contains("cap of 34 mph (15 m/s)"))
+        assertTrue(w.single(), w.single().contains("up to 45 mph") && w.single().contains("the Air 2's top of 34 mph (15 m/s)"))
+        // held to the connected drone's own top: a Mini SE goes 13 m/s at most
+        val se = warn(mission(wp = """{"lat":38.9001,"lon":-120.84,"altM":30,"speedMps":14.0}""", drone = "MINI_SE"))
+        assertTrue(se.toString(), se.any { it.contains("the Mini SE's top of 29 mph (13 m/s)") })
         // the default speed counts too
         val d = warn(mission().replace("\"settings\":{\"speedMps\":2.0}", "\"settings\":{\"speedMps\":16.0}"))
         assertTrue(d.single().contains("up to 36 mph"))

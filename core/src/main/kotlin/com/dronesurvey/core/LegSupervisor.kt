@@ -137,7 +137,7 @@ object LegSupervisor {
     fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int, topMs: Double = SPEED_MS): LegSpec {
         val turn = MissionExtras.isTurnSpot(prev, spot) && Geo.distanceM(pos, spot.position) < MIN_LEG_M && abs(heightM - spot.heightM) < ARRIVE_HEIGHT_M
         return LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, heightM, planRevision, if (turn) Geo.norm360(spot.yawDeg) else null,
-            speedCapMs = topMs.coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS))
+            speedCapMs = min(topMs, spot.speedMs?.takeIf { it > 0 } ?: topMs).coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS))
     }
 
     /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */

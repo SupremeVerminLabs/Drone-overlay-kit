@@ -113,6 +113,12 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   front obstacle sensors' range (17 mph on the Mavic Air 2), and that DJI turns the sensors off in Sport mode. "Slow for
   obstacles ahead" (off by default) slows it for what the front sensors see. There's no height floor: automated runs can fly
   as low as you plan them, and the 400 ft ceiling stays. STOP and your sticks always take over.
+- **Plan for your drone:** pick the drone in the planner's top bar or the phone's mission builder (Mavic Air 2 by default;
+  the phone picks the connected drone). Speeds go up to that drone's own top (34 mph on the Mavic Air 2, DJI's stick limit),
+  and the plan's battery time and photo spacing follow it; both apps list its Normal mode speed, front sensor stop speed,
+  wind limit and minutes per battery from one table that a test keeps the same in both. The planner warns when a plan is
+  faster than the front sensors can stop for or needs Sport mode. Each leg flies at its planned speed or your Top speed,
+  whichever is lower, and a mission opened with another drone connected says so.
 
 ![Automated sticks panel on a OnePlus Nord sized screen: Top speed for automated flight, 11 mph (5.0 m/s), stops within 43 ft, with Slower and Faster buttons, a line saying the most is 34 mph (Sport mode or DJI's virtual stick limit), a warning that DJI turns the obstacle sensors off in Sport mode, and the Slow for obstacles ahead switch](docs/images/phone-top-speed.jpg)
 - **Return along my path (off by default, test):** a "return the way you came" option next to DJI's Return home, for

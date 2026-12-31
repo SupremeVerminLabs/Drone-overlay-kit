@@ -72,7 +72,7 @@ What this shows:
 | `createdBy`, `createdAt` | Planner name and version, ISO time | Shown only | Not compared by the planner's interchange check. |
 | `drone` | `MAVIC_AIR_2` or `MINI_2` | Unknown name → drone unknown, warning | Planner refuses an unknown drone name; a missing one is read as Mavic Air 2 by both. Mismatch with the connected drone → warning (above). |
 | `takeoff.lat/lon/groundM` | Rounded to 7 decimals; `groundM` 2 decimals or `null` | Required position; `groundM` optional | The app compares the planned takeoff with its home point (warns past 30 m). In this branch, past 30 m or a 5 m ground difference the pilot must choose: fly by hand to spot 1 (heights then offset by the ground difference) or override and keep the planned heights (TakeoffShift.kt). |
-| `settings.speedMps` | Capped at 3 m/s | Default 3; must be > 0 | Speeds over 3 m/s warn and are slowed to the cap. |
+| `settings.speedMps` | Capped at the drone's own top (15 m/s on the Mavic Air 2) | Default 3; must be > 0 | Speeds over the drone's top warn and are slowed to it. |
 | `settings.terrainFollow` | `true` only when every spot was set against the ground | Read and shown | The planner now refuses to save terrain follow with ground heights missing (no silent `false`). |
 | `settings.elevationSource` | Text | Shown | |
 | `settings.finishAction` | `hover` / `returnHome` | `returnHome` warns; the app always leaves the drone hovering | |

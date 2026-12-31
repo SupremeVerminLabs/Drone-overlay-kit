@@ -1,8 +1,7 @@
 // Turns the shapes the user drew (paths, area grids, orbits, facades) into the list of spots the drone flies to.
 import type { Action, DroneKind, FacadeItem, GridItem, LatLon, OrbitItem, PatrolItem, Plan, PlanItem, Poi, RawWaypoint, WaypointsItem } from "./types";
-import { APP_SPEED_CAP_MPS } from "./types";
 import { bearingDeg, centroid, deg, destination, distanceM, fromLocal, lerp, normDeg, rad, rotateCw, toLocal, type XY } from "./geo";
-import { footprintM, spacingM } from "./camera";
+import { footprintM, maxSpeedMps, spacingM } from "./camera";
 import { applyFacing, findPoi, genCorridor, genInspection, genPanorama, isTurnSpot } from "./shapes";
 
 /** Most spots one shape may make. Far beyond any real flight; stops a typo from freezing the app. */
@@ -478,7 +477,7 @@ export function splitLongLegs(points: RawWaypoint[], maxLegM: number, start?: La
   return out;
 }
 
-/** The whole route: every shape in order, speeds kept under the drone app's cap, long legs split. */
+/** The whole route: every shape in order, speeds kept under the chosen drone's top speed, long legs split. */
 export function generateRoute(plan: Plan): RawWaypoint[] {
   const raw: RawWaypoint[] = [];
   plan.items.forEach((item, i) => {
@@ -486,6 +485,7 @@ export function generateRoute(plan: Plan): RawWaypoint[] {
     const start = raw.length ? raw[raw.length - 1] : plan.takeoff ?? undefined;
     for (const w of generateItem(item, plan.drone, i, start, plan.pois)) raw.push(w);
   });
-  const capped = raw.map((w) => ({ ...w, speedMps: Math.min(APP_SPEED_CAP_MPS, Math.max(0.1, w.speedMps || APP_SPEED_CAP_MPS)) }));
+  const top = maxSpeedMps(plan.drone);
+  const capped = raw.map((w) => ({ ...w, speedMps: Math.min(top, Math.max(0.1, w.speedMps || top)) }));
   return splitLongLegs(capped, plan.settings.maxLegM, plan.takeoff ?? undefined);
 }

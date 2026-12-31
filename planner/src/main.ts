@@ -50,6 +50,7 @@ import { planCameraCheck, surfaceProfile } from "./core/surface";
 import { surfaceOptions, type SurfaceLoaderInfo } from "./core/surfaceReport";
 import { cameraCheckMission, cameraCheckText } from "./core/cameraCheckFlight";
 import { cameraSpec, isDroneKind } from "./core/camera";
+import { droneLimitsText } from "./core/warnings";
 import { bbox, distanceM, type BBox } from "./core/geo";
 import { validArea } from "./core/areaDownloads";
 import { openAreaDownloads } from "./ui/areaDownloads";
@@ -267,7 +268,7 @@ store.on((kind, source) => {
       view.renderPlan(store.plan, store.hidden, store.selection.itemId);
       draw.sync();
       if (source === "drag") panel.refresh(); else panel.update();
-      droneSel.value = store.plan.drone;
+      showDrone();
       updateTitle();
       autosaveSoon();
       scheduleCompute(source === "drag" ? 150 : 100);
@@ -597,7 +598,12 @@ function updateToolButtons(): void {
   for (const b of toolButtons) b.classList.toggle("active", b.dataset.tool === store.tool.kind);
 }
 
-droneSel.value = store.plan.drone;
+/** The picker shows the plan's drone; its tip lists the limits the plan is held to. */
+function showDrone(): void {
+  droneSel.value = store.plan.drone;
+  droneSel.parentElement!.title = `Drone this plan is for: speeds, flight time per battery and photo spacing follow it. Choosing one never connects to a drone.\n\n${droneLimitsText(store.plan.drone)}`;
+}
+showDrone();
 droneSel.addEventListener("change", () => {
   const v = isDroneKind(droneSel.value) ? droneSel.value : "MAVIC_AIR_2";
   const spec = cameraSpec(v);
