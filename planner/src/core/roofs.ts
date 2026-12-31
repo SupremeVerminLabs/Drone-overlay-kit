@@ -178,7 +178,7 @@ function cross(p: [number, number], q: [number, number], a: readonly [number, nu
 /**
  * The roof for one building of `heightM` (its top, as the route checks use it). Tags first; then the lidar heights
  * inside the outline (`heights(x, y)`: surface above the base, or null), fitted to each shape by least squares with the
- * worst tenth dropped (an overhanging tree); then, for a small house with neither, a 30 degree gable; else flat.
+ * worst fifth dropped (an overhanging tree); then, for a small house with neither, a 30 degree gable; else flat.
  */
 export function chooseRoof(ring: XY[], heightM: number, tags: RoofTags = {}, heights?: (x: number, y: number) => number | null): Roof {
   const rect = minRect(ring), flat: Roof = { shape: "flat", eaveM: heightM, ridgeM: heightM, angle: rect.angle, source: "guess" };
@@ -209,12 +209,13 @@ const MIN_SAMPLES = 12;
 
 function fitRoof(ring: XY[], heightM: number, rect: ReturnType<typeof minRect>, heights: (x: number, y: number) => number | null): Roof | null {
   const step = Math.max(0.7, Math.min(2, Math.sqrt(area(ring) / 150)));
-  const pts: Array<{ s: number; t: number; z: number }> = [];
+  const pts: Array<{ s: number; t: number; z: number }> = [], inset = Math.min(1.2, rect.halfW * 0.3);
   const c = Math.cos(rect.angle), s = Math.sin(rect.angle);
   for (let u = -rect.halfL + step / 2; u < rect.halfL; u += step)
     for (let v = -rect.halfW + step / 2; v < rect.halfW; v += step) {
       const x = rect.cx + u * c - v * s, y = rect.cy + u * s + v * c;
-      if (!insideRing({ x, y }, ring)) continue;
+      // Keep off the edges: a 2 m lidar cell there is partly ground or a neighbouring tree.
+      if (!insideRing({ x, y }, ring) || edgeDistance({ x, y }, ring) < inset) continue;
       const z = heights(x, y);
       if (z != null && Number.isFinite(z)) pts.push({ s: u, t: v, z });
     }
@@ -233,19 +234,20 @@ function fitRoof(ring: XY[], heightM: number, rect: ReturnType<typeof minRect>, 
       return k.turn % 2 ? rise(k.shape, u, v, W, L) : rise(k.shape, u, v, L, W);
     };
     let fit = line(pts.map(f), pts.map((p) => p.z));
-    // Drop the worst tenth (an overhanging tree, a chimney) and fit again.
+    // Drop the worst fifth (an overhanging tree, a chimney) and fit again.
     const res = pts.map((p) => Math.abs(p.z - fit.a - fit.b * f(p)));
-    const cut = [...res].sort((x, y) => x - y)[Math.floor(res.length * 0.9)];
+    const cut = [...res].sort((x, y) => x - y)[Math.floor(res.length * 0.8)];
     const keep = pts.filter((_, i) => res[i] <= cut);
     fit = line(keep.map(f), keep.map((p) => p.z));
     const rms = Math.sqrt(keep.reduce((m, p) => m + (p.z - fit.a - fit.b * f(p)) ** 2, 0) / keep.length);
     if (k.shape === "flat") flatRms = rms;
-    else if (fit.b > 0.8 && (!best || rms < best.rms)) best = { ...k, ...fit, rms };
+    else if (fit.b > 0 && (!best || rms < best.rms)) best = { ...k, ...fit, rms };
   }
   // A pitched roof only when it fits clearly better than flat; small rises read as flat.
   const fit = { n: pts.length, flatRms: round(flatRms), pitchedRms: best ? round(best.rms) : null };
   const flat: Roof = { shape: "flat", eaveM: heightM, ridgeM: heightM, angle: rect.angle, source: "lidar", fit };
-  if (!best || best.rms > flatRms * 0.6) return flat;
+  // US houses are nearly all pitched, so a house-sized outline needs less to tip it.
+  if (!best || best.b < 1 || best.rms > flatRms * (area(ring) <= HOUSE_MAX_AREA_M2 ? 0.85 : 0.7)) return flat;
   const r = Math.min(best.b, heightM - WALL_MIN_M, ROOF_MAX_M * 2);
   if (r <= 0.5) return flat;
   return { shape: best.shape, eaveM: heightM - r, ridgeM: heightM, angle: rect.angle + (best.turn * Math.PI) / 2, source: "lidar", fit };
@@ -260,6 +262,16 @@ function line(f: number[], z: number[]): { a: number; b: number } {
   for (let i = 0; i < n; i++) (sff += (f[i] - mf) ** 2), (sfz += (f[i] - mf) * (z[i] - mz));
   const b = sff > 1e-9 ? sfz / sff : 0;
   return { a: mz - b * mf, b };
+}
+
+function edgeDistance(p: XY, ring: XY[]): number {
+  let d = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[j], b = ring[i], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
+    const f = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+    d = Math.min(d, Math.hypot(p.x - a.x - f * dx, p.y - a.y - f * dy));
+  }
+  return d;
 }
 
 function insideRing(p: XY, ring: XY[]): boolean {

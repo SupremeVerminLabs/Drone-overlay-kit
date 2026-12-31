@@ -76,6 +76,18 @@ describe("house roofs", () => {
     expect(chooseRoof(ring, 7, {}, hip).shape).toBe("hipped");
   });
 
+  it("reads a gable through 2 m lidar cells with ground showing at the edges", () => {
+    const ring = rect(12, 9);
+    // Nearest 2 m cell; cells reaching past the walls read part ground.
+    const cell = (v: number) => Math.round(v / 2) * 2;
+    const lidar = (roof: (x: number, y: number) => number) => (x: number, y: number) => {
+      const cx = cell(x), cy = cell(y);
+      return Math.abs(cx) > 5 || Math.abs(cy) > 3.5 ? roof(cx, cy) * 0.4 : roof(cx, cy);
+    };
+    expect(chooseRoof(ring, 7.5, {}, lidar((x, y) => 4.5 + 3 * Math.max(0, 1 - Math.abs(y) / 4.5))).shape).toBe("gabled");
+    expect(chooseRoof(ring, 7.5, {}, lidar(() => 7.5)).shape).toBe("flat");
+  });
+
   it("guesses a gable for a small house with no tags or lidar, and flat for anything else", () => {
     const ring = rect(12, 8);
     const house = chooseRoof(ring, 7, { building: "house" });
