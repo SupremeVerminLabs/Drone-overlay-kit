@@ -64,7 +64,7 @@ class WindSunTest {
         assertEquals(Severity.CAUTION, WindAloft.warnings(r(8.0), t, null, 1000L).single().severity)
         assertTrue(WindAloft.warnings(r(6.5), t, calmForecast, 1000L).single().text.contains("stronger than the forecast"))
         assertTrue(WindAloft.warnings(r(4.0), t, calmForecast, 1000L).isEmpty())
-        assertTrue("pretend demo wind isn't compared with the real forecast", WindAloft.warnings(r(6.5), t.copy(model = DroneModel.DEMO), calmForecast, 1000L).isEmpty())
+        assertTrue("pretend demo wind isn't compared with the real forecast", WindAloft.warnings(r(5.5), t.copy(model = DroneModel.DEMO), calmForecast, 1000L).isEmpty())  // 5.5 m/s: under 70% of the Air 2 limit that the demo now uses
         assertTrue("old readings stay quiet", WindAloft.warnings(r(11.0), t, null, WindAloft.WARN_AGE_MS + 1).isEmpty())
         assertTrue("not on the ground", WindAloft.warnings(r(11.0), t.copy(flying = false), null, 1000L).isEmpty())
         // between 260 ft (3) and 400 ft (4): 100 m is half way

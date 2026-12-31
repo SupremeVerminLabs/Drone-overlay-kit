@@ -25,8 +25,8 @@ class HudGaugesAppTest : DemoAppTestBase() {
 
     @Test fun gaugesShowInFlightAndEachSwitchHidesItsOwn() {
         val s = launch()
-        // a pretend 6 m/s west wind, hovering still so the lean gives a reading
-        Ds.withSim { it.windMs = 6.0; it.windFromDeg = 270.0; it.holdHere() }
+        // a pretend 5 m/s west wind (under the demo Air 2's warning line), hovering still so the lean gives a reading
+        Ds.withSim { it.windMs = 5.0; it.windFromDeg = 270.0; it.holdHere() }
         compose.waitUntil(25_000) { Ds.app().windAloft.value != null }
         for (g in listOf(HudGauge.HOME_BATTERY, HudGauge.ABOVE_GROUND, HudGauge.FOOTPRINT, HudGauge.WIND))
             check(waitTag(gauge(g))) { "${g.label} isn't on the flying screen" }

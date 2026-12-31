@@ -76,7 +76,7 @@ Windows SmartScreen may warn because the installer isn't signed: More info, then
 and install its own updates.
 
 **Try it without a drone:** Menu › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
-whole flight flow. It sends nothing.
+whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal tilt, battery time, AirSense). It sends nothing.
 
 ## Features
 

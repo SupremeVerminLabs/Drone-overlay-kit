@@ -62,6 +62,7 @@ class DroneModelsTest {
         assertTrue(DroneSpecs.of(DroneModel.AIR_2S)!!.airSense)
         assertFalse(DroneSpecs.of(DroneModel.MINI_SE)!!.airSense)
         assertFalse(DroneSpecs.of(DroneModel.MAVIC_2_PRO)!!.airSense)
+        assertEquals(DroneSpecs.of(DroneModel.MAVIC_AIR_2), DroneSpecs.of(DroneModel.DEMO)) // the demo flies like the owner's Air 2
     }
 
     @Test fun windFromLeanIsSaneForEveryDrone() {

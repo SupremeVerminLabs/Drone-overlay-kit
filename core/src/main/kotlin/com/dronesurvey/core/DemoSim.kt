@@ -36,7 +36,7 @@ class DemoSim(
     private var battery = 95.0
     private var recordingTime = 0.0
     var gimbalPitchDeg = -35.0
-    /** Pretend wind: while hovering, the demo drone leans into it as a Mini 2 would (see [WindAloft]), so the wind reading can be tried. */
+    /** Pretend wind: while hovering, the demo drone leans into it as a Mavic Air 2 would (see [WindAloft]), so the wind reading can be tried. */
     var windMs = 4.0
     var windFromDeg = 270.0
     var cameraMode = CameraMode.VIDEO

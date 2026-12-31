@@ -39,8 +39,8 @@ class CameraViewCoverTest : DemoAppTestBase() {
     private fun busyScreen(font: String) {
         launch()
         val app = Ds.app()
-        // a pretend wind and a still hover, so every flight gauge has a reading (as HudGaugesAppTest)
-        Ds.withSim { it.windMs = 6.0; it.windFromDeg = 270.0; it.holdHere() }
+        // a pretend 5 m/s wind (no wind banner on the demo Air 2) and a still hover, so every flight gauge has a reading (as HudGaugesAppTest)
+        Ds.withSim { it.windMs = 5.0; it.windFromDeg = 270.0; it.holdHere() }
         compose.waitUntil(25_000) { app.windAloft.value != null }
         compose.runOnUiThread {
             app.settings.update { it.copy(obstacles3d = true) }
