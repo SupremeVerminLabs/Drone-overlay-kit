@@ -7,18 +7,20 @@ const DEM = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevatio
 const shade = (fn: string) => ({ base: DEM, extra: "&renderingRule=" + encodeURIComponent(JSON.stringify({ rasterFunction: fn })) });
 
 export const LAYERS = {
-  aerial: { label: "Aerial photo", base: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage", extra: "" },
+  // NAIP Plus answers up to 4000 px a side (its maxImageWidth); its photos are 0.3-1 m, so the bigger picture is worth it.
+  aerial: { label: "Aerial photo", base: "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage", extra: "", px: 4000 },
   lidar: { label: "Lidar shading", ...shade("Hillshade Multidirectional") },
   lidarColor: { label: "Lidar colour height", ...shade("Hillshade Elevation Tinted") },
   topo: { label: "Topo map", base: USGS + "USGSTopo/MapServer/export", extra: "" },
 };
 export type LayerKey = keyof typeof LAYERS;
 
-/** One picture covering exactly the box from southwest to northeast, at most 2048 px on its longer side. */
+/** One picture covering exactly the box from southwest to northeast, at most 2048 px (aerial: 4000 px) on its longer side. */
 export function layerUrl(key: LayerKey, sw: LatLon, ne: LatLon): string {
   const dLon = ne.lon - sw.lon,
     dLat = ne.lat - sw.lat,
-    k = 2048 / Math.max(dLon, dLat);
-  const { base, extra } = LAYERS[key];
+    layer: { base: string; extra: string; px?: number } = LAYERS[key],
+    k = (layer.px ?? 2048) / Math.max(dLon, dLat);
+  const { base, extra } = layer;
   return `${base}?bbox=${sw.lon},${sw.lat},${ne.lon},${ne.lat}&bboxSR=4326&imageSR=4326&size=${Math.round(dLon * k)},${Math.round(dLat * k)}&format=jpg&f=image${extra}`;
 }

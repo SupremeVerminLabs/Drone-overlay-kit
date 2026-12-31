@@ -55,11 +55,10 @@ class ElevationOfflineTest {
 
     @Test fun m02_offlineGroundHeightIsNullNotZero() {
         assertTrue("could not take the emulator off-line (svc wifi/data disable, airplane mode); the test would not test offline", Mk.goOffline())
-        // a folder of its own: a lookup still finishing from the test before can write a height into the app's own cache file
-        val dir = File(Mk.ctx.cacheDir, "m02-elevation").apply { deleteRecursively(); mkdirs() }
-        val ctx = object : android.content.ContextWrapper(Mk.ctx) { override fun getFilesDir() = dir }
-        val cacheFile = File(dir, "elevation-cache.json")
-        val e = Elevation(ctx)
+        // the test before can leave a height lookup running that saves the cache file after @Before deleted it; clear it now
+        // that nothing can answer (same as m02_demoPinsOfflineAreFlaggedHeightUnknown)
+        Mk.resetApp(); cacheFile.delete(); offlineDir.deleteRecursively()
+        val e = Elevation(Mk.ctx)
         assertNull("nothing cached before the lookup", e.cached(georgetown))
         val h = runBlocking { e.height(georgetown) }
         Mk.log("M02 offline height answer: $h")
@@ -70,7 +69,7 @@ class ElevationOfflineTest {
         val saved = if (cacheFile.exists()) cacheFile.readText() else ""
         assertFalse("the height cache on disk has an entry after an offline lookup: $saved", saved.contains("38.90710"))
         // a fresh instance (as after an app restart) has nothing either
-        assertNull(Elevation(ctx).cached(georgetown))
+        assertNull(Elevation(Mk.ctx).cached(georgetown))
     }
 
     @Test fun m02_demoPinsOfflineAreFlaggedHeightUnknown() {
