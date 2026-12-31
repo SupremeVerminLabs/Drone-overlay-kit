@@ -591,3 +591,13 @@ details.subcard > summary { font-size: 13px; color: var(--secondary); text-trans
   .drone-pick > span { display: none; }
   .app-actions { gap: 8px; }
 }
+
+/* The pilot's own Google key (ui/googleKey.ts) and the copyright Google asks to show with its map. */
+dialog.gkey { max-width: 520px; background: #18222b; color: #e3eaf0; border: 1px solid #3a4b58; border-radius: 8px; padding: 18px 20px; }
+dialog.gkey::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog.gkey h3 { margin: 0 0 8px; }
+dialog.gkey p { margin: 0 0 8px; line-height: 1.4; font-size: 13px; }
+dialog.gkey input { width: 100%; box-sizing: border-box; margin-top: 4px; }
+dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; margin: 12px 0 0; }
+.gcredit { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 2; max-width: 60%; padding: 1px 6px;
+  background: rgba(255, 255, 255, 0.75); color: #222; font: 11px system-ui, sans-serif; border-radius: 3px; pointer-events: none; }
