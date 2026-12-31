@@ -114,73 +114,77 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                     Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Text("Save an area at full detail before you lose signal. The frame on the map is the area; pan and zoom to fit where you'll fly.",
-                    color = p.secondary, fontSize = 12.sp)
-                Gap(8.dp)
-                Caption("Lidar (USGS 3DEP, US only)")
-                Gap(4.dp)
-                for (l in MapLayers.lidar) {
-                    ChoiceRow(l.label, chosen.contains(l.id), est?.perItem?.get(l.id)?.let { tilesText(it) }) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
-                }
-                Gap(8.dp)
-                Caption("Heights")
-                Gap(4.dp)
-                ChoiceRow("Ground heights (1 m lidar where flown)", saveHeights,
-                    when { b == null -> null; cell == null -> "Area too big for saved heights"; else -> (if (cell > 1.0) "${cell.toInt()} m cells for an area this size, " else "") + "about ${mb(heightBytes)}" },
-                    sub = "For height above ground and AR pin heights with no signal") { saveHeights = !saveHeights }
-                ChoiceRow("Heights for KML/KMZ pins in the area", savePins, if (b == null) null else if (pins == 0) "None missing" else "$pins pins") { savePins = !savePins }
-                Gap(8.dp)
-                Caption("Backgrounds")
-                Gap(4.dp)
-                for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") }) {
-                    if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), est?.perItem?.get(item.id)?.let { tilesText(it) }) {
-                        chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
-                    } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false) {}
-                }
-                Gap(8.dp)
-                Caption("Detail")
-                Gap(4.dp)
-                val lat = b?.centre?.lat ?: start?.lat ?: 39.0
-                Stepper("Most detail", OfflineCatalog.zoomText(zMax, lat) + if (zMax == 17) ", full lidar" else "", zMax > zMin, zMax < 17,
-                    onMinus = { zMax-- }, onPlus = { zMax++ })
-                Stepper("Least detail", OfflineCatalog.zoomText(zMin, lat), zMin > OfflineCatalog.MIN_ZOOM, zMin < zMax,
-                    onMinus = { zMin-- }, onPlus = { zMin++ })
-                Gap(10.dp)
-                // ---- the estimate ----
-                val estText = when {
-                    b == null -> "Move the map to see the size."
-                    else -> buildString {
-                        append("About ${"%,d".format(Locale.US, est?.tiles ?: 0)} map pieces, ${mb(est?.bytes ?: 0)}")
-                        if (heightBytes > 0) append(", plus ${mb(heightBytes)} of heights")
-                        append(". The phone has ${mb(free)} free.")
+            val scroll = rememberScrollState()
+            Box(Modifier.weight(1f)) {
+                Column(Modifier.verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Text("Save an area at full detail before you lose signal. The frame on the map is the area; pan and zoom to fit where you'll fly.",
+                        color = p.secondary, fontSize = 12.sp)
+                    Gap(8.dp)
+                    Caption("Lidar (USGS 3DEP, US only)")
+                    Gap(4.dp)
+                    for (l in MapLayers.lidar) {
+                        ChoiceRow(l.label, chosen.contains(l.id), est?.perItem?.get(l.id)?.let { tilesText(it) }) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
                     }
-                }
-                Text(estText, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (tooBig) Text("That's more than one download can take (${"%,d".format(Locale.US, OfflineCatalog.MAX_TILES)} pieces). Zoom the map in, or lower Most detail.",
-                    color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                if (noRoom) Text("Not enough free space on the phone for this.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                message?.let { Gap(4.dp); Text(it, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                work?.let { w ->
+                    Gap(8.dp)
+                    Caption("Heights")
+                    Gap(4.dp)
+                    ChoiceRow("Ground heights (1 m lidar where flown)", saveHeights,
+                        when { b == null -> null; cell == null -> "Area too big for saved heights"; else -> (if (cell > 1.0) "${cell.toInt()} m cells for an area this size, " else "") + "about ${mb(heightBytes)}" },
+                        sub = "For height above ground and AR pin heights with no signal") { saveHeights = !saveHeights }
+                    ChoiceRow("Heights for KML/KMZ pins in the area", savePins, if (b == null) null else if (pins == 0) "None missing" else "$pins pins") { savePins = !savePins }
+                    Gap(8.dp)
+                    Caption("Backgrounds")
+                    Gap(4.dp)
+                    for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") }) {
+                        if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), est?.perItem?.get(item.id)?.let { tilesText(it) }) {
+                            chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
+                        } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false) {}
+                    }
+                    Gap(8.dp)
+                    Caption("Detail")
+                    Gap(4.dp)
+                    val lat = b?.centre?.lat ?: start?.lat ?: 39.0
+                    Stepper("Most detail", OfflineCatalog.zoomText(zMax, lat) + if (zMax == 17) ", full lidar" else "", zMax > zMin, zMax < 17,
+                        onMinus = { zMax-- }, onPlus = { zMax++ })
+                    Stepper("Least detail", OfflineCatalog.zoomText(zMin, lat), zMin > OfflineCatalog.MIN_ZOOM, zMin < zMax,
+                        onMinus = { zMin-- }, onPlus = { zMin++ })
+                    Gap(10.dp)
+                    // ---- the estimate ----
+                    val estText = when {
+                        b == null -> "Move the map to see the size."
+                        else -> buildString {
+                            append("About ${"%,d".format(Locale.US, est?.tiles ?: 0)} map pieces, ${mb(est?.bytes ?: 0)}")
+                            if (heightBytes > 0) append(", plus ${mb(heightBytes)} of heights")
+                            append(". The phone has ${mb(free)} free.")
+                        }
+                    }
+                    Text(estText, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (tooBig) Text("That's more than one download can take (${"%,d".format(Locale.US, OfflineCatalog.MAX_TILES)} pieces). Zoom the map in, or lower Most detail.",
+                        color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    if (noRoom) Text("Not enough free space on the phone for this.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    message?.let { Gap(4.dp); Text(it, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    work?.let { w ->
+                        Gap(6.dp)
+                        Text(w.text, color = if (w.running) p.text else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (w.running && w.total > 0) LinearProgressIndicator({ w.done.toFloat() / w.total }, Modifier.fillMaxWidth().padding(top = 4.dp), color = p.accent, trackColor = p.raised)
+                    }
+                    Gap(12.dp)
+                    // ---- saved areas ----
+                    Caption("Saved for offline · ${mb(offline.totalBytes)} on the phone")
+                    Gap(4.dp)
+                    if (mapAreas.isEmpty() && heightAreas.isEmpty()) Text("Nothing saved yet. Places you've looked at stay on the phone for a while too (up to 300 MB), but only saved areas are sure to be there.",
+                        color = p.secondary, fontSize = 12.sp)
+                    for (a in mapAreas.sortedByDescending { it.savedMs }) SavedMapRow(a, onPause = { offline.maps.pause(a.regionId) }, onResume = { offline.maps.resume(a.regionId) },
+                        onDelete = { offline.maps.delete(a.regionId) })
+                    for (h in heightAreas.sortedByDescending { it.savedMs }) SavedRow(
+                        "Ground heights · " + h.name, "${h.box.sizeText()}, ${if (h.cellM <= 1.0) "1 m" else "${h.cellM.toInt()} m"} cells · ${mb(h.bytes)}" +
+                            if (h.complete) "" else " · ${h.pieces.size} of ${h.expected} pieces (download the area again to finish)",
+                        actions = listOf("Delete" to { offline.heights.delete(h.id) }))
                     Gap(6.dp)
-                    Text(w.text, color = if (w.running) p.text else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    if (w.running && w.total > 0) LinearProgressIndicator({ w.done.toFloat() / w.total }, Modifier.fillMaxWidth().padding(top = 4.dp), color = p.accent, trackColor = p.raised)
+                    Text("OpenStreetMap and OpenTopoMap can't be saved ahead: their rules ask apps not to bulk download. Lidar comes from USGS, which draws each piece on request, so big areas take a while.",
+                        color = p.secondary, fontSize = 11.sp)
                 }
-                Gap(12.dp)
-                // ---- saved areas ----
-                Caption("Saved for offline · ${mb(offline.totalBytes)} on the phone")
-                Gap(4.dp)
-                if (mapAreas.isEmpty() && heightAreas.isEmpty()) Text("Nothing saved yet. Places you've looked at stay on the phone for a while too (up to 300 MB), but only saved areas are sure to be there.",
-                    color = p.secondary, fontSize = 12.sp)
-                for (a in mapAreas.sortedByDescending { it.savedMs }) SavedMapRow(a, onPause = { offline.maps.pause(a.regionId) }, onResume = { offline.maps.resume(a.regionId) },
-                    onDelete = { offline.maps.delete(a.regionId) })
-                for (h in heightAreas.sortedByDescending { it.savedMs }) SavedRow(
-                    "Ground heights · " + h.name, "${h.box.sizeText()}, ${if (h.cellM <= 1.0) "1 m" else "${h.cellM.toInt()} m"} cells · ${mb(h.bytes)}" +
-                        if (h.complete) "" else " · ${h.pieces.size} of ${h.expected} pieces (download the area again to finish)",
-                    actions = listOf("Delete" to { offline.heights.delete(h.id) }))
-                Gap(6.dp)
-                Text("OpenStreetMap and OpenTopoMap can't be saved ahead: their rules ask apps not to bulk download. Lidar comes from USGS, which draws each piece on request, so big areas take a while.",
-                    color = p.secondary, fontSize = 11.sp)
+                if (scroll.canScrollForward) MoreBelow()
             }
             Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp)) {
                 if (running) DsButton("Stop downloading", DsIcons.Stop, Modifier.fillMaxWidth(), style = BtnStyle.QUIET, width = null) { offline.stopAll() }

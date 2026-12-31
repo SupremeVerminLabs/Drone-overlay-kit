@@ -134,8 +134,29 @@ fun CenterPanel(
             }
         }
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(p.border.copy(alpha = 0.6f)))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), content = body)
+        Box(Modifier.weight(1f, fill = false)) {
+            val state = rememberScrollState()
+            Column(Modifier.verticalScroll(state).padding(horizontal = 16.dp, vertical = 10.dp), content = body)
+            if (state.canScrollForward) MoreBelow()
+        }
         if (footer != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { footer() }
+    }
+}
+
+/**
+ * The bottom edge of a scrolling body that has more below: the last row fades into the panel instead of being sliced
+ * mid-line, with a small arrow in the middle (not at the side, where it covered the last row's switch). Draws only, so
+ * taps go through to the row under it.
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.MoreBelow() {
+    val p = LocalPalette.current
+    // matchParentSize: sized to the scrolling body, never widening a panel that wraps its content
+    Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().height(30.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.surface.copy(alpha = 0f), p.surface))),
+            contentAlignment = Alignment.BottomCenter) {
+            Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent)
+        }
     }
 }
 
@@ -384,8 +405,7 @@ fun PagedSheet(
                     val state = rememberScrollState()
                     Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { body() }
                     // more below: a small hint, since a scrolled body has no page count
-                    if (state.canScrollForward) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.9f)),
-                        contentAlignment = Alignment.Center) { Icon(DsIcons.Down, "More below", Modifier.size(18.dp), tint = p.accent) }
+                    if (state.canScrollForward) MoreBelow()
                 }
                 else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = body)
             }

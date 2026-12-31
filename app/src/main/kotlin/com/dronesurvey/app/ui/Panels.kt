@@ -193,7 +193,7 @@ fun MenuPanel(
         MenuCategory.MAP -> listOf(
             MenuItem(DsIcons.Layers, "Map layers", "Choose the background map", onClick = onLayers),
             MenuItem(DsIcons.File, "KML / KMZ files", "Show your own map files", onClick = onKml),
-            MenuItem(DsIcons.Pin, "AR pins", "Pins over the camera view", checked = arOn, onClick = onToggleAr),
+            MenuItem(DsIcons.Pin, "AR pins", "Pins on the video", checked = arOn, onClick = onToggleAr),
             // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
             MenuItem(DsIcons.Survey, "Camera overlays", "Airports, zones", tag = "menu-ar-layers", onClick = onArLayers),
             MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
@@ -254,16 +254,15 @@ fun MenuPanel(
                         Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = on, role = Role.Tab) { cat = c }.testTag(c.tag), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(3.dp).height(30.dp).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent))
-                            com.dronesurvey.app.ui.CutText(c.label, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 9.dp))
-                            if (on) Icon(DsIcons.Right, null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.accent)
+                            // no chevron: the bar, fill and colour already mark the open one, and the chevron cut "Map & AR" at 1.3x
+                            FitText(c.label, if (on) p.accent else p.text, 15f, Modifier.weight(1f).padding(start = 9.dp, end = 4.dp))
                         }
                     }
                 }
                 Box(Modifier.padding(start = 8.dp).width(1.dp).height(186.dp).background(p.divider))
             }
         }) {
-        // one full-width row each, so names and descriptions stay on one line; the list scrolls
+        // one full-width row each, the name on one line (a large font shrinks it a little), the note on up to two; the list scrolls
         for (m in items) MenuTile(m, Modifier.fillMaxWidth())
     }
 }
@@ -276,8 +275,8 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Icon(m.icon, null, Modifier.size(20.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            com.dronesurvey.app.ui.CutText(m.label, Modifier.testTag("row-label"), color = p.text, fontSize = 13.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (m.sub != null) com.dronesurvey.app.ui.CutText(m.sub, color = p.secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FitText(m.label, p.text, 13.5f, textTag = "row-label")
+            if (m.sub != null) com.dronesurvey.app.ui.CutText(m.sub, color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
     }
@@ -380,14 +379,14 @@ fun LayersPanel(
                 }
             }
             else -> {
-                PanelRow(null, "Camera footprint", "What the camera sees, on the ground, and which way it faces", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
+                PanelRow(null, "Camera footprint", "What the camera sees and which way it faces", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
                 Gap(6.dp)
                 // a deck or rooftop launch: GPS height is too rough to tell a few metres, so the pilot sets it
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Take-off spot above ground: " + Units.ft(s.takeoffAboveGroundM), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("For a deck or rooftop. Set before take-off; the footprint uses it with the ground height under the drone.", color = p.secondary, fontSize = 11.sp)
+                        Text("For a deck or rooftop. Set before take-off; the footprint uses it.", color = p.secondary, fontSize = 11.sp)
                     }
                     SquareButton(DsIcons.Down, null, description = "Lower the take-off height", enabled = s.takeoffAboveGroundM > 0.0) {
                         onChange(s.copy(takeoffAboveGroundM = GroundHeight.step(s.takeoffAboveGroundM, -1))) }
@@ -442,7 +441,7 @@ fun KmlPanel(
         }
         Gap(6.dp)
         // works with no drone: the phone's own GPS, or a long press on the full-screen map
-        PanelRow(DsIcons.Pin, "Mark where I'm standing", if (canMarkPhone) "Uses the phone's GPS; a long press on the big map drops a pin too" else "Waiting for the phone's GPS",
+        PanelRow(DsIcons.Pin, "Mark where I'm standing", if (canMarkPhone) "The phone's GPS, or long-press the big map" else "Waiting for the phone's GPS",
             enabled = canMarkPhone, onClick = onMarkPhone)
         if (spotCount > 0) {
             Gap(6.dp)
@@ -527,7 +526,7 @@ fun AboutPanel(
         UpdateRow(update, flying, onUpdate)
         Gap()
         Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("For DJI Mini 2 and Mavic Air 2, using DJI Mobile SDK 4.18.", color = p.secondary, fontSize = 13.sp)
+        Text("For DJI Mini 2 and Mavic Air 2 · DJI Mobile SDK 4.18", color = p.secondary, fontSize = 13.sp)
         Gap()
         Text("DJI app key: " + if (BuildConfig.DJI_KEY_SET) "included in this build" else "MISSING. The app can't connect to the drone until a key is added (see the repo's docs/DJI_APP_KEY.md).",
             color = if (BuildConfig.DJI_KEY_SET) p.text else p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
