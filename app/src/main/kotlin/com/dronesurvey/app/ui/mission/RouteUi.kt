@@ -256,9 +256,12 @@ fun LegSheet(
         }) { Text(if (session == null) "Use a mission as a guided route first." else "Every spot of this route is done.", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
         return
     }
-    val n = spot.index + 1
+    // a fluid run (core/RouteRun.kt) starts at this spot and stops at a later one: the sheet shows the run, to its stop
+    val run = v.leg?.spec?.route?.takeIf { spot.index in it.spots }
+    val stop = run?.let { session.plan.spots.getOrNull(it.stopSpot) } ?: spot
+    val n = stop.index + 1
     // the leg as the controller would fly it from where the drone is now (its own review when it has one)
-    val spec = v.leg?.spec?.takeIf { it.spotIndex == spot.index }
+    val spec = v.leg?.spec?.takeIf { it.spotIndex == stop.index }
     val pos = t.position?.takeIf { it.valid }
     val h = t.heightM?.takeIf { it.isFinite() }
     val leg = when {
@@ -266,7 +269,7 @@ fun LegSheet(
         pos != null && h != null -> LegShape.of(pos, h, spot.position, spot.heightM)
         else -> null
     }
-    MSheet("Leg to spot $n of ${session.total}", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
+    MSheet(if (run != null) "Fluid run to spot $n of ${session.total}" else "Leg to spot $n of ${session.total}", onClose, modifier.testTag("leg-sheet"), icon = MIcons.Waypoint,
         tag = if (v.real) "ONE LEG" else "DEMO / ONE LEG", tagColor = if (v.real) p.accent else p.demo,
         footer = { LegFooter(v, onTurnOn, onArm, onDisarm, onStartLeg, onClearLock, onOpenSticks, onClose) }) {
         if (spec?.turnInPlace == true || (spec == null && mission?.isTurnSpot(spot.index) == true && leg != null && leg.acrossM < 1.0))
@@ -275,9 +278,10 @@ fun LegSheet(
         else if (leg != null) LegProfile(leg, "Now", "Spot $n")
         else MNote("The drone's position or height isn't known", "The leg can't be measured until both are reported.", tone = MTone.CAUTION)
         Gap(6.dp)
-        Text("Arrive at ${Units.ft(spot.heightM)} · Tilt ${spot.pitchDeg.roundToInt()}° · ${arrivalWords(mission, spot.index)}", color = p.text, fontSize = 14.sp,
+        if (run != null) v.leg?.note?.let { Text(it, color = p.text, fontSize = 13.sp, modifier = Modifier.testTag("leg-run")); Gap(4.dp) }
+        Text("Arrive at ${Units.ft(stop.heightM)} · Tilt ${stop.pitchDeg.roundToInt()}° · ${arrivalWords(mission, stop.index)}", color = p.text, fontSize = 14.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("leg-arrival"))
-        v.leg?.takeIf { it.spec.spotIndex == spot.index }?.problems?.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        v.leg?.takeIf { it.spec.spotIndex == stop.index }?.problems?.forEach { Text("✗ $it", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         if (v.locked) { Gap(6.dp); MNote("Locked: ${v.reason ?: v.auth.label}", tone = MTone.DANGER, modifier = Modifier.testTag("leg-locked")) }
     }
 }
@@ -329,7 +333,8 @@ fun LegRunningBar(modifier: Modifier, v: AutoSticksView, session: ScanSession?, 
     val p = LocalPalette.current
     val spec = (v.motion as? Motion.Leg)?.spec
     val step = v.legStep
-    val total = spec?.let { it.distanceM + abs(it.targetHeightM - it.startHeightM) } ?: 0.0
+    // a fluid run's remaining distance follows its route, so its progress does too
+    val total = spec?.let { (it.route?.lengthM ?: it.distanceM) + abs(it.targetHeightM - it.startHeightM) } ?: 0.0
     val left = step?.let { s -> if (s.remainingM.isFinite()) s.remainingM + (if (s.heightErrorM.isFinite()) abs(s.heightErrorM) else 0.0) else null }
     val progress = if (left != null && total > 0.5) (1.0 - left / total).coerceIn(0.0, 1.0).toFloat() else 0f
     Row(modifier.heightIn(min = 75.dp).clip(RoundedCornerShape(8.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.dp, p.border, RoundedCornerShape(8.dp))
