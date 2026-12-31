@@ -49,5 +49,7 @@ for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^ds_'); do adb pul
 adb logcat -d | grep -E 'DS-TREE|DroneSurvey|AndroidRuntime|TestRunner|MapLibre|Mbgl' | grep -v HttpRequest | tail -n 150
 # Android restarting the app's screen by itself closes any open panel: shows whether that is why a panel vanished in a test
 echo "screen restarts by Android:"; adb logcat -d -b events | grep -E 'wm_relaunch|configuration_changed' | tail -n 40
+# LoadTimesTest: startup and panel times (only in the shard that ran it)
+echo "load times:"; adb logcat -d | grep -E 'load (time|hot): '
 echo "test times:"; adb logcat -d | grep -E 'TestRunner: (started|finished):'
 exit "$R"
