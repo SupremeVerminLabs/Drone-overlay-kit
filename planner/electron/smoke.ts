@@ -356,6 +356,10 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       await stickShot("59-studio-sticks-p4.png");
       await setDrone(droneWas);
       await wait(400);
+      // Stop the preview so the stick view leaves the map: on Windows' smaller window it covers the spots later steps click.
+      await js("document.getElementById('pb-stop')?.click(); true");
+      await wait(200);
+      result.stickViewHiddenAfterStop = await js<boolean>("!!document.getElementById('stick-view')?.hidden");
       // Shift+drag a box around every path marker: all of them become selected.
       const all = await js<{ x: number; y: number }[]>("[...document.querySelectorAll('.h-wp')].map(e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })");
       if (all.length) {
