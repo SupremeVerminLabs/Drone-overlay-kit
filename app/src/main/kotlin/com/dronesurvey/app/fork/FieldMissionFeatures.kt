@@ -84,7 +84,7 @@ class FieldMissionFeatures(
         val phone = pilot.value?.takeIf { it.valid }
         val takeoff = home ?: phone
         _takeoffFrom.value = when { home != null -> "the drone's home point"; phone != null -> "your phone's position"; else -> "" }
-        _draft.value = FieldDraft(mode = mode, drone = drone, takeoff = takeoff)
+        _draft.value = FieldPlanner.forDrone(FieldDraft(mode = mode, takeoff = takeoff), drone)
         _selected.value = null; _message.value = null
         _started.value = true
         cells.clear()

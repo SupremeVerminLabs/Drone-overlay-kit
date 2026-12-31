@@ -353,7 +353,7 @@ object MissionCheck {
     /** The contract's height band above takeoff: 5 m (16 ft) to 120 m. */
     const val MIN_ALT_M = 5.0
     const val MAX_ALT_M = 120.0
-    /** The automated-sticks ceiling; legs never fly faster (they fly at the pilot's top speed, core/AutoSpeed.kt). */
+    /** The automated-sticks ceiling; legs never fly faster (each flies at its planned speed or the pilot's top speed, whichever is lower). */
     const val SPEED_CAP_MS = StickCommand.CEILING_MS
     /** Hold, 5-second warning, turn, brake and settle, per leg (an estimate for the time shown). */
     const val SECONDS_PER_LEG = 15.0
@@ -380,10 +380,14 @@ object MissionCheck {
         val high = m.route.filter { it.altM > MAX_ALT_M }
         if (high.isNotEmpty()) w += "${spots(high)} above ${Units.ft(MAX_ALT_M)} (120 m) above takeoff. The app's ceiling is 400 ft: a leg above it is refused, never lowered."
         val fastest = (m.route.map { it.speedMps } + m.settings.speedMps).max()
-        if (fastest > SPEED_CAP_MS + 1e-9) w += "The mission asks for up to ${Units.mph(fastest)}. Automated legs are slowed to the app's cap of ${Units.mph(SPEED_CAP_MS)} (${SPEED_CAP_MS.toInt()} m/s), so it will take longer than planned."
+        // the drone that will fly it: the connected one, else the one it was planned for
+        val flyer = connected?.takeIf { it.known } ?: m.drone
+        val cap = flyer?.let { AutoSpeed.maxMs(it) } ?: SPEED_CAP_MS
+        val who = flyer?.let { "the ${it.short}'s top" } ?: "the app's cap"
+        if (fastest > cap + 1e-9) w += "The mission asks for up to ${Units.mph(fastest)}. Automated legs are slowed to $who of ${Units.mph(cap)} (${Units.ms(cap)}), so it will take longer than planned."
         if (m.drone == null) w += "The mission was planned for a drone this app doesn't know (${m.droneName.ifEmpty { "none named" }.take(30)}). Photo spacing may not suit your camera."
         else if (connected != null && connected.known && connected != m.drone)
-            w += "The mission was planned for a ${m.drone.label}, but a ${connected.label} is connected. Photo spacing and overlap were worked out for the other camera."
+            w += "The mission was planned for a ${m.drone.label}, but a ${connected.label} is connected. Photo spacing, overlap and flight time were worked out for the other drone."
         val long = m.route.zipWithNext().filter { (a, b) -> Geo.distanceM(a.position, b.position) > LegSupervisor.MAX_LEG_M }
         if (long.isNotEmpty()) w += "${long.size} leg${if (long.size == 1) " is" else "s are"} longer than ${Units.ft(LegSupervisor.MAX_LEG_M)} (first: to waypoint ${long.first().second.index + 1}). " +
             "An automated leg is ${Units.ft(LegSupervisor.MAX_LEG_M)} at most in this build, so fly those by hand."
@@ -435,7 +439,7 @@ object MissionRoute {
             pass = if (w.gimbalPitchDeg <= -85.0) ScanPass.NADIR else ScanPass.WAYPOINT,
             line = w.item ?: 0, position = w.position, heightM = w.altM + heightOffsetM, aboveGroundM = w.aglM ?: w.altM,
             yawDeg = Geo.norm360(w.headingDeg ?: travel), pitchDeg = w.gimbalPitchDeg,
-            groundKnown = w.groundM != null && m.takeoff.groundM != null,
+            groundKnown = w.groundM != null && m.takeoff.groundM != null, speedMs = w.speedMps,
         )
     }
 

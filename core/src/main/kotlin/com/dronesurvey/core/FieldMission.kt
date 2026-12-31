@@ -129,6 +129,13 @@ object FieldPlanner {
     const val MAX_SPOTS = MissionFormat.MAX_WAYPOINTS
     /** The automated-sticks ceiling (core/AutoSpeed.kt). */
     const val SPEED_CAP_MS = MissionCheck.SPEED_CAP_MS
+
+    /** The fastest the app flies [d]'s drone by itself: its Sport mode or DJI's stick limit (core/AutoSpeed.kt). */
+    fun speedCapMs(d: FieldDraft): Double = AutoSpeed.maxMs(d.drone)
+
+    /** [d] planned for [model]: its photo size, and the speed kept under its top. */
+    fun forDrone(d: FieldDraft, model: DroneModel): FieldDraft =
+        d.copy(drone = model, photoWidthPx = model.photoWidthPx, speedMps = d.speedMps.coerceAtMost(AutoSpeed.maxMs(model)))
     const val MIN_AGL_M = 5.0
     const val MAX_AGL_M = 120.0
     /** Highest overlaps the tree density slider pushes toward (the planner's rule). */
@@ -220,9 +227,10 @@ object FieldPlanner {
     fun build(d: FieldDraft, groundM: (LatLon) -> Double? = { null }, createdBy: String = "DroneSurvey app", nowMs: Long = System.currentTimeMillis()): FieldResult {
         problem(d)?.let { return FieldResult(null, it) }
         val takeoff = d.takeoff!!
-        val speed = min(d.speedMps, SPEED_CAP_MS)
+        val cap = speedCapMs(d)
+        val speed = min(d.speedMps, cap)
         val notes = ArrayList<String>()
-        if (d.speedMps > SPEED_CAP_MS + 1e-9) notes += "Speed kept at the app's cap of ${Units.mph(SPEED_CAP_MS)} (${SPEED_CAP_MS.toInt()} m/s)."
+        if (d.speedMps > cap + 1e-9) notes += "Speed kept at the ${d.drone.short}'s top of ${Units.mph(cap)} (${Units.ms(cap)})."
         var stats = FieldResult(null)
         val raw: List<FieldSpot> = try {
             when (d.mode) {
@@ -330,7 +338,7 @@ object FieldPlanner {
         fun ll(p: LatLon) = linkedMapOf<String, Any?>("lat" to round7(p.lat), "lon" to round7(p.lon))
         val name = d.mode.label
         val m = linkedMapOf<String, Any?>("id" to "field-1", "type" to d.mode.itemType, "name" to name, "aglM" to d.aglM,
-            "speedMps" to min(d.speedMps, SPEED_CAP_MS), "gimbalPitchDeg" to d.gimbalPitchDeg)
+            "speedMps" to min(d.speedMps, speedCapMs(d)), "gimbalPitchDeg" to d.gimbalPitchDeg)
         when (d.mode) {
             FieldMode.SCAN -> {
                 m["polygon"] = d.points.map(::ll); m["frontOverlapPct"] = d.frontPct; m["sideOverlapPct"] = d.sidePct

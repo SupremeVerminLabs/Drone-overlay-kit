@@ -272,10 +272,11 @@ describe("generateRoute", () => {
   it("joins items, caps speed and splits from takeoff", () => {
     const plan = defaultPlan();
     plan.takeoff = destination(O, 180, 300);
-    const g = grid({ speedMps: 9 });
+    const g = grid({ speedMps: 40 });
     plan.items = [g, newItem("orbit", destination(O, 0, 200), "MAVIC_AIR_2")];
     const r = generateRoute(plan);
-    expect(r.every((w) => w.speedMps <= 3)).toBe(true);
+    expect(r.every((w) => w.speedMps <= 15)).toBe(true); // Mavic Air 2: DJI's 15 m/s stick limit
+    expect(r.some((w) => w.speedMps === 15)).toBe(true);
     let prev: LatLon = plan.takeoff;
     for (const p of r) { expect(distanceM(prev, p)).toBeLessThanOrEqual(95); prev = p; }
     expect(r.some((w) => w.item === 1)).toBe(true);

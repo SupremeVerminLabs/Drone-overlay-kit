@@ -2,6 +2,7 @@
 // The pure helpers at the top (undo stack and plan edits) have no DOM, so they are unit tested in Node.
 import type { LatLon, PathPoint, Plan, PlanItem } from "../core/types";
 import { APP_SPEED_CAP_MPS } from "../core/types";
+import { maxSpeedMps } from "../core/camera";
 import { defaultPlan, normalizePlan } from "../core/missionFile";
 import { bearingDeg, distanceM } from "../core/geo";
 import { clickSelect, deleteSelected, ensurePointIds, type ClickMods } from "../core/batch";
@@ -107,9 +108,10 @@ export function longestSideAngle(polygon: LatLon[]): number {
   return Math.round(best % 180);
 }
 
-/** Keeps every speed in the plan at or under the drone app's cap. */
+/** Keeps every speed in the plan at or under the chosen drone's top speed. */
 export function capSpeeds(plan: Plan): void {
-  const cap = (v: number) => Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, Number.isFinite(v) ? v : APP_SPEED_CAP_MPS));
+  const top = maxSpeedMps(plan.drone);
+  const cap = (v: number) => Math.min(top, Math.max(0.5, Number.isFinite(v) ? v : top));
   plan.settings.speedMps = cap(plan.settings.speedMps);
   for (const it of plan.items) {
     it.speedMps = cap(it.speedMps);

@@ -139,7 +139,7 @@ describe("Litchi CSV import", () => {
   it("drops what it can't use and says so: curves, intervals, extra turns, unknown codes, bad rows", () => {
     const h = "latitude,longitude,altitude(m),heading(deg),curvesize(m),gimbalmode,gimbalpitchangle,actiontype1,actionparam1,actiontype2,actionparam2,actiontype3,actionparam3,actiontype4,actionparam4,altitudemode,speed(m/s),photo_timeinterval,photo_distinterval";
     const rows = [
-      "40,-105,30,45,5,2,-60,4,10,1,0,4,100,9,0,0,6,2,-1",
+      "40,-105,30,45,5,2,-60,4,10,1,0,4,100,9,0,0,20,2,-1",
       "abc,-105,30,0,0,2,-60,-1,0,-1,0,-1,0,-1,0,0,0,-1,-1",
       "40.001,-105,30,0,0,0,0,5,30,-1,0,-1,0,-1,0,0,2,-1,-1",
     ];
@@ -149,8 +149,8 @@ describe("Litchi CSV import", () => {
     expect(it0.points[0].headingDeg).toBe(10); // the first rotate action wins over the heading column
     expect(it0.points[0].actions).toEqual([{ type: "photo" }]);
     expect(it0.points[1].gimbalPitchDeg ?? it0.gimbalPitchDeg).toBe(0); // tilt action, limited to level
-    expect(it0.speedMps).toBe(3); // 6 m/s capped to the app's limit
-    expect(it0.points[1].speedMps).toBeUndefined(); // row 1 left at 6 -> capped 3 = the path's speed
+    expect(it0.speedMps).toBe(15); // 20 m/s capped to the app's limit
+    expect(it0.points[1].speedMps).toBeUndefined(); // row 1 left at 20 -> capped 15 = the path's speed
     const n = res.notes.join("\n");
     expect(n).toMatch(/1 extra "rotate aircraft" action was dropped/);
     expect(n).toMatch(/codes this planner doesn't know \(9\)/);
@@ -158,7 +158,7 @@ describe("Litchi CSV import", () => {
     expect(n).toMatch(/photos on a timer or by distance/);
     expect(n).toMatch(/1 row was skipped/);
     expect(n).toMatch(/different speeds/);
-    expect(n).toMatch(/above the DroneSurvey app's 3 m\/s limit/);
+    expect(n).toMatch(/above the DroneSurvey app's 15 m\/s limit/);
     expect(n).toMatch(/last row's speed/);
   });
 

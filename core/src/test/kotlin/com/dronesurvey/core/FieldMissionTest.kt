@@ -220,6 +220,11 @@ class FieldMissionTest {
         // faster than the ceiling is kept at it
         val fast = built(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 20.0))
         assertTrue(fast.route.all { it.speedMps == StickCommand.CEILING_MS })
+        // held to the chosen drone's own top: the Mini SE's Sport mode is 13 m/s
+        val se = FieldPlanner.forDrone(FieldDraft(FieldMode.WAYPOINTS, safeStartM = null, takeoff = home, waypoints = pts, aglM = 40.0, speedMps = 20.0), DroneModel.MINI_SE)
+        assertEquals(13.0, se.speedMps, 0.0)
+        assertTrue(built(se.copy(speedMps = 20.0)).route.all { it.speedMps == 13.0 })
+        assertEquals(DroneModel.AIR_2S.photoWidthPx, FieldPlanner.forDrone(se, DroneModel.AIR_2S).photoWidthPx)
     }
 
     @Test fun longLegsAreSplitBelowTheLimit() {

@@ -78,15 +78,19 @@ describe("plan edits", () => {
     expect(longestSideAngle([sw, se, ne, nw])).toBe(90);
     expect(longestSideAngle([sw, nw, destination(nw, 90, 20), destination(sw, 90, 20)])).toBe(0);
   });
-  it("caps speeds at the drone app's 3 m/s", () => {
+  it("caps speeds at the chosen drone's own top speed", () => {
     const p = plan3();
     p.settings.speedMps = 9;
-    p.items[0].speedMps = 12;
+    p.items[0].speedMps = 40;
     p.items[1].speedMps = 0;
     capSpeeds(p);
-    expect(p.settings.speedMps).toBe(3);
-    expect(p.items[0].speedMps).toBe(3);
+    expect(p.settings.speedMps).toBe(9); // no 3 m/s cap any more
+    expect(p.items[0].speedMps).toBe(15); // Mavic Air 2: DJI's 15 m/s stick limit
     expect(p.items[1].speedMps).toBe(0.5);
+    p.drone = "MINI_SE";
+    capSpeeds(p);
+    expect(p.settings.speedMps).toBe(9);
+    expect(p.items[0].speedMps).toBe(13); // Mini SE's Sport mode
   });
   it("fits photo sizes to the drone", () => {
     const p = plan3();

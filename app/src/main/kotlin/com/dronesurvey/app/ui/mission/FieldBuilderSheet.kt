@@ -44,6 +44,8 @@ import com.dronesurvey.app.fork.FieldMissionFeatures
 import com.dronesurvey.app.fork.FieldTap
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.LocalPalette
+import com.dronesurvey.core.DroneModel
+import com.dronesurvey.core.DroneSpecs
 import com.dronesurvey.core.FieldDraft
 import com.dronesurvey.core.FieldMode
 import com.dronesurvey.core.FieldPlanner
@@ -67,6 +69,8 @@ private class CellSpec(
     val label: String, val value: String, val ref: String? = null,
     val minus: (() -> Unit)? = null, val plus: (() -> Unit)? = null, val canMinus: Boolean = true, val canPlus: Boolean = true,
     val choices: List<Triple<String, Boolean, () -> Unit>> = emptyList(), val note: String? = null,
+    /** Choices per row; long names (the drones) take two. */
+    val perRow: Int = 3,
 )
 
 /**
@@ -188,10 +192,10 @@ fun FieldBuilderSheet(modifier: Modifier, f: FieldMissionFeatures, ui: MissionUi
 
 /** The cells for each mode: the first four sit beside the mini map, the rest follow in rows of three. */
 private fun cellKeys(m: FieldMode): List<String> = when (m) {
-    FieldMode.SCAN -> listOf("height", "speed", "side", "front", "angle", "trees", "safe", "takeoff")
-    FieldMode.ORBIT -> listOf("height", "speed", "radius", "photos", "direction", "target", "safe", "takeoff")
-    FieldMode.PATROL -> listOf("height", "speed", "laps", "closed", "photoEvery", "video", "safe", "takeoff")
-    FieldMode.WAYPOINTS -> listOf("height", "speed", "tilt", "safe", "takeoff")
+    FieldMode.SCAN -> listOf("height", "speed", "side", "front", "angle", "trees", "safe", "takeoff", "drone")
+    FieldMode.ORBIT -> listOf("height", "speed", "radius", "photos", "direction", "target", "safe", "takeoff", "drone")
+    FieldMode.PATROL -> listOf("height", "speed", "laps", "closed", "photoEvery", "video", "safe", "takeoff", "drone")
+    FieldMode.WAYPOINTS -> listOf("height", "speed", "tilt", "safe", "takeoff", "drone")
 }
 
 private fun heightRef(r: FieldResult?): String = if (r?.mission != null && r.terrainFollow == false) "takeoff" else "ground"
@@ -217,6 +221,7 @@ private fun SettingCell(k: String, d: FieldDraft, r: FieldResult?, f: FieldMissi
         "tilt" -> "New spot tilt" to "${d.gimbalPitchDeg.roundToInt()}°"
         "safe" -> "Safe start" to (d.safeStartM?.let { "Climb " + Units.ft(it) } ?: "Off")
         "takeoff" -> "Takeoff" to (if (d.takeoff == null) "Not set" else from.ifEmpty { "Set" })
+        "drone" -> "Drone" to d.drone.short
         else -> k to ""
     }
     val warn = (k == "takeoff" && d.takeoff == null) || (k == "safe" && d.safeStartM == null)
@@ -230,9 +235,15 @@ private fun cellSpec(k: String, d: FieldDraft, r: FieldResult?, f: FieldMissionF
             up { it.copy(aglM = (it.aglM - 5).coerceAtLeast(FieldPlanner.MIN_AGL_M)) }, up { it.copy(aglM = (it.aglM + 5).coerceAtMost(FieldPlanner.MAX_AGL_M)) },
             d.aglM > FieldPlanner.MIN_AGL_M, d.aglM < FieldPlanner.MAX_AGL_M,
             note = "Ground heights come from USGS lidar. Where they're missing the route stays above the takeoff, and the review says so.")
-        "speed" -> CellSpec("Speed", mph(d.speedMps), "at most ${mph(FieldPlanner.SPEED_CAP_MS)} (${FieldPlanner.SPEED_CAP_MS.toInt()} m/s)",
-            up { it.copy(speedMps = (it.speedMps - 0.5).coerceAtLeast(0.5)) }, up { it.copy(speedMps = (it.speedMps + 0.5).coerceAtMost(FieldPlanner.SPEED_CAP_MS)) },
-            d.speedMps > 0.5, d.speedMps < FieldPlanner.SPEED_CAP_MS)
+        "speed" -> FieldPlanner.speedCapMs(d).let { cap ->
+            CellSpec("Speed", mph(d.speedMps), "at most ${mph(cap)} (${Units.ms(cap)}) on the ${d.drone.short}",
+                up { it.copy(speedMps = (it.speedMps - 0.5).coerceAtLeast(0.5)) }, up { it.copy(speedMps = (it.speedMps + 0.5).coerceAtMost(cap)) },
+                d.speedMps > 0.5, d.speedMps < cap,
+                note = "Each leg flies at this speed or your Top speed in Automated sticks, whichever is lower.")
+        }
+        "drone" -> CellSpec("Drone", d.drone.short, "the mission's speed, flight time and photo spacing follow it",
+            choices = DroneModel.entries.filter { it.known }.map { m -> ch(m.short, d.drone == m) { f.update { FieldPlanner.forDrone(it, m) } } },
+            note = DroneSpecs.limits(d.drone), perRow = 2)
         "side" -> CellSpec("Pass spacing", "${d.sidePct.roundToInt()} % side overlap", r?.lineSpacingM?.let { "passes ${Units.ft(it)} apart" },
             up { it.copy(sidePct = (it.sidePct - 5).coerceAtLeast(50.0)) }, up { it.copy(sidePct = (it.sidePct + 5).coerceAtMost(90.0)) }, d.sidePct > 50, d.sidePct < 90)
         "front" -> CellSpec("Photo spacing", "${d.frontPct.roundToInt()} % front overlap", r?.photoSpacingM?.let { "a photo every ${Units.ft(it)}" },
@@ -321,7 +332,7 @@ private fun CellEditor(s: CellSpec) {
     }
     if (s.choices.isNotEmpty()) {
         Gap(8.dp)
-        for (row in s.choices.chunked(3)) {
+        for (row in s.choices.chunked(s.perRow)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((label, on, act) in row) MButton(label, Modifier.weight(1f), kind = if (on) MKind.OUTLINE else MKind.SECONDARY, icon = if (on) MIcons.Check else null, onClick = act)
             }

@@ -89,6 +89,8 @@ data class ScanSettings(
 data class ScanSpot(
     val index: Int, val pass: ScanPass, val line: Int, val position: LatLon, val heightM: Double, val aboveGroundM: Double,
     val yawDeg: Double, val pitchDeg: Double, val groundKnown: Boolean,
+    /** A mission file's planned speed for the leg to this spot; the leg flies at it or the pilot's top speed, whichever is lower. */
+    val speedMs: Double? = null,
 )
 
 /** Spacing between photos along a line ([forwardM]) and between lines ([sideM]). */

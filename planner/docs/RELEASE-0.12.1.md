@@ -1,0 +1,5 @@
+# DroneSurvey Planner 0.12.1
+
+- **No more 6.7 mph cap.** Speeds were held to 3 m/s, the phone app's automated flight limit until Dec 31. Now they go up to the chosen drone's own top: 34 mph (15 m/s, DJI's virtual stick limit) on the Mavic Air 2, 29 mph on the Mini SE. Opened and imported files (Litchi, DJI WPML) are held to 15 m/s.
+- **The drone picker sets the limits.** The drone in the top bar (Mavic Air 2 by default) now sets the top speed as well as photo spacing and battery time. Its tip and Mission settings › Cruise speed list that drone's Normal mode speed, front sensor stop speed, wind limit and minutes per battery. Picking a slower drone lowers speeds above its top. The figures match the phone app's table; a test checks both.
+- **Speed checks.** A plan faster than the drone's front sensors can stop for (17 mph on the Mavic Air 2) gets a caution; one faster than its Normal mode top (27 mph) says to switch to Sport mode, which turns the obstacle sensors off. Over 11 mph, a note says to raise the phone app's Top speed: each leg flies at its planned speed or Top speed, whichever is lower.
