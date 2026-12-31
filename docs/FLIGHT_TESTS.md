@@ -877,7 +877,7 @@ RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft i
 Both phones on the same app build. Note each result and how long the join took.
 
 E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Tools › Second phone › Start sharing (allow Bluetooth
-    and Nearby devices). Second phone: Join a main phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
+    and Nearby devices). Second phone: Join a phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
     Join: the main phone shows "<phone> wants to join" with Allow / Decline. Allow: video and numbers appear.
 E2. **Remembered:** Leave on the second phone, then open Join a main phone again. It joins straight away with no Allow.
 E3. **No Wi-Fi (the field case):** turn Wi-Fi off on both phones (mobile data can stay on). Start sharing: the main phone

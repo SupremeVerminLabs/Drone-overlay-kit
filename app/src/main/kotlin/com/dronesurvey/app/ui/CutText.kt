@@ -115,8 +115,10 @@ fun CutText(
             .pointerInput(text, c) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // a tap on the "…" chip (at least 40 dp wide, so a finger finds it) opens the whole text
-                    if (down.position.x >= minOf(c.left, c.right - minHit) && down.position.y >= c.top - c.height / 2) {
+                    // a tap on the "…" chip opens the whole text; the touch area grows to 40 dp only where the text is wide enough
+                    // to leave most of it for the button or row underneath, so a short cut label never swallows its button's tap
+                    val hitLeft = if (size.width >= minHit * 3) minOf(c.left, c.right - minHit) else c.left
+                    if (down.position.x >= hitLeft && down.position.x <= c.right + minHit / 4 && down.position.y >= c.top - c.height / 2) {
                         down.consume()
                         val up = waitForUpOrCancellation()
                         if (up != null) { up.consume(); open = true }
@@ -137,7 +139,8 @@ fun CutText(
             } else Modifier), color = color, fontSize = fontSize, fontStyle = fontStyle, fontWeight = fontWeight, fontFamily = fontFamily,
             letterSpacing = letterSpacing, textDecoration = textDecoration, textAlign = textAlign, lineHeight = lineHeight,
             overflow = overflow, softWrap = softWrap, maxLines = maxLines, minLines = minLines,
-            onTextLayout = { r: TextLayoutResult -> cue = if (r.hasVisualOverflow) cueRect(r) else null }, style = style)
+            // only text cut short with "…" counts: a box a pixel too short for its line isn't cut, and must not grow a chip
+            onTextLayout = { r: TextLayoutResult -> cue = if ((0 until r.lineCount).any { r.isLineEllipsized(it) }) cueRect(r) else null }, style = style)
         if (open) FullTextBubble(text) { open = false }
     }
 }

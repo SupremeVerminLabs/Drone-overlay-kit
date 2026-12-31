@@ -71,7 +71,7 @@ These are enforced on the main phone, never trusted to the second phone:
 2. **No Wi-Fi at all:** when the main phone has no private address at Start sharing (no Wi-Fi, no hotspot), it opens its
    own Wi-Fi with Android's local-only hotspot (no internet is shared, the name and password are random each time). The name
    and password go out over Bluetooth and in the QR, and show under the QR for typing into Settings as a last resort.
-3. Second phone: Menu > Tools > **Second phone** > Join a main phone. It looks over mDNS and Bluetooth while that screen is
+3. Second phone: Menu > Tools > **Second phone** > Join a phone. It looks over mDNS and Bluetooth while that screen is
    open and lists each main phone it finds with a **Join** button. If it finds exactly one that it has joined before, it
    joins straight away.
    - Same network: it connects at once.
