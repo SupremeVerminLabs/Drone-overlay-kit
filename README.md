@@ -234,6 +234,8 @@ whole flight flow. It sends nothing.
 - **Your own no-fly and keep-in zones,** **split by battery** with the flight home counted, and **start from any spot**.
 - **Downloads for an area:** USGS ground heights, USGS lidar tiles and Copernicus heights, saved for offline use. Load
   your own GeoTIFF or lidar file as the ground.
+- **Free aerial map:** USGS NAIP aerial photos (public domain, about 0.3 to 1 m per pixel, US only) by default, down to
+  zoom 19. Esri World Imagery stays as a worldwide choice for viewing online only, as Esri's terms ask.
 - **Airspace awareness:** FAA LAANC ceilings and national-security no-fly areas.
 - **Files:** `.dsmission`, KML / KMZ, Litchi CSV and DJI WPML KMZ import and export.
 - **Send to phone** by one QR code, a series of codes, the same Wi-Fi with a match code, or a file.

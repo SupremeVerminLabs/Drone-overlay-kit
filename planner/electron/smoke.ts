@@ -119,7 +119,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     result.mapCanvas = await js<boolean>("!!document.querySelector('#map canvas')");
     // the default basemap is NAIP; pick it explicitly in case an earlier run saved another choice
     result.basemapOptions = await js<string[]>("[...document.querySelectorAll('#sel-basemap option')].map(o => o.value)");
-    await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'esri'; s.dispatchEvent(new Event('change')); return true; })()");
+    await js("(() => { const s = document.getElementById('sel-basemap'); s.value = 'naip'; s.dispatchEvent(new Event('change')); return true; })()");
     await js("window.confirm = (m) => { console.log('confirm: ' + m); return true; }; window.alert = (m) => console.log('alert: ' + m); localStorage.clear(); document.getElementById('btn-new')?.click(); true");
     await wait(500);
     // New opens the "Start a mission" chooser; Blank closes it and leaves the toolbar tools to do the rest.
@@ -811,12 +811,10 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
   const naip = hosts.naip ?? { ok: 0, failed: 0, proxy: 0, why: {} };
   const naipProxyBlocked = naip.failed > 0 && naip.proxy === naip.failed;
   result.naipProxyBlocked = naipProxyBlocked;
-  // NAIP is an option that can be slow (recorded only). The default map (Esri) must load when the network works.
-  const esri = hosts["server.arcgisonline.com"] ?? { ok: 0, failed: 0, proxy: 0, why: {} };
-  const esriProxyBlocked = esri.failed > 0 && esri.proxy === esri.failed;
-  const othersOkEsri = Object.entries(hosts).some(([k, c]) => k !== "server.arcgisonline.com" && c.ok > 0);
-  if (esri.ok === 0 && othersOkEsri && !esriProxyBlocked) {
-    errors.push(`The default aerial map never loaded (${esri.failed} failed: ${JSON.stringify(esri.why)}) while other hosts did`);
+  // The default map (NAIP, since 0.11.16) must load at least some tiles when the network works; single slow tiles are fine.
+  const othersOk = Object.entries(hosts).some(([k, c]) => k !== "naip" && c.ok > 0);
+  if (naip.ok === 0 && othersOk && !naipProxyBlocked) {
+    errors.push(`The default aerial map (NAIP) never loaded (${naip.failed} failed: ${JSON.stringify(naip.why)}) while other hosts did`);
   }
   if (result.wpSelectedMarkers !== 2) errors.push(`Ctrl+click on two path markers selected ${String(result.wpSelectedMarkers)} points`);
   if (result.wpBatchOk !== true) errors.push(`batch raise +10 m changed rows ${JSON.stringify(result.wpChangedRows)} (expected only 2nd and 3rd)`);
