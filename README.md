@@ -123,6 +123,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   taken slower the sharper they turn, heights blended between waypoints. The drone stops only where a waypoint takes a photo,
   hovers, starts or stops video, or is set to "Stop here" in the planner, so one hold flies a whole stretch of the route.
   The planner's preview and its DJI Fly and WPML exports fly through the same waypoints.
+
+![Demo drone on a OnePlus Nord sized screen flying through waypoint 2 without stopping: the bar says Spot 3 of 5, Flying through waypoint 2, 179 ft left, then hover 3 s and take a photo, with a Stop button](docs/images/phone-fluid-flying-through.jpg)
+
 - **Smooth, Normal or Sport automated flight:** pick a feel and a Top speed on a slider. Legs climb, come down and turn on the
   way instead of stopping to climb first, reach 3,300 ft under one hold, and brake only at the spot. **Fight wind** (off by
   default) asks for more, up to the drone's most, to hold your speed over the ground in a headwind. Mission time estimates use
