@@ -1,6 +1,6 @@
 agent: v7
 task: fluid flight (PR 239) + next: Smooth/Normal/Sport, fluid legs, real time estimates (branch drone/flight-feel)
-branch: drone/fluid-route
+branch: drone/flight-feel (239 merged 22:12Z as 37c1ff8)
 paths:
   - core/src/main/kotlin/com/dronesurvey/core/RouteRun.kt
   - core/src/test/kotlin/com/dronesurvey/core/RouteRunTest.kt
@@ -27,6 +27,6 @@ paths:
   - planner/package{,-lock}.json
   - README.md#L118-L130
 started: 2026-12-31T19:10Z
-heartbeat: 2026-12-31T21:30Z
+heartbeat: 2026-12-31T22:15Z
 ttl: 6h
-pr: 239, 245
+pr: 245
