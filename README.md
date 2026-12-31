@@ -98,7 +98,7 @@ whole flight flow. It sends nothing.
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).
-- **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per km.
+- **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per mile.
 - **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
   long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
