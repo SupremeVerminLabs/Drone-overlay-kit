@@ -10,10 +10,12 @@ paths:
   - planner/test/structures.test.ts
   - planner/src/flight3d/studio.ts#L150-L160
   - planner/electron/smoke.ts#L755-L795
-  - planner/docs/RELEASE-0.12.{2,3,4}.md
+  - planner/docs/RELEASE-0.12.4.md
+  - planner/package.json
+  - planner/package-lock.json
   - planner/docs/images/planner-3d-houses*.jpg
   - docs/images/planner-3d-houses*.jpg
 started: 2026-12-31T19:12Z
-heartbeat: 2026-12-31T19:20Z
+heartbeat: 2026-12-31T20:06Z
 ttl: 6h
 pr: 243
