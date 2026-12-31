@@ -802,6 +802,17 @@ X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mi
     Save and send the file to the PC. Planner: open the same mission, Start from spot › Load phone record…: it shows the same
     "Done: spots …" and starts the preview at the phone's Resume spot. A record for another mission (other spot count) is refused.
 
+## Local data mode (on the ground, phone on Wi-Fi or mobile data)
+
+L1. **Switch:** Menu › App › Local data mode on. The caption says "DJI's SDK still talks to DJI"; LOCAL DATA shows in the
+    top bar when there's room. Close and reopen the app: it's still on.
+L2. **Nothing fetched:** Flight weather, Airspace, Temporary restrictions and Nearby planes › Check again each say "… is off:
+    Local data mode is on", never "Is there internet?". Live stream's Start stays grey with the same kind of line, and About ›
+    Check for updates says update checks are off. Going offline › Download says saving areas is off. A map area saved before
+    still shows its tiles and heights; an area never saved stays blank.
+L3. **DJI untouched, then off again:** with the drone connected, DJI's fly zones and warnings still show and the app still
+    registers. Turn it off: Check again works again within a few seconds and the map loads new tiles.
+
 ## Maintenance records (on the ground, after a few real flights; nothing is sent to the drone)
 
 K1. **Totals:** Menu › Flight › Flight log, Aircraft at the top. Each drone you flew (demo flights left out) shows its flights,

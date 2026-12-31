@@ -49,6 +49,7 @@ class GoingOffline(context: Context, val maps: OfflineMaps, val heights: Offline
      */
     fun start(name: String, box: GeoBox, layerIds: List<String>, zMin: Int, zMax: Int, saveHeights: Boolean, savePins: Boolean, onError: (String) -> Unit) {
         if (running) { onError("A download is already running."); return }
+        LocalData.blocked("Saving areas")?.let { onError(it); return }
         if (layerIds.isNotEmpty()) maps.download(name, box, layerIds, zMin, zMax) { _, err -> if (err != null) onError(err) }
         if (!saveHeights && !savePins) return
         stop.set(false)

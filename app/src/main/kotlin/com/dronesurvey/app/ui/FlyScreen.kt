@@ -1299,7 +1299,8 @@ private fun FlyScreenBody(app: AppState) {
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
                         onFullSurvey = { sheet = Sheet.FULL_SURVEY },
                         fullSurveyNote = surveyModeState.let { com.dronesurvey.core.SurveyMode.menuNote(it.job, it.stickyTags, surveyRecords) },
-                        crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) })
+                        crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) },
+                        localData = settings.localData, onToggleLocalData = { app.setLocalData(!settings.localData) })
                     Sheet.WEATHER -> WeatherPanel(panel, app, model, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRSPACE -> AirspacePanel(panel, app, onMessage = toast, onClose = { sheet = Sheet.NONE })
                     Sheet.CHECKLIST -> ChecklistPanel(panel, app, shown, model, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE }, onClose = { sheet = Sheet.NONE },
