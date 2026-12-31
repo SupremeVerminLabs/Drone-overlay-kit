@@ -17,8 +17,9 @@ class DroneModelsTest {
         assertEquals(DroneModel.MINI_SE, DroneModel.fromDji("DJI_MINI_SE"))
         assertEquals(DroneModel.MAVIC_2_PRO, DroneModel.fromDji("MAVIC_2_PRO"))
         assertEquals(DroneModel.MAVIC_2_ZOOM, DroneModel.fromDji("MAVIC_2_ZOOM"))
-        // a Mavic 2 that doesn't say which camera, the Phantom 4 and anything else stay unknown
-        for (n in listOf("MAVIC_2", "PHANTOM_4_PRO_V2", "MAVIC_MINI", "UNKNOWN_AIRCRAFT", "", null)) assertEquals(n, DroneModel.OTHER, DroneModel.fromDji(n))
+        assertEquals(DroneModel.PHANTOM_4_PRO_V2, DroneModel.fromDji("PHANTOM_4_PRO_V2"))
+        // a Mavic 2 that doesn't say which camera, the older Phantom 4s and anything else stay unknown
+        for (n in listOf("MAVIC_2", "PHANTOM_4_PRO", "PHANTOM_4", "MAVIC_MINI", "UNKNOWN_AIRCRAFT", "", null)) assertEquals(n, DroneModel.OTHER, DroneModel.fromDji(n))
     }
 
     @Test fun everyKnownDroneHasFigures() {
@@ -128,5 +129,40 @@ class DroneModelsTest {
         val modes = CameraProfiles.options(DroneModel.AIR_2S, CamKey.VIDEO_MODE, emptyMap())
         assertEquals("The Air 2S doesn't have this.", modes.first { it.id == "VIDEO_HDR" }.unavailable)
         assertNull(modes.first { it.id == "SLOW_MOTION" }.unavailable)
+    }
+
+    @Test fun phantom4ProV2() {
+        val m = DroneModel.PHANTOM_4_PRO_V2
+        assertTrue(m.known); assertEquals("PHANTOM_4_PRO_V2", m.name)
+        assertEquals(1.5, m.photoAspect, 0.0); assertEquals(5472, m.photoWidthPx)
+        // 84 deg diagonal, 3:2: about 150 x 100 m straight down from 100 m, 2.7 cm per pixel (same maths as the planner)
+        val f = CameraFov.of(m, CameraMode.PHOTO)
+        assertEquals(149.8, 200 * f.tanHalfH, 0.1); assertEquals(99.9, 200 * f.tanHalfV, 0.1)
+        assertEquals(2.74, ScanPlanner.detailCmPerPx(ScanSettings(model = m, imageWidthPx = 5472, aboveTreesM = 100.0)), 0.01)
+        assertEquals(30.0, GimbalLimits.upLimit(m, true), 0.0)
+        assertEquals(10.0, FlightWeather.windLimitMs(m), 0.0)
+        assertEquals(19.0, ScanPlanner.batteryMinutes(m), 0.0)
+        assertFalse(DroneSpecs.of(m)!!.airSense)
+        assertEquals(listOf(SensorDir.FRONT, SensorDir.BACK, SensorDir.DOWN), Obstacles.sensors(m).map { it.dir })
+        assertEquals(30.0, Obstacles.sensors(m).first { it.dir == SensorDir.FRONT }.maxM, 0.0)
+        assertTrue(Obstacles.lines(m, null, null, null, null, 10_000L).last().contains("Beginner and Tripod"))
+        // camera: 3:2, 4:3 and 16:9 photos, D-Log, C4K, no internal storage, no SmartPhoto or HDR video
+        assertEquals(listOf("RATIO_3_2", "RATIO_4_3", "RATIO_16_9"), CameraProfiles.options(m, CamKey.ASPECT, emptyMap()).map { it.id })
+        assertEquals("RATIO_3_2", CameraProfiles.defaults(m)[CamKey.ASPECT])
+        assertEquals(listOf("NONE", "D_LOG"), CameraProfiles.options(m, CamKey.COLOR, emptyMap()).map { it.id })
+        assertEquals("D-Log", CamLabels.label(CamKey.COLOR, "D_LOG"))
+        val res = CameraProfiles.resFps(m, "VIDEO_NORMAL")
+        assertTrue(res.toString(), "RESOLUTION_4096x2160|FRAME_RATE_59_DOT_940_FPS" in res)
+        assertTrue(CameraProfiles.defaults(m)[CamKey.RES_FPS]!! in res)
+        assertEquals(listOf("RESOLUTION_1920x1080|FRAME_RATE_120_FPS"), CameraProfiles.resFps(m, "SLOW_MOTION"))
+        assertEquals("The Phantom 4 Pro has no internal storage.", CameraProfiles.options(m, CamKey.STORAGE, emptyMap()).first { it.id == "INTERNAL_STORAGE" }.unavailable)
+        val modes = CameraProfiles.options(m, CamKey.PHOTO_MODE, emptyMap())
+        for (id in listOf("PHOTO_HIGH_RESOLUTION", "PHOTO_SMART", "PHOTO_HDR", "PHOTO_HYPER_LIGHT")) assertTrue(id, modes.first { it.id == id }.unavailable != null)
+        assertNull(modes.first { it.id == "PHOTO_BURST" }.unavailable)
+        assertTrue(CameraProfiles.options(m, CamKey.VIDEO_MODE, emptyMap()).first { it.id == "VIDEO_HDR" }.unavailable != null)
+        assertEquals(m, MissionFormat.parse(mission(m.name)).drone)
+        // the Air 2 is unchanged: 4:3 and 16:9, D-Cinelike
+        assertEquals(listOf("RATIO_4_3", "RATIO_16_9"), CameraProfiles.options(DroneModel.MAVIC_AIR_2, CamKey.ASPECT, emptyMap()).map { it.id })
+        assertEquals(listOf("NONE", "D_CINELIKE"), CameraProfiles.options(DroneModel.MAVIC_AIR_2, CamKey.COLOR, emptyMap()).map { it.id })
     }
 }

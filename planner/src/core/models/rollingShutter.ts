@@ -15,6 +15,9 @@ export const ODM_READOUT_MS: Record<string, { name: string; ms: string }> = {
 /** Cameras we know by name that OpenDroneMap's list leaves out, so their readout is a guess until measured. */
 const UNLISTED_NAMES: Record<string, string> = { "dji fc7303": "Mini 2" };
 
+/** Cameras with a mechanical shutter (on by default): their photos aren't skewed, so they need no readout and no correction. */
+export const MECHANICAL_SHUTTER: Record<string, string> = { "dji fc6310s": "Phantom 4 Pro V2", "dji fc6310": "Phantom 4 Pro" };
+
 export interface ShutterPlan {
   /** Ask OpenDroneMap to correct. */
   on: boolean;
@@ -28,7 +31,7 @@ export interface ShutterPlan {
 export const cameraKey = (make: string | null, model: string | null) => `${make ?? ""} ${model ?? ""}`.trim().toLowerCase();
 
 const label = (key: string) => {
-  const name = ODM_READOUT_MS[key]?.name ?? UNLISTED_NAMES[key];
+  const name = ODM_READOUT_MS[key]?.name ?? UNLISTED_NAMES[key] ?? MECHANICAL_SHUTTER[key];
   const model = key.replace(/^dji /, "").toUpperCase();
   return name ? `${name} (${model})` : key || "unknown camera";
 };
@@ -36,19 +39,22 @@ const label = (key: string) => {
 /** What the build will do about rolling shutter, for the cameras (cameraKey values) of the included photos. */
 export function shutterPlan(s: { rollingShutter: boolean; readoutMs: number | null }, cameras: string[]): ShutterPlan {
   // photos with no make or model stay in as "unknown camera", so they need a measured value too, never ODM's 30 ms guess
-  const keys = [...new Set(cameras)];
+  const all = [...new Set(cameras)];
+  const keys = all.filter((k) => !MECHANICAL_SHUTTER[k]);
+  const mech = all.filter((k) => MECHANICAL_SHUTTER[k]).map((k) => `${label(k)}: mechanical shutter, its photos need no correction (unless it was switched to the electronic shutter).`);
+  if (s.rollingShutter && all.length && !keys.length) return { on: false, readoutMs: null, needsValue: false, lines: mech };
   if (!s.rollingShutter) return { on: false, readoutMs: null, needsValue: false, lines: ["Off: photos are used as taken."] };
   const unlisted = keys.filter((k) => !ODM_READOUT_MS[k]);
   if (s.readoutMs != null && s.readoutMs > 0) {
     const lines = [`Your measured readout, ${s.readoutMs} ms, is used for every photo in this build.`];
     for (const k of keys.filter((k) => ODM_READOUT_MS[k])) lines.push(`OpenDroneMap lists ${ODM_READOUT_MS[k].ms} ms for the ${label(k)}; your value replaces it here.`);
-    return { on: true, readoutMs: s.readoutMs, needsValue: false, lines };
+    return { on: true, readoutMs: s.readoutMs, needsValue: false, lines: [...lines, ...mech] };
   }
   if (unlisted.length) return {
     on: false, readoutMs: null, needsValue: true,
-    lines: [`${unlisted.map(label).join(" and ")} ${unlisted.length === 1 ? "isn't" : "aren't"} in the planner's copy of OpenDroneMap's list, so the readout isn't known. Correction stays off until you enter a measured value (OpenDroneMap would otherwise guess 30 ms).`],
+    lines: [`${unlisted.map(label).join(" and ")} ${unlisted.length === 1 ? "isn't" : "aren't"} in the planner's copy of OpenDroneMap's list, so the readout isn't known. Correction stays off until you enter a measured value (OpenDroneMap would otherwise guess 30 ms).`, ...mech],
   };
-  return { on: true, readoutMs: null, needsValue: false, lines: keys.map((k) => `${label(k)}: ${ODM_READOUT_MS[k].ms} ms, from OpenDroneMap's list.`) };
+  return { on: true, readoutMs: null, needsValue: false, lines: [...keys.map((k) => `${label(k)}: ${ODM_READOUT_MS[k].ms} ms, from OpenDroneMap's list.`), ...mech] };
 }
 
 /** The processing options for a plan ([] when off). */

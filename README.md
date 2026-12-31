@@ -47,8 +47,9 @@ says so, never shown as working. In demo mode, Camera settings › More shows an
 | DJI Mini SE | 1/2.3" 12 MP, 83° | down only (no obstacle avoidance) | Wi-Fi link, so no OcuSync signal figures; video up to 2.7K |
 | DJI Mavic 2 Pro | 1" 20 MP Hasselblad, 28 mm, 77°, 3:2 photos | front, back, down (sides only work in DJI's Tripod and ActiveTrack) | gimbal up to +30° |
 | DJI Mavic 2 Zoom | 1/2.3" 12 MP, 24-48 mm | as the Mavic 2 Pro | footprint drawn at 24 mm; the app doesn't drive the optical zoom |
+| DJI Phantom 4 Pro V2 | 1" 20 MP, mechanical shutter, 24 mm, 84°, 3:2 photos (4:3 and 16:9 too) | front and back to 30 m, down (side sensors only work in DJI's Beginner and Tripod modes) | standard remote only (DJI's SDK doesn't run on the screen remote); D-Log and C4K video; 10 m/s wind limit; the planner skips rolling shutter correction for its photos |
 
-Not supported yet: Phantom 4 Pro V2 (planned next), and Mini 3, Mini 3 Pro and Mini 4 Pro, which need DJI's newer SDK.
+Not supported yet: the original Phantom 4 Pro and Phantom 4 Advanced, and Mini 3, Mini 3 Pro and Mini 4 Pro, which need DJI's newer SDK.
 Mini 4K, Mini 2 SE, Air 3 / 3S, Mavic 3 and Mavic 4 can't be flown by any app other than DJI's own.
 
 ## Install

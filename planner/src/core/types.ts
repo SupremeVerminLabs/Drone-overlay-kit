@@ -5,7 +5,7 @@ import type { Measured } from "./measured";
 
 export interface LatLon { lat: number; lon: number }
 
-export type DroneKind = "MAVIC_AIR_2" | "MINI_2" | "AIR_2S" | "MINI_SE" | "MAVIC_2_PRO" | "MAVIC_2_ZOOM";
+export type DroneKind = "MAVIC_AIR_2" | "MINI_2" | "AIR_2S" | "MINI_SE" | "MAVIC_2_PRO" | "MAVIC_2_ZOOM" | "PHANTOM_4_PRO_V2";
 
 export type Action =
   | { type: "photo" }

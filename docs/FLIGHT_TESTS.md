@@ -839,6 +839,25 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
 
+## Phantom 4 Pro V2 (standard remote; on the ground first, props off, then one short hover)
+
+P4-1. **Detected:** connect with the standard remote (not the screen remote, which DJI's SDK doesn't run on). The status says
+      "Connected to DJI Phantom 4 Pro V2", not "Other DJI aircraft". Survey planning and missions name the same drone.
+P4-2. **Footprint:** hover at 100 ft, camera straight down. The map's footprint is a 3:2 shape matching the video's edges.
+P4-3. **Gimbal up:** with DJI's pitch extension on, tilt fully up. The app allows +30° and the drone agrees.
+P4-4. **Camera settings:** 3:2, 4:3 and 16:9 photos; D-Log (not D-Cinelike); C4K and 4K up to 60 fps; 1080p 120 in slow
+      motion; SmartPhoto, HDR and internal storage say "The Phantom 4 Pro doesn't have this" or similar. Note which options
+      the drone's own list adds or refuses.
+P4-5. **Obstacle view:** on the ground, hold a board in front of and behind the drone. The 3D sensor view shows it at about
+      the right distance (front and back read to 30 m). Note whether the data comes through at all: the Phantom may send the
+      older obstacle sectors instead of the Air 2's perception data.
+P4-6. **Link figures and zoom:** note which OcuSync columns the flight track fills, and whether zoom is the drone's own or
+      the app's crop of the video. No AirSense line shows.
+P4-7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The fit
+      is from DJI's 72 km/h at 42° (S) and 50 km/h at 25° (P).
+P4-8. **Model build:** build a model from Phantom photos in the planner. Rolling shutter says the mechanical shutter needs no
+      correction; the model is no softer than one from the same flight with correction forced on.
+
 ## Second phone sticks (demo, then DJI's simulator with two real phones; then one low, slow real hover)
 
 SS1. **Demo, two phones:** share from the main phone, join from a second phone on the same Wi-Fi. Turn on "Second phone can ask

@@ -112,7 +112,7 @@ object CamLabels {
         "VIDEO_NORMAL" to "Normal", "VIDEO_HDR" to "HDR video", "SLOW_MOTION" to "Slow motion",
         "JPEG" to "JPEG", "RAW_AND_JPEG" to "JPEG + RAW", "RAW" to "RAW only",
         "RATIO_4_3" to "4:3", "RATIO_3_2" to "3:2", "RATIO_16_9" to "16:9",
-        "NONE" to "Normal", "D_CINELIKE" to "D-Cinelike", "HLG" to "HLG",
+        "NONE" to "Normal", "D_CINELIKE" to "D-Cinelike", "D_LOG" to "D-Log", "HLG" to "HLG",
         "H264" to "H.264", "H265" to "H.265", "MP4" to "MP4", "MOV" to "MOV",
         "PROGRAM" to "Auto", "MANUAL" to "Manual",
         "AUTO" to "Auto", "SUNNY" to "Sunny", "CLOUDY" to "Cloudy", "INDOOR_INCANDESCENT" to "Incandescent",
@@ -214,6 +214,7 @@ object CameraProfiles {
      */
     private fun isMini2(model: DroneModel) = model == DroneModel.MINI_2 || model == DroneModel.MINI_SE
     private fun has48Mp(model: DroneModel) = model == DroneModel.MAVIC_AIR_2 || model == DroneModel.OTHER || model == DroneModel.DEMO
+    private fun isP4p(model: DroneModel) = model == DroneModel.PHANTOM_4_PRO_V2
     private fun notOn(model: DroneModel) = if (model == DroneModel.MINI_2) NOT_MINI2 else "The ${model.short} doesn't have this."
 
     /** Why a whole setting doesn't exist on this drone, by spec sheet. */
@@ -252,9 +253,9 @@ object CameraProfiles {
             CamKey.PHOTO_MODE -> listOf(
                 CamOption("PHOTO_SINGLE", "Single"),
                 CamOption("PHOTO_HIGH_RESOLUTION", "48 MP").no(if (!has48Mp(model)) notHere else null),
-                CamOption("PHOTO_SMART", "SmartPhoto").no(if (mini) notHere else null),
-                CamOption("PHOTO_HDR", "HDR").no(if (mini) notHere else null),
-                CamOption("PHOTO_HYPER_LIGHT", "HyperLight").no(if (mini) notHere else null),
+                CamOption("PHOTO_SMART", "SmartPhoto").no(if (mini || isP4p(model)) notHere else null),
+                CamOption("PHOTO_HDR", "HDR").no(if (mini || isP4p(model)) notHere else null),
+                CamOption("PHOTO_HYPER_LIGHT", "HyperLight").no(if (mini || isP4p(model)) notHere else null),
                 CamOption("PHOTO_AEB", "AEB"),
                 CamOption("PHOTO_BURST", "Burst").no(if (mini) notHere else null),
                 CamOption("PHOTO_INTERVAL", "Timed shot"),
@@ -262,7 +263,7 @@ object CameraProfiles {
                 CamOption("PHOTO_HYPER_LAPSE", "Hyperlapse").no(DRONE_MOVES),
             )
             CamKey.PHOTO_FORMAT -> opts(key, "JPEG", "RAW_AND_JPEG", "RAW").map { if (it.id == "RAW") it.no(SPEC_FORMATS) else it }
-            CamKey.ASPECT -> if (model.photoAspect == 1.5) opts(key, "RATIO_3_2", "RATIO_16_9") else opts(key, "RATIO_4_3", "RATIO_16_9")
+            CamKey.ASPECT -> if (isP4p(model)) opts(key, "RATIO_3_2", "RATIO_4_3", "RATIO_16_9") else if (model.photoAspect == 1.5) opts(key, "RATIO_3_2", "RATIO_16_9") else opts(key, "RATIO_4_3", "RATIO_16_9")
             CamKey.BURST_COUNT -> opts(key, "BURST_COUNT_3", "BURST_COUNT_5", "BURST_COUNT_7")
             CamKey.AEB_COUNT -> opts(key, "AEB_COUNT_3", "AEB_COUNT_5").map { if (mini && it.id == "AEB_COUNT_5") it.no("The $name takes 3 AEB frames.") else it }
             CamKey.INTERVAL_SEC -> {
@@ -271,11 +272,13 @@ object CameraProfiles {
             }
             CamKey.VIDEO_MODE -> listOf(
                 CamOption("VIDEO_NORMAL", "Normal"),
-                CamOption("VIDEO_HDR", "HDR video").no(if (mini || model == DroneModel.AIR_2S) notHere else null),
+                CamOption("VIDEO_HDR", "HDR video").no(if (mini || model == DroneModel.AIR_2S || isP4p(model)) notHere else null),
                 CamOption("SLOW_MOTION", "Slow motion").no(if (mini) notHere else null),
             )
             CamKey.RES_FPS -> opts(key, *resFps(model, values[CamKey.VIDEO_MODE] ?: "VIDEO_NORMAL").toTypedArray())
-            CamKey.COLOR -> listOf(CamOption("NONE", "Normal"), CamOption("D_CINELIKE", "D-Cinelike").no(if (mini) notHere else null))
+            // the Phantom 4 Pro V2 records D-Log instead of D-Cinelike
+            CamKey.COLOR -> if (isP4p(model)) listOf(CamOption("NONE", "Normal"), CamOption("D_LOG", "D-Log"))
+                else listOf(CamOption("NONE", "Normal"), CamOption("D_CINELIKE", "D-Cinelike").no(if (mini) notHere else null))
             CamKey.CODEC -> listOf(CamOption("H264", "H.264"), CamOption("H265", "H.265").no(if (mini) "The $name records H.264 only." else null))
             CamKey.VIDEO_FORMAT -> listOf(CamOption("MP4", "MP4"), CamOption("MOV", "MOV").no(if (mini) "The $name records MP4 only." else null))
             CamKey.EXPOSURE_MODE -> opts(key, "PROGRAM", "MANUAL")
@@ -288,7 +291,7 @@ object CameraProfiles {
             CamKey.WB_KELVIN -> opts(key, *kelvinSteps.toTypedArray())
             CamKey.METERING -> opts(key, "CENTER", "AVERAGE", "SPOT")
             CamKey.AE_LOCK, CamKey.HISTOGRAM -> opts(key, CamKey.OFF, CamKey.ON)
-            CamKey.STORAGE -> listOf(CamOption("SDCARD", "SD card"), CamOption("INTERNAL_STORAGE", "Internal").no(if (mini) "The $name has no internal storage." else null))
+            CamKey.STORAGE -> listOf(CamOption("SDCARD", "SD card"), CamOption("INTERNAL_STORAGE", "Internal").no(if (mini || isP4p(model)) "The $name has no internal storage." else null))
             CamKey.ANTI_FLICKER -> opts(key, "AUTO", "MANUAL_50HZ", "MANUAL_60HZ")
             CamKey.VIDEO_STANDARD -> opts(key, "NTSC", "PAL")
         }
@@ -300,6 +303,10 @@ object CameraProfiles {
         rf("2720x1530", fps24to30) + rf("1920x1080", fps24to60)
     } else if (isMini2(model)) {
         rf("3840x2160", fps24to30) + rf("2720x1530", fps24to60) + rf("1920x1080", fps24to60)
+    } else if (isP4p(model)) when (videoMode) {
+        // DJI's Phantom 4 Pro V2.0 sheet: C4K and 4K 24-60, 2.7K 24-60, 1080p 24-60 and 120
+        "SLOW_MOTION" -> rf("1920x1080", listOf("FRAME_RATE_120_FPS"))
+        else -> rf("4096x2160", fps24to60) + rf("3840x2160", fps24to60) + rf("2720x1530", fps24to60) + rf("1920x1080", fps24to60)
     } else if (model == DroneModel.AIR_2S) when (videoMode) {
         // DJI's Air 2S sheet: 5.4K 24-30, 4K 24-60, 2.7K 24-60, 1080p 24-60 (120 in slow motion); HDR video isn't one of its modes
         "SLOW_MOTION" -> rf("1920x1080", listOf("FRAME_RATE_120_FPS"))

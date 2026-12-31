@@ -26,6 +26,7 @@ from DJI's spec sheets; the other knobs are the same for every drone:
 | Air 2S | O3 | 12 km | 8 km |
 | Mini SE | Enhanced Wi-Fi | 4 km | 2 km |
 | Mavic 2 Pro, Mavic 2 Zoom | OcuSync 2.0 | 8 km | 5 km |
+| Phantom 4 Pro V2 | OcuSync (standard remote) | 8 km | 5 km |
 
 DJI doesn't publish receiver sensitivity, so the model doesn't need it: free space is scaled so that DJI's range is
 the edge (0 dB spare). Transmit power then cancels out, so it isn't a knob.

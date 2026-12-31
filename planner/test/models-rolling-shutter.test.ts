@@ -36,3 +36,18 @@ describe("rolling shutter with photos that carry no camera name", () => {
     expect(p.lines[0]).toMatch(/unknown camera/);
   });
 });
+
+describe("rolling shutter with the Phantom 4 Pro V2's mechanical shutter", () => {
+  const p4p = cameraKey("DJI", "FC6310S");
+  it("needs no readout and no correction", () => {
+    const p = shutterPlan(DEFAULT_BUILD, [p4p, p4p]);
+    expect(p).toMatchObject({ on: false, needsValue: false });
+    expect(p.lines.join(" ")).toMatch(/Phantom 4 Pro V2 \(FC6310S\): mechanical shutter/);
+    expect(opts({}, [p4p])).not.toHaveProperty("rolling-shutter");
+  });
+  it("doesn't change what a mixed build does for the Air 2", () => {
+    const p = shutterPlan(DEFAULT_BUILD, [air2, p4p]);
+    expect(p).toMatchObject({ on: true, needsValue: false });
+    expect(p.lines.join(" ")).toMatch(/27 ms.*mechanical shutter/);
+  });
+});

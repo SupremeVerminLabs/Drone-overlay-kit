@@ -408,7 +408,7 @@ object DjiDrone : DroneSource {
         }
         val model = modelOf(ac.model)
         _status.value = when (model) {
-            DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app knows the Mini 2, Mini SE, Mavic Air 2, Air 2S and Mavic 2; the camera view on the map may be off."
+            DroneModel.OTHER -> "Connected to ${ac.model?.displayName ?: "a DJI aircraft"}. This app knows the Mini 2, Mini SE, Mavic Air 2, Air 2S, Mavic 2 and Phantom 4 Pro V2; the camera view on the map may be off."
             else -> "Connected to ${model.label}."
         }
         // linked, but the drone's state stays unknown (stateFresh false, no flight commands) until the flight controller reports
