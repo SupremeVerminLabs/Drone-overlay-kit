@@ -3,14 +3,15 @@
 // Controls read their value through a getter, so a change made elsewhere (map drag, undo) just refreshes them.
 // Exact number boxes (in feet/mph or metres/m/s, View > Units) replace the small sliders; tree density keeps its slider.
 import type { Action, ElevationFn, FacadeItem, GridItem, OrbitItem, PathPoint, PatrolItem, Plan, PlanItem, WaypointsItem } from "../core/types";
-import { APP_MAX_ALT_M, APP_SPEED_CAP_MPS } from "../core/types";
+import { APP_MAX_ALT_M } from "../core/types";
 import { DEFAULT_SAFE_START_M, MIN_SAFE_START_M } from "../core/safeStart";
 
 /** The last safe start height, so turning it off and on again keeps the pilot's choice. */
 let lastSafeStart: number | null = null;
 /** Assumed obstacle height offered when the pilot first picks "Assume obstacles this tall", metres (148 ft). */
 const DEFAULT_ASSUME_M = 45;
-import { cameraSpec } from "../core/camera";
+import { cameraSpec, maxSpeedMps } from "../core/camera";
+import { droneLimitsText } from "../core/warnings";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
 import { longestSideAngle, moveItem, removeItem, type Store } from "./state";
 import { gridStats } from "./compute";
@@ -302,7 +303,7 @@ export class Panel {
       this.form(
         this.heightRef("sel-height-ref"),
         ...this.surfaceFields(),
-        this.slider({ label: "Cruise speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, unit: "speed", key: "set:speed", get: () => st().speedMps, set: (v) => { st().speedMps = v; }, hint: "Default speed for new shapes and for the smooth preview. The drone app flies automated legs at up to 3 m/s (6.7 mph)." }),
+        this.slider({ label: "Cruise speed", min: 0.5, max: maxSpeedMps(s.plan.drone), step: 0.1, unit: "speed", key: "set:speed", get: () => st().speedMps, set: (v) => { st().speedMps = v; }, hint: `Default speed for new shapes and for the smooth preview. ${droneLimitsText(s.plan.drone)}` }),
         this.slider({ label: "First climb", min: MIN_SAFE_START_M, max: APP_MAX_ALT_M, step: 1, unit: "len", key: "set:safestart", get: () => st().safeStartM ?? lastSafeStart ?? DEFAULT_SAFE_START_M, set: (v) => { st().safeStartM = v; lastSafeStart = v; }, hint: "Height above the takeoff point to climb straight up to before moving toward the first spot. Pick it above the tallest trees or buildings around the takeoff. Changing it turns the climb on." }),
         this.check("Climb over takeoff first", () => st().safeStartM != null, (v) => { st().safeStartM = v ? (lastSafeStart ?? DEFAULT_SAFE_START_M) : null; },
           "Before the first leg the drone climbs straight up over the takeoff to the first climb height (or the first spot's height if that's higher), then moves toward the first spot. Keeps it clear of trees around a small clearing.", "chk-safe-start"),
@@ -425,7 +426,7 @@ export class Panel {
       out.push(this.heightRef());
       out.push(this.slider({ label: "Height", min: 5, max: 120, step: 1, key: `${it.id}:agl`, get: () => L().aglM, set: (v) => { L().aglM = v; }, unit: "len", hint: "With terrain follow: above the ground under each spot. Otherwise: above the takeoff point. 120 m (400 ft) is the US legal limit." }));
     }
-    out.push(this.slider({ label: "Speed", min: 0.5, max: APP_SPEED_CAP_MPS, step: 0.1, key: `${it.id}:speed`, get: () => L().speedMps, set: (v) => { L().speedMps = v; }, unit: "speed" }));
+    out.push(this.slider({ label: "Speed", min: 0.5, max: maxSpeedMps(this.store.plan.drone), step: 0.1, key: `${it.id}:speed`, get: () => L().speedMps, set: (v) => { L().speedMps = v; }, unit: "speed" }));
     if (opts.gimbal !== false) {
       out.push(this.slider({
         label: "Camera tilt", min: -90, max: 0, step: 1, key: `${it.id}:gimbal`, get: () => L().gimbalPitchDeg, set: (v) => { L().gimbalPitchDeg = v; },

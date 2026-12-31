@@ -399,8 +399,11 @@ export interface Warning {
 export const MISSION_FORMAT = "dronesurvey-mission";
 export const MISSION_VERSION = 1;
 
-/** The drone app's automated-sticks speed cap (docs/AUTO_STICKS.md). The planner keeps every speed at or under it. */
-export const APP_SPEED_CAP_MPS = 3;
+/**
+ * The fastest the drone app flies any drone by itself (DJI's virtual stick limit, docs/AUTO_STICKS.md). Files are held to it;
+ * plans are held to the chosen drone's own top speed (core/camera.ts maxSpeedMps), which can be lower.
+ */
+export const APP_SPEED_CAP_MPS = 15;
 /** The drone app refuses legs below 16 ft and above 400 ft above takeoff. */
 export const APP_MIN_ALT_M = 5;
 export const APP_MAX_ALT_M = 120;

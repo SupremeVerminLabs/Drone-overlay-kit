@@ -122,5 +122,7 @@ object Units {
     fun ft(m: Double): String = String.format(Locale.US, "%.0f ft", m * 3.28084)
     fun distance(m: Double): String = if (m < 1609.0) ft(m) else String.format(Locale.US, "%.2f mi", m / 1609.344)
     fun mph(ms: Double): String = String.format(Locale.US, "%.0f mph", ms * 2.23694)
+    /** "15 m/s", "7.5 m/s". */
+    fun ms(v: Double): String = String.format(Locale.US, "%.1f", v).removeSuffix(".0") + " m/s"
     fun clock(sec: Int): String = String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }

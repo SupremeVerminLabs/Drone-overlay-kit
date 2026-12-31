@@ -131,7 +131,8 @@ type it doesn't know draws nothing for it but still uses the route.
 2. Shows the route and the plan shapes on its map, with the planner's estimate beside its own.
 3. Warns, before anything can fly: the takeoff point is more than 30 m from the drone's home point (heights would be off);
    a waypoint is below 5 m (16 ft) or above 120 m (400 ft) above takeoff (the app's own limits clamp or refuse it); a speed
-   above the app's automated-sticks cap (3 m/s) is slowed to the cap; a mission planned for one drone is opened with the other.
+   above the drone's own top (its Sport mode or DJI's 15 m/s stick limit) is slowed to it; a mission planned for one drone is
+   opened with the other. Each leg flies at its waypoint's `speedMps` or the pilot's Top speed, whichever is lower.
 4. Flies nothing by itself. Each waypoint becomes one reviewed leg through the auto-sticks supervisor, with the same holds,
    5-second warning, stick-touch stop, weak-link lockout and hover fallback as any other leg. Where the app only shows a leg
    in shadow (real drone, this pre-alpha build), a mission leg is shown in shadow too.

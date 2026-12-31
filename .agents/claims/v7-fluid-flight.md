@@ -14,7 +14,9 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/RouteUi.kt
   - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticksUi.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/FluidRunAppTest.kt
+  - planner/electron/smoke.ts#L355-L375
+  - .github/workflows/planner.yml#L69
 started: 2026-12-31T19:10Z
-heartbeat: 2026-12-31T19:35Z
+heartbeat: 2026-12-31T19:50Z
 ttl: 6h
 pr: 239

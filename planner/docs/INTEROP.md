@@ -94,7 +94,7 @@ CRLF and a BOM are handled. At most 5000 rows.
 | `gimbalmode 0` | the path's gimbal angle |
 | `0` stay (ms) / `1` / `2` / `3` | `hover` (seconds) / `photo` / `videoStart` / `videoStop` |
 | other action codes | dropped, listed in a note |
-| `speed(m/s)` of row *i* | arriving speed of point *i+1* (`PathPoint.speedMps`), at most 3 m/s; the last row's speed is dropped |
+| `speed(m/s)` of row *i* | arriving speed of point *i+1* (`PathPoint.speedMps`), at most 15 m/s; the last row's speed is dropped |
 | `curvesize > 0`, photo intervals, POI heading | dropped with notes |
 
 ## DJI WPML KMZ
@@ -126,7 +126,7 @@ came in as flat 50 m points with every height, heading, gimbal angle and action 
 - Actions in `wpml:actionGroup` with trigger `reachPoint`: `takePhoto`, `startRecord`, `stopRecord`, `hover`
   (`hoverTime` s), `orientedShoot` (a photo plus its heading and gimbal angle). Interval groups
   (`multipleTiming`, `multipleDistance`) and other actions (zoom, focus, panoShot...) are dropped and counted.
-- Speed: the most common `waypointSpeed` (or `autoFlightSpeed`), at most 3 m/s, for the whole path. Per-leg speeds
+- Speed: the most common `waypointSpeed` (or `autoFlightSpeed`), at most 15 m/s, for the whole path. Per-leg speeds
   aren't kept, because it isn't certain whether DJI's `waypointSpeed` belongs to the leg arriving or leaving.
 - `missionConfig/takeOffRefPoint` becomes the takeoff point when the plan has none. Finish action, drone model code and
   smooth (pass-through) turns are reported in notes.

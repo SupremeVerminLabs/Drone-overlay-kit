@@ -82,12 +82,12 @@ describe("applyBatch", () => {
     const pts = path(3);
     pts[0].headingDeg = 10;
     pts[0].actions = [{ type: "videoStart" }];
-    const r = applyBatch(pts, ["p0", "p1"], { setAglM: 100, offsetAglM: 30, heading: "follow", gimbalPitchDeg: -45, speedMps: 9, photo: "add", hoverS: 5 }, D);
+    const r = applyBatch(pts, ["p0", "p1"], { setAglM: 100, offsetAglM: 30, heading: "follow", gimbalPitchDeg: -45, speedMps: 20, photo: "add", hoverS: 5 }, D);
     expect(r.points[0].aglM).toBe(120); // held at the app's 120 m
     expect(r.clamped).toEqual(["p0", "p1"]);
     expect(r.points[0].headingDeg).toBeUndefined();
     expect(r.points[0].gimbalPitchDeg).toBe(-45);
-    expect(r.points[0].speedMps).toBe(3);
+    expect(r.points[0].speedMps).toBe(15);
     expect(r.points[0].actions).toEqual([{ type: "videoStart" }, { type: "hover", seconds: 5 }, { type: "photo" }]);
     const r2 = applyBatch(r.points, ["p0"], { photo: "remove", hoverS: 0, heading: 370 }, D);
     expect(r2.points[0].actions).toEqual([{ type: "videoStart" }]);

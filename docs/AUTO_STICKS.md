@@ -202,8 +202,8 @@ asks for on arrival. Each waypoint is one leg, one review, one hold. Every rule 
 starting holds, the 5-second warning and preview, stick-touch stop, the weak-link lockout, hover fallback, Land first, and
 shadow only on a real drone in the air in this build.
 
-- The leg flies at the leg's own walking pace (at most 4.5 mph), whatever speed the file asks for; the 6.7 mph cap,
-  2.2 mph vertical and 30°/s turn limits can't be raised by a file.
+- A mission leg flies at its waypoint's planned speed or the pilot's Top speed, whichever is lower (Dec 31): a file can slow
+  a leg but never make it faster than Top speed.
 - A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned.
 - The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
   braking room must stay inside it, and the drone must start inside it. A leg longer than 328 ft is refused.

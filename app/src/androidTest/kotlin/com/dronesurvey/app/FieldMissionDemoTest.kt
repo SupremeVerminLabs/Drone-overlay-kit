@@ -7,6 +7,7 @@ import android.content.Context
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -146,6 +147,15 @@ class FieldMissionDemoTest {
         compose.onNodeWithTag("field-cell-value", useUnmergedTree = true).assertExists()
         assertTrue(has("above the ground") || has("above the takeoff"))
         shot("f3b_cell_editor")
+        compose.onNodeWithTag("field-cell-done", useUnmergedTree = true).performClick(); idle(500)
+        // the drone the mission is for: the demo plans for a Mavic Air 2, and the picker lists its limits
+        compose.onNodeWithTag("field-cell-drone", useUnmergedTree = true).also { runCatching { it.performScrollTo() } }.performClick(); idle(500)
+        assertTrue(has("Mavic 2 Zoom") && has("Front sensors can stop in time"))
+        shot("f3c_drone_picker")
+        // the drone buttons sit under the limits line, so scroll to one before pressing it
+        compose.onAllNodesWithText("Mini SE", useUnmergedTree = true).onLast().also { runCatching { it.performScrollTo() } }.performClick(); idle(400)
+        assertTrue("Mini SE's limits: ${has("No front sensors")}", has("No front sensors"))
+        compose.onAllNodesWithText("Air 2", useUnmergedTree = true).onLast().also { runCatching { it.performScrollTo() } }.performClick(); idle(400)
         compose.onNodeWithTag("field-cell-done", useUnmergedTree = true).performClick(); idle(500)
         // Start over asks before discarding the draft
         compose.onNodeWithTag("field-reset", useUnmergedTree = true).performClick(); idle(400)
