@@ -270,6 +270,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Google Earth-style 3D with your own key (optional):** Google Photorealistic 3D Tiles (real houses, trees and hills)
   in place of the lidar ground. For looking only: line of sight, tree heights and route checks keep using USGS lidar and
   OpenStreetMap. Needs your own Google Maps Platform key with billing set up (about 1,000 3D view openings free a month).
+
+![3D view with the free USGS aerial photo on the lidar ground, showing about 2 seconds after opening](docs/images/planner-3d-aerial-roofs.jpg)
 - **Measured and guessed trees** from USGS lidar point clouds, with a confidence slider.
 - **Line of sight** from where you stand, and a better spot to stand nearby.
 - **Signal range:** an estimate of the radio link along the route and across the area, with interference sources marked
