@@ -152,9 +152,10 @@ class FieldMissionDemoTest {
         compose.onNodeWithTag("field-cell-drone", useUnmergedTree = true).also { runCatching { it.performScrollTo() } }.performClick(); idle(500)
         assertTrue(has("Mavic 2 Zoom") && has("Front sensors can stop in time"))
         shot("f3c_drone_picker")
-        compose.onAllNodesWithText("Mini SE", useUnmergedTree = true).onLast().performClick(); idle(400)
-        assertTrue(has("No front sensors"))
-        compose.onAllNodesWithText("Air 2", useUnmergedTree = true).onLast().performClick(); idle(400)
+        // the drone buttons sit under the limits line, so scroll to one before pressing it
+        compose.onAllNodesWithText("Mini SE", useUnmergedTree = true).onLast().also { runCatching { it.performScrollTo() } }.performClick(); idle(400)
+        assertTrue("Mini SE's limits: ${has("No front sensors")}", has("No front sensors"))
+        compose.onAllNodesWithText("Air 2", useUnmergedTree = true).onLast().also { runCatching { it.performScrollTo() } }.performClick(); idle(400)
         compose.onNodeWithTag("field-cell-done", useUnmergedTree = true).performClick(); idle(500)
         // Start over asks before discarding the draft
         compose.onNodeWithTag("field-reset", useUnmergedTree = true).performClick(); idle(400)
