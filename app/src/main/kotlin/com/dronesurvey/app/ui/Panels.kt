@@ -73,6 +73,8 @@ fun HoldPanel(
     weather: com.dronesurvey.core.WeatherCall? = null,
     /** Temporary restrictions and planes on take-off (text, worth a caution colour). Shown only, like [weather]. */
     airNotes: List<Pair<String, Boolean>> = emptyList(),
+    /** Another way to do this, under the text (Return home: Return along my path, once switched on). Opens its own panel. */
+    alternative: Pair<String, () -> Unit>? = null,
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -92,6 +94,12 @@ fun HoldPanel(
                     else -> "Release early to cancel the hold." to p.accent
                 }
                 Text(line, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                // in the footer, so it never sits on a later page of the explanation
+                alternative?.let { (label, open) ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = open).testTag("hold-alternative"), contentAlignment = Alignment.CenterStart) {
+                        Text("$label ›", color = p.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                }
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val anyway = takeoffWarnings(live, weather, airNotes).isNotEmpty()
