@@ -63,6 +63,7 @@ class TerrainTiles(context: Context, private val offline: OfflineHeights?) {
             file.delete()
         }
         failedAt[id.key]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return null }
+        if (LocalData.on.value) return null   // tiles already on the phone only
         return gate.withPermit {
             withContext(Dispatchers.IO) {
                 try {

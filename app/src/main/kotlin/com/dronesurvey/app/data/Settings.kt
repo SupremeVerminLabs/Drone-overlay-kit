@@ -55,6 +55,8 @@ data class AppSettings(
     val screenSticks: Boolean = false,
     /** Automated legs may fly DJI's simulator (motors off). Off until the pilot turns it on; never a real drone in the air. */
     val simLegs: Boolean = false,
+    /** Second phone sticks may fly a real drone, not only the demo drone and DJI's simulator. Off until the pilot turns it on; untested in real flight. */
+    val secondPhoneSticksReal: Boolean = false,
     /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
     val remoteIdListen: Boolean = false,
     /** Telemetry to a laptop (MAVLink over Wi-Fi): where to send, "" for this Wi-Fi's broadcast. Sending itself is never remembered. */
@@ -67,6 +69,8 @@ data class AppSettings(
     val obstacles3d: Boolean = false,
     /** Menu > Flight > Battery power shows live watts and the graph: off until the pilot turns it on. */
     val powerTab: Boolean = false,
+    /** Local data mode (Menu › App): the app's own internet use stops; saved maps and heights still work. DJI's SDK isn't touched. */
+    val localData: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -106,11 +110,13 @@ class SettingsStore(context: Context) {
             screenSticks = o.optBoolean("screenSticks", false),
             obstacles3d = o.optBoolean("obstacles3d", false),
             simLegs = o.optBoolean("simLegs", false),
+            secondPhoneSticksReal = o.optBoolean("spSticksReal", false),
             remoteIdListen = o.optBoolean("remoteId", false),
             mavlinkTarget = o.optString("mavlinkTarget", ""),
             liveUrl = o.optString("liveUrl", ""),
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
             powerTab = o.optBoolean("powerTab", false),
+            localData = o.optBoolean("localData", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -120,8 +126,8 @@ class SettingsStore(context: Context) {
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
-        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
-        .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab)
+        .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
+        .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
 }
 
 /** The synthetic view's three strengths over the video, percent. */

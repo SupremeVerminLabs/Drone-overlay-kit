@@ -147,6 +147,7 @@ class Updater(private val context: Context) {
     fun reset() { _state.value = State.Idle }
 
     private fun open(url: String): HttpURLConnection {
+        com.dronesurvey.app.data.LocalData.blocked("Update checks and downloads")?.let { throw UpdateException(it) }
         val u = URL(url)
         if (u.protocol != "https") throw UpdateException("Refused a non-https link.")
         return (u.openConnection() as HttpURLConnection).apply {

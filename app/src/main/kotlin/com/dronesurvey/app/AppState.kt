@@ -30,7 +30,8 @@ import kotlinx.coroutines.launch
 /** Everything that lives as long as the app: settings, KML files, heights, and which drone (real or demo) is shown. */
 class AppState(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val settings = SettingsStore(context)
+    // Local data mode is set before anything below can go online (the map's client among them)
+    val settings = SettingsStore(context).also { com.dronesurvey.app.data.LocalData.set(it.settings.value.localData) }
     val offlineHeights = com.dronesurvey.app.data.OfflineHeights(context)
     val elevation = Elevation(context, offlineHeights)
     /** Area ground heights for the synthetic view (AWS Terrain Tiles, cached on the phone; Going offline areas first). */
@@ -170,7 +171,9 @@ class AppState(private val context: Context) {
         linesAllowed = { settings.settings.value.flyThroughLines && scan.session.value?.id?.endsWith("-mission") == false &&
             scan.session.value?.plan?.settings?.capture != com.dronesurvey.core.ScanCapture.DISTANCE },
         simLegsAllowed = { settings.settings.value.simLegs },
-        shoot = { i -> linePhoto(i) })
+        shoot = { i -> linePhoto(i) },
+        remoteRealAllowed = { settings.settings.value.secondPhoneSticksReal },
+        wires = { missions.open.value?.mission?.powerLines.orEmpty() })
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
     private fun linePhoto(i: Int) {
@@ -336,6 +339,16 @@ class AppState(private val context: Context) {
     fun setCrashReports(on: Boolean) {
         settings.update { it.copy(crashReports = on) }
         CrashReports.set(context, on)
+    }
+
+    /** Local data mode on: the app's own fetches and uploads stop, and a live stream going out is stopped. DJI's SDK is left alone. */
+    fun setLocalData(on: Boolean) {
+        settings.update { it.copy(localData = on) }
+        com.dronesurvey.app.data.LocalData.set(on)
+        CrashReports.set(context, settings.settings.value.crashReports)
+        if (on && DjiDrone.liveStream.value.streaming) DjiDrone.stopLiveStream()
+        // the panels' "off because of Local data mode" lines go at the next lookup
+        if (!on) refreshChecks(force = true)
     }
 
     fun setDemo(on: Boolean) {

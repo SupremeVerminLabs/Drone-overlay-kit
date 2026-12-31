@@ -29,6 +29,8 @@ import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.Pairing
 import com.dronesurvey.core.PictureMode
+import com.dronesurvey.core.RemoteSticks
+import com.dronesurvey.core.Authority
 import com.dronesurvey.core.KeyframeGate
 import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.core.PathCheck
@@ -103,6 +105,10 @@ data class HostView(
     val asking: String? = null,
     /** Second phones the pilot allowed before; they join without asking. */
     val remembered: Int = 0,
+    /** The pilot lets the second phone ask for the sticks (core/RemoteSticks.kt). Off whenever sharing starts. */
+    val sticksAllowed: Boolean = false,
+    /** When the second phone asked for the sticks (elapsed realtime), waiting for the pilot's hold; null: no ask. */
+    val sticksAskAt: Long? = null,
     /** The second phone asked for the camera; the pilot hasn't given it. */
     val cameraAsked: Boolean = false,
     /** The second phone's latest camera ask while it doesn't hold the camera, as a quiet line for the pilot ("tilt to -30°"). */
@@ -286,6 +292,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 while (isActive && link === l) {
                     val f = CompanionWire.read(input) ?: break
                     l.lastRx = SystemClock.elapsedRealtime()
+                    // stick frames are timed here, on arrival, not after a hop to the main thread; the guard reads them on its tick
+                    if (f is CompanionFrame.Json && f.type == "rsticks") { RemoteSticks.frame(f.msg)?.let { app.sticks.remoteLink.received(it, l.lastRx, System.currentTimeMillis()) }; continue }
                     if (f is CompanionFrame.Json) withContext(Dispatchers.Main) { onMessage(l, f.msg) }
                 }
             } catch (e: Exception) { Log.i(TAG, "link read ended: ${e.message}") }
@@ -301,6 +309,7 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 send(l, TelemetryWire.encode(t, cam[CamKey.ZOOM], steps, System.currentTimeMillis(), cam.zoom.crop,
                     auto = app.sticks.runningLabel(), moves = _view.value.movesAllowed))
                 _view.value.move?.let { a -> if (SystemClock.elapsedRealtime() - a.atMs > CoPilot.REQUEST_TTL_MS) declineMove("The pilot didn't fly it within ${CoPilot.REQUEST_TTL_MS / 1000} s.") }
+                sticksState(l)
                 if (n++ % 5 == 0) send(l, CompanionWire.msg("ping", "ms" to System.currentTimeMillis()))
                 if (SystemClock.elapsedRealtime() - l.lastRx > CameraHandoff.LINK_TIMEOUT_MS) {
                     drop("Lost ${l.name}. All control is back on this phone.", bye = false); break
@@ -417,11 +426,14 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         handoff.linkLost(why)
         // a move the second phone asked for doesn't outlive its link: its Stop can't reach this phone any more
         if (app.sticks.nudgeRunning) app.sticks.stop()
+        // nor do its sticks (the stick link's quality would hand back within half a second anyway)
+        if (app.sticks.remoteRunning) app.sticks.stop()
+        app.sticks.remoteLink.reset(); sentSticks = null
         scope.launch(Dispatchers.IO) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
         }
-        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, move = null, cameraAsked = false, suggestion = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
+        _view.update { it.copy(peer = null, holder = CameraHolder.MAIN, why = why, fps = null, delayMs = null, pictureNow = null, pictureWhy = null, move = null, cameraAsked = false, sticksAskAt = null, suggestion = null, lostBanner = "Second phone disconnected. All control is back on this phone.") }
         scope.launch { delay(10_000); _view.update { v -> if (v.peer == null) v.copy(lostBanner = null) else v } }
     }
 
@@ -597,6 +609,11 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 else toast(l, "Nothing automated is running.")
             }
             "move" -> onMove(l, m)
+            "rsticks_ask" -> onSticksAsk(l)
+            "rsticks_end" -> {
+                if (app.sticks.remoteRunning) { app.sticks.stop(); note("${l.name} gave the sticks back.") }
+                _view.update { it.copy(sticksAskAt = null) }
+            }
             else -> {}
         }
     }
@@ -639,6 +656,66 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         val a = _view.value.move ?: return
         moveState(a.request.id, "declined", why)
         _view.update { it.copy(move = null) }
+    }
+
+    // ---------------------------------------------------------------- second phone sticks
+
+    private var sentSticks: String? = null
+    private var wasRemote = false
+
+    private fun onSticksAsk(l: Link) {
+        if (!_view.value.sticksAllowed) { toast(l, "The pilot hasn't turned on sticks for the second phone."); return }
+        if (app.sticks.remoteRunning) return
+        // a new ask starts a new quality window: frames follow this message on the same stream
+        app.sticks.remoteLink.reset()
+        _view.update { it.copy(sticksAskAt = SystemClock.elapsedRealtime(), note = "${l.name} asks for the sticks.", noteSeq = it.noteSeq + 1) }
+    }
+
+    /**
+     * The second phone's sticks state, sent when it changes (about 5 a second at most): off, asked, warn (the 5 second warning
+     * and enabling), live, or ending (braking and releasing). With it the stick link's quality as this phone measures it.
+     */
+    private fun sticksState(l: Link) {
+        val now = SystemClock.elapsedRealtime()
+        val v = _view.value
+        v.sticksAskAt?.let { at -> if (now - at > CoPilot.REQUEST_TTL_MS) { _view.update { it.copy(sticksAskAt = null) }; toast(l, "The pilot didn't hand over the sticks within ${CoPilot.REQUEST_TTL_MS / 1000} s.") } }
+        val sv = app.sticks.view.value
+        val running = app.sticks.remoteRunning
+        if (wasRemote && !running) toast(l, sv.note ?: sv.reason ?: "The pilot has the sticks again.")
+        wasRemote = running
+        val state = when {
+            running -> when (sv.auth) { Authority.TRACK -> "live"; Authority.WARN, Authority.ENABLING, Authority.NEUTRAL -> "warn"; else -> "ending" }
+            _view.value.sticksAskAt != null -> "asked"
+            else -> "off"
+        }
+        val pct = app.sticks.remoteLink.quality(now)
+        val key = "$state|${v.sticksAllowed}|${pct?.let { it / 5 }}|${sv.countdownSec}|${sv.limitNote}"
+        if (key == sentSticks) return
+        sentSticks = key
+        send(l, CompanionWire.msg("rsticks_state", "state" to state, "allowed" to v.sticksAllowed, "pct" to pct, "sec" to sv.countdownSec, "limit" to sv.limitNote))
+    }
+
+    /** The pilot's switch. Off declines a waiting ask and takes the sticks back at once. */
+    fun setSticksAllowed(on: Boolean) {
+        if (!on) { declineSticks(); if (app.sticks.remoteRunning) app.sticks.stop() }
+        _view.update { it.copy(sticksAllowed = on) }
+    }
+
+    /** The pilot's hold: arms automated sticks if needed and starts the 5 second warning; then the second phone flies. Returns why not, or null. */
+    fun giveSticks(): String? {
+        val v = _view.value
+        val peer = v.peer ?: return "No second phone joined."
+        if (v.sticksAskAt == null) return "The second phone hasn't asked for the sticks."
+        if (!v.sticksAllowed) return "Sticks for the second phone are off."
+        app.sticks.startRemote(peer)?.let { return it }
+        _view.update { it.copy(sticksAskAt = null) }
+        return null
+    }
+
+    fun declineSticks() {
+        if (_view.value.sticksAskAt == null) return
+        _view.update { it.copy(sticksAskAt = null) }
+        link?.let { toast(it, "The pilot kept the sticks.") }
     }
 
     // ---------------------------------------------------------------- suggested paths

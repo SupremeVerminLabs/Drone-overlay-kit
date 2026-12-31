@@ -1,6 +1,7 @@
 package com.dronesurvey.app
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
@@ -92,5 +93,40 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         waitFor("exposure readout over the video") { runCatching { tag("camera-readout").assertExists() }.isSuccess }
         Ds.shot("camera_6_overlay")
         assertNoProblems("camera_settings_panel")
+    }
+
+    /** The Air 2S preview: its 20 MP camera has no 48 MP mode, films 5.4K, and every drone's chip fits. */
+    // the panel pages whole rows: step through its pages until [t] is on screen, for the picture
+    private fun pageTo(t: String) {
+        repeat(8) {
+            if (runCatching { tag(t).assertIsDisplayed() }.isSuccess) return
+            runCatching { compose.onNodeWithTag("sheet-page").performClick() }; compose.waitForIdle()
+        }
+    }
+
+    @Test fun air2s_camera_preview() {
+        launch()
+        tap("camera-settings")
+        waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
+        tap("camtab-MORE")
+        for (id in listOf("air2", "mini2", "air_2s", "mini_se", "mavic_2_pro", "mavic_2_zoom")) tag("campreview-$id").assertExists()
+        pageTo("campreview-mavic_2_zoom")
+        checkNoTextCutVertically("camera preview chips")
+        Ds.shot("camera_7_air2s_chips")
+        tap("campreview-air_2s")
+        waitFor("Air 2S preview") { cam().model == com.dronesurvey.core.DroneModel.AIR_2S }
+        tap("camtab-PHOTO")
+        check(CameraBook.options(cam(), CamKey.PHOTO_MODE).first { it.id == "PHOTO_HIGH_RESOLUTION" }.unavailable == "The Air 2S doesn't have this.") { "48 MP greyed on the Air 2S" }
+        pageTo("camopt-PHOTO_MODE-PHOTO_HIGH_RESOLUTION")
+        checkNoTextCutVertically("Air 2S photo tab")
+        Ds.shot("camera_8_air2s_photo")
+        tap("camtab-VIDEO")
+        val k54 = "RESOLUTION_5472x3078|FRAME_RATE_29_DOT_970_FPS"
+        tap("camopt-RES_FPS-$k54")
+        waitFor("5.4K 30 set") { cam()[CamKey.RES_FPS] == k54 }
+        pageTo("camopt-RES_FPS-$k54")
+        checkNoTextCutVertically("Air 2S video tab")
+        Ds.shot("camera_9_air2s_video")
+        assertNoProblems("air2s_camera_preview")
     }
 }

@@ -453,6 +453,8 @@ fun StatusBar07(
                 when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
             if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary, Modifier.testTag("status-time"))
             if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
+            if (com.dronesurvey.app.data.LocalData.on.collectAsState().value)
+                StatusPill(DsIcons.Shield, com.dronesurvey.core.LocalDataMode.MARKER, p.secondary, Modifier.testTag("status-local-data"))
         }
         // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
         if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))
@@ -496,10 +498,11 @@ private fun TopTarget(icon: ImageVector, label: String, width: Dp, open: Boolean
 
 /** A routine message in the toast lane (frame 07, C04): no button, an icon and one or two lines. */
 @Composable
-fun ToastLane(text: String, modifier: Modifier = Modifier) {
+fun ToastLane(text: String, modifier: Modifier = Modifier) = ChromeFont {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(8.dp)
-    Row(modifier.widthIn(min = Pack07.TOAST_W).heightIn(min = Pack07.TOAST_H).clip(shape).background(p.base.copy(alpha = 0.95f))
+    // a lane over the video like the gauges: its text stops growing at the tested large font, and it counts against the open view
+    Row(modifier.coverAlways().widthIn(min = Pack07.TOAST_W).heightIn(min = Pack07.TOAST_H).clip(shape).background(p.base.copy(alpha = 0.95f))
         .border(p.emphasisedBorder + 0.3.dp, p.accent, shape).testTag("notice-lane").padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(DsIcons.Check, null, Modifier.size(18.dp), tint = p.accent)

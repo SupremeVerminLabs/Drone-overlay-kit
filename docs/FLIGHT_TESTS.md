@@ -802,6 +802,17 @@ X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mi
     Save and send the file to the PC. Planner: open the same mission, Start from spot › Load phone record…: it shows the same
     "Done: spots …" and starts the preview at the phone's Resume spot. A record for another mission (other spot count) is refused.
 
+## Local data mode (on the ground, phone on Wi-Fi or mobile data)
+
+L1. **Switch:** Menu › App › Local data mode on. The caption says "DJI's SDK still talks to DJI"; LOCAL DATA shows in the
+    top bar when there's room. Close and reopen the app: it's still on.
+L2. **Nothing fetched:** Flight weather, Airspace, Temporary restrictions and Nearby planes › Check again each say "… is off:
+    Local data mode is on", never "Is there internet?". Live stream's Start stays grey with the same kind of line, and About ›
+    Check for updates says update checks are off. Going offline › Download says saving areas is off. A map area saved before
+    still shows its tiles and heights; an area never saved stays blank.
+L3. **DJI untouched, then off again:** with the drone connected, DJI's fly zones and warnings still show and the app still
+    registers. Turn it off: Check again works again within a few seconds and the map loads new tiles.
+
 ## Maintenance records (on the ground, after a few real flights; nothing is sent to the drone)
 
 K1. **Totals:** Menu › Flight › Flight log, Aircraft at the top. Each drone you flew (demo flights left out) shows its flights,
@@ -827,6 +838,24 @@ DM6. **Link figures and AirSense:** the Mini SE's track has no OcuSync columns f
      Air 2S shows "AirSense: no reports…" or planes; the Mavic 2 shows no AirSense line.
 DM7. **Wind from the lean:** hover in steady wind beside a wind meter; the app's wind figure is within about 2 mph. The new
      drones' fits come from DJI's speed and tilt specs only (the Mavic 2's normal-mode speed is the usual 50 km/h figure).
+
+## Second phone sticks (demo, then DJI's simulator with two real phones; then one low, slow real hover)
+
+SS1. **Demo, two phones:** share from the main phone, join from a second phone on the same Wi-Fi. Turn on "Second phone can ask
+     for the sticks" and automated sticks. Press Sticks on the second phone, hold "Hold to hand over" on the main phone. After the
+     5 second warning the second phone's sticks turn live and fly the demo drone.
+SS2. **Link measure on real Wi-Fi:** note the link % on the hand-over card at 5 m, 30 m and through a wall. Note where it drops
+     under 85 % and whether that matches the video starting to stutter.
+SS3. **Handback on a weak link:** mid-session, walk the second phone away (or turn its Wi-Fi off). Control comes back to the
+     main phone within half a second; the second phone says why.
+SS4. **Simulator (Mini 2, then Air 2):** each stick direction alone from the second phone. The drone moves the way the stick
+     points, at the same speeds as the main phone's on-screen sticks.
+SS5. **Your sticks win:** mid-session, touch the remote's sticks. It hands back at once and the remote flies.
+SS6. **Obstacle hold (Air 2, simulator off, props off, on the bench):** hold a board 3 m in front of the drone; push forward on
+     the second phone in the simulator. The second phone says "Obstacle … stopped that way"; back still works.
+SS7. **Background:** press Home on the second phone mid-session, then on the main phone in another session. Each hands back.
+SS8. **Real hover (only with "Second phone sticks on a real drone" on, low, open field, pilot's thumbs on the sticks):** 20 ft
+     up, gentle stick moves from the second phone; the pilot takes over with the remote's sticks at least once.
 
 ## Second phone joining by itself (two real phones on the ground; no drone needed)
 
