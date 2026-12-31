@@ -91,7 +91,8 @@ class FluidRunAppTest : DemoAppTestBase() {
                 Thread.sleep(200)
             }
             check(0 in done() && 1 in done()) { "waypoints 1 and 2 weren't marked done as they were passed: ${done()}" }
-            check(slowest > 0.5) { "the drone nearly stopped between waypoints 1 and 2 (slowest ${"%.1f".format(slowest)} m/s)" }
+            // waypoint 1's corner turns 135 degrees: it slows to round it but never stops
+            check(slowest > 0.25) { "the drone stopped between waypoints 1 and 2 (slowest ${"%.1f".format(slowest)} m/s)" }
             waitFor("the stop at waypoint 3", 60_000) { app.sticks.view.value.auth == com.dronesurvey.core.Authority.ARRIVED || hasTag("leg-result") }
             walkSettle()
             Ds.shot("fluid_3_stopped_at_3")
