@@ -27,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.ui.CommandState
 import com.dronesurvey.app.ui.HoldBar
 import com.dronesurvey.app.ui.HoldPanel
+import com.dronesurvey.app.ui.holdLabelWrap
 import com.dronesurvey.core.ActionCheck
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.HoldGate
@@ -81,6 +82,12 @@ class HoldBarTest {
     }
 
     private fun up() = bar.performTouchInput { up() }
+
+    /** A wrap keeps "landing · 1 s" together (no lone "1 s" on the second line at a large font). */
+    @Test fun labelWrapKeepsTheTimeWithItsWord() {
+        assertEquals("Hold to confirm landing\u00A0·\u00A01\u00A0s", holdLabelWrap("Hold to confirm landing · 1 s"))
+        assertEquals("Hold to land", holdLabelWrap("Hold to land"))
+    }
 
     @Test fun h01_releaseJustBeforeOneSecondSendsNothing() {
         showBar()

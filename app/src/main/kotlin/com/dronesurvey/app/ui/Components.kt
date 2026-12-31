@@ -226,14 +226,18 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
             Icon(DsIcons.Hold, null, Modifier.size(22.dp), tint = if (fill > 0.08f) p.onLight else if (enabled) p.text else p.disabledText)
             // two lines fit in the 50 dp bar, so a long label at a large font size wraps instead of being cut off (U03). The
             // label gets all the width beside the icon (centred in it); side spacers that took a share left it room for
-            // only one or two words a line at font scale 1.3, so "Hold to confirm landing · 1 s" needed three lines
-            Text(label, color = if (fill > 0.5f) p.onLight else if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
+            // only one or two words a line at font scale 1.3, so "Hold to confirm landing · 1 s" needed three lines.
+            // The time stays with the word before it, so a wrap reads "Hold to confirm / landing · 1 s", never a lone "1 s"
+            Text(holdLabelWrap(label), color = if (fill > 0.5f) p.onLight else if (enabled) p.text else p.disabledText, fontSize = 14.sp, lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
             Spacer(Modifier.width(16.dp))
         }
     }
 }
+
+/** [label] with no line break inside "word · 1 s" (non-breaking spaces round the dot and before the unit). */
+internal fun holdLabelWrap(label: String) = label.replace(" · ", "\u00A0·\u00A0").replace(Regex("(\\d) s$"), "$1\u00A0s")
 
 @Composable
 fun Caption(text: String, modifier: Modifier = Modifier) {

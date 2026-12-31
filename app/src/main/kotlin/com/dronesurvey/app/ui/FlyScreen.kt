@@ -963,7 +963,7 @@ private fun FlyScreenBody(app: AppState) {
             // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
             val surveyGuideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
             if (stripShown || surveyGuideShown) {
-                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).coverAlways(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // shown, not t: the watchdog marks state stale when reports stop arriving, so a dropped link never stays green
                         if (surveyGuideShown) GuideCard(app, shown, Modifier.widthIn(max = 520.dp))
@@ -975,7 +975,7 @@ private fun FlyScreenBody(app: AppState) {
             // a return or landing in progress says so in the lower centre (frame 09), beside its Stop in the flight column
             if ((t.goingHome || t.landing) && t.connected && centreFree && !clean && !stripShown && !routeSlotBusy) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
-                    Row(Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+                    Row(Modifier.height(40.dp).arKeepOut(arKeep).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp).testTag("progress-chip").coverAlways(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(if (t.goingHome) DsIcons.Home else DsIcons.Land, null, Modifier.size(20.dp), tint = p.text)
                         Text(if (t.goingHome) "Returning home" + (t.distanceFromHomeM?.let { " · " + Units.distance(it) } ?: "")
@@ -1770,7 +1770,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
     PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size,
         footer = {
             Column {
-                Text("Accepted warnings hide until they get more serious or change, and the flight log notes them." +
+                Text("Accepted warnings hide until they change or get worse; the flight log notes them." +
                     if (accepted > 0) " $accepted accepted now." else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

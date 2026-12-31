@@ -130,7 +130,7 @@ fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = fa
         val shownView = if (view == VideoView.SYNTHETIC) VideoView.SURVEY else view
         VideoView.switchable.forEachIndexed { i, v ->
             val on = !svs && v == shownView
-            if (i > 0 && !on && VideoView.switchable[i - 1] != shownView) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
+            if (i > 0 && !on && (svs || VideoView.switchable[i - 1] != shownView)) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
             Box(Modifier.weight(widths[i]).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else Color.Transparent)
                 .clickable { if (!on) onPick(v) }.testTag("video-view-${v.name}")
                 .semantics { contentDescription = "${v.label} view" + if (on) ", in use" else "" }, contentAlignment = Alignment.Center) {
@@ -138,6 +138,8 @@ fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = fa
                     if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
             }
         }
+        // a divider before SVS too, as between the other segments (at 1.3x "Clean" and "SVS" ran together)
+        if (!svs && VideoView.switchable.last() != shownView) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
         Box(Modifier.weight(48f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
             .background(if (svs) p.accent else Color.Transparent).clickable(onClick=onScope)
             .testTag("video-view-SVS").semantics { contentDescription = "Synthetic terrain and aircraft attitude" },
@@ -576,8 +578,8 @@ const val CHROME_FONT_MAX = 1.3f
  * Panels scroll, so they keep the phone's full size.
  */
 @Composable
-fun ChromeFont(content: @Composable () -> Unit) {
+fun ChromeFont(max: Float = CHROME_FONT_MAX, content: @Composable () -> Unit) {
     val d = LocalDensity.current
-    if (d.fontScale <= CHROME_FONT_MAX) content()
-    else androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, CHROME_FONT_MAX), content = content)
+    if (d.fontScale <= max) content()
+    else androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, max), content = content)
 }

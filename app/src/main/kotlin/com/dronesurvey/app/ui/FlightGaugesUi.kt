@@ -67,6 +67,8 @@ object FlightGaugesUi {
     val W = 168.dp
     val H = 46.dp
     val GAP = 4.dp
+    /** The font scale the cards stop growing at (title + value + bar fill the 46 dp card there). */
+    const val FONT_MAX = 1.2f
     /** The left column (beside the flight buttons) and the right one (under the demo label and histogram). */
     val LEFT = listOf(HudGauge.HOME_BATTERY, HudGauge.ABOVE_GROUND)
     val RIGHT = listOf(HudGauge.WIND, HudGauge.FOOTPRINT, HudGauge.OVERLAP, HudGauge.RANGE)
@@ -93,8 +95,9 @@ fun splitGauges(off: Set<String>, v: GaugeValues, leftRoom: Dp, rightRoom: Dp): 
 @Composable
 fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modifier, rank: Int = 0) {
     if (shown.isEmpty()) return
-    // fixed-size cards over the video: text stops growing at the tested large font (ChromeFont), as the flight controls do
-    ChromeFont { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
+    // fixed-size cards over the video: text stops growing a little below the flight controls' cap, so a card's title, value
+    // and bar all fit its 46 dp at a large font (at 1.3x the battery and overlap bars were pushed out of the card)
+    ChromeFont(FlightGaugesUi.FONT_MAX) { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
         shown.forEachIndexed { i, g -> CoverOptional(10 + rank * 10 + i) {
             when (g) {
                 HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
@@ -120,7 +123,7 @@ private fun Card(g: HudGauge, title: String, value: String, valueColor: Color, s
                  picture: (@Composable () -> Unit)? = null, under: (@Composable () -> Unit)? = null) {
     val p = LocalPalette.current
     Row(Modifier.width(FlightGaugesUi.W).height(FlightGaugesUi.H).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.9f))
-        .border(p.controlBorder, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 4.dp)
+        .border(p.controlBorder, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 2.dp)
         .testTag("hud-${g.name.lowercase()}").semantics(mergeDescendants = true) { contentDescription = said },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (picture != null) Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { picture() }
@@ -137,7 +140,7 @@ private fun Card(g: HudGauge, title: String, value: String, valueColor: Color, s
 @Composable
 private fun Bar(fill: Float, color: Color, mark: Float?) {
     val p = LocalPalette.current
-    Canvas(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp)) {
+    Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(4.dp)) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(p.raised, cornerRadius = r)
         drawRoundRect(color, size = size.copy(width = size.width * fill.coerceIn(0f, 1f)), cornerRadius = r)
@@ -243,16 +246,10 @@ private fun RangeCard(f: TapFix) {
     val p = LocalPalette.current
     val src = if (f.ground == TapGround.LIDAR) "USGS" else "FLAT"
     val asl = f.spotMslM?.let { " · " + Units.ft(it) + " ASL" } ?: ""
-    Card(HudGauge.RANGE, "RANGE · $src · ±" + Units.ft(f.likelyErrorM), Units.distance(f.slantRangeM) + asl, p.text,
+    // no reticle picture (the centre cross on the video is the reticle): its width let the title and the value keep the
+    // other cards' text size instead of shrinking ("RANGE · USGS ±30 ft", "470 ft · 759 ft ASL")
+    Card(HudGauge.RANGE, "RANGE · $src ±" + Units.ft(f.likelyErrorM), Units.distance(f.slantRangeM) + asl, p.text,
         "Range to the middle of the picture about ${Units.distance(f.slantRangeM)}, ${Units.distance(f.groundRangeM)} across the ground" +
             (f.spotMslM?.let { ", ground there ${Units.ft(it)} above sea level" } ?: "") +
-            ", likely within ${Units.ft(f.likelyErrorM)}" + if (f.ground == TapGround.FLAT) ", assumes level ground" else ", from USGS ground heights", picture = {
-            Canvas(Modifier.size(34.dp)) {
-                // a small reticle, as the centre cross on the picture
-                val c = Offset(size.width / 2, size.height / 2); val r = size.minDimension / 2 - 3.dp.toPx(); val g = 4.dp.toPx(); val w = 2.dp.toPx()
-                drawCircle(p.area, r, c, style = Stroke(1.5.dp.toPx()))
-                drawLine(p.text, Offset(c.x - r, c.y), Offset(c.x - g, c.y), w); drawLine(p.text, Offset(c.x + g, c.y), Offset(c.x + r, c.y), w)
-                drawLine(p.text, Offset(c.x, c.y - r), Offset(c.x, c.y - g), w); drawLine(p.text, Offset(c.x, c.y + g), Offset(c.x, c.y + r), w)
-            }
-        })
+            ", likely within ${Units.ft(f.likelyErrorM)}" + if (f.ground == TapGround.FLAT) ", assumes level ground" else ", from USGS ground heights")
 }
