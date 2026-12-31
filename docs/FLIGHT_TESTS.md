@@ -672,7 +672,7 @@ M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: n
 ## Battery power (demo first, then one short flight on each drone)
 
 E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
-    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per km after 100 m of flying.
+    volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per mile (and per km) after 328 ft of flying.
 E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
     be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
 E3. **Mini 2:** the same. Hovering should be roughly 25 to 40 W (a 17 Wh pack). If it says no current, the Mini 2 doesn't send it

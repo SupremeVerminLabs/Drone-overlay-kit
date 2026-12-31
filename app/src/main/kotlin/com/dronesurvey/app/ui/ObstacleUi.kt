@@ -238,13 +238,13 @@ fun ObstaclePanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             val note = Obstacles.sidesNote(t.obstacles)
             Obstacles.lines(t.model, t.obstacles, t.downTofM, t.downTof, t.downTofAtMs, now).forEachIndexed { i, l ->
                 Text(l, color = when { l == note -> p.caution; i < Obstacles.sensors(t.model).size -> p.text; else -> p.secondary },
-                    fontSize = 13.sp, fontWeight = if (i == 0) FontWeight.Bold else null)
+                    fontSize = 13.sp)
             }
             Gap(4.dp)
             ObstacleView3d(t.model, t.obstacles, downNow(t, now), now, Modifier.fillMaxWidth().height(150.dp).testTag("obstacle-3d"), turnable = true)
             Text("Drag to turn the drone.", color = p.secondary, fontSize = 11.sp)
         }
         Gap(6.dp)
-        Caption("Each sensor gives the nearest thing in each direction, not its shape or height, so a slice shows how close something is across the sensor's view. Coloured red under 10 ft, amber under 26 ft; grey when that sensor has no recent reading. The app only reads: DJI's own braking and avoidance are unchanged.")
+        Caption("Each sensor gives the nearest thing in each direction, not its shape or height. Red under 10 ft, amber under 26 ft, grey when that sensor has no recent reading. The app only reads: DJI's own braking and avoidance are unchanged.")
     }
 }

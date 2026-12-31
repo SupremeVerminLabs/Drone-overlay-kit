@@ -111,15 +111,15 @@ fun WeatherPanel(modifier: Modifier, app: AppState, model: DroneModel, onClose: 
         Gap(6.dp)
         Line("At the drone", bold = true)
         val wind by app.windAloft.collectAsState()
-        Line(wind?.let { WindAloft.line(it, now) } ?: "No reading yet. Hover still for 5 seconds, 15 ft up or higher, and the app works out the wind from how far the drone leans.",
+        Line(wind?.let { WindAloft.line(it, now) } ?: "No reading yet. Hover still for 5 s, 15 ft up or higher, and the app works out the wind from the drone's lean.",
             if (wind == null) p.secondary else p.text, modifier = Modifier.testTag("weather-wind-aloft"))
-        Line("A rough figure, worked out from DJI's top speed and tilt for this drone, not checked against a wind meter. It can be off by a third or more, most in gusts.", p.secondary, 12)
+        Line("Rough: from DJI's top speed and tilt for this drone, not checked against a wind meter. Can be off by a third or more, most in gusts.", p.secondary, 12)
         Gap(6.dp)
         val sun = sunCall(app)
         Line(sun.line, verdictColor(p, sun.verdict), bold = true, modifier = Modifier.testTag("weather-sun"))
         for (r in sun.reasons) Line(r)
         Gap(6.dp)
-        Line("A forecast for now and the next two hours, from Open-Meteo.com. Look at the sky too. This is advice and never blocks take-off.", p.secondary, 12)
+        Line("Forecast for now and the next two hours, from Open-Meteo.com. Look at the sky too. Advice only: never blocks take-off.", p.secondary, 12)
     }
 }
 
@@ -149,7 +149,7 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
         Gap(6.dp)
-        Line("DroneSurvey does not ask the FAA for approval. Only an FAA-approved company can do that (the FAA calls it LAANC). The button opens the FAA page that lists them.", p.secondary, 12)
+        Line("DroneSurvey can't ask the FAA for approval (LAANC); only FAA-approved companies can. The button opens the FAA's list of them.", p.secondary, 12)
     }
 }
 
@@ -256,7 +256,7 @@ fun TfrPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Unit, on
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
         Gap(6.dp)
-        Line("From the FAA's TFR map at tfr.faa.gov, drawn on the map in orange. Advice only: it never blocks take-off and doesn't change DJI's fly zones.", p.secondary, 12)
+        Line("From tfr.faa.gov, drawn in orange on the map. Advice only: never blocks take-off or changes DJI's fly zones.", p.secondary, 12)
     }
 }
 
@@ -290,7 +290,7 @@ fun TrafficPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
             }, p.text, bold = true)
         }
         Gap(6.dp)
-        Line("${Traffic.ATTRIBUTION}. Looked up every 15 s in flight and while this screen is open. Only the drone's place is sent. Advice only: you fly, and you give way to manned aircraft.", p.secondary, 12)
+        Line("${Traffic.ATTRIBUTION}, every 15 s in flight and while this is open; only the drone's place is sent. Advice only: give way to manned aircraft.", p.secondary, 12)
     }
 }
 
@@ -326,8 +326,8 @@ fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
         if (refused) Line("Android didn't allow it. You can allow Nearby devices and Location for this app in Android's settings.", p.caution)
         if (settings.demo && on) Line("Demo mode adds a pretend drone circling to the north-east.", p.secondary, 12)
         Gap(6.dp)
-        Line("Hears other drones' Remote ID over Bluetooth and Wi-Fi and shows them on the map in pink, with a line to their pilot. " +
-            "Listening only: your own drone's Remote ID is not changed. Drones without Remote ID don't show, so none heard doesn't mean none there.", p.secondary, 12)
+        Line("Hears other drones' Remote ID over Bluetooth and Wi-Fi: pink on the map, with a line to their pilot. " +
+            "Listening only: your drone's own Remote ID is unchanged. Drones without Remote ID don't show, so none heard doesn't mean none there.", p.secondary, 12)
     }
 }
 
