@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.zxing.core)                    // second phone: the pairing QR
     implementation(libs.sentry.android.core)           // crash reports, only after the pilot says yes
+    implementation(libs.tensorflow.lite)               // people spotting on the video (spot/PeopleSpotter), on the phone only
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)

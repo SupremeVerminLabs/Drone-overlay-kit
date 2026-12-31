@@ -73,6 +73,8 @@ data class AppSettings(
     val powerTab: Boolean = false,
     /** Local data mode (Menu › App): the app's own internet use stops; saved maps and heights still work. DJI's SDK isn't touched. */
     val localData: Boolean = false,
+    /** People and vehicle spotting on the live video (on the phone only); off until the pilot turns it on. */
+    val spotting: Boolean = false,
 )
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
@@ -120,6 +122,7 @@ class SettingsStore(context: Context) {
             hudOff = o.optJSONArray("hudOff")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { com.dronesurvey.core.HudGauge.of(it) != null }.toSet() } ?: emptySet(),
             powerTab = o.optBoolean("powerTab", false),
             localData = o.optBoolean("localData", false),
+            spotting = o.optBoolean("spotting", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -131,6 +134,7 @@ class SettingsStore(context: Context) {
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("simLegs", s.simLegs).put("spSticksReal", s.secondPhoneSticksReal).put("retrace", s.retraceReturn).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
+        .put("spotting", s.spotting)
 }
 
 /** The synthetic view's three strengths over the video, percent. */

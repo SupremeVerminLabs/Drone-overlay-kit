@@ -154,11 +154,17 @@ whole flight flow. It sends nothing.
 - **Field check after landing:** which parts of the area fewer than two sharp photos cover, reshoot spots, and blurred
   photos found from the drone's previews.
 - **Inspection notes:** freeze the video, box a problem, add a note, and share one offline HTML report.
+- **People and vehicle spotting (like a Matrice's AI spotting):** turn on Camera overlays › Spot people and vehicles
+  and the phone outlines people, vehicles and boats on the live video, about twice a second. It runs on the phone
+  (EfficientDet-Lite0 with TensorFlow Lite), sends nothing anywhere and never moves the drone. Off by default. People
+  far below are only a few pixels, so it finds them best from low and close.
 - **Voice notes:** hold Note to record a spoken note pinned where the camera points, with text on Android 13 and newer.
 - **Clip subtitles:** a video's height, speed, heading and tilt as a subtitle file (.srt) to play or burn in beside it.
 - **Models on the phone:** open review copies of models made in the planner.
 
 ![Full survey mode: Tools, Job, Tags, Places and Guide tabs, with Measure on picture and Survey records](docs/images/phone-full-survey-mode.jpg)
+
+![The spotting model on a NASA test photo (public domain): the person outlined with "Person 87%"](docs/images/phone-people-spotting.jpg)
 
 ### Phone app: before and during flight
 
@@ -323,6 +329,8 @@ Parts made by others keep their own licences and aren't covered by that:
   ([planner/public/redact/LICENSES.txt](planner/public/redact/LICENSES.txt)), laz-perf
   ([planner/public/third-party/](planner/public/third-party/)) and three.js
   ([planner/src/flight3d/THREE-LICENSE.txt](planner/src/flight3d/THREE-LICENSE.txt)).
+- **People spotting model:** EfficientDet-Lite0 from TensorFlow Hub, under the Apache License 2.0
+  ([app/src/main/assets/spotting/NOTICE](app/src/main/assets/spotting/NOTICE)); TensorFlow Lite is Apache 2.0 too.
 - **Libraries the builds download** (Android, Kotlin, MapLibre, ZXing, Electron and the rest of the Gradle and npm
   packages) each carry their own licence.
 - **Map and data services** (USGS, FAA, OpenStreetMap, adsb.lol, Copernicus and others) have their own terms and credits.
