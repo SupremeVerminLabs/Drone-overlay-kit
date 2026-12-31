@@ -402,7 +402,7 @@ object DjiDrone : DroneSource {
         if (newLink) newSession()
         aircraft = ac
         val s = session.get()
-        if (newLink) { lastStateAt = SystemClock.elapsedRealtime(); startWatchdog(); DjiFlyZones.onNewLink() }
+        if (newLink) { lastStateAt = SystemClock.elapsedRealtime(); startWatchdog(); DjiFlyZones.onNewLink(modelOf(ac.model)) }
         main.post {
             if (s == session.get() && switch.state == LinkState.RECONNECTING) { switch.connected(); publishHandoff(); Log.i(TAG, "remote taken back") }
         }

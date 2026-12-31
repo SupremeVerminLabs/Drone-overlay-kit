@@ -73,6 +73,8 @@ fun HoldPanel(
     weather: com.dronesurvey.core.WeatherCall? = null,
     /** Temporary restrictions and planes on take-off (text, worth a caution colour). Shown only, like [weather]. */
     airNotes: List<Pair<String, Boolean>> = emptyList(),
+    /** Another way to do this, under the text (Return home: Return along my path, once switched on). Opens its own panel. */
+    alternative: Pair<String, () -> Unit>? = null,
 ) {
     val p = LocalPalette.current
     val verb = check.action.label.lowercase()
@@ -92,6 +94,12 @@ fun HoldPanel(
                     else -> "Release early to cancel the hold." to p.accent
                 }
                 Text(line, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                // in the footer, so it never sits on a later page of the explanation
+                alternative?.let { (label, open) ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = open).testTag("hold-alternative"), contentAlignment = Alignment.CenterStart) {
+                        Text("$label ›", color = p.accent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                }
                 Gap(6.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val anyway = takeoffWarnings(live, weather, airNotes).isNotEmpty()
@@ -526,7 +534,7 @@ fun AboutPanel(
         UpdateRow(update, flying, onUpdate)
         Gap()
         Text("Build ${BuildConfig.VERSION_CODE} (version ${BuildConfig.VERSION_NAME})", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text("For DJI Mini 2 and Mavic Air 2 · DJI Mobile SDK 4.18", color = p.secondary, fontSize = 13.sp)
+        Text("For DJI Mini 2, Mini SE, Mavic Air 2, Air 2S and Mavic 2 Pro / Zoom · DJI Mobile SDK 4.18", color = p.secondary, fontSize = 13.sp)
         Gap()
         Text("DJI app key: " + if (BuildConfig.DJI_KEY_SET) "included in this build" else "MISSING. The app can't connect to the drone until a key is added (see the repo's docs/DJI_APP_KEY.md).",
             color = if (BuildConfig.DJI_KEY_SET) p.text else p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)

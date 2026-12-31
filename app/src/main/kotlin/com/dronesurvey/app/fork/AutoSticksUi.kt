@@ -173,7 +173,8 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to listOfNotNull(what, NO_BRAKE).joinToString(". ")
         Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
         Authority.NEUTRAL -> "Virtual sticks confirmed. Sending zero first." to what
-        Authority.TRACK -> "Sending: $what" to (v.legStep?.phase ?: v.limitNote?.takeIf { v.motion is Motion.Remote })
+        Authority.TRACK -> "Sending: $what" to (v.legStep?.let { st -> if (v.motion is Motion.Retrace && st.remainingM.isFinite()) "${st.phase} · ${Units.distance(st.remainingM)} to go" else st.phase }
+            ?: v.limitNote?.takeIf { v.motion is Motion.Remote })
         Authority.BRAKE -> "Braking: sending zero" to "Waiting for the drone to slow below 1 ft/s."
         Authority.RELEASE -> "Releasing virtual sticks" to "Waiting for the drone to confirm they're off."
         Authority.ARRIVED -> "Released at the spot" to when (v.motion) {
@@ -204,6 +205,8 @@ fun SticksPanel(
     /** On-screen sticks (default off): the switch, and starting a session. */
     handOn: Boolean = false, onHandOn: (Boolean) -> Unit = {}, onStartHand: () -> String? = { null },
     simLegs: Boolean = false, onSimLegs: (Boolean) -> Unit = {},
+    /** Return along my path (default off): the switch only; it starts from Return home's confirm. */
+    retraceOn: Boolean = false, onRetraceOn: (Boolean) -> Unit = {},
 ) {
     val p = LocalPalette.current
     CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
@@ -222,7 +225,7 @@ fun SticksPanel(
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
-            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs)
+            linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, simLegs, onSimLegs, retraceOn, onRetraceOn)
     }
 }
 
@@ -267,6 +270,7 @@ private fun SticksPanelOn(
     linesOn: Boolean, onLinesOn: (Boolean) -> Unit, onStartLine: () -> String?,
     handOn: Boolean, onHandOn: (Boolean) -> Unit, onStartHand: () -> String?,
     simLegs: Boolean, onSimLegs: (Boolean) -> Unit,
+    retraceOn: Boolean, onRetraceOn: (Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
     var chosenMove by remember { mutableStateOf(TestMoves.all.first()) }
@@ -406,6 +410,10 @@ private fun SticksPanelOn(
             Gap(6.dp)
             // default off: no leg has run in DJI's simulator yet (docs/AUTO_STICKS.md, "Legs in DJI's simulator")
             SmallButton(if (simLegs) "Legs in DJI's simulator: on (test) · tap for off" else "Legs in DJI's simulator: off · tap to allow", Modifier.fillMaxWidth().testTag("sim-legs-switch")) { onSimLegs(!simLegs) }
+            Gap(6.dp)
+            // default off: untested in real flight (README, "Return along my path"); once on, Return home's confirm offers it
+            SmallButton(if (retraceOn) "Return along my path: on (test) · tap for off" else "Return along my path: off · tap to allow (untested in real flight)",
+                Modifier.fillMaxWidth().testTag("retrace-switch")) { onRetraceOn(!retraceOn) }
             Gap(6.dp)
             SmallButton("Turn automated sticks off", Modifier.fillMaxWidth(), onTurnOff)
         }
