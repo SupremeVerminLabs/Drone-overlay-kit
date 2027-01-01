@@ -3,7 +3,8 @@
 Status: pre-alpha, branch `experimental/companion`, test APK on the `companion-test` pre-release. Nothing here has flown.
 
 A second phone running the same DroneSurvey APK joins the main phone (the one plugged into the remote) over Wi-Fi.
-It can watch the flight, suggest camera moves or run the camera once the pilot gives it, drop pins, and suggest a flight path. It has no sticks. It can press
+It can watch the flight, suggest camera moves or run the camera once the pilot gives it, drop pins, and suggest a flight path. It can
+fly with two on-screen sticks only after the pilot's hold (see "Second phone sticks"). It can press
 **Stop** to end an automated move, and, if the pilot turns it on, ask for one short move at a time, which flies only after
 the pilot holds **Hold to fly** on the main phone (see "Co-pilot moves").
 
@@ -31,8 +32,8 @@ The pilot picks the mode on the main phone. Modes:
 
 These are enforced on the main phone, never trusted to the second phone:
 
-1. The main phone and the remote's sticks always win. The second phone has no path to stick commands, take off, land or
-   return home. Only three of its messages reach automated sticks, all through the same guard as every leg: `stop_auto`, which
+1. The main phone and the remote's sticks always win. The second phone has no path to take off, land or
+   return home, and none to stick commands outside a run the pilot started with a hold. Only three of its messages reach automated sticks, all through the same guard as every leg: `stop_auto`, which
    can only end an automated move, `move`, which waits for the pilot's hold (see "Co-pilot moves"), and the stick frames of
    a sticks session the pilot started with a hold (see "Second phone sticks").
 2. **The pilot gives the camera, once.** Until then the second phone's camera taps (and **Ask pilot for camera**) are
@@ -49,9 +50,10 @@ These are enforced on the main phone, never trusted to the second phone:
    immediately. Nothing the second phone sent is replayed later. A camera command older than 1.5 s when it arrives is dropped.
 4. **A requested path moves only after the main pilot's tap,** and then only by the existing route: Approve builds a
    waypoint mission (the same builder as New mission) and opens it in the normal mission review. From there every
-   existing lock applies: automated sticks must be on, each leg is armed and started by the pilot, the remote's sticks
-   stop it, legs are capped at 100 m and 3 m/s, the 16 ft floor and 400 ft ceiling, safe start climb, takeoff check.
-   Approving never starts a leg by itself.
+   existing lock applies: automated sticks must be on, the pilot arms and starts each leg or run (or the whole mission with one
+   hold on Start mission), the remote's sticks stop it, a leg or run is 3,300 ft (1,000 m) at most and flies at up to the
+   pilot's Top speed, the 400 ft ceiling (there is no floor), safe start climb, takeoff check. Since Dec 31 those legs fly a
+   real drone in the air too, untested in real flight. Approving never starts a leg by itself.
 5. **Checks claim only what the data supports.** Each figure on the review card is labelled as an estimate with its
    source. Where the app has no data it says **unknown**. There is no made-up percentage (see "Path checks").
 6. The second phone's commands are rate-limited (tilt and zoom: 10 per second at most) and clamped to the gimbal's range
@@ -108,7 +110,7 @@ remote, so its Wi-Fi is free. Only private IPv4 addresses (10.x, 172.16-31.x, 19
 - Limits: a typed address has no fingerprint, so that first join trusts whatever key answers (and remembers it). Someone
   who fakes the mDNS or Bluetooth answer could stand in the middle of a first join; the pilot would still see a phone asking
   to join. The QR is the strongest way. Reinstalling the main phone's app makes a new key: allowed phones ask again.
-- As before, the second phone can't fly the drone in any mode and a path still needs the pilot's tap.
+- No mode lets the second phone fly the drone by itself: its moves and sticks need the pilot's hold, and a path the pilot's tap.
 
 ### Not built: Wi-Fi and Bluetooth at the same time
 
@@ -272,13 +274,14 @@ On the main phone the second phone chip says "2nd phone asks: ...". Tapping it o
 - works the move out from where the drone is at that moment (a request older than 20 s is dropped);
 - needs automated sticks switched on; it arms them if needed, then starts the usual 5 second warning with beeps;
 - then runs it as one supervised leg (`Motion.Nudge`): at most 1 m/s across and up or down, 20°/s turning, stopping within
-  0.5 m; the corridor, progress and time checks of a leg; the 16 ft floor and 400 ft ceiling;
+  0.5 m; the corridor, progress and time checks of a leg; the 400 ft ceiling (there is no floor: a move down can reach
+  the ground);
 - ends at once on the remote's sticks, the pause button, the flight mode switch, STOP on either phone, a weak link, DJI's
   own return home or landing, low battery, weak GPS or a fly-zone notice, exactly like a leg;
 - disarms when it is done, so the next move needs its own hold.
 
-If the second phone drops off while its move runs, the main phone stops the move. Real flight stays off in this build: a
-co-pilot move runs on the demo drone and in DJI's simulator only, like the axis checks. Nothing about DJI's fly zones, Remote
+If the second phone drops off while its move runs, the main phone stops the move. Since Dec 31 a co-pilot move flies the demo
+drone, DJI's simulator or a real drone in the air: the pilot's hold really moves it. Pre-alpha and untested in real flight. Nothing about DJI's fly zones, Remote
 ID, altitude limits, obstacle sensing or return home is changed.
 
 Code: `core/.../CoPilot.kt` (the requests, caps and checks), `Motion.Nudge` in `core/.../AutoSticks.kt`, the leg's new
@@ -297,10 +300,12 @@ sticks"; its card shows the link quality and has **Keep them** and **Hold to han
 needed and starts the usual 5 second warning (`Motion.Remote`); after it the second phone's sticks go from grey to live.
 An ask the pilot doesn't answer within 20 s is dropped.
 
-**Flying.** Mode 2, like the main phone's on-screen sticks: left turns and climbs, right flies. The same slow limits (3 m/s
-across, 1 m/s up or down, 30°/s turning), the 16 ft floor and 400 ft ceiling. On top of those, the main phone holds back any
+**Flying.** Mode 2, like the main phone's on-screen sticks: left turns and climbs, right flies. Full stick is fast: the
+pilot's Top speed across (11 mph unless changed, up to 34 mph), 4 m/s up or down and 100°/s turning. The 400 ft ceiling
+applies; there is no floor, so full down keeps going down. On top of those, the main phone holds back any
 part of a move that heads
-- toward a fresh obstacle reading under 5 m (slowed to 1 m/s under 10 m; drones without side sensors only see front and back),
+- toward a fresh obstacle reading under 5 m, or under the room the drone needs to stop from its speed if that's more (slowed to
+  1 m/s within 5 m beyond that; drones without side sensors only see front and back, the Mini 2 and Mini SE see neither),
 - further out once the drone is 500 m (1,640 ft) from home,
 - toward a mapped power line within its keep-out bubble plus 10 m (the open mission's lines only),
 
@@ -319,9 +324,9 @@ so the phones' clocks needn't agree. No frame for 500 ms reads 0 %. Nothing can 
 measured. In practice: 3 lost or late frames in 2 seconds is still 85 %; 4 is 80 % and hands back. Late or repeated frames
 never steer.
 
-**Real flight.** Off by default: a session flies the demo drone and DJI's simulator only. Menu › Tools › Second phone ›
-**Second phone sticks on a real drone** (shown once the ask switch is on, saved) lifts that for this one kind of run; every other
-automated run stays demo and simulator only. It is untested in real flight. Fly zones, Remote ID, DJI's altitude limits and
+**Real flight.** Since Dec 31 a session flies a real drone in the air as well as the demo drone and DJI's simulator, like every
+other automated run. The separate "Second phone sticks on a real drone" switch is gone: once the ask switch and automated sticks
+are on, the pilot's **Hold to hand over** is what starts it. Pre-alpha and untested in real flight. Fly zones, Remote ID, DJI's altitude limits and
 DJI's own obstacle avoidance are never touched.
 
 Code: `core/.../RemoteSticks.kt` (frames, the link meter, the holds), `Motion.Remote` in `core/.../AutoSticks.kt`, the host's

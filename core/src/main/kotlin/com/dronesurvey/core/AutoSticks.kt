@@ -93,8 +93,9 @@ data class StickMove(val id: String, val label: String, val command: StickComman
 }
 
 /**
- * Axis checks: small timed moves for confirming each direction in demo mode or DJI's simulator (never in real flight).
- * Not a way to fly a scan: a timed pulse isn't a position controller (pack 05).
+ * Axis checks: small timed moves for confirming each direction, meant for demo mode and DJI's simulator. Since Dec 31
+ * (8798975b) the guard has no demo-or-simulator condition for them, so they can also move a real drone in the air; untested
+ * there. Not a way to fly a scan: a timed pulse isn't a position controller (pack 05).
  */
 object TestMoves {
     val all = listOf(
@@ -158,7 +159,7 @@ sealed class Motion(val label: String) {
     class AxisCheck(val move: StickMove) : Motion(move.label)
     class Leg(val spec: LegSpec) : Motion("Spot ${spec.spotLabel}") { override val leg get() = spec }
     class Nudge(val spec: LegSpec, val from: String) : Motion("${spec.spotLabel} (asked by $from)") { override val leg get() = spec }
-    /** A fly-through photo line (default off, demo only, core/LineSupervisor.kt). */
+    /** A fly-through photo line (default off, guided scans only; flies a real drone too, core/LineSupervisor.kt). */
     class Line(val spec: LineSpec) : Motion("Line ${spec.label}")
     /** The pilot flies with two on-screen sticks (default off, core/ScreenSticks.kt). */
     object Hand : Motion("On-screen sticks")

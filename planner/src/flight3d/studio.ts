@@ -4,6 +4,8 @@ import { askGoogleKey, googleKey } from "../ui/googleKey";
 import type { Google3d } from "./google3d";
 import type { LatLon } from "../core/types";
 import "./studio.css";
+import { mountReview } from "./review";
+import type { ReviewData } from "../core/clearanceReview";
 import { World, type Sample } from "./scene";
 import { axis, advance, clamp, moved, smooth, turn, type Pose } from "./path";
 import type { DroneKind } from "../core/types";
@@ -53,6 +55,8 @@ interface Options {
   /** The line counts as passing a tree within this far of its crown (metres). */
   reachM?: number;
   onClose?: () => void;
+  /** What the low-clearance list reads; without it (demo terrain) the section isn't shown. */
+  review?: () => ReviewData;
   /** Buildings, power lines and towers to draw, local metres. */
   structures?: () => Structure[];
   /** One line on how building outlines are loading (or why they aren't). */
@@ -95,7 +99,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
   Drag to orbit, right-drag to pan, scroll to zoom toward the mouse. The view follows the drone as you fly. Click a tree, building, line or tower for its height. Double-click to add a pin there at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
-  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲</span> Not near the line</div>
+  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲</span> Not near the line　<span style="color:#ffd07a">━ Camera view</span></div>
   </div>
   <aside><div class="tabs3" role="tablist"><button role="tab" id="tabflight3" aria-selected="true">Flight</button><button role="tab" id="tabsignal3" aria-selected="false">Signal range</button></div>
   <div id="panesignal3" role="tabpanel" hidden><small>SIGNAL RANGE · ESTIMATE</small>
@@ -129,6 +133,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <details name="fsec3" class="sec3" id="sight3" data-sec="sight" open><summary>Line of sight</summary><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
   <details class="more3"><summary>What it counts</summary><p class="hint3">Counts the ground, trees (crowns as solid), buildings and towers drawn here, with your heights where you set them. Power line wires are too thin to hide the drone, so they aren't counted. Eyes ${EYE_M} m above the ground.</p></details></details>
+  <details name="fsec3" class="sec3" id="review3" data-sec="review" open><summary>Low clearance</summary></details>
   <details name="fsec3" class="sec3" id="measure3" data-sec="measure" open><summary>Measure</summary><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
   <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
   <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></details>
@@ -744,6 +749,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const drawn = new Set(world.trees), near = allTrees.filter((t) => !drawn.has(t) && ["close", "below"].includes(clearanceOf(gapOf(t), margin))).length;
     text("treestat", treeLine + (near ? ` The line passes too close to or below ${near} hidden tree${near === 1 ? "" : "s"}.${capped ? "" : " Move the slider left to see them."}` : ""));
     world.shadeBuilt(world.structures.map((s) => clearanceOf(structureGap(s, line(), o.reachM ?? 10), o.marginM ?? 10)));
+    review?.refresh();
   }
   const SOURCE_NOTES: Record<Structure["source"], string> = {
     you: "Height set by you. The planner checks the route against it.",
@@ -1051,6 +1057,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     const a = track[i - 1],
       b = track[i],
       u = (t - times[i - 1]) / (times[i] - times[i - 1]);
+    review?.mark(i - 1, u);
     const mix = (k: keyof Omit<Pose, "photo">) => a[k] + (b[k] - a[k]) * u;
     pose = {
       x: mix("x"),
@@ -1435,6 +1442,20 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     lab.hidden = !at;
     if (at) lab.style.transform = `translate(${Math.round(at.left + 12)}px, ${Math.round(at.top - 28)}px)`;
   }
+  const review = o.review && o.at ? mountReview(el("review") as HTMLDetailsElement, {
+    data: o.review,
+    path: () => line().map((p) => ({ ...o.at!(p.x, p.y), altM: p.h })),
+    startM: o.marginM ?? 10,
+    jump: (leg, u) => {
+      if (recording) return note("Stop recording first, then pick a place from the list.");
+      pause();
+      view(false);
+      if (duration) seek(times[leg] + (times[leg + 1] - times[leg]) * u);
+      else if (track[0]) (pose = { ...track[0] }), hud();
+      world.lookAt(pose);
+    },
+  }) : undefined;
+  el("review").hidden = !review;
   const observer = new ResizeObserver(() => (world.dirty = true));
   observer.observe(stage);
   view(false);

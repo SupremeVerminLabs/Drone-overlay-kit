@@ -48,6 +48,9 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
   plants on lines and standing water, as hints to review, never findings. Runs on the PC. See [docs/PHOTO_HINTS.md](docs/PHOTO_HINTS.md).
 - **Close-up route (File > Models > View):** a route round one structure in a model, at a generous distance, checked against the
   model's points. See [docs/CLOSEUP_ROUTE.md](docs/CLOSEUP_ROUTE.md).
+- **Check for missed photos (File > Models):** pick a flight's photos and see which photo spots of the open mission have no
+  photo file, or can't be told, then open a short new mission that takes those again. It checks that a file exists, not that the
+  photo is sharp or aimed right. Panoramas, facades and inspection spots aren't checked.
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
 - **Send to phone** (File menu, Ctrl+Shift+P): after the same review as Save, the window picks how to send and says why:

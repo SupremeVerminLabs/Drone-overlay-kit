@@ -6,6 +6,7 @@ import type { Pose } from "./path";
 import type { Clearance, SurfacePoint, Tree } from "./trees";
 import type { Structure } from "./structures";
 import { roofFaces } from "../core/roofs";
+import { footprintRuns } from "./toolsFootprint";
 import { EYE_M } from "./sight";
 import type { Quality, Sheet } from "./signal";
 
@@ -96,6 +97,10 @@ export class World {
   marker = new T.Group();
   grid = new T.Group();
   aim = new T.Group();
+  /** What the camera sees of the ground from the drone's place (toolsFootprint.ts), redrawn when either changes. */
+  private foot = new T.Group();
+  private footOf?: Pose;
+  private sample?: Sample;
   canopy = new T.Group();
   /** Line of sight: hidden stretches of the line, where the pilot stands and the suggested spot. */
   sight = new T.Group();
@@ -132,7 +137,7 @@ export class World {
   dirty = true;
   constructor(
     readonly root: HTMLElement,
-    drone: DroneKind,
+    private readonly drone: DroneKind,
   ) {
     const { tanH, tanV } = halfFovTangents(drone);
     this.lens.fov = (2 * Math.atan(tanV) * 180) / Math.PI;
@@ -148,7 +153,7 @@ export class World {
     this.orbit.minDistance = 12;
     this.orbit.zoomToCursor = true; // scroll zooms toward what's under the mouse, not the middle of the plan
     this.orbit.addEventListener("change", () => (this.dirty = true));
-    this.scene.add(this.land, this.grid, this.canopy, this.built, this.bubbles, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim);
+    this.scene.add(this.land, this.grid, this.canopy, this.built, this.bubbles, this.routes, this.sight, this.signal, this.flown, this.marks, this.marker, this.aim, this.foot);
     const sun = new T.DirectionalLight(0xfff5dc, 2.05);
     sun.position.set(-0.8, 1, 0.4);
     this.scene.add(sun, new T.HemisphereLight(0xd4faff, 0x507480, 1.38));
@@ -181,6 +186,13 @@ export class World {
     const d = new T.Vector3(dx, dh, -dy);
     this.camera.position.add(d);
     this.orbit.target.add(d);
+    this.orbit.update();
+    this.dirty = true;
+  }
+  /** Brings the overview camera close to one place on the path, from the same side as the overview. */
+  lookAt(p: { x: number; y: number; h: number }) {
+    this.orbit.target.set(p.x, p.h, -p.y);
+    this.camera.position.set(p.x + 33, p.h + 42, -p.y + 75);
     this.orbit.update();
     this.dirty = true;
   }
@@ -236,6 +248,8 @@ export class World {
     this.dirty = true;
   }
   build(sample: Sample) {
+    this.sample = sample;
+    this.footOf = undefined;
     clear(this.land);
     clear(this.grid);
     clear(this.canopy);
@@ -624,6 +638,13 @@ export class World {
     const el = this.renderer.domElement;
     return { left: ((q.x + 1) / 2) * el.clientWidth, top: ((1 - q.y) / 2) * el.clientHeight };
   }
+  private drawFoot(p: Pose) {
+    if (this.footOf === p || !this.sample) return;
+    this.footOf = p;
+    clear(this.foot);
+    const sample = this.sample, { runs, clipped } = footprintRuns(p, (x, y) => sample(x, y).ground, this.drone);
+    for (const run of runs) line(this.foot, run.map((q) => new T.Vector3(q.x, q.h + 0.4, -q.y)), 0xffd07a, clipped ? 0.45 : 1);
+  }
   render(p: Pose, fpv: boolean) {
     const w = this.root.clientWidth,
       h = this.root.clientHeight;
@@ -645,7 +666,8 @@ export class World {
     this.aim.position.copy(this.lens.position);
     this.marker.position.copy(this.lens.position);
     this.aim.quaternion.copy(this.lens.quaternion);
-    this.marker.visible = this.aim.visible = this.routes.visible = this.marks.visible = !fpv;
+    this.drawFoot(p);
+    this.marker.visible = this.aim.visible = this.foot.visible = this.routes.visible = this.marks.visible = !fpv;
     r.setScissorTest(false);
     r.setViewport(0, 0, w, h);
     r.clear();
@@ -654,7 +676,7 @@ export class World {
       ih = iw / this.lens.aspect;
     const x = fpv ? (w - iw) / 2 : w - iw - 18,
       y = fpv ? (h - ih) / 2 : h - ih - 18;
-    this.marker.visible = this.aim.visible = this.routes.visible = this.marks.visible = false;
+    this.marker.visible = this.aim.visible = this.foot.visible = this.routes.visible = this.marks.visible = false;
     r.setScissorTest(true);
     r.setScissor(x, y, iw, ih);
     r.setViewport(x, y, iw, ih);
@@ -668,7 +690,7 @@ export class World {
   dispose() {
     this.picture?.dispose();
     this.orbit.dispose();
-    [this.land, this.grid, this.canopy, this.routes, this.marks, this.marker, this.aim].forEach(clear);
+    [this.land, this.grid, this.canopy, this.routes, this.marks, this.marker, this.aim, this.foot].forEach(clear);
     this.built.traverse((o) => o instanceof T.Mesh && o.geometry.dispose());
     this.builtLook.dispose();
     this.roofLook.dispose();
