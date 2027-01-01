@@ -190,6 +190,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **New mission on the phone** and a review of every mission before flying: heights, parts per battery, power line
   crossings ([docs/POWER_LINES.md](docs/POWER_LINES.md)), zones and planning exceptions, and a progress record so a
   mission can pick up where it stopped.
+- **Battery swap walkthrough and coverage review:** in a mission's review, **Battery swap** walks through return, landing,
+  the swap, a check of the new pack (by the battery's serial number where the drone reports it, otherwise marked not
+  verified), link, GPS, home point and the takeoff check, then shows where the run would restart, with up to three counted
+  spots flown again for overlap. **Coverage review** shows counted spots, gaps and spots still to fly. It flies nothing: the
+  last page uses the same Start from spot as the review ([docs/MISSIONS_GUI.md](docs/MISSIONS_GUI.md)).
 - **Photos by distance (hand-flown mapping):** fly a grid's lines yourself while the app takes a photo every few feet and
   shows the line, the steering and the speed. The app only triggers the camera; it never moves the drone.
 - **Guide to a spot or repeat a photo:** turn, climb and tilt cues to get back to a pin or match an old photo.
