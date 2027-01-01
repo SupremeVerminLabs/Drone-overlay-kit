@@ -1,0 +1,14 @@
+agent: v10
+task: every menu panel fits one phone screen with no scrolling (Vermin, Jan 1: "no reason I should have to scroll up and down just to see a single module")
+branch: v/panels-fit
+paths:
+  - app/src/main/kotlin/com/dronesurvey/app/ui/Components.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/Panels.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/DemoAppTestBase.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/ScreenFitTest.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/Air2PhoneSweepTest.kt
+  - docs/images/phone-panels-fit*.jpg
+started: 2027-01-01T00:25Z
+heartbeat: 2027-01-01T00:25Z
+ttl: 4h
+pr:
