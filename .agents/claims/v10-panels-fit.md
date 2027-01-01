@@ -24,6 +24,6 @@ paths:
   - planner/package.json
   - planner/docs/RELEASE-0.12.9.md
 started: 2027-01-01T00:25Z
-heartbeat: 2027-01-01T01:47Z
+heartbeat: 2027-01-01T02:18Z
 ttl: 4h
-pr: 250, 251
+pr: 250 (251 merged)
