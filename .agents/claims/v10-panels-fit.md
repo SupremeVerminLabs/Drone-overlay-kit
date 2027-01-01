@@ -16,7 +16,7 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/{ScreenSticksDemoTest,ScreenSticksLargeFontTest,AutoSticksDemoTest,MissionDemoTest,FieldMissionDemoTest,FullSurveyAppTest}.kt
   - docs/images/phone-panels-fit*.jpg
 started: 2027-01-01T00:25Z
-heartbeat: 2027-01-01T05:47Z
+heartbeat: 2027-01-01T05:57Z
 ttl: 4h
 pr: 250 (251 merged)
 note: planner lines removed by v13 at 06:00Z. Vermin says this chat looks closed; that work merged in PR 251 and the branch has no planner changes. App files stay held by PR 250.
