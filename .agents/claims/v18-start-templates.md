@@ -6,7 +6,7 @@ paths:
   - planner/src/ui/modes.css
   - planner/src/main.ts#L700-L735
   - planner/test/modes.test.ts
-  - planner/README.md
+  - planner/README.md#L17-L24
   - docs/images/planner-start-templates.jpg
 started: 2027-01-01T05:51Z
 heartbeat: 2027-01-01T05:51Z

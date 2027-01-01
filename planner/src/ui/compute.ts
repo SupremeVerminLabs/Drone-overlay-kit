@@ -3,13 +3,15 @@
 import type { DroneKind, ElevationFn, GridItem, LatLon, Plan, RawWaypoint, RouteWaypoint, Warning } from "../core/types";
 import { generateItem, generateRoute } from "../core/generate";
 import { addTerrainSpots, applyHeights, legClearances, terrainGaps, type LegClearance, type TerrainGaps, type TerrainSpotResult } from "../core/heights";
-import { estimate, type MissionEstimate } from "../core/estimate";
+import { estimate, stopsAt, type MissionEstimate } from "../core/estimate";
+import { slowLegs, type SlowLeg } from "../core/legTiming";
+import { fmtEntry } from "./units";
 import { checkMission, fmtHeight } from "../core/warnings";
 import { checkRoute, type Zone } from "../core/airspace";
 import { addSafeStart, type SafeStartResult } from "../core/safeStart";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
-import { effectiveOverlap, footprintM, gsdCmPerPx, overlapAtPct, shutterForSharp, spacingM } from "../core/camera";
+import { cameraSpec, effectiveOverlap, footprintM, gsdCmPerPx, overlapAtPct, shutterForSharp, spacingM } from "../core/camera";
 import { areaM2, distanceM } from "../core/geo";
 import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
@@ -18,7 +20,7 @@ import { heightChecks, warningChecks, type Check } from "../core/checks";
 import { applySurfaceHeights, SurfaceModel, type SurfaceHeightsResult } from "../core/surface";
 import { surfaceOptions, surfaceReport, surfaceWarnings, type SurfaceLoaderInfo, type SurfaceReport } from "../core/surfaceReport";
 import { checkZones, zoneWarnings, ZONE_DISCLAIMER, type ZoneConflict } from "../core/zones";
-import { defaultPartTimeS, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
+import { defaultPartTimeS, MAX_PARTS, measureParts, splitByBattery, type MissionPart, type SplitResult } from "../core/split";
 import { APP_MAX_LEG_M } from "../core/warnings";
 import {
   applyPowerLinePlans, crossingReadouts, lidarFacts, effectiveObstacles, powerLinesForFile, underAllowed, OLD_LIDAR_YEARS, DEFAULT_UNDER_FLOOR_M, DEFAULT_UNDER_MARGIN_M,
@@ -230,6 +232,14 @@ export function computeMission(
   };
   const plRes = obstacles.length ? applyPowerLinePlans(afterSurface, plan.takeoff, elev, takeoffGroundM, obstacles, s.powerLinePlans, plOpts) : null;
   const route = plRes ? plRes.route : afterSurface;
+  // Those steps add spots after the split, so the parts are measured again on the route the file will hold.
+  if (split) {
+    // Spots added on the way back to the next part's climb belong to the part flying back: a part starts at its climb.
+    route.forEach((w, i) => {
+      if (w.added === "climb" && w.part) for (let k = i - 1; k >= 0 && route[k].part === w.part; k--) route[k].part = w.part - 1;
+    });
+    split = { ...split, route, ...measureParts(route, plan.takeoff, plan.drone, s.speedMps, split.budgetS) };
+  }
   const powerLines = obstacles.length && route.length ? crossingReadouts(route, plan.takeoff, elev, takeoffGroundM, obstacles, s.powerLinePlans, plOpts, plRes?.failures) : [];
   const clearances = legClearances(route, plan.takeoff, elev);
   const est = estimate(route, plan.takeoff, plan.drone, s.speedMps);
@@ -265,6 +275,8 @@ export function computeMission(
   // The drone app skips a hover longer than 10 minutes (Mission.kt), so say so before the file goes over.
   const longHover = route.filter((w) => w.actions.some((a) => a.type === "hover" && a.seconds > APP_MAX_HOVER_S));
   if (longHover.length) warnings.push({ level: "danger", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
+
+  warnings.push(...slowLegWarnings(slowLegs(route, plan.takeoff, plan.drone, route.map((_, i) => stopsAt(route, i))), plan.drone));
 
   if (surfaceRes && surfaceRes.takeoffKnown && route.length) warnings.push(...surfaceWarnings(surfaceRes, plan.settings, nowYear));
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
@@ -329,22 +341,23 @@ export function computeMission(
   }
 
   const parts = split?.parts ?? [];
-  if (split && parts.length) {
+  if (split) {
     const mins = Math.round(split.budgetS / 60);
-    warnings.push({ level: "info", text: `Split into ${parts.length} parts of up to ${mins} min each (one battery per part${split.climbs ? ", each starting with the climb over the takeoff" : ""}). Land and swap the battery between parts; the drone app never flies parts by itself.` });
+    if (parts.length) warnings.push({ level: "info", text: `Split into ${parts.length} parts of up to ${mins} min each (one battery per part${split.climbs ? ", each starting with the climb over the takeoff" : ""}). Land and swap the battery between parts; the drone app never flies parts by itself.` });
     // One row per kind of problem, naming the parts, so a long split doesn't flood the list.
     const names = (ns: number[]) => {
+      if (!parts.length) return "The whole route";
       const shown = ns.slice(0, 6).map((n) => `${n}`);
       return ns.length === 1 ? `Part ${ns[0]}` : `Parts ${shown.join(", ")}${ns.length > 6 ? ` and ${ns.length - 6} more` : ""}`;
     };
     const verb = (ns: number[], one: string, many: string) => (ns.length === 1 ? one : many);
     if (split.overBudget.length) {
       const ns = split.overBudget;
-      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from, text: `${names(ns)} ${verb(ns, "takes", "take")} longer than one battery (${mins} min): a turn-and-shoot group or panorama there can't be cut, or the split reached its ${parts.length}-part limit. Make the shape smaller or allow more flight time per battery.` });
+      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from ?? 0, text: `${names(ns)} ${verb(ns, "takes", "take")} longer than one battery (${mins} min), counting the flight out and back. A long hover, a turn-and-shoot group or a panorama can't be cut, spots may have been added over trees or wires after the split, or the split reached its ${MAX_PARTS}-part limit. Shorten the hover, make the shape smaller or move the takeoff closer.` });
     }
     if (split.tooFar.length) {
       const ns = split.tooFar;
-      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from, text: `${names(ns)} ${verb(ns, "starts", "start")} so far from the takeoff that flying out takes more than one battery (${mins} min) by itself. Move the takeoff closer, allow more flight time per battery, or make it a separate mission.` });
+      warnings.push({ level: "caution", waypoint: parts[ns[0] - 1]?.from ?? 0, text: `${names(ns)} ${verb(ns, "starts", "start")} so far from the takeoff that flying out and back takes more than one battery (${mins} min) by itself. Move the takeoff closer, allow more flight time per battery, or make it a separate mission.` });
     }
     if (plan.takeoff && !split.climbs) {
       const far = parts.slice(1).filter((pt) => { const w = route[pt.from]; return !!w && distanceM(plan.takeoff as LatLon, w) > APP_MAX_LEG_M; });
@@ -377,6 +390,26 @@ export function computeMission(
   const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
   const otherChecks = warningChecks(warnings, route, plan.takeoff);
   return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel, surface: surfaceRes, surfaceReport: sReport, powerLines, powerLineFile: powerLinesForFile(powerLines, obstacles), powerLineSpots: plRes?.added ?? 0 };
+}
+
+/** Legs that can't hold their planned speed: a row each for the steep and too-fast ones, one row in all for the short ones. */
+export function slowLegWarnings(legs: SlowLeg[], drone: DroneKind): Warning[] {
+  const name = cameraSpec(drone).label.replace(/^DJI /, "");
+  const mph = (v: number) => fmtEntry("speed", v);
+  const leg = (l: SlowLeg) => `The leg from ${spotName(l.toIndex - 1, Infinity)} to ${spotName(l.toIndex, Infinity)}`;
+  const slow = legs.filter((l) => l.why !== "short"), short = legs.filter((l) => l.why === "short");
+  const out: Warning[] = slow.slice(0, MAX_LISTED).map((l) => ({
+    level: "caution", waypoint: l.toIndex,
+    text: l.why === "speed"
+      ? `${leg(l)} is set to ${mph(l.setMps)}, but the drone app flies the ${name} at ${mph(l.realMps)} at most. It will take longer than planned.`
+      : `${leg(l)} can't hold its set ${mph(l.setMps)}: ${l.why === "climb" ? "climbing" : "coming down"} ${fmtEntry("len", Math.abs(l.upM))} over ${fmtEntry("len", l.acrossM)} at that speed needs ${mph(l.needMps!)} ${l.why === "climb" ? "up" : "down"}, and plans for the ${name} count on ${mph(l.rateMps!)}. Expect about ${mph(l.realMps)} across.`,
+  }));
+  if (slow.length > MAX_LISTED) out.push({ level: "caution", waypoint: slow[MAX_LISTED].toIndex, text: `${slow.length - MAX_LISTED} more leg${slow.length === MAX_LISTED + 1 ? "" : "s"} can't hold the set speed.` });
+  if (short.length) {
+    const l = short.reduce((a, b) => (b.realMps / b.setMps < a.realMps / a.setMps ? b : a));
+    out.push({ level: "info", waypoint: l.toIndex, text: `${short.length} leg${short.length === 1 ? " is" : "s are"} too short between stops to reach the set speed. ${leg(l)} gets to about ${mph(l.realMps)} of its ${mph(l.setMps)}. Flight times count this.` });
+  }
+  return out;
 }
 
 const ftOf = (m: number) => `${Math.round(m * 3.28084)} ft (${Math.round(m)} m)`;

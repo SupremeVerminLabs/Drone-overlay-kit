@@ -169,7 +169,7 @@ fun FlyScreen(app: AppState) {
     // Lines 1.2 times the font size (Material's default body style keeps a fixed 24 sp line, far too tall for 10-13 sp labels,
     // which cut letters off in fixed-height bars at large phone font sizes; U03). Sizes still follow the phone's font scale.
     val night by app.surveyMode.night.collectAsState()
-    CompositionLocalProvider(LocalPalette provides palette(settings.brightSun, night),
+    CompositionLocalProvider(LocalPalette provides palette(settings.look, night),
         LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em), LocalViewCover provides remember { ViewCoverState() }) { FlyScreenBody(app) }
 }
 
@@ -178,12 +178,12 @@ fun FlyScreen(app: AppState) {
 fun WithPalette(app: AppState, content: @Composable () -> Unit) {
     val settings by app.settings.settings.collectAsState()
     val night by app.surveyMode.night.collectAsState()
-    CompositionLocalProvider(LocalPalette provides palette(settings.brightSun, night),
+    CompositionLocalProvider(LocalPalette provides palette(settings.look, night),
         LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 1.2.em)) { content() }
 }
 
-/** Bright-sun colours win over night colours (the two are for opposite light). */
-private fun palette(brightSun: Boolean, night: Boolean) = when { brightSun -> Palette.BrightSun; night -> Palette.Night; else -> Palette.Day }
+/** The pilot's appearance (Outdoor, Contrast or Amber; ui/Theme.kt): Contrast wins over night colours, night colours over Amber. */
+private fun palette(look: com.dronesurvey.app.data.Appearance, night: Boolean) = Palette.of(look, night)
 
 @Composable
 private fun FlyScreenBody(app: AppState) {
@@ -1158,9 +1158,23 @@ private fun FlyScreenBody(app: AppState) {
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
                 if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
-                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, rightBottom - rightTop)
+                // the flight instruments (Camera overlays › Flight instruments, off by default) take the right column's room: its
+                // gauges move under the left column's where they fit, and the left column (home battery first) keeps its place
+                val cockpitOn = settings.cockpit
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, if (cockpitOn) 0.dp else rightBottom - rightTop)
                 GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"), rank = 1)
+                if (cockpitOn) {
+                    // between the left column and the voice note button, under the demo label and histogram, above the lower slot
+                    // (route cards, survey strip, on-screen sticks): clear of the warning band, the flight buttons and the rail
+                    val leftShown = leftGauges.isNotEmpty() || obstacleCard
+                    val cockpitStart = Pack07.CENTRE_LEFT + if (leftShown) maxOf(FlightGaugesUi.W, ObstacleUi.CARD_W) + Pack07.ROW_GAP else 0.dp
+                    val cockpitEnd = centreEnd + if (noteShown) 65.dp + Pack07.ROW_GAP else 0.dp
+                    val cockpitW = maxWidth - cockpitStart - cockpitEnd
+                    val cockpitH = gaugeBottom - rightTop
+                    if (cockpitW > 0.dp && cockpitH > 0.dp)
+                        CockpitOverlay(t, { app.telemetryAgeMs() }, Modifier.padding(start = cockpitStart, top = rightTop).size(cockpitW, cockpitH).arKeepOut(arKeep))
+                }
             }
 
             // ---- spoken field notes: the centre's right edge, halfway down, across the screen from Land and Return home and clear
@@ -1403,7 +1417,13 @@ private fun FlyScreenBody(app: AppState) {
                         spotOn = settings.spotting, spotLine = spottingLine(settings.spotting, settings.demo, sightings),
                         onToggleSpot = { app.settings.update { it.copy(spotting = !it.spotting) } },
                         trafficOn = settings.arTraffic, trafficLine = trafficLine(airContacts, settings.remoteIdListen),
-                        onToggleTraffic = { app.settings.update { it.copy(arTraffic = !it.arTraffic) } })
+                        onToggleTraffic = { app.settings.update { it.copy(arTraffic = !it.arTraffic) } },
+                        cockpitOn = settings.cockpit, onToggleCockpit = { app.settings.update { it.copy(cockpit = !it.cockpit) } },
+                        amberOn = settings.look == com.dronesurvey.app.data.Appearance.AMBER && !app.surveyMode.night.collectAsState().value,
+                        onToggleAmber = {
+                            val amberShown = settings.look == com.dronesurvey.app.data.Appearance.AMBER && !app.surveyMode.night.value
+                            setAppearance(app, if (amberShown) com.dronesurvey.app.data.Appearance.OUTDOOR else com.dronesurvey.app.data.Appearance.AMBER)
+                        })
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRPORT -> {

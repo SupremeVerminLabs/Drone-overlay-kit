@@ -146,6 +146,12 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 ![Photos by distance: the line card shows line 1 of 6, the distance left and the speed to keep while the app takes the photos](docs/images/phone-photos-by-distance.jpg)
 
+- **Flight instruments** (Astra's flagship cockpit, Camera overlays › Flight instruments, off by default): attitude and
+  horizon from the aircraft's own roll and pitch, a heading tape, and speed and height (H) tapes, beside an obstacle ring
+  that shows only what the drone's sensors report (the Mavic Air 2's front and back; "No sensing" on the Mini 2). A reading
+  that is missing or stale is removed, never drawn as level flight or zero. Camera overlays › Amber colours turns on the
+  dusk colours. Drawing only ([docs/COCKPIT.md](docs/COCKPIT.md)).
+
 ### Phone app: maps and AR
 
 - **Lidar map layers:** USGS 3DEP lidar hillshades, slope, aspect and contours over street, USGS topo, USGS satellite or
@@ -310,6 +316,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **3D view** of the route over lidar ground, trees, buildings, power lines and towers, coloured by clearance, with heights
   you can set by hand. Areas up to 3 × 3 km, movable off the plan.
+- **Low clearance list:** every place the path runs closer than a height you pick over trees, roofs, ground or power
+  lines, lowest first, with unknown stretches listed as unknown. Click one to jump there; a height profile follows along.
+  For looking only: it never changes a mission check. The ground the camera sees is outlined under the drone
+  ([picture, made-up site](docs/images/planner-clearance-review.jpg)).
 - **Real roofs:** with the aerial photo on, each building's roof shows its own aerial photo; walls keep their clearance
   colours. A quick picture shows first and the sharp one replaces it.
 - **3D houses with real roof shapes (free):** gabled, hip, pyramid and lean-to roofs, read from OpenStreetMap's roof tags,
@@ -345,6 +355,8 @@ All of this runs on your own PC, with an OpenDroneMap processing node (NodeODM) 
 uploaded.
 
 - **Photo intake:** camera, GPS, gimbal and blur read from each photo, duplicates and blurred photos flagged.
+- **Check for missed photos:** which photo spots of a mission have no photo file, and a new mission for just the gaps
+  ([picture](docs/images/planner-missed-photos.jpg)).
 - **Builds:** point cloud, textured mesh, overhead picture (orthophoto) and top-surface heights, with a **quick look**
   option and rolling shutter correction.
 - **Ground control:** suggested marker spots, surveyed points and a checkpoint accuracy report (RMS and ASPRS 95%)

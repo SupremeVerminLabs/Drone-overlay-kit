@@ -47,7 +47,7 @@ export class Summary {
     add("photos", "Photos");
     add("dist", "Distance", "Route length, takeoff to the last spot.");
     add("high", "Highest¹", "Highest spot above the planned takeoff point (what the drone's altimeter shows).");
-    add("app", "App time", "Flying it one reviewed leg at a time, as the drone app does today.");
+    add("app", "App time", "The whole flight at the drone app's pace: out, route, stops and back to the takeoff.");
     add("batt", "Batteries", "Batteries needed, planning on 70% of each (a 30% reserve).");
     this.flagBadge.addEventListener("click", () => this.onBadgeClick());
     summaryRoot.replaceChildren(
@@ -90,8 +90,9 @@ export class Summary {
     const tg = c.takeoffGroundM;
     const aboveGround = tg == null ? null : c.route.reduce<number | null>((m, w) => (w.groundM == null ? m : Math.max(m ?? -Infinity, tg + w.altM - w.groundM)), null);
     s.high.title = n ? `Highest spot: ${fmtEntry("len", high)} above the takeoff point` + (aboveGround != null ? `; highest above the ground under a spot: ${fmtEntry("len", aboveGround)}.` : ".") : "";
-    s.app.textContent = n ? fmtClockShort(c.est.appTimeS) : "–";
-    s.app.title = n ? `Drone app pace ${fmtDuration(c.est.appTimeS)} · smooth preview ${fmtDuration(c.est.continuousTimeS)}` : "";
+    const b = c.est.breakdown;
+    s.app.textContent = n ? fmtClockShort(c.est.roundTripS) : "–";
+    s.app.title = n ? `Drone app pace: out ${fmtDuration(b.outS)} · route ${fmtDuration(b.routeS)} · stops ${fmtDuration(b.stopsS)} · back ${b.returnS > 0 ? fmtDuration(b.returnS) : "not counted (no takeoff set)"} · smooth preview ${fmtDuration(c.est.continuousTimeS)}` : "";
     const frac = n ? c.est.batteryFraction : 0;
     s.batt.textContent = n ? `${c.est.batteries} est.` : "–";
     s.batt.title = n ? `${Math.round(frac * 100)}% of one battery's planning budget (${Math.round(BATTERY_BUDGET_SHARE * 100)}% of rated flight time, keeping a ${Math.round((1 - BATTERY_BUDGET_SHARE) * 100)}% reserve)` : "";

@@ -1,7 +1,7 @@
 // Split by battery: cuts the route into parts that each fit one battery, so the pilot can land, swap and carry on.
 // Each part's time is the drone app's pace (core/estimate.ts) from the takeoff out to the part's first spot, through
-// every spot in it, and back from its last spot to the takeoff (across at the app's speed, then down at its vertical
-// speed); the planning budget per battery (70 % of the rated flight time) keeps a 30 % reserve on top of that.
+// every spot in it, and back from its last spot to the takeoff (across, then straight down; core/legTiming.ts); the
+// planning budget per battery (70 % of the rated flight time) keeps a 30 % reserve on top of that.
 // When a part has to end, the cut moves back (giving up at most 30 % of the part) to where a shape, a lap or a photo
 // line ends, so the pilot doesn't land halfway along a line.
 // A part never starts inside a turn-and-shoot group (a spot within 0.5 m across and up or down of the one before) or a
@@ -11,9 +11,8 @@ import type { DroneKind, ElevationFn, LatLon, RouteWaypoint } from "./types";
 import { APP_MAX_ALT_M } from "./types";
 import { bearingDeg, distanceM } from "./geo";
 import { cameraSpec } from "./camera";
-import {
-  APP_HORIZONTAL_MPS, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, appSpeed, estimate, stopsAt,
-} from "./estimate";
+import { APP_SECONDS_PER_WAYPOINT, BATTERY_BUDGET_SHARE, estimate, stopsAt } from "./estimate";
+import { legTimesS, legTimeS, returnTimeS, STOP_RAMP_S } from "./legTiming";
 import { DEFAULT_SAFE_START_M, STRAIGHT_UP_M } from "./safeStart";
 
 /** A spot this close across and up or down to the one before is a turn in place (docs/MISSION_FORMAT.md). */
@@ -39,11 +38,13 @@ export interface SplitResult {
   parts: MissionPart[];
   /** The per-battery time used, seconds. */
   budgetS: number;
-  /** Parts longer than one battery because a group couldn't be cut (1-based part numbers). */
+  /** The whole route as one part: out, every spot, and back. What "fits one battery" is judged on when `parts` is empty. */
+  whole: MissionPart;
+  /** Parts longer than one battery, out and back included, that aren't `tooFar` (1-based; 1 = the whole route when `parts` is empty). */
   overBudget: number[];
   /**
-   * Parts that start so far from the takeoff that the flight out and the first spot alone take more than one battery
-   * (1-based). Their length is then set by the flying inside the part only, and they're flagged.
+   * Parts that start so far from the takeoff that flying out to the first spot and back alone takes more than one
+   * battery (1-based, as overBudget). Their length is set by the flying inside the part only.
    */
   tooFar: number[];
   /** Climb spots added at part starts. */
@@ -53,17 +54,6 @@ export interface SplitResult {
 /** The drone's planning budget per battery: 70 % of its rated flight time (keeping a 30 % reserve), seconds. */
 export function defaultPartTimeS(drone: DroneKind): number {
   return BATTERY_BUDGET_SHARE * cameraSpec(drone).ratedFlightMin * 60;
-}
-
-/** Time the drone app takes for one leg (climbing or coming down on the way), as core/estimate.ts works it out. */
-export function appLegTimeS(acrossM: number, upDownM: number, speedMps = APP_HORIZONTAL_MPS): number {
-  return Math.max(acrossM / appSpeed({ speedMps }), Math.abs(upDownM) / APP_VERTICAL_MPS);
-}
-
-/** Time from a part's last spot back to the takeoff: across at the app's speed at that height, then straight down. */
-export function returnTimeS(w: RouteWaypoint, takeoff: LatLon | null): number {
-  // flown home by the pilot or DJI's Return home: across, then straight down
-  return takeoff ? distanceM(w, takeoff) / APP_HORIZONTAL_MPS + w.altM / APP_VERTICAL_MPS : 0;
 }
 
 /** True when spot i is a turn in place after spot i-1. */
@@ -128,7 +118,7 @@ export interface SplitOptions {
   /** Safe start height above the takeoff, metres (null = the default 50 m). */
   safeStartM?: number | null;
   takeoffGroundM?: number | null;
-  /** For the parts' estimates (default Mavic Air 2; the times don't depend on it). */
+  /** For the times: its speed, climb and descent limits (default Mavic Air 2). */
   drone?: DroneKind;
   speedMps?: number;
   /**
@@ -166,17 +156,23 @@ function wayOut(from: LatLon, to: RouteWaypoint, climbM: number, part: number, m
 export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, opts: SplitOptions): SplitResult {
   const budgetS = Math.min(MAX_PART_S, Math.max(MIN_PART_S, Number.isFinite(opts.budgetS) ? opts.budgetS : MIN_PART_S));
   const n = route.length;
-  const one = (): SplitResult => ({ route: route.map((w, i) => ({ ...w, index: i, part: 0 })), parts: [], budgetS, overBudget: [], tooFar: [], climbs: 0 });
-  if (n === 0) return { route, parts: [], budgetS, overBudget: [], tooFar: [], climbs: 0 };
+  const drone = opts.drone ?? "MAVIC_AIR_2";
+  const done = (r: RouteWaypoint[], climbs: number): SplitResult =>
+    ({ route: r, budgetS, climbs, ...measureParts(r, takeoff, drone, opts.speedMps ?? 3, budgetS) });
+  const one = () => done(route.map((w, i) => ({ ...w, index: i, part: 0 })), 0);
+  if (n === 0) return done(route, 0);
 
   const safe = Math.min(APP_MAX_ALT_M, Math.max(0, opts.safeStartM ?? DEFAULT_SAFE_START_M));
-  // Prefix sums: leg time into each spot, and each spot's own time (15 s plus hovers).
+  // Prefix sums: leg time into each spot, and each spot's own time (8 s where it stops, plus hovers).
   const legTo = new Float64Array(n + 1); // legTo[k] = sum of legs 1..k
   const spotTo = new Float64Array(n + 1); // spotTo[k + 1] = sum of spot costs 0..k
+  const legS = legTimesS(route, takeoff, drone, route.map((_, k) => stopsAt(route, k)));
   for (let k = 0; k < n; k++) {
     spotTo[k + 1] = spotTo[k] + spotCost(route, k);
-    if (k > 0) legTo[k] = legTo[k - 1] + appLegTimeS(distanceM(route[k - 1], route[k]), route[k].altM - route[k - 1].altM, route[k].speedMps);
+    if (k > 0) legTo[k] = legTo[k - 1] + legS[k];
   }
+  // A part that starts or ends at a spot the whole route flies through speeds up or brakes there: never less than that adds.
+  const ramp = (k: number) => (stopsAt(route, k) ? 0 : STOP_RAMP_S);
   const climbAt = (i: number): number | null => {
     if (!opts.climbEachPart || !takeoff || i === 0) return null;
     if (distanceM(takeoff, route[i]) < STRAIGHT_UP_M) return null;
@@ -187,32 +183,31 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
     if (!takeoff) return 0;
     const across = distanceM(takeoff, route[i]);
     const c = climbAt(i);
-    if (c == null) return appLegTimeS(across, route[i].altM, route[i].speedMps);
-    return appLegTimeS(0, c) + APP_SECONDS_PER_WAYPOINT + appLegTimeS(across, route[i].altM - c, route[i].speedMps);
+    if (c == null) return ramp(i) + legTimeS(across, route[i].altM, route[i].speedMps, drone);
+    // the plain spots on the way out stay at the climb height (wayOut), so only the last leg comes down
+    const legs = Math.max(1, Math.ceil(across / Math.max(10, opts.maxLegM ?? 95)));
+    return ramp(i) + legTimeS(0, c, route[i].speedMps, drone) + APP_SECONDS_PER_WAYPOINT + legTimeS((across * (legs - 1)) / legs, 0, route[i].speedMps, drone) + legTimeS(across / legs, route[i].altM - c, route[i].speedMps, drone);
   };
-  const backTime = (j: number) => returnTimeS(route[j], takeoff);
+  // (the drone stops at a part's last spot even when the whole route flies through it)
+  const backTime = (j: number) => (stopsAt(route, j) ? 0 : APP_SECONDS_PER_WAYPOINT) + ramp(j) + returnTimeS(route[j], takeoff, drone);
   /** Out, through spots i..j, and back home. */
   const partTime = (i: number, j: number) => outTime(i) + (legTo[j] - legTo[i]) + (spotTo[j + 1] - spotTo[i]) + backTime(j);
   /** Only the flying inside spots i..j. */
   const insideTime = (i: number, j: number) => partTime(i, j) - outTime(i) - backTime(j);
   const ranks = breakRanks(route);
 
-  if (partTime(0, n - 1) <= budgetS) return one();
+  if (partOf(route, 0, n - 1, takeoff, drone, opts.speedMps ?? 3).flightTimeS <= budgetS) return one();
 
   const ranges: [number, number][] = [];
-  const overBudget: number[] = [];
-  const tooFar: number[] = [];
   let i = 0;
   while (i < n) {
     if (ranges.length === MAX_PARTS - 1) {
-      // The last part allowed takes the rest; say so when that's more than one battery.
-      if (partTime(i, n - 1) > budgetS) (partTime(i, i) > budgetS ? tooFar : overBudget).push(ranges.length + 1);
+      // The last part allowed takes the rest (measureParts says so when that's more than one battery).
       ranges.push([i, n - 1]);
       break;
     }
-    // Too far out for one battery even to reach: size the part by its own flying and flag it.
+    // Too far out for one battery even to reach: size the part by its own flying.
     const far = partTime(i, i) > budgetS;
-    if (far) tooFar.push(ranges.length + 1);
     const used = (j: number) => (far ? insideTime(i, j) : partTime(i, j));
     const fits = (j: number) => used(j) <= budgetS;
     let j = i;
@@ -234,8 +229,6 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
       // Even the first group of this part is longer than one battery: keep the group whole.
       cut = j + 1;
       while (cut < n && !canStartPartAt(route, cut)) cut++;
-      // (a part too far out is sized by its own flying, so it is over only when that alone is longer than one battery)
-      if (used(cut - 1) > budgetS) overBudget.push(ranges.length + 1);
     }
     ranges.push([i, cut - 1]);
     i = cut;
@@ -270,7 +263,36 @@ export function splitByBattery(route: RouteWaypoint[], takeoff: LatLon | null, o
     }
   });
   out.forEach((w, k) => { w.index = k; });
-  return { route: out, parts: partsOfRoute(out, takeoff, opts.drone ?? "MAVIC_AIR_2", opts.speedMps ?? 3) ?? [], budgetS, overBudget, tooFar, climbs };
+  return done(out, climbs);
+}
+
+/** Spots a..b as one part: out from the takeoff, through them, and back. Seconds not rounded. */
+function partOf(route: RouteWaypoint[], a: number, b: number, takeoff: LatLon | null, drone: DroneKind, speedMps: number): PartEstimate {
+  if (b < a) return { distanceM: 0, flightTimeS: 0, photos: 0 };
+  const e = estimate(route.slice(a, b + 1), takeoff, drone, speedMps);
+  return { distanceM: Math.round(e.distanceM + (takeoff ? distanceM(route[b], takeoff) : 0)), flightTimeS: e.roundTripS, photos: e.photos };
+}
+
+const rounded = (e: PartEstimate): PartEstimate => ({ ...e, flightTimeS: Math.round(e.flightTimeS) });
+
+/**
+ * The parts of a marked route (partsOfRoute, as the file has them), the whole route as one, and which are over the
+ * budget. Call it again on the final route: spots added after the split change both the ranges and the times.
+ */
+export function measureParts(route: RouteWaypoint[], takeoff: LatLon | null, drone: DroneKind, speedMps: number, budgetS: number): Pick<SplitResult, "parts" | "whole" | "overBudget" | "tooFar"> {
+  const parts = partsOfRoute(route, takeoff, drone, speedMps) ?? [];
+  const whole: MissionPart = { index: 0, name: "Whole route", from: 0, to: route.length - 1, estimate: rounded(partOf(route, 0, route.length - 1, takeoff, drone, speedMps)) };
+  const overBudget: number[] = [], tooFar: number[] = [];
+  const over = (r: RouteWaypoint[], a: number, b: number) => partOf(r, a, b, takeoff, drone, speedMps).flightTimeS > budgetS + 1e-6;
+  for (const p of parts.length ? parts : [whole]) {
+    if (!over(route, p.from, p.to)) continue;
+    // Out to the first planned spot and back, with nothing done there: too far by itself, or too much in the part?
+    let k = p.from;
+    while (k < p.to && route[k].added) k++;
+    const out = route.slice(p.from, k + 1).map((w) => ({ ...w, actions: [] }));
+    (over(out, 0, out.length - 1) ? tooFar : overBudget).push(p.index + 1);
+  }
+  return { parts, whole, overBudget, tooFar };
 }
 
 /**
@@ -286,14 +308,7 @@ export function partsOfRoute(route: RouteWaypoint[], takeoff: LatLon | null, dro
     if (k === route.length || route[k].part !== route[k - 1].part) { runs.push([start, k - 1]); start = k; }
   }
   if (runs.length < 2) return undefined;
-  return runs.map(([a, b], p) => {
-    const e = estimate(route.slice(a, b + 1), takeoff, drone, speedMps);
-    const back = takeoff ? distanceM(route[b], takeoff) : 0;
-    return {
-      index: p, name: `Part ${p + 1}`, from: a, to: b,
-      estimate: { distanceM: Math.round(e.distanceM + back), flightTimeS: Math.round(e.appTimeS + returnTimeS(route[b], takeoff)), photos: e.photos },
-    };
-  });
+  return runs.map(([a, b], p) => ({ index: p, name: `Part ${p + 1}`, from: a, to: b, estimate: rounded(partOf(route, a, b, takeoff, drone, speedMps)) }));
 }
 
 /** Parts from a file's top-level `parts` (for showing an opened file); damaged or gappy lists come back as undefined. */
