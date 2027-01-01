@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.dronesurvey.app
 
 import androidx.compose.foundation.background
@@ -31,7 +33,6 @@ import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.Mission
 import com.dronesurvey.core.MissionFormat
-import com.dronesurvey.core.MissionJson
 import com.dronesurvey.core.MissionProgress
 import com.dronesurvey.core.TakeoffState
 import com.dronesurvey.core.Telemetry
@@ -50,15 +51,17 @@ class SwapWalkthroughTest {
     @get:Rule val compose = createComposeRule(MainEffects.context())
 
     private val home = LatLon(38.9071, -120.8388)
-    private val mission: Mission = MissionFormat.parse(MissionJson.write(linkedMapOf<String, Any?>(
-        "format" to "dronesurvey-mission", "version" to 1, "name" to "Swap test", "drone" to "MAVIC_AIR_2",
-        "takeoff" to mapOf("lat" to home.lat, "lon" to home.lon, "groundM" to 800.0),
-        "settings" to mapOf("speedMps" to 2.0),
-        "route" to (0 until 12).map { i ->
+    // twelve photo spots in a line north of the takeoff (the file format, docs/MISSION_FORMAT.md)
+    private val mission: Mission = MissionFormat.parse(buildString {
+        append("""{"format":"dronesurvey-mission","version":1,"name":"Swap test","drone":"MAVIC_AIR_2",""")
+        append(""""takeoff":{"lat":${home.lat},"lon":${home.lon},"groundM":800.0},"settings":{"speedMps":2.0},"route":[""")
+        for (i in 0 until 12) {
             val p = Geo.fromEastNorth(home, 0.0, 10.0 * i)
-            linkedMapOf<String, Any?>("index" to i, "lat" to p.lat, "lon" to p.lon, "altM" to 40.0, "speedMps" to 2.0, "gimbalPitchDeg" to -90.0,
-                "actions" to listOf(mapOf("type" to "photo")))
-        })))
+            if (i > 0) append(',')
+            append("""{"index":$i,"lat":${p.lat},"lon":${p.lon},"altM":40.0,"speedMps":2.0,"gimbalPitchDeg":-90.0,"actions":[{"type":"photo"}]}""")
+        }
+        append("]}")
+    })
     private val key = "swap-test-key"
     // spots 1-8 counted except 4: one gap, resume at spot 9
     private val progress = MissionProgress(key, "Swap test", 12, ((0..7).toSet() - 3).associateWith { 1000L + it })
