@@ -2,6 +2,13 @@ package com.dronesurvey.app
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
@@ -13,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.NoKeyboardWhile
 import com.dronesurvey.core.LatLon
 import java.io.File
 import org.junit.After
@@ -152,4 +160,28 @@ class KeyboardPanelsTest : DemoAppTestBase() {
     }
 
     private fun keyboardGone(s: ActivityScenario<MainActivity>) { if (keyboardTop(s) != null) keyboardAway(s) }
+
+    @Test fun noKeyboardOverStopWhileAnAutomatedMoveRuns() {
+        val s = launch()
+        val running = mutableStateOf(false)
+        val text = mutableStateOf("")
+        var told = 0
+        s.onActivity { a -> a.setContent { MaterialTheme { Column {
+            NoKeyboardWhile(running.value) { told++ }
+            OutlinedTextField(text.value, { text.value = it }, Modifier.testTag("field"))
+        } } } }
+        waitFor("field")
+        compose.onNodeWithTag("field").performTextInput("half a no")
+        keyboardUp(s)
+        compose.runOnUiThread { running.value = true }
+        waitFor("the keyboard to go when a move starts") { keyboardTop(s) == null }
+        check(text.value == "half a no" && told == 1) { "text '${text.value}', told $told times" }
+        compose.onNodeWithTag("field").performClick()
+        Thread.sleep(2_000); compose.waitForIdle()
+        check(keyboardTop(s) == null) { "the keyboard came back during the move" }
+        compose.runOnUiThread { running.value = false }; compose.waitForIdle()
+        compose.onNodeWithTag("field").performClick()
+        keyboardUp(s)
+        assertNoProblems("no keyboard over STOP")
+    }
 }

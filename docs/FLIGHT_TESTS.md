@@ -862,6 +862,15 @@ K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new o
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
+## Typing with the phone's keyboard up (on the ground; nothing is sent to the drone)
+
+KB1. **Every field shows:** Menu › Tools › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
+     Survey PDF and a flight test's note. The field stays in sight above the keyboard, and so does a button beside it (Add). Note the
+     phone, its text size and any field the keyboard covers.
+KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
+KB3. **Demo, STOP:** start an automated move, open Full survey mode and tap a field. The keyboard goes away again by itself and STOP stays
+     in sight.
+
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
 DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
