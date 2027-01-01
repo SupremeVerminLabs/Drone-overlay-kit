@@ -9,7 +9,7 @@ import kotlin.math.min
 /**
  * Automated sticks (feature fork, pre-alpha): the app may move the drone with DJI's virtual sticks for one reviewed run at
  * a time ([Motion]), after a 5-second warning, and gives control back at the first doubt. A one-tap mission's later legs follow
- * its one hold and one warning ([AutoStickGuard.continueLeg]).
+ * its one hold and one warning ([AutoStickGuard.continueLeg]), until the pilot touches the remote between two of them.
  *
  * Pure rules, no SDK calls. Since Astra pack 05 the states follow its state contract ([Authority], [AuthorityContract]):
  * one serialized owner, every lockout latched separately from the on/off switch, release confirmed by reading the mode back,
@@ -265,6 +265,11 @@ class AutoStickGuard(
     var limitNote: String? = null; private set
     /** Fault lockouts since the drone was last seen on the ground; the second means land first. */
     var locksSinceLanding = 0; private set
+    /**
+     * Why the pilot took the drone since the last leg ended ([MissionQuickStart.takenOver]), or null. Kept until a new start hold:
+     * it only makes [continueLeg] refuse. A leg started by hand isn't affected, the pilot may fly between those.
+     */
+    var takenOver: String? = null; private set
 
     private var stateSince = 0L
     private var armedSince = 0L
@@ -343,12 +348,13 @@ class AutoStickGuard(
     /**
      * A one-tap mission's next leg (core/MissionQuickStart.kt), straight after the last one was captured: the pilot's one hold
      * and 5-second warning covered the whole mission, so it arms and starts with no second warning. Only from [Authority.CAPTURED],
-     * only for a leg, and only when every start check passes now (the arming battery level aside: automation still stops at
+     * only for a leg, never once the pilot took the drone since that capture ([takenOver]), and only when every start check passes now (the arming battery level aside: automation still stops at
      * [STOP_BATTERY]). The checks run again as the warning ends, as for any start.
      */
     fun continueLeg(m: Motion.Leg, nowMs: Long, i: StickInput): String? {
         if (!enabled) return "Automated sticks are off."
         if (auth != Authority.CAPTURED) return if (auth.latched) "Locked." else "The last leg hasn't finished."
+        takenOver?.let { return it }
         (readiness(i, forStart = true, m = m) ?: motionBlock(m, i))?.let { return it }
         armedFor = null
         event(AuthEvent.armHoldReady, nowMs)
@@ -358,7 +364,7 @@ class AutoStickGuard(
     }
 
     private fun begin(m: Motion, nowMs: Long, warnMs: Long) {
-        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null
+        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null; takenOver = null
         warnForMs = warnMs
         epoch++
         event(AuthEvent.startHoldValid, nowMs)
@@ -433,6 +439,7 @@ class AutoStickGuard(
     fun tick(i: StickInput, nowMs: Long): StickOutput {
         val t = i.t
         lastT = t; lastIn = i
+        if (takenOver == null && (auth == Authority.ARRIVED || auth == Authority.CAPTURED)) takenOver = MissionQuickStart.takenOver(i)
         // a fresh view of the same kind of drone on the ground, motors off, virtual sticks read back off: a ground reset
         if (t.connected && t.stateFresh && stateFresh(i) && !t.flying && !t.motorsOn && (i.offVerifiedAgeMs ?: Long.MAX_VALUE) <= OFF_FRESH_MS) {
             locksSinceLanding = 0
