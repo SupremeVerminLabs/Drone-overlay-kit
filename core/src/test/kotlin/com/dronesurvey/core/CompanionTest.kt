@@ -353,17 +353,57 @@ class CompanionTest {
 
     @Test fun gateOpensOnlyAtAKeyframeAndAgainAfterASkip() {
         val g = KeyframeGate()
-        assertTrue(g.feed(nal(1)).isEmpty())          // a P frame before any keyframe
-        assertTrue(g.feed(nal(H264.SPS) + nal(H264.PPS)).isEmpty())
-        val start = g.feed(nal(H264.IDR, 50))
+        assertTrue(g.feed(nal(1), 0).isEmpty())          // a P frame before any keyframe
+        assertTrue(g.feed(nal(H264.IDR), 10).isEmpty())  // a keyframe without parameter sets can't start a decoder
+        assertTrue(g.feed(nal(H264.SPS) + nal(H264.PPS), 20).isEmpty())
+        val start = g.feed(nal(H264.IDR, 50), 30)
         assertTrue(g.open)
-        assertEquals(2, start.size)                   // the parameter sets come out with the keyframe
-        assertEquals(1, g.feed(nal(1)).size)
+        assertEquals(2, start.size)                      // the parameter sets come out with the keyframe
+        assertEquals(1, g.feed(nal(1), 40).size)
         g.skip()
         assertFalse(g.open)
-        assertTrue(g.feed(nal(1)).isEmpty())
-        assertTrue(g.feed(nal(H264.IDR)).isEmpty())   // a keyframe without parameter sets can't start a decoder
-        assertEquals(1, g.feed(nal(H264.SPS) + nal(H264.PPS) + nal(H264.IDR)).size)
+        assertTrue(g.feed(nal(1), 50).isEmpty())
+        // after a skip the kept parameter sets go in front of the next keyframe, in one chunk
+        val again = g.feed(nal(H264.IDR), 60)
+        assertEquals(1, again.size)
+        assertTrue(H264.startable(H264.nalTypes(again[0])))
+    }
+
+    @Test fun gateStartsWithoutAKeyframeWhenTheStreamSendsNone() {
+        // DJI's feeds can refresh the picture bit by bit and send no keyframe: parameter sets once, then P frames
+        val params = ParamSets()
+        params.learn(nal(H264.SPS) + nal(H264.PPS) + nal(1))    // seen by the main phone's tap before anyone joined
+        val g = KeyframeGate(params, recoverAfterMs = 1_500)
+        assertTrue(g.feed(nal(1), 0).isEmpty())
+        assertTrue(g.feed(nal(1), 1_000).isEmpty())             // still waiting for a real keyframe
+        val start = g.feed(nal(1, 40), 1_600)
+        assertTrue(g.open)
+        assertEquals(1, start.size)
+        assertEquals(listOf(H264.SPS, H264.PPS, 1), H264.nalTypes(start[0]))
+        // a chunk that carries no start code (the rest of a picture) never starts it
+        g.skip()
+        assertTrue(g.feed(ByteArray(20) { 0x22 }, 5_000).isEmpty())
+        assertTrue(g.feed(ByteArray(20) { 0x22 }, 9_000).isEmpty())
+        assertEquals(1, g.feed(nal(1), 9_100).size)
+        // with no parameter sets at all nothing can start
+        val bare = KeyframeGate()
+        assertTrue(bare.feed(nal(1), 0).isEmpty()); assertTrue(bare.feed(nal(1), 60_000).isEmpty()); assertFalse(bare.open)
+    }
+
+    @Test fun paramSetsReadOnlyTheStartOfABuffer() {
+        val p = ParamSets()
+        val sps = nal(H264.SPS, 12); val pps = nal(H264.PPS, 4)
+        val buf = sps + pps + nal(H264.IDR, 2_000) + ByteArray(100)
+        p.learn(buf, buf.size - 100)                            // DJI's buffer is bigger than the bytes in it
+        assertTrue(p.sps!!.contentEquals(sps)); assertTrue(p.pps!!.contentEquals(pps))
+        val late = ParamSets()
+        late.learn(nal(1, 600) + sps)                           // past the part that is read: not seen, not half-read
+        assertFalse(late.ready)
+    }
+
+    @Test fun liveRetryWaitsLongerEachTime() {
+        assertEquals(listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L, 240_000L), (1..6).map { LiveRetry.delayMs(it) })
+        assertEquals(15_000L, LiveRetry.delayMs(0))
     }
 
     private fun slice(type: Int, first: Boolean, len: Int = 30) =

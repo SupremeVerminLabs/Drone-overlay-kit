@@ -742,31 +742,85 @@ class AccessUnits {
 }
 
 /**
- * Lets video bytes through only from a point a decoder can start at. It opens once it has seen SPS, PPS and a keyframe
- * (in one chunk or across a few), and closes again on [skip], when bytes had to be dropped: the next keyframe reopens it.
- * Nothing waits in a queue, so a busy link costs a few frames rather than adding delay.
+ * The stream's newest parameter sets (SPS, PPS). DJI's feed may send them only now and then, or only when the feed
+ * starts, so they are kept for whoever starts a decoder later. Shared by the main phone's tap and its sender.
  */
-class KeyframeGate {
-    var open = false; private set
-    private var sps = false
-    private var pps = false
-    private val held = ArrayList<ByteArray>()
+class ParamSets {
+    @Volatile var sps: ByteArray? = null; private set
+    @Volatile var pps: ByteArray? = null; private set
+    val ready: Boolean get() = sps != null && pps != null
 
-    /** Feeds one chunk; returns the chunks to pass on now (none while closed). */
-    fun feed(chunk: ByteArray): List<ByteArray> {
-        if (open) return listOf(chunk)
-        val types = H264.nalTypes(chunk)
-        if (H264.SPS in types) { sps = true; held.clear() }
-        if (H264.PPS in types) pps = true
-        if (sps) held += chunk
-        if (sps && pps && H264.IDR in types) {
-            open = true
-            return held.toList().also { held.clear() }
+    /** Keeps any SPS or PPS in the first [size] bytes of [b] (at most [LOOK] bytes are read, so it is cheap per frame). */
+    fun learn(b: ByteArray, size: Int = b.size) {
+        // shortcut: only the start of each buffer is read, where DJI and encoders put parameter sets; read it all if a stream ever hides them deeper
+        val n = minOf(size, b.size, LOOK)
+        val head = if (n == b.size) b else b.copyOf(n)
+        val st = H264.startCodes(head)
+        for ((k, s) in st.withIndex()) {
+            if (k + 1 >= st.size && n < size) break // the last unit may run past what was read
+            val end = if (k + 1 < st.size) st[k + 1] else n
+            val unit = head.copyOfRange(s, end)
+            when (H264.nalTypes(unit).firstOrNull()) { H264.SPS -> sps = unit; H264.PPS -> pps = unit }
         }
-        if (held.size > 8) { held.clear(); sps = false; pps = false }
+    }
+
+    fun clear() { sps = null; pps = null }
+
+    companion object { const val LOOK = 512 }
+}
+
+/**
+ * Lets video bytes through only from a point a decoder can start at. It opens at a keyframe with its parameter sets
+ * (seen with it or kept from earlier in [params]). A stream that sends no keyframes (DJI's feeds refresh the picture bit
+ * by bit instead) opens at the next picture once it has waited [recoverAfterMs] with parameter sets in hand: the first
+ * second looks smeared and then clears. It closes again on [skip], when bytes had to be dropped. Nothing waits in a
+ * queue, so a busy link costs a few frames rather than adding delay.
+ */
+class KeyframeGate(private val params: ParamSets = ParamSets(), private val recoverAfterMs: Long = RECOVER_MS) {
+    var open = false; private set
+    private var spsHeld = false
+    private var ppsHeld = false
+    private val held = ArrayList<ByteArray>()
+    private var closedAt = -1L
+
+    /** Feeds one chunk; returns the chunks to pass on now (none while closed). The first one out starts a decoder. */
+    fun feed(chunk: ByteArray, nowMs: Long = System.nanoTime() / 1_000_000): List<ByteArray> {
+        if (open) { params.learn(chunk); return listOf(chunk) }
+        if (closedAt < 0) closedAt = nowMs
+        params.learn(chunk)
+        val types = H264.nalTypes(chunk)
+        if (H264.SPS in types) { spsHeld = true; held.clear() }
+        if (H264.PPS in types) ppsHeld = true
+        if (spsHeld) held += chunk
+        val s = params.sps; val p = params.pps
+        val slice = H264.IDR in types || 1 in types
+        if (s != null && p != null && (H264.IDR in types || (slice && nowMs - closedAt >= recoverAfterMs))) {
+            open = true; closedAt = -1
+            val out = if (spsHeld && ppsHeld) held.toList() else {
+                // kept parameter sets go in front of the first picture, in one chunk, so a decoder starts from it
+                val rest = if (spsHeld) held else listOf(chunk)
+                listOf(s + p + rest.first()) + rest.drop(1)
+            }
+            held.clear(); spsHeld = false; ppsHeld = false
+            return out
+        }
+        if (held.size > 8) { held.clear(); spsHeld = false; ppsHeld = false }
         return emptyList()
     }
 
-    /** Bytes were dropped: wait for the next keyframe. */
-    fun skip() { open = false; sps = false; pps = false; held.clear() }
+    /** Parameter sets seen while nothing is being passed on (the second phone's screen isn't up yet). */
+    fun learn(chunk: ByteArray) = params.learn(chunk)
+
+    /** Bytes were dropped: wait for the next start point. The kept parameter sets stay. */
+    fun skip() { open = false; spsHeld = false; ppsHeld = false; held.clear(); closedAt = -1 }
+
+    companion object {
+        /** How long to wait for a real keyframe before starting on an ordinary picture. */
+        const val RECOVER_MS = 1_500L
+    }
+}
+
+/** When the main phone tries the live stream again after it failed or the link was weak: 15 s, 30, 60, 120, then 240. */
+object LiveRetry {
+    fun delayMs(fails: Int): Long = 15_000L shl (fails - 1).coerceIn(0, 4)
 }

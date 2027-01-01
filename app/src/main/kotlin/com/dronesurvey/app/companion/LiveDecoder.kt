@@ -14,9 +14,10 @@ import java.nio.ByteBuffer
 /**
  * The second phone's live stream decoder (docs/COMPANION.md, "Picture options"): the main phone's DJI video bytes come
  * in over the link, are cut into pictures, and Android's H.264 decoder draws them on the screen's surface. It starts
- * only at a keyframe with its parameter sets; when the decoder is busy it drops to the next keyframe rather than
- * queueing, so the picture skips instead of falling behind. [onFail] fires once if the stream can't be shown, and the
- * second phone then asks for the light picture.
+ * only at a start point ([KeyframeGate]: a keyframe, or any picture once parameter sets are known and no keyframe
+ * came); when the decoder is busy it drops to the next start point rather than queueing, so the picture skips instead
+ * of falling behind. [onFail] fires once if the stream can't be shown (no picture [START_TIMEOUT_MS] after the screen
+ * is ready, bytes or not, or none for [STALL_MS] once it showed), and the second phone then asks for the light picture.
  *
  * Assumption, not yet checked on a real drone: DJI's VideoDataListener hands over a plain H.264 Annex-B stream.
  */
@@ -30,31 +31,46 @@ class LiveDecoder(private val onFail: (String) -> Unit, private val onFrame: () 
     private val info = MediaCodec.BufferInfo()
     private var width = 1280
     private var height = 720
-    private var firstBytesAt = 0L
+    /** When the screen was ready for the live stream (0: not waiting). */
+    private var waitingSince = 0L
+    private var lastFrameAt = 0L
     private var decoded = false
     private var failed = false
     private var pts = 0L
 
     fun setSize(w: Int, h: Int) { if (w > 0 && h > 0) { width = w; height = h } }
 
-    fun attach(s: Surface) = synchronized(lock) { releaseCodec(); surface = s; restart() }
+    fun attach(s: Surface) = synchronized(lock) { releaseCodec(); surface = s; restart(); waitingSince = SystemClock.elapsedRealtime() }
 
-    fun detach(s: Surface) = synchronized(lock) { if (surface === s) { releaseCodec(); surface = null; restart() } }
+    fun detach(s: Surface) = synchronized(lock) { if (surface === s) { releaseCodec(); surface = null; restart(); waitingSince = 0L } }
 
     /** Starts over: the next keyframe starts the picture again (also clears an earlier failure). */
-    fun reset() = synchronized(lock) { releaseCodec(); failed = false; decoded = false; firstBytesAt = 0L; restart() }
+    fun reset() = synchronized(lock) {
+        releaseCodec(); failed = false; decoded = false; lastFrameAt = 0L; restart()
+        waitingSince = if (surface != null) SystemClock.elapsedRealtime() else 0L
+    }
+
+    /** Called about once a second: gives up when nothing was shown in time, or the picture stopped. */
+    fun check() = synchronized(lock) {
+        if (failed || surface == null) return@synchronized
+        val now = SystemClock.elapsedRealtime()
+        when {
+            !decoded && waitingSince > 0 && now - waitingSince > START_TIMEOUT_MS -> fail("No picture came from the live stream.")
+            decoded && now - lastFrameAt > STALL_MS -> fail("The live stream stopped.")
+            else -> {}
+        }
+    }
 
     private fun restart() { splitter.reset(); pictures.reset(); gate.skip() }
 
     /** Bytes from the link, on the link's reading thread. */
     fun push(data: ByteArray) = synchronized(lock) {
         if (failed) return@synchronized
-        val s = surface ?: return@synchronized
-        val now = SystemClock.elapsedRealtime()
-        if (firstBytesAt == 0L) firstBytesAt = now
-        if (!decoded && now - firstBytesAt > START_TIMEOUT_MS) { fail("No picture came from the live stream."); return@synchronized }
+        val s = surface
         for (nal in splitter.push(data)) {
             val pic = pictures.push(nal) ?: continue
+            // before the screen is up only the parameter sets are kept, so the picture can start as soon as it is
+            if (s == null) { gate.learn(pic); continue }
             for (p in gate.feed(pic)) if (!decode(s, p)) return@synchronized
         }
     }
@@ -83,7 +99,7 @@ class LiveDecoder(private val onFail: (String) -> Unit, private val onFrame: () 
         repeat(8) {
             val o = c.dequeueOutputBuffer(info, 0)
             when {
-                o >= 0 -> { c.releaseOutputBuffer(o, true); decoded = true; onFrame() }
+                o >= 0 -> { c.releaseOutputBuffer(o, true); decoded = true; lastFrameAt = SystemClock.elapsedRealtime(); onFrame() }
                 o == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                 else -> {} // format or buffers changed: look again
             }
@@ -119,7 +135,9 @@ class LiveDecoder(private val onFail: (String) -> Unit, private val onFrame: () 
 
     private companion object {
         const val TAG = "DroneSurvey/Live"
-        /** No decoded picture this long after the first live bytes: give up and ask for the light picture. */
+        /** No decoded picture this long after the screen is ready: give up and ask for the light picture. */
         const val START_TIMEOUT_MS = 8_000L
+        /** No new picture this long after pictures were showing: give up too (the main phone tries again later). */
+        const val STALL_MS = 4_000L
     }
 }

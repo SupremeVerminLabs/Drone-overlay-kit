@@ -86,6 +86,10 @@ data class ClientView(
     val step: String? = null,
     /** Second phone sticks (core/RemoteSticks.kt): the pilot allows them, and where this phone's session stands. */
     val sticks: SticksView = SticksView(),
+    /** The live stream has drawn a picture since it (re)started; until then the last light picture stays up. */
+    val liveShowing: Boolean = false,
+    /** The link dropped and this phone is joining again by itself: the try it is on (0: not trying). */
+    val retrying: Int = 0,
 )
 
 /** off, asked (waiting for the pilot's hold), warn (the 5 second warning), live, or ending; with the link quality the main phone measures. */
@@ -137,7 +141,7 @@ class CompanionClient(private val ctx: android.content.Context) {
             if (now - liveShownAt >= 200) {
                 liveShownAt = now
                 val fps = if (now - liveSince >= 2_000) (liveCount * 1000.0 / (now - liveSince)).also { liveCount = 0; liveSince = now } else null
-                _view.update { it.copy(frameAtMs = now, fps = fps ?: it.fps) }
+                _view.update { it.copy(frameAtMs = now, fps = fps ?: it.fps, liveShowing = true) }
             }
         })
 
@@ -151,9 +155,15 @@ class CompanionClient(private val ctx: android.content.Context) {
     fun open() = _view.update { ClientView(active = true) }
 
     /** Leaves the second phone screen. */
-    fun leave() { disconnect("Left."); stopLooking(); ownWifi.release(); _view.value = ClientView() }
+    fun leave() { retryJob?.cancel(); retryJob = null; disconnect("Left."); stopLooking(); ownWifi.release(); _view.value = ClientView() }
 
     fun connect(pair: PairInfo) {
+        retryJob?.cancel(); retryJob = null
+        _view.update { it.copy(retrying = 0) }
+        dialIn(pair)
+    }
+
+    private fun dialIn(pair: PairInfo) {
         disconnect(null)
         lastPair = pair
         _view.update { it.copy(active = true, connecting = true, connected = false, error = null) }
@@ -208,6 +218,7 @@ class CompanionClient(private val ctx: android.content.Context) {
             while (isActive && socket === s) {
                 send(CompanionWire.msg("ping", "ms" to System.currentTimeMillis()))
                 delay(1_000)
+                live.check()
                 if (SystemClock.elapsedRealtime() - lastRx > CameraHandoff.LINK_TIMEOUT_MS) { lost("Lost the main phone."); break }
             }
         }
@@ -291,13 +302,18 @@ class CompanionClient(private val ctx: android.content.Context) {
                 val p = v.path
                 if (p == null || p.request.id != Msg.str(m, "id")) v else v.copy(path = p.copy(state = Msg.str(m, "state") ?: p.state, why = Msg.str(m, "why")))
             }
-            "bye" -> lost(Msg.str(m, "why") ?: "The main phone stopped sharing.")
+            "bye" -> lost(Msg.str(m, "why") ?: "The main phone stopped sharing.", rejoin = false)
             "picture" -> {
                 val mode = PictureMode.of(Msg.str(m, "mode"))
                 val was = _view.value.picture
                 live.setSize(Msg.int(m, "w") ?: 0, Msg.int(m, "h") ?: 0)
-                if (mode == PictureMode.LIVE && was != PictureMode.LIVE) { live.reset(); liveCount = 0; liveSince = 0L }
-                _view.update { it.copy(picture = mode, pictureWhy = Msg.str(m, "why"), frame = if (mode == null) null else it.frame) }
+                val restart = mode == PictureMode.LIVE && was != PictureMode.LIVE
+                if (restart) { live.reset(); liveCount = 0; liveSince = 0L }
+                val why = Msg.str(m, "why")
+                // a new reason for the light picture (weak link, live stream failed) shows once as a note
+                val tell = mode == PictureMode.LIGHT && why != null && why != _view.value.pictureWhy
+                _view.update { it.copy(picture = mode, pictureWhy = why, frame = if (mode == null) null else it.frame, liveShowing = if (restart) false else it.liveShowing,
+                    note = if (tell) why else it.note, noteSeq = if (tell) it.noteSeq + 1 else it.noteSeq) }
             }
             else -> {}
         }
@@ -388,11 +404,40 @@ class CompanionClient(private val ctx: android.content.Context) {
 
     fun reconnect() { lastPair?.let { connect(it) } }
 
-    private fun lost(why: String) {
+    /** Test hook: the link breaks as a Wi-Fi drop would (no goodbye), so the rejoin can be seen on one emulator. */
+    fun breakLinkForTest() { runCatching { socket?.close() } }
+
+    private var retryJob: Job? = null
+
+    /**
+     * The link ended. Unless the main phone said goodbye, this phone joins it again by itself for a few minutes (a Wi-Fi
+     * blip shouldn't need a tap); all control stays on the main phone meanwhile, as after any drop.
+     */
+    private fun lost(why: String, rejoin: Boolean = true) {
         close()
         live.reset()
         _view.update { it.copy(connected = false, connecting = false, waiting = false, step = null, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
-            movesAllowed = false, move = null, sticks = SticksView(), error = why) }
+            movesAllowed = false, move = null, sticks = SticksView(), error = why, liveShowing = false) }
+        val p = lastPair
+        if (!rejoin || p == null || !_view.value.active || retryJob?.isActive == true) return
+        retryJob = scope.launch {
+            for (n in 1..REJOIN_TRIES) {
+                _view.update { it.copy(retrying = n) }
+                delay(if (n == 1) 1_000 else REJOIN_GAP_MS)
+                if (!_view.value.active || _view.value.connected) break
+                dialIn(p)
+                while (_view.value.connecting || _view.value.waiting) delay(200)
+                if (_view.value.connected) break
+            }
+            _view.update { it.copy(retrying = 0) }
+            retryJob = null
+        }
+    }
+
+    private companion object {
+        /** About three minutes of tries after a drop. */
+        const val REJOIN_TRIES = 60
+        const val REJOIN_GAP_MS = 3_000L
     }
 
     private fun disconnect(why: String?) {

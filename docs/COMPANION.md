@@ -169,21 +169,45 @@ Neither option adds load to the drone link or changes what the pilot sees.
 Live stream, how it works:
 - DjiVideoView's VideoDataListener gives each chunk to the pilot's own decoder first, then offers it to `LiveTap`, which
   copies it only while a second phone is taking the live stream.
-- The main phone sends chunks as `H` frames (8 bytes of its clock, then the bytes). It starts at a keyframe with its
-  parameter sets (SPS, PPS, IDR). If more than 384 KB is waiting for the socket, it drops what waits and starts again at
-  the next keyframe: the picture skips rather than falls behind. A chunk bigger than the 512 KB frame cap is dropped the
+- `LiveTap` also keeps the stream's newest parameter sets (SPS, PPS, read from the first 512 bytes of each chunk), because
+  DJI may send them rarely or only when the feed starts, long before a second phone joins.
+- The main phone sends chunks as `H` frames (8 bytes of its clock, then the bytes). It starts at a keyframe (IDR) with
+  its parameter sets. DJI's feeds often send no keyframes at all (they refresh the picture bit by bit; DJI's own decoder
+  sample pastes in stock keyframes for this reason), so after 1.5 s with no keyframe it starts at the next ordinary
+  picture with the kept parameter sets in front: the first second looks smeared, then clears. If more than 384 KB is
+  waiting for the socket, it drops what waits and starts again at the next start point: the picture skips rather than
+  falls behind. A chunk bigger than the 512 KB frame cap is dropped the
   same way; no real chunk is expected near that size, so the cap stays.
-- The second phone cuts the bytes into NAL units and pictures (`AnnexBSplitter`, `AccessUnits`), waits for a keyframe
-  (`KeyframeGate`), and feeds one picture per buffer to MediaCodec onto a TextureView behind the controls. When the
-  decoder has no free buffer it skips to the next keyframe instead of waiting. The same crop as the light picture is
+- The second phone cuts the bytes into NAL units and pictures (`AnnexBSplitter`, `AccessUnits`), waits for a start point
+  (`KeyframeGate`, the same rule), and feeds one picture per buffer to MediaCodec onto a TextureView behind the controls.
+  Bytes that arrive before its screen is ready still teach it the parameter sets. When the decoder has no free buffer it
+  skips to the next start point instead of waiting. The last light picture stays on screen until the live stream draws its
+  first picture, with "Starting the live video…" over it, so the view is never black. The same crop as the light picture is
   applied from telemetry.
 - Only a second phone whose hello says `"live": 1` gets `H` frames, so an older app never sees a frame type it doesn't
   know. The main phone tells it which picture it gets with a `picture` message (`mode` live, light or none, `why`, and
   the stream's width and height).
 
-Falls back to Light picture, and says why on both phones, when: the drone sends no video yet, the second phone's app is
-too old, or the second phone can't decode it (no decoder, a decoder error, or no picture within 8 s of the first bytes;
-it then sends `live_fail`). Picking Live stream again gives it another try. Demo mode has no DJI feed, so it always sends
+### When the picture fails
+
+Falls back to Light picture, and says why on both phones, when:
+- the drone sends no video yet, or the second phone's app is too old;
+- the second phone can't show it: no decoder, a decoder error, no picture within 8 s of its screen being ready (bytes or
+  not), or no new picture for 4 s once it was showing. It then sends `live_fail`;
+- the main phone has passed nothing on for 4 s while the drone's video is coming in;
+- the link is too weak: the main phone had to drop waiting bytes 3 times in 10 s.
+
+Each time, the main phone tries the live stream again by itself after 15 s, then 30, 60, 120 and 240 s (`LiveRetry`);
+30 s of steady live stream starts the count over. Picking Live stream again tries at once. The light picture shrinks
+from 640 px to 480 and 320 px while each frame takes more than 0.3 s to send, and grows back after 20 quick frames.
+
+When the link drops without a goodbye (Wi-Fi blip, walking out of range), the second phone shows "Lost the main phone"
+with "Joining again by itself (try n)…" and dials the same main phone every 3 s for about three minutes; the Reconnect
+button still works. All control is back on the main phone from the moment of the drop, as always. The main phone lets the
+same phone (same id, with its key or the code) replace a link it hasn't noticed is dead yet. A main phone that stops
+sharing says goodbye, and then the second phone doesn't try again.
+
+ Demo mode has no DJI feed, so it always sends
 the drawn picture. While the main phone's video view is off screen (for example switched to DJI Fly) nothing is sent and
 the second phone says the picture is unavailable.
 
