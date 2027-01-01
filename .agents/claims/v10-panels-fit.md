@@ -12,6 +12,7 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/DemoAppTestBase.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/ScreenFitTest.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/Air2PhoneSweepTest.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/{ScreenSticksDemoTest,ScreenSticksLargeFontTest,AutoSticksDemoTest,MissionDemoTest,FieldMissionDemoTest,FullSurveyAppTest}.kt
   - docs/images/phone-panels-fit*.jpg
   - planner/src/flight3d/studio.ts
   - planner/src/flight3d/studio.css
@@ -23,6 +24,6 @@ paths:
   - planner/package.json
   - planner/docs/RELEASE-0.12.9.md
 started: 2027-01-01T00:25Z
-heartbeat: 2027-01-01T01:03Z
+heartbeat: 2027-01-01T01:47Z
 ttl: 4h
 pr: 250, 251
