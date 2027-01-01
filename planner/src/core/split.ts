@@ -133,7 +133,7 @@ export interface SplitOptions {
   speedMps?: number;
   /**
    * With climbEachPart: the way out from the climb to a part's first spot gets plain spots at the climb height so no
-   * leg is longer than this (the drone app refuses legs over 100 m). Default 95 m.
+   * leg is longer than this (the drone app refuses automated legs over 1,000 m). Default 95 m.
    */
   maxLegM?: number;
   /** Ground heights, for the plain spots added on the way out (their groundM; null where unknown). */

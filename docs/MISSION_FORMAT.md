@@ -54,7 +54,7 @@ hover fallback. Nothing in a mission file can switch a lock off, raise a limit o
 | `settings.finishAction` | What the plan asks for at the end: `"hover"` (default) or `"returnHome"`. The drone app may always choose to hover. |
 | `estimate` | The planner's estimate, for display only. The drone app works out its own. |
 | `route` | The spots to fly to, in order. This is what the drone app uses. At most 2000 spots: the drone app refuses a longer route. |
-| `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, under the drone app's 100 m leg limit. |
+| `settings.maxLegM` | Longest straight leg the planner allowed; longer legs were split with plain spots (no actions). Default 95, well under the drone app's automated leg limit of 1,000 m (`LegSupervisor.MAX_LEG_M`; a field mission's own legs stay under 95 m). |
 | `settings.ignoredObstacles`, `settings.obstacleBufferM`, `settings.obstacleClearanceM` | Planner only: obstacles the pilot chose to fly near anyway (ids like `osm:way/123`, `faa:06-012345`) and the distances the obstacle check used. The drone app ignores them. |
 | `settings.safeStartM` | Optional: safe start height above the takeoff, metres (5 to 120), or `null` for off. Missing means the default, 50 m. When on and the first spot isn't straight above the takeoff, the route's spot 1 is a climb spot straight above the takeoff (no actions) at this height or the next spot's height if that is higher, and plain spots on the way out stay at least that high. |
 | `settings.obstacleOverrideNotes` | Optional: `{ "<obstacle id>": "Path 1, 12 m away, -4 m" }`, the conflict each override was set for, so the planner can ask for another look when it changes. A zone override (`"zone:<id>"`) gets a note naming the zone and what the route did there, e.g. `No-fly zone "Yard": the leg from spot 3 to spot 4 goes inside it`. The drone app shows the note with the override as a planning exception in its review. |
@@ -133,9 +133,10 @@ type it doesn't know draws nothing for it but still uses the route.
    a waypoint is below 5 m (16 ft) or above 120 m (400 ft) above takeoff (the app's own limits clamp or refuse it); a speed
    above the drone's own top (its Sport mode or DJI's 15 m/s stick limit) is slowed to it; a mission planned for one drone is
    opened with the other. Each leg flies at its waypoint's `speedMps` or the pilot's Top speed, whichever is lower.
-4. Flies nothing by itself. Each waypoint becomes one reviewed leg through the auto-sticks supervisor, with the same holds,
-   5-second warning, stick-touch stop, weak-link lockout and hover fallback as any other leg. Where the app only shows a leg
-   in shadow (real drone, this pre-alpha build), a mission leg is shown in shadow too.
+4. Flies nothing by itself. Each reviewed run goes through the auto-sticks supervisor to the next waypoint, or on through
+   waypoints that ask for nothing to the next one that asks for a stop, a photo or another action (core/RouteRun.kt), with the
+   same holds, 5-second warning, stick-touch stop, weak-link lockout and hover fallback as any other leg. Since Dec 31 this
+   flies the demo drone, DJI's simulator or a real drone in the air (no shadow-only mode any more); untested in real flight.
 
 ## Additions for the Dronelink-style features (still version 1)
 

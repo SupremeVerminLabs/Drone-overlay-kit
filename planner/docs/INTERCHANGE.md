@@ -76,7 +76,7 @@ What this shows:
 | `settings.terrainFollow` | `true` only when every spot was set against the ground | Read and shown | The planner now refuses to save terrain follow with ground heights missing (no silent `false`). |
 | `settings.elevationSource` | Text | Shown | |
 | `settings.finishAction` | `hover` / `returnHome` | `returnHome` warns; the app always leaves the drone hovering | |
-| `settings.maxLegM` | 20-95 | Read (null when absent) | The app refuses legs over 100 m. |
+| `settings.maxLegM` | 20-95 | Read (null when absent) | The app refuses automated legs over 1,000 m (`LegSupervisor.MAX_LEG_M`) and warns about them when the mission opens. |
 | `settings.ignoredObstacles`, `obstacleBufferM`, `obstacleClearanceM`, `obstacleOverrideNotes` | Planner only | Ignored | |
 | `settings.terrainSpots`, `terrainSpotToleranceM`, `reviewBoundary` | Planner only (optional) | Ignored (verified) | The review boundary is not passed on: the app has its own flight boundary (`MissionRoute.boundary`: 10 m around the takeoff and every waypoint). |
 | `estimate` | Rounded | Shown beside the app's own estimate | |

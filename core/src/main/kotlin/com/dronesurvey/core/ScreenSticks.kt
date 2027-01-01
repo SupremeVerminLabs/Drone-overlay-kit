@@ -3,9 +3,11 @@ package com.dronesurvey.core
 import kotlin.math.hypot
 
 /**
- * On-screen sticks (default off; demo drone and DJI's simulator only): two touch sticks that fly through the automated-sticks
- * guard as [Motion.Hand], so the same arm, 5-second warning, STOP, remote-stick takeover and lockouts apply. The touch maths
- * started from Codex's VirtualJoystickView (Dec 29): centre dead zone, rescaled so the edge of the zone is zero, not a jump.
+ * On-screen sticks (default off): two touch sticks that fly through the automated-sticks guard as [Motion.Hand], so the same
+ * arm, 5-second warning, STOP, remote-stick takeover and lockouts apply. The guard has no demo-or-simulator condition for
+ * [Motion.Hand], so since Dec 31 (8798975b) they fly the demo drone, DJI's simulator or a real drone; untested in real flight.
+ * The touch maths started from Codex's VirtualJoystickView (Dec 29): centre dead zone, rescaled so the edge of the zone is
+ * zero, not a jump.
  */
 object ScreenSticks {
     /** Share of the stick's travel that counts as centred. */
