@@ -411,7 +411,11 @@ fun PagedColumn(
             if (to != page) { pageCb(to); true } else false
         }
     }
-    androidx.compose.ui.layout.Layout(content, paged) { ms, c ->
+    // The page height, set by the outer layout just before it measures the inner one. The inner layout stacks the pages
+    // (each [page height] tall) inside its own bounds, and the outer one shows one page of it, like a scroll view moved a
+    // whole page at a time: everything stays inside its parent, so tests and TalkBack find the rows of every page.
+    val hold = remember { intArrayOf(androidx.compose.ui.unit.Constraints.Infinity) }
+    val inner: @Composable () -> Unit = { androidx.compose.ui.layout.Layout(content) { ms, c ->
         val inf = androidx.compose.ui.unit.Constraints.Infinity
         val g = gap.roundToPx()
         val slots = ms.map { it.parentData as? FlowSlot }
@@ -419,7 +423,7 @@ fun PagedColumn(
         val isGap = { i: Int -> slots[i]?.gap == true }
         val isKeep = { i: Int -> slots[i]?.keep == true }
         val maxW = c.maxWidth
-        val maxH = c.maxHeight
+        val maxH = hold[0]
         if (maxH == inf || maxW == inf) {
             // nothing limits the height: a plain column
             val pl = ms.map { it.measure(androidx.compose.ui.unit.Constraints(maxWidth = maxW)) }
@@ -479,21 +483,31 @@ fun PagedColumn(
         pagesCb(pages.size)
         val shown = page.coerceIn(0, pages.size - 1)
         fun colHeight(cl: List<Int>) = cl.sumOf { flow.getValue(it).height } + g * (cl.size - 1).coerceAtLeast(0)
-        val usedH = topH + (pages[shown].maxOfOrNull { colHeight(it) } ?: 0)
-        val height = (if (pages.size > 1) maxH else usedH).coerceIn(c.minHeight, maxH)
+        val usedH = topH + (pages[0].maxOfOrNull { colHeight(it) } ?: 0)
+        // every page a whole page height tall, stacked; one page wraps its content, like a Column
+        val height = if (pages.size > 1) maxH * pages.size else usedH.coerceAtMost(maxH)
         // one column wraps its widest child, like a Column; side-by-side columns take the whole width
         val width = (if (cols == 1) (listOf(0) + top.values.map { it.width } + flow.values.map { it.width }).max() else maxW).coerceIn(c.minWidth, maxW)
         layout(width, height) {
-            var y = 0
+            // the tabs sit at the top of the page shown
+            var y = shown * maxH
             for (p in top.values) { p.placeRelative(0, y); y += p.height + topGap }
             pages.forEachIndexed { pi, pg ->
-                val dy = (pi - shown) * maxH
                 pg.forEachIndexed { ci, cl ->
-                    var yy = topH + dy
+                    var yy = pi * maxH + topH
                     for (i in cl) { val p = flow.getValue(i); p.placeRelative(ci * (w + colGap), yy); yy += p.height + g }
                 }
             }
         }
+    } }
+    androidx.compose.ui.layout.Layout(inner, paged) { m, c ->
+        val inf = androidx.compose.ui.unit.Constraints.Infinity
+        hold[0] = c.maxHeight
+        val p = m[0].measure(androidx.compose.ui.unit.Constraints(minWidth = c.minWidth, maxWidth = c.maxWidth))
+        val pages = last[0].coerceAtLeast(1)
+        val shown = page.coerceIn(0, pages - 1)
+        val h = if (c.maxHeight == inf) p.height else if (pages > 1) c.maxHeight else p.height.coerceAtMost(c.maxHeight)
+        layout(p.width, h.coerceAtLeast(c.minHeight)) { p.placeRelative(0, if (pages > 1) -shown * c.maxHeight else 0) }
     }
 }
 
