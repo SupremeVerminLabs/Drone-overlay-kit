@@ -36,7 +36,7 @@ Choosing "Above takeoff" as the height reference, or "Plan heights relative to l
    taller; camera data only ever raises a height).
 4. Around each spot and every 4 m along each leg, the planner looks at points on a 1.5 m grid inside a circle of the
    buffer (plus 2 m) and takes the highest surface. The spot's height above the takeoff = that surface − the takeoff
-   ground + the clearance (never under the drone app's 16 ft / 5 m minimum; a safe start climb keeps its own height).
+   ground + the clearance (never under the planner's 16 ft / 5 m minimum; a safe start climb keeps its own height).
 5. Where the surface along a leg rises above the straight line between its two spots, plain spots are added inside the
    leg (no photos) so every looked-up point keeps the clearance. The drone app flies a leg by climbing first, then
    across, then down, so its real path is never lower than that line. If that would pass the app's 2,000-spot limit,
