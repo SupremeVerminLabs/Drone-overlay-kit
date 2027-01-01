@@ -340,6 +340,26 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.playbackMoved = p0.lat !== p1.lat || p0.lon !== p1.lon || p0.alt !== p1.alt;
       await shot("10-playback.png");
       await js("document.getElementById('pb-play')?.click(); true"); // pause
+      // Stick view (Q6): the remote with its sticks shows while the preview is up. Picture it for two remotes; the names
+      // match planner.yml's 5[0-9]-studio-*.png so the pictures are printed in the log too.
+      result.stickView = await js<unknown>("(() => { const e = document.getElementById('stick-view'); return { shown: !!e && !e.hidden, left: e?.dataset.left ?? '', right: e?.dataset.right ?? '', words: document.getElementById('sv-words')?.innerText ?? '', gimbal: document.getElementById('sv-gimbal')?.innerText ?? '' }; })()");
+      const stickShot = async (name: string) => {
+        const r = await js<{ x: number; y: number; width: number; height: number } | null>("(() => { const e = document.getElementById('stick-view'); if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return { x: Math.floor(b.x), y: Math.floor(b.y), width: Math.ceil(b.width), height: Math.ceil(b.height) }; })()");
+        if (r) await fs.writeFile(path.join(outDir, name), (await win.webContents.capturePage(r)).toPNG());
+      };
+      const setDrone = (d: string) => js<string>(`(() => { const s = document.getElementById('sel-drone'); const was = s.value; s.value = ${JSON.stringify(d)}; s.dispatchEvent(new Event('change')); return was; })()`);
+      const droneWas = await setDrone("MAVIC_AIR_2");
+      await wait(500);
+      await stickShot("58-studio-sticks-air2.png");
+      await setDrone("PHANTOM_4_PRO_V2");
+      await wait(500);
+      await stickShot("59-studio-sticks-p4.png");
+      await setDrone(droneWas);
+      await wait(400);
+      // Stop the preview so the stick view leaves the map: on Windows' smaller window it covers the spots later steps click.
+      await js("document.getElementById('pb-stop')?.click(); true");
+      await wait(200);
+      result.stickViewHiddenAfterStop = await js<boolean>("!!document.getElementById('stick-view')?.hidden");
       // Shift+drag a box around every path marker: all of them become selected.
       const all = await js<{ x: number; y: number }[]>("[...document.querySelectorAll('.h-wp')].map(e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })");
       if (all.length) {

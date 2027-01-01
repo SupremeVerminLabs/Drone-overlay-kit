@@ -9,6 +9,7 @@ import type { MapView } from "./map";
 import { btn, h } from "./dom";
 import { fmtClockShort, fmtEntry } from "./units";
 import { icon } from "./icons";
+import { SticksView } from "./sticksView";
 
 const SPEEDS = [1, 2, 5, 10, 30, 60];
 
@@ -35,6 +36,8 @@ export class Playback {
   private raf = 0;
   private marker: maplibregl.Marker | null = null;
   private arrow: HTMLElement | null = null;
+  /** The remote with its sticks moving, shown beside the map while the preview plays (Q6). */
+  private sticks: SticksView | null = null;
 
   private playBtn: HTMLButtonElement;
   private scrub: HTMLInputElement;
@@ -75,6 +78,8 @@ export class Playback {
       controls.replaceChildren(this.playBtn, stop, speedSel, this.paceSel);
       root.replaceChildren(this.scrub);
     }
+    const sv = document.getElementById("stick-view");
+    if (sv) this.sticks = new SticksView(sv);
     this.render();
   }
 
@@ -84,6 +89,7 @@ export class Playback {
     this.takeoff = takeoff;
     this.drone = drone;
     this.elev = elev;
+    this.sticks?.setDrone(drone);
     this.rebuild();
     this.render();
   }
@@ -144,6 +150,7 @@ export class Playback {
     if (empty) {
       this.readout.textContent = "Preview only · add a shape to play it";
       this.hideMap();
+      this.sticks?.show(false);
       return;
     }
     const s = stateAt(tl, this.t);
@@ -153,6 +160,8 @@ export class Playback {
     this.root.dataset.alt = s.altM.toFixed(2);
     this.readout.replaceChildren(...this.readoutParts(s));
     if (this.shown) this.showMap(s); else this.hideMap();
+    this.sticks?.show(this.shown);
+    if (this.shown) this.sticks?.render(tl, this.t);
   }
 
   private ground(p: LatLon): number | null {

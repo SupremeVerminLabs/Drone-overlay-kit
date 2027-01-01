@@ -278,6 +278,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   Mini 4 Pro / 5 Pro), loaded into DJI Fly by replacing a placeholder mission. Plain waypoints only: DJI Fly doesn't
   follow the ground and none of the planner's safety checks go with it (planner/docs/INTEROP.md).
 - **Send to phone** by one QR code, a series of codes, the same Wi-Fi with a match code, or a file.
+- **Stick view beside plan playback:** the plan's drone's remote with both sticks and the gimbal as the plan would use
+  them, Mode 2 by default (Mode 1 and 3 too). Approximate and preview only: nothing is sent to a drone
+  ([picture](docs/images/planner-sticks-air2.jpg)).
 
 ![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)
 
