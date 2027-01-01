@@ -73,7 +73,8 @@ class AutoSticksDemoTest {
 
     /** Holds a hold bar for 2 s of test time (the bar needs 1 s). */
     private fun hold(bar: String) {
-        compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performScrollTo()
+        // a hold under the panel body (its footer) is always in view and has nothing to scroll
+        runCatching { compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performScrollTo() }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText(bar, substring = true, useUnmergedTree = true).performTouchInput { down(center) }
