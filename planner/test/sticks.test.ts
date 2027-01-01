@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { controllerFor, MAX_HORIZONTAL_MS, nextGimbalChange, sticksAt, sticksForMode, TURN_DEG_S } from "../src/core/sticks";
+import { CEILING_MS, controllerFor, nextGimbalChange, sticksAt, sticksForMode, TURN_DEG_S } from "../src/core/sticks";
 import type { SimSegment, Timeline } from "../src/core/simulate";
 import { controllerSvg } from "../src/ui/sticksSvg";
 import { stickWords } from "../src/ui/sticksView";
@@ -25,9 +25,16 @@ describe("sticks", () => {
     expect(s.phase).toBe("move");
     expect(s.forwardMs).toBeCloseTo(3, 1);
     expect(s.rightMs).toBeCloseTo(0, 1);
-    expect(s.pitch).toBeCloseTo(1, 2);                                 // 3 m/s is a full throw in the app's preview
-    expect(s.right.y).toBeCloseTo(1, 2);
+    expect(s.pitch).toBeCloseTo(0.2, 2);                               // full throw is 15 m/s in the app's preview
+    expect(s.right.y).toBeCloseTo(0.2, 2);
     expect(s.left.x).toBe(0); expect(s.left.y).toBe(0);
+  });
+
+  it("a fast leg isn't pinned at full throw until the app's 15 m/s, as in its own preview", () => {
+    const throwAt = (ms: number) => sticksAt(timeline([move(0, 10, node(0, 0, 30, 0), node(ms * 10, 0, 30, 0))]), 5).right.y;
+    expect(throwAt(5)).toBeCloseTo(1 / 3, 3);
+    expect(throwAt(15)).toBeCloseTo(1, 3);
+    expect(throwAt(20)).toBe(1);
   });
 
   it("flying east while facing north is a push to the right; climbing raises the left stick", () => {
@@ -35,7 +42,7 @@ describe("sticks", () => {
     const s = sticksAt(timeline([move(0, 10, a, b)]), 5);
     expect(s.rightMs).toBeCloseTo(1.5, 1);
     expect(s.forwardMs).toBeCloseTo(0, 1);
-    expect(s.roll).toBeCloseTo(1.5 / MAX_HORIZONTAL_MS, 2);
+    expect(s.roll).toBeCloseTo(1.5 / CEILING_MS, 2);
     expect(s.upMs).toBeCloseTo(2, 5);
     expect(s.left.y).toBeCloseTo(0.5, 2);                              // 2 of 4 m/s
   });
