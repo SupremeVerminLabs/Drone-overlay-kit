@@ -11,7 +11,6 @@ paths:
   - docs/OBSTACLE_HEIGHTS.md#L39
   - planner/docs/OBSTACLE_HEIGHTS.md#L39
   - planner/docs/COMPARISON.md#L126
-  - docs/COMPANION_PACK08.md#L32
 started: 2027-01-01T06:25Z
 heartbeat: 2027-01-01T06:25Z
 ttl: 6h
