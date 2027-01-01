@@ -120,7 +120,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("only the second photo") { tagShown("survey-row-photo-2") && !tagShown("survey-row-photo-1") }
         checkNoTextCutVertically("survey records search")
         Ds.shot("fs_5_records_search")
-        compose.onNodeWithTag("survey-row-photo-2").performScrollTo().performClick(); compose.waitForIdle()
+        tag("survey-row-photo-2").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("detail opens") { tagShown("survey-record-detail") }
         val pos = textOf("survey-record-position")
         check(Regex("""^\d{1,2}[C-X] [A-Z]{2} \d{5} \d{5}$""").matches(pos)) { "position isn't MGRS: $pos" }
