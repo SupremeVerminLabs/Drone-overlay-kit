@@ -4,10 +4,12 @@
 import maplibregl from "maplibre-gl";
 import type { DroneKind, ElevationFn, LatLon, RouteWaypoint } from "../core/types";
 import { buildTimeline, cameraFootprint, stateAt, type Pace, type SimState, type Timeline } from "../core/simulate";
+import { APP_SECONDS_PER_WAYPOINT, SECONDS_PER_PHOTO } from "../core/estimate";
+import { APP_HORIZONTAL_MPS, APP_VERTICAL_MPS } from "../core/legTiming";
 import { fromLocal } from "../core/geo";
 import type { MapView } from "./map";
 import { btn, h } from "./dom";
-import { fmtClockShort, fmtEntry } from "./units";
+import { fmtClockShort, fmtEntry, fmtSpeed } from "./units";
 import { icon } from "./icons";
 import { SticksView } from "./sticksView";
 
@@ -70,7 +72,7 @@ export class Playback {
       this.t = frac * this.tl.totalS;
       this.render();
     });
-    this.paceSel.title = "App pace: each leg at 2 m/s across or 1 m/s up and down, then 15 s per spot plus hovers (the drone app's own estimate). Smooth preview: each leg at its planned speed, 2 s per photo plus hovers; stops at the last spot.";
+    this.paceSel.title = `App pace: each leg at its planned speed up to ${fmtSpeed(APP_HORIZONTAL_MPS)} across and up to ${fmtSpeed(APP_VERTICAL_MPS)} up or down, with time to speed up and brake, then ${APP_SECONDS_PER_WAYPOINT} s at each stop plus hovers. Smooth preview: each leg at its planned speed, ${SECONDS_PER_PHOTO} s per photo plus hovers. Both end at the last spot.`;
     this.readout = readout ?? h("span", { class: "pb-readout", id: "pb-readout" });
     if (controls === root) {
       root.replaceChildren(h("div", { class: "pb-row" }, this.playBtn, stop, this.scrub, speedSel, this.paceSel), this.readout);

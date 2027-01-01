@@ -2,11 +2,12 @@
 // the climb at each part's start with a way out under the drone app's leg limit, and the file's `parts`. Synthetic only.
 import { describe, it, expect } from "vitest";
 import {
-  appLegTimeS, breakRanks, canStartPartAt, defaultPartTimeS, isTurnInPlace, parseParts, partOfIndex, partsOfRoute,
-  returnTimeS, splitByBattery, startIndex, MIN_PART_S,
+  breakRanks, canStartPartAt, defaultPartTimeS, isTurnInPlace, parseParts, partOfIndex, partsOfRoute,
+  splitByBattery, startIndex, MIN_PART_S,
 } from "../src/core/split";
 import { destination, distanceM } from "../src/core/geo";
-import { APP_SECONDS_PER_WAYPOINT } from "../src/core/estimate";
+import { APP_SECONDS_PER_WAYPOINT, estimate } from "../src/core/estimate";
+import { legTimeS, returnTimeS } from "../src/core/legTiming";
 import { buildMissionFile, defaultPlan, newItem, parseMissionFile, serializeMission } from "../src/core/missionFile";
 import { computeMission } from "../src/ui/compute";
 import { oneBatteryNote } from "../src/ui/missionExtras";
@@ -32,15 +33,9 @@ function line(n: number, step = 20): RouteWaypoint[] {
   return Array.from({ length: n }, (_, i) => wp(destination(start, 90, i * step), i));
 }
 
-/** The drone app's time for spots a..b of a split route, out from the takeoff and back to it (as core/split.ts counts it). */
-function partTime(r: RouteWaypoint[], a: number, b: number, takeoff: LatLon): number {
-  let t = appLegTimeS(distanceM(takeoff, r[a]), r[a].altM);
-  for (let k = a; k <= b; k++) {
-    if (k > a) t += appLegTimeS(distanceM(r[k - 1], r[k]), r[k].altM - r[k - 1].altM);
-    t += APP_SECONDS_PER_WAYPOINT;
-  }
-  return t + returnTimeS(r[b], takeoff);
-}
+const D = "MAVIC_AIR_2";
+/** The round trip for spots a..b of a split route: out from the takeoff, through them, and back to it. */
+const partTime = (r: RouteWaypoint[], a: number, b: number, takeoff: LatLon): number => estimate(r.slice(a, b + 1), takeoff, D, 3).roundTripS;
 
 /** A photo grid: `lines` lines of `per` spots going north, 20 m apart along a line and 30 m between lines (zigzag). */
 function grid(lines: number, per: number, start: LatLon = destination(C, 90, 40)): RouteWaypoint[] {
@@ -146,9 +141,9 @@ describe("split by battery: the way home and where the cut falls (Astra 11)", ()
     // 6 spots 600 m out: out + spots alone fit 300 s, out and back don't.
     const far = destination(C, 0, 600);
     const r = Array.from({ length: 6 }, (_, i) => wp(destination(far, 90, i * 20), i));
-    const oneWay = appLegTimeS(distanceM(C, r[0]), 40) + 5 * appLegTimeS(20, 0) + 6 * APP_SECONDS_PER_WAYPOINT;
+    const oneWay = legTimeS(distanceM(C, r[0]), 40, 5, D) + 5 * legTimeS(20, 0, 5, D) + 6 * APP_SECONDS_PER_WAYPOINT;
     expect(oneWay).toBeLessThan(300);
-    expect(oneWay + returnTimeS(r[5], C)).toBeGreaterThan(300);
+    expect(oneWay + returnTimeS(r[5], C, D)).toBeGreaterThan(300);
     const s = splitByBattery(r, C, { budgetS: 300, climbEachPart: false });
     expect(s.parts.length).toBeGreaterThan(1);
     expect(s.tooFar).toEqual([]);
@@ -159,10 +154,10 @@ describe("split by battery: the way home and where the cut falls (Astra 11)", ()
     }
   });
 
-  it("the way back is across at the app's speed, then down at its vertical speed", () => {
+  it("the way back is across at the app's speed, then down at the drone's, each from rest to rest at 1.5 m/s²", () => {
     const w = wp(destination(C, 0, 200), 0, 60);
-    expect(returnTimeS(w, C)).toBeCloseTo(200 / 5 + 60 / 3, 1);
-    expect(returnTimeS(w, null)).toBe(0);
+    expect(returnTimeS(w, C, D)).toBeCloseTo(200 / 5 + 5 / 1.5 + 60 / 3 + 3 / 1.5, 1);
+    expect(returnTimeS(w, null, D)).toBe(0);
   });
 
   it("marks where shapes start, laps end and photo lines end", () => {
@@ -314,7 +309,7 @@ describe("an overrun is never called one battery (Q-P2)", () => {
     expect(s.parts).toEqual([]);
     expect(s.overBudget).toEqual([1]);
     expect(s.tooFar).toEqual([]); // it's the hover, not the way out
-    expect(s.whole.estimate.flightTimeS).toBe(Math.round(appLegTimeS(30, 40) + APP_SECONDS_PER_WAYPOINT + 400 + returnTimeS(r[0], C)));
+    expect(s.whole.estimate.flightTimeS).toBe(Math.round(legTimeS(30, 40, 5, D) + APP_SECONDS_PER_WAYPOINT + 400 + returnTimeS(r[0], C, D)));
     expect(oneBatteryNote(s, C)).not.toMatch(/fits one battery/);
     const c = computeMission(plan(1, 300, (it) => { it.points[0].actions = [{ type: "hover", seconds: 400 }]; }), flat, []);
     expect(c.split!.overBudget).toEqual([1]);
@@ -343,12 +338,14 @@ describe("an overrun is never called one battery (Q-P2)", () => {
   });
 
   it("a part that ends at a spot flown through counts the stop it makes there", () => {
-    const r = line(60).map((w, i) => (i === 59 ? w : { ...w, actions: [] }));
-    const s = splitByBattery(r, C, { budgetS: 200, climbEachPart: false });
-    expect(s.parts.length).toBeGreaterThan(1);
-    const flagged = new Set([...s.overBudget, ...s.tooFar]);
-    for (const p of s.parts) expect(p.estimate.flightTimeS <= 200 || flagged.has(p.index + 1), p.name).toBe(true);
-    expect(s.overBudget).toEqual([]);
+    // Back and forth between 40 and 240 m east, nothing to do on the way: every spot is within reach.
+    const r = Array.from({ length: 101 }, (_, i) => wp(destination(destination(C, 0, 30), 90, 40 + 20 * Math.abs((i % 20) - 10)), i, 40, i === 100 ? {} : { actions: [] }));
+    for (const climbEachPart of [false, true]) for (const budgetS of [180, 200, 250, 300]) {
+      const s = splitByBattery(r, C, { budgetS, climbEachPart });
+      expect(s.parts.length).toBeGreaterThan(1);
+      for (const p of s.parts) expect(partTime(s.route, p.from, p.to, C), `${p.name} of ${budgetS}`).toBeLessThanOrEqual(budgetS + 1e-6);
+      expect([...s.overBudget, ...s.tooFar]).toEqual([]);
+    }
   });
 
   /** Lidar heights above ground from fn, in a box around C. */

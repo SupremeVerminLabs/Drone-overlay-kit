@@ -2,24 +2,21 @@
 import type { DroneKind, Estimate, LatLon, RouteWaypoint } from "./types";
 import { distanceM } from "./geo";
 import { cameraSpec } from "./camera";
+import { legTimesS, returnTimeS } from "./legTiming";
 
 export interface MissionEstimate extends Estimate {
-  /** Time the way the drone app flies it: fluid runs at the app's default speed, climbing on the way, 8 s at each stop. Seconds. */
+  /** Time the way the drone app flies it, takeoff to the last spot: out, route and stops. The way back isn't in it. Seconds. */
   appTimeS: number;
+  /** The same with the way back to the takeoff: what the batteries are worked out from. Seconds. */
+  roundTripS: number;
+  /** Where the round trip's time goes: out to the first planned spot, along the route, at stops (with hovers), and back. Seconds. */
+  breakdown: { outS: number; routeS: number; stopsS: number; returnS: number };
   /** Time if flown smoothly at the planned speed, with climb, photos, return and landing. Seconds. */
   continuousTimeS: number;
 }
 
-/**
- * The drone app's pace (Dec 31): its default Top speed (11 mph) across, its Normal feel's 3 m/s up or down at the same time,
- * and, at each stop only, about 8 s to settle, take the photo and start the next run. The phone's own estimate uses the
- * pilot's Top speed and Smooth/Normal/Sport feel instead.
- */
-export const APP_HORIZONTAL_MPS = 5.0;
-export const APP_VERTICAL_MPS = 3.0;
+/** At each stop: about 8 s to settle, take the photo and start the next run (core/Mission.kt SECONDS_PER_STOP). */
 export const APP_SECONDS_PER_WAYPOINT = 8;
-/** The app's speed to a waypoint: its planned speed or the app's default Top speed, whichever is lower. */
-export const appSpeed = (w: { speedMps: number }): number => Math.min(APP_HORIZONTAL_MPS, w.speedMps > 0 ? w.speedMps : APP_HORIZONTAL_MPS);
 /** Smooth-flight assumptions. */
 export const CLIMB_MPS = 3;
 export const SECONDS_PER_PHOTO = 2;
@@ -38,22 +35,19 @@ export function stopsAt(route: { lat: number; lon: number; actions: unknown[]; s
 
 /**
  * Estimate for a route. flightTimeS is the drone app's time (appTimeS), since that is how the mission is flown today.
- * Batteries come from 70 % of the drone's rated flight time per battery.
+ * Batteries come from the round trip and 70 % of the drone's rated flight time per battery.
  */
 export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: DroneKind, plannedSpeedMps: number): MissionEstimate {
   const speed = plannedSpeedMps > 0 ? plannedSpeedMps : 3;
-  const path: { p: LatLon; altM: number; v: number }[] = route.map((w) => ({ p: w, altM: w.altM, v: appSpeed(w) }));
-  if (takeoff) path.unshift({ p: takeoff, altM: 0, v: APP_HORIZONTAL_MPS });
+  const path: { p: LatLon; altM: number }[] = route.map((w) => ({ p: w, altM: w.altM }));
+  if (takeoff) path.unshift({ p: takeoff, altM: 0 });
 
   let dist = 0;
-  let appTime = 0;
   let smooth = 0;
   for (let i = 1; i < path.length; i++) {
     const h = distanceM(path[i - 1].p, path[i].p);
     const climb = Math.abs(path[i].altM - path[i - 1].altM);
     dist += h;
-    // The app climbs or comes down while it moves across.
-    appTime += Math.max(h / path[i].v, climb / APP_VERTICAL_MPS);
     if (takeoff && i === 1) smooth += climb / CLIMB_MPS + h / speed; // straight up first, then across
     else smooth += Math.max(h / speed, climb / CLIMB_MPS);
   }
@@ -66,7 +60,13 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
       else if (a.type === "hover") hover += Math.max(0, a.seconds || 0);
     }
   }
-  appTime += APP_SECONDS_PER_WAYPOINT * route.filter((_, i) => stopsAt(route, i)).length + hover;
+  const stops = route.map((_, i) => stopsAt(route, i));
+  const firstPlanned = Math.max(0, route.findIndex((w) => !w.added));
+  const breakdown = { outS: 0, routeS: 0, stopsS: APP_SECONDS_PER_WAYPOINT * stops.filter(Boolean).length + hover, returnS: 0 };
+  legTimesS(route, takeoff, drone, stops).forEach((t, i) => { if (i <= firstPlanned) breakdown.outS += t; else breakdown.routeS += t; });
+  if (route.length) breakdown.returnS = returnTimeS(route[route.length - 1], takeoff, drone);
+  const appTime = breakdown.outS + breakdown.routeS + breakdown.stopsS;
+  const roundTripS = appTime + breakdown.returnS;
   smooth += SECONDS_PER_PHOTO * photos + hover;
 
   // Smooth flight: fly back to takeoff at the last height, then come down.
@@ -77,7 +77,7 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
   }
 
   const budgetS = BATTERY_BUDGET_SHARE * cameraSpec(drone).ratedFlightMin * 60;
-  const batteryFraction = appTime / budgetS;
+  const batteryFraction = roundTripS / budgetS;
   return {
     distanceM: dist,
     flightTimeS: appTime,
@@ -85,6 +85,8 @@ export function estimate(route: RouteWaypoint[], takeoff: LatLon | null, drone: 
     batteries: Math.max(1, Math.ceil(batteryFraction - 1e-9)),
     batteryFraction,
     appTimeS: appTime,
+    roundTripS,
+    breakdown,
     continuousTimeS: smooth,
   };
 }
