@@ -15,12 +15,13 @@ task: PR 257 (branch w/gui-cockpit) has emulator-shard (3) red on ba78563. If w4
   root cause, fix, get all checks green, merge, confirm the app build publishes. Primary flight display, honest proximity
   "no sensing" state, Amber wiring. See .agents/HANDOFF-w1-20270101.md.
 
-## Q8 GUI 3 warnings, return gauge, E-STOP states (claimed: w5)
+## Q8 GUI 3 warnings, return gauge, E-STOP states (first slice merged: PR 271, w5; rest open)
 for: w
 paths: claim once designed (FLIGHT paths: full emulator suite)
-task: Astra pack r1 (warning queue, return gauge, E-STOP placement) and r2a/PNG/Components/41 (action and feedback
-  states: idle, pressing, submitted, acknowledged, rejected, unknown; 1,000 ms holds; E-STOP one tap). Display what core/
-  decides; no second set of flight rules in Compose. Never move or shrink STOP.
+task: done in PR 271 (docs/WARNINGS.md): return strip in the home battery card, warning source/age + one read-out, feedback line
+  under the button that still sends the command. Left: the pack's 24 dp top strip and E-STOP in a bottom bar (layout change;
+  never move or shrink STOP without v agreeing), a RETURN NOW danger banner, haptic/sound patterns (r2d), feedback for Stop leg /
+  mission / automated-stick commands.
 
 ## Q9 GUI 4 missions, battery swap and resume (claimed: w6)
 for: w
