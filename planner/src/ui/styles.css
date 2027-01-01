@@ -654,6 +654,7 @@ dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 
   #side .form { gap: 2px 14px; }
   /* the summary on two short lines: title on one line, each figure beside its name */
   .summary-head h2 { font-size: 17px; white-space: nowrap; }
-  .sum-grid > div { flex-direction: row; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+  #side .sum-grid { grid-template-columns: repeat(2, 1fr); gap: 0 12px; }
+  .sum-grid > div { flex-direction: row; align-items: baseline; gap: 6px; white-space: nowrap; }
   .sum-grid dd { font-size: 15px; }
 }
