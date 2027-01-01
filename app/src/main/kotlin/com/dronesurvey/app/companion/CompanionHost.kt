@@ -817,10 +817,12 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
 
     /**
      * Opens the suggested path in the normal mission review as a waypoint mission. Flies nothing: from the review, every
-     * leg still needs automated sticks on, armed and started by the pilot (safety rule 4). Returns why not, or null.
+     * leg still needs automated sticks on, armed and started by the pilot (safety rule 4). The card's failed checks go along in
+     * the mission's file, so its review shows them as warnings. Returns why not, or null.
      */
     fun reviewPath(): String? {
-        val r = _view.value.path?.request ?: return "No path to review."
+        val path = _view.value.path ?: return "No path to review."
+        val r = path.request
         val t = app.telemetry.value
         val home = t.home ?: return "The drone has no home point yet."
         val pitch = (t.gimbalPitchDeg ?: -30.0).coerceIn(-90.0, 0.0)
@@ -832,7 +834,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         )
         val res = runCatching { FieldPlanner.build(draft, ::ground, "DroneSurvey app ${BuildConfig.VERSION_NAME} (second phone path)") }
             .getOrElse { return "Couldn't build a mission from it: ${it.message}" }
-        val mission = res.mission ?: return res.problem ?: "Couldn't build a mission from it."
+        val built = res.mission ?: return res.problem ?: "Couldn't build a mission from it."
+        val mission = built.copy(pathChecks = PathCheck.forReview(path.checks, built))
         app.missions.openText(MissionFormat.write(mission), "Path from ${r.from}.${MissionFormat.EXTENSION}")
         sendAll(CompanionWire.msg("path_state", "id" to r.id, "state" to "approved", "why" to "The pilot opened it in the mission review."))
         _view.update { it.copy(path = null) }

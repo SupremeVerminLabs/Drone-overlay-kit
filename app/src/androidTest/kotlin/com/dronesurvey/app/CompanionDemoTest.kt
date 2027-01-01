@@ -12,6 +12,7 @@ import com.dronesurvey.core.CompanionWire
 import com.dronesurvey.core.Msg
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.PairInfo
+import com.dronesurvey.core.PathCheck
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -138,12 +139,24 @@ class CompanionDemoTest : DemoAppTestBase() {
         waitFor("path reached the main side") { app.companion.view.value.path != null }
         waitFor("path checks done", ms = 90_000) { app.companion.view.value.path?.checks != null }
         Ds.log("companion checks: " + app.companion.view.value.path?.checks?.joinToString(" | ") { "${it.title}=${it.status}: ${it.text}" })
+        val checks = app.companion.view.value.path?.checks
         var err: String? = "not run"
         compose.runOnUiThread { err = app.companion.reviewPath() }
         check(err == null) { "review as mission failed: $err" }
         waitFor("opened as a mission") { app.missions.open.value != null }
         waitFor("second side told") { app.companionClient.view.value.path?.state == "approved" }
         check(app.sticks.view.value.motion == null) { "something started moving after the path was opened" }
+
+        // the card's failed checks are in the mission, and still there after closing it and opening it from the library
+        val opened = app.missions.open.value!!
+        check(opened.mission.pathChecks == PathCheck.forReview(checks, opened.mission)) { "the review lost the path checks: ${opened.mission.pathChecks}" }
+        val libraryId = opened.libraryId
+        check(libraryId != null) { "the suggested path's mission isn't in the library" }
+        compose.runOnUiThread { app.missions.close() }
+        waitFor("mission closed") { app.missions.open.value == null }
+        compose.runOnUiThread { app.missions.openLibrary(libraryId) }
+        waitFor("mission opened from the library") { app.missions.open.value != null }
+        check(app.missions.open.value!!.mission.pathChecks == opened.mission.pathChecks) { "the library's copy lost the path checks" }
 
         // link loss: the main side's camera control and peer clear at once
         compose.runOnUiThread { app.companion.setMode(CompanionMode.SHARED) }

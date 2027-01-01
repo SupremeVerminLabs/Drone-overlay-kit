@@ -28,8 +28,9 @@ Astra's pack 08 part 3 (companion, frames M1-M7, S1-S8, C08, C09, `tokens-08-com
 - **M6c pages.** Two checks a page, Request / ‹ / Checks n / N / ›. Each row is status word and icon (OK check,
   Caution triangle, Problem stop, Unknown info), the check's name, one sentence, and "Source · …". Unknown uses the
   token purple (#D5B6FF) so it never looks like OK. No percentages anywhere.
-- **M6d** (ground conflict) is the same card with the Ground clearance row as Problem; Review as mission stays enabled
-  because the mission review refuses legs below the floor on its own, and the pilot can edit heights there.
+- **M6d** (ground conflict) is the same card with the Ground clearance row as Problem; Review as mission stays enabled.
+  The app has no lowest height, so the mission review doesn't refuse the path: it shows the failed checks as warnings, and the
+  pilot decides (docs/COMPANION.md, "Requested paths").
 - **M7.** A caution banner in the normal warning row for 10 seconds: "Second phone disconnected. All control is back on
   this phone."
 
