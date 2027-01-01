@@ -18,7 +18,7 @@ paths:
   - core/src/main/kotlin/com/dronesurvey/core/LegTiming.kt
   - core/src/test/kotlin/com/dronesurvey/core/LegTimingTest.kt
 started: 2027-01-01T05:40Z
-heartbeat: 2027-01-01T05:40Z
+heartbeat: 2027-01-01T06:08Z
 ttl: 8h
-pr: 259
+pr: 262 (259 merged)
 note: coordinated by v13 (msgs to v13)

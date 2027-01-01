@@ -9,6 +9,7 @@ paths:
   - planner/src/core/clearanceReview.ts
   - planner/test/{clearanceReview,flight3dReview}.test.ts
   - docs/PLANNING_3D.md
+  - docs/images/planner-clearance-review.jpg
   - planner/src/main.ts#L1125-L1320
 started: 2027-01-01T05:40Z
 heartbeat: 2027-01-01T06:00Z
