@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE, QUICK_START }
 
 /** Panels about one passing thing (a tapped zone, a scan, a request, a leg about to start): not reopened by [SheetSaver]. */
 private val passingSheets = setOf(Sheet.ZONE_DETAIL, Sheet.AIRPORT, Sheet.QR_SCAN, Sheet.INSPECT_MARK, Sheet.LEG, Sheet.RETRACE, Sheet.STICKS,
@@ -212,6 +212,8 @@ private fun FlyScreenBody(app: AppState) {
     val scanAuto by app.scan.autoPhotos.collectAsState()
     val scanNote by app.scan.note.collectAsState()
     val sticksView by app.sticks.view.collectAsState()
+    // one-tap mission start (core/MissionQuickStart.kt): its bar takes the route slot while it runs
+    val quick by app.quickStart.view.collectAsState()
     val missionOpen by app.missions.open.collectAsState()
     val missionMessage by app.missions.message.collectAsState()
     val missionSessionId by app.missions.sessionId.collectAsState()
@@ -961,10 +963,12 @@ private fun FlyScreenBody(app: AppState) {
             val legBar = com.dronesurvey.app.ui.mission.legBarShown(sticksView)
             LaunchedEffect(missionTakeoff.choice) { if (missionTakeoff.choice != com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST) mui.settledSeen = false }
             val approachShown = missionOpen != null && missionTakeoff.choice == com.dronesurvey.core.TakeoffChoice.FLY_TO_FIRST &&
-                (!missionTakeoff.confirmed || !mui.settledSeen) && confirm == null && sheet == Sheet.NONE && !tapping && !legBar && !clean
+                (!missionTakeoff.confirmed || !mui.settledSeen) && confirm == null && sheet == Sheet.NONE && !tapping && !legBar && !clean &&
+                quick.phase == com.dronesurvey.app.fork.QuickView.Phase.IDLE
             val ss = scanSession
             val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE && !clean && !approachShown
-            val routeSlotBusy = guideShown || approachShown || (legBar && confirm == null && sheet == Sheet.NONE)
+            val quickBar = quick.phase != com.dronesurvey.app.fork.QuickView.Phase.IDLE && confirm == null && sheet == Sheet.NONE && !tapping
+            val routeSlotBusy = guideShown || approachShown || (legBar && confirm == null && sheet == Sheet.NONE) || quickBar
             // after dragging the big map, one tap puts the drone back in the middle (not under a route card)
             if (mapMain && !clean && !settings.map.follow && t.position != null && centreFree && !routeSlotBusy) {
                 DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = centreEnd, bottom = maxHeight - centreBottom), width = 150.dp) {
@@ -995,6 +999,9 @@ private fun FlyScreenBody(app: AppState) {
             val stripShown = !scopeVisible && !t.landing && !t.goingHome && (view == com.dronesurvey.core.VideoView.SURVEY || settings.surveyStrip) && centreFree && !clean && !routeSlotBusy
             // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
             val surveyGuideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
+            // a mission open and nothing flying it: one tap to the Start mission card (it gives way to the scope, the strip and the survey guide)
+            val quickChip = missionOpen != null && !missionRunning && ss == null && !routeSlotBusy && !sticksView.active && confirm == null && sheet == Sheet.NONE &&
+                !tapping && !clean && centreFree && !scopeVisible && !stripShown && !surveyGuideShown && !t.landing && !t.goingHome
             if (stripShown || surveyGuideShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1083,6 +1090,8 @@ private fun FlyScreenBody(app: AppState) {
                 else mui.pendingMove = null
             }
             when {
+                quickBar -> com.dronesurvey.app.ui.mission.QuickRunBar(routeSlot, quick, ss, sticksView.legStep?.phase?.takeIf { sticksView.active && it.isNotEmpty() },
+                    onStop = { app.quickStart.stop() }, onDismiss = { app.quickStart.dismiss() })
                 legBar && confirm == null && sheet == Sheet.NONE -> com.dronesurvey.app.ui.mission.LegRunningBar(routeSlot, sticksView, ss, missionOpen?.mission) { app.sticks.stop() }
                 approachShown -> com.dronesurvey.app.ui.mission.ApproachCard(routeSlot, missionFirstSpot, missionTakeoff,
                     onViewRoute = { mui.settledSeen = true; if (missionRunning) app.scan.setGuiding(true) else { app.missions.clearMessage(); sheet = Sheet.MISSION } },
@@ -1096,7 +1105,13 @@ private fun FlyScreenBody(app: AppState) {
                 guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot, ss, missionOpen?.mission,
                     onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
                     onClose = { app.scan.setGuiding(false) },
+                    onStart = if (!sticksView.active && ss.targetSpot != null) ({ app.missions.clearMessage(); sheet = Sheet.QUICK_START }) else null,
                     onByDistance = if (remember(ss.plan) { com.dronesurvey.core.HandMapping.gridLike(ss.plan) }) ({ app.scan.setByDistance(true) }) else null)
+                quickChip -> missionOpen?.let { o ->
+                    val plan = com.dronesurvey.app.ui.mission.quickPlan(o.mission, ss, false, missionProgress, missionShift, missionTakeoff, t,
+                        com.dronesurvey.core.AutoSpeed.topMs(t.model, settings.autoTopSpeedMs), com.dronesurvey.core.FlightFeel.of(settings.autoFeel))
+                    com.dronesurvey.app.ui.mission.QuickStartChip(routeSlot, plan) { app.missions.clearMessage(); sheet = Sheet.QUICK_START }
+                }
                 guideShown && ss != null -> {
                     val spot = ss.targetSpot
                     val guide = spot?.let { com.dronesurvey.core.ScanGuide.guide(it, t, assumedPitchDeg = lastPitch) }
@@ -1107,6 +1122,8 @@ private fun FlyScreenBody(app: AppState) {
             }
             // how a reviewed leg ended (frames 42-46): shown once in the centre; the next leg always needs its own review and hold
             com.dronesurvey.app.ui.mission.LegWatcher(sticksView, ss, missionRunning) { r ->
+                // a one-tap mission goes on by itself and has its own bar
+                if (app.quickStart.view.value.phase != com.dronesurvey.app.fork.QuickView.Phase.IDLE) return@LegWatcher
                 mui.legResult = r
                 if (sheet == Sheet.NONE && confirm == null) sheet = Sheet.LEG
             }
@@ -1127,7 +1144,7 @@ private fun FlyScreenBody(app: AppState) {
             // ---- flight gauges (Menu > Map & AR > Camera overlays): two small columns at the sides of the centre, under the
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
             if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
-                val lowerBusy = stripShown || routeSlotBusy || t.goingHome || t.landing
+                val lowerBusy = stripShown || routeSlotBusy || quickChip || t.goingHome || t.landing
                 // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
                 val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE * 2 - Pack07.BOTTOM_H - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
@@ -1517,7 +1534,8 @@ private fun FlyScreenBody(app: AppState) {
                             onOpenLibrary = { id -> app.missions.clearMessage(); app.missions.openLibrary(id) },
                             onRename = { id, n -> app.missions.library.rename(id, n) }, onSetSaved = { id, on -> app.missions.library.setSaved(id, on) },
                             onDelete = { id -> app.missions.library.delete(id) },
-                            wiresAccepted = wiresAccepted, onAcceptWires = { app.missions.acceptWires() }))
+                            wiresAccepted = wiresAccepted, onAcceptWires = { app.missions.acceptWires() }),
+                        onQuick = { app.missions.clearMessage(); sheet = Sheet.QUICK_START })
                     // Scan from planner: the scanner as a centre sheet, so the flight actions, warnings and battery stay in sight
                     Sheet.QR_SCAN -> com.dronesurvey.app.ui.mission.QrScanSheet(panel, qrView,
                         onCode = { qrScan.onScanned(it) }, onStartOver = { qrScan.startOver() }, onKeep = { qrScan.keepCurrent() },
@@ -1542,6 +1560,41 @@ private fun FlyScreenBody(app: AppState) {
                             onClose = { app.fieldMissions.clearMessage(); mui.pointSettings = null; sheet = Sheet.NONE })
                     }
                     // pack 07 frames 37-46: one leg's review (read-only on a real aircraft), or how the last leg ended
+                    // one-tap mission start (core/MissionQuickStart.kt): one card, one hold
+                    Sheet.QUICK_START -> {
+                        val o = missionOpen
+                        if (o == null) { LaunchedEffect(Unit) { sheet = Sheet.NONE } } else {
+                            val feel = com.dronesurvey.core.FlightFeel.of(settings.autoFeel)
+                            val top = com.dronesurvey.core.AutoSpeed.topMs(t.model, settings.autoTopSpeedMs)
+                            val plan = com.dronesurvey.app.ui.mission.quickPlan(o.mission, scanSession, missionRunning, missionProgress, missionShift, missionTakeoff, t, top, feel)
+                            val check = FlightSafety.check(FlightAction.TAKEOFF, t)
+                            val air = airNotes(app)
+                            val weather = weatherCall(app, model)
+                            val blockers = listOfNotNull(
+                                "Read the safety notes first (Menu › Safety notes).".takeIf { !settings.safetyAcknowledged },
+                                "This route passes under a power line. Accept that in Review first.".takeIf {
+                                    !missionRunning && com.dronesurvey.core.PowerLineReview.needsAcceptance(o.mission) && !wiresAccepted },
+                                check.reason.takeIf { !t.flying && !check.allowed },
+                                "Battery must be over ${com.dronesurvey.core.AutoStickGuard.ARM_BATTERY}% to start.".takeIf { (t.batteryPct ?: 0) <= com.dronesurvey.core.AutoStickGuard.ARM_BATTERY },
+                                "A scan is running. End it in Scan an area first.".takeIf { scanSession != null && !missionRunning },
+                                // a plain lockout (the last run was stopped) is cleared by the hold; these two need the drone landed or a read-back first
+                                "Automated sticks are locked: ${sticksView.reason ?: sticksView.auth.label}. Land, then clear it in Auto sticks.".takeIf { sticksView.auth == com.dronesurvey.core.Authority.LAND_FIRST },
+                                "Waiting for the drone to confirm the last run's sticks are off.".takeIf { sticksView.auth == com.dronesurvey.core.Authority.UNKNOWN },
+                                "The drone is landing or going home.".takeIf { t.landing || t.goingHome },
+                            )
+                            val warnings = listOfNotNull("The last run stopped: ${sticksView.reason ?: "Stopped."} Holding Start clears that.".takeIf { sticksView.auth == com.dronesurvey.core.Authority.LOCKED }) +
+                                com.dronesurvey.core.MissionCheck.warnings(o.mission, t.home?.takeIf { t.homeSet && t.connected && it.valid }, t.model.takeIf { t.connected }) +
+                                (if (!t.flying) takeoffWarnings(check, weather, air) else emptyList())
+                            com.dronesurvey.app.ui.mission.QuickStartSheet(panel, o.mission, plan, t.flying, feel, top, blockers, warnings,
+                                onStart = {
+                                    // holding Start accepts every warning on the card: the flight log notes each one
+                                    warnings.forEach { app.noteAccepted("Mission start, $it") }
+                                    app.companion.mainActed()
+                                    app.quickStart.start().also { e -> if (e == null) { sheet = Sheet.NONE } else toast(e) }
+                                },
+                                onReview = { app.missions.clearMessage(); sheet = Sheet.MISSION }, onClose = { sheet = Sheet.NONE })
+                        }
+                    }
                     Sheet.LEG -> {
                         val r = mui.legResult
                         if (r != null) com.dronesurvey.app.ui.mission.LegResultSheet(panel, r, sticksView,

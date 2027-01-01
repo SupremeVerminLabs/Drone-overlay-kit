@@ -37,8 +37,13 @@ data class AppSettings(
     val demo: Boolean = false,
     /** Let go of the remote's USB link when switching away, so DJI Fly can use it; take it back on return. */
     val freeRemoteOnLeave: Boolean = true,
-    /** Black panels and white text for flying in full sun (Astra pack 01 brightSun colours). */
+    /**
+     * The Contrast appearance (Menu › App › Bright-sun colours): black panels, white text and outlines for full sun. Kept as
+     * its own flag so older saved settings keep working; [appearance] holds the pilot's pick and [look] is what shows.
+     */
     val brightSun: Boolean = false,
+    /** Outdoor (default), Contrast or Amber (Astra pack 13). Set it with ui/Theme.kt setAppearance, which keeps [brightSun] in step. */
+    val appearance: Appearance = Appearance.OUTDOOR,
     /** Framing lines over the video: NONE, THIRDS, THIRDS_DIAG or CENTER (drawn by the app, not the drone). */
     val cameraGrid: String = "NONE",
     /** Survey log: save a record for each photo and samples for each video clip (on the phone only). Off deletes nothing. */
@@ -81,7 +86,27 @@ data class AppSettings(
     val localData: Boolean = false,
     /** People and vehicle spotting on the live video (on the phone only); off until the pilot turns it on. */
     val spotting: Boolean = false,
-)
+) {
+    /** The appearance that shows: [brightSun] always means Contrast (so a bright-sun flag set on its own still wins). */
+    val look: Appearance get() = when {
+        brightSun -> Appearance.CONTRAST
+        appearance == Appearance.CONTRAST -> Appearance.OUTDOOR
+        else -> appearance
+    }
+}
+
+/**
+ * The app's three colour sets (Astra pack 13): Outdoor is the sunlight-first default, Contrast is pure black and white with
+ * saturated signal colours for glare or polarised glasses, Amber is dim warm colours for dusk. Warnings and Stop stay
+ * readable in all three (danger text stays white on red).
+ */
+enum class Appearance(val label: String) {
+    OUTDOOR("Outdoor"), CONTRAST("Contrast"), AMBER("Amber");
+
+    companion object {
+        fun of(name: String?): Appearance = entries.firstOrNull { it.name == name } ?: OUTDOOR
+    }
+}
 
 /** Saved choices. Small, so it's one JSON string in SharedPreferences. */
 class SettingsStore(context: Context) {
@@ -111,6 +136,8 @@ class SettingsStore(context: Context) {
             videoView = com.dronesurvey.core.VideoView.of(o.optString("videoView", "STANDARD")).name,
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
+            // settings saved before appearances existed have only "sun": Contrast if it was on, else Outdoor
+            appearance = if (o.has("appearance")) Appearance.of(o.optString("appearance")) else if (o.optBoolean("sun", false)) Appearance.CONTRAST else Appearance.OUTDOOR,
             cameraGrid = o.optString("grid", "NONE").takeIf { it in GRIDS } ?: "NONE",
             surveySave = o.optBoolean("surveySave", true), surveyStrip = o.optBoolean("surveyStrip", false),
             cleanExplained = o.optBoolean("cleanExplained", false),
@@ -137,7 +164,7 @@ class SettingsStore(context: Context) {
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
             .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("grid", s.cameraGrid)
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("appearance", s.appearance.name).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("autoFeel", s.autoFeel).put("fightWind", s.fightWind).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)

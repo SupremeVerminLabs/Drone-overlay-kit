@@ -89,7 +89,7 @@ fun CompanionScreen(app: AppState) {
     Box(Modifier.fillMaxSize().background(p.base)) {
         when {
             v.connected -> WatchView(app, v)
-            everConnected && !v.connecting && v.error != null -> LostView(app, v)
+            everConnected && (v.retrying > 0 || (!v.connecting && v.error != null)) -> LostView(app, v)
             else -> JoinView(app, v)
         }
     }
@@ -222,7 +222,10 @@ private fun LostView(app: AppState, v: ClientView) {
                 Icon(DsIcons.Warn, null, Modifier.size(24.dp), tint = p.caution)
                 Text("Lost the main phone", color = p.caution, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
-            Text(v.error ?: "The link dropped.", color = p.text, fontSize = 14.sp)
+            // the title already says it when the reason is the plain drop
+            (v.error ?: "The link dropped.").takeIf { it.trimEnd('.') != "Lost the main phone" }?.let { Text(it, color = p.text, fontSize = 14.sp) }
+            if (v.retrying > 0) Text("Joining again by itself (try ${v.retrying})…", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("companion-rejoining"))
             Text("All control is back on the main phone. Reconnect joins the same main phone again without asking the pilot; the camera stays with the pilot until you ask again.",
                 color = p.secondary, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,12 +267,20 @@ private fun WatchView(app: AppState, v: ClientView) {
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
             val frame = v.frame
             val cropped = Modifier.fillMaxSize().graphicsLayer { scaleX = v.crop.toFloat(); scaleY = v.crop.toFloat() }
+            val live = v.picture == com.dronesurvey.core.PictureMode.LIVE
+            if (live) LiveSurface(client, cropped.testTag("companion-live-surface"))
             when {
-                v.picture == com.dronesurvey.core.PictureMode.LIVE -> LiveSurface(client, cropped.testTag("companion-live-surface"))
                 v.picture == null -> Text(v.pictureWhy ?: "The main phone has no picture to send right now.", color = p.secondary, fontSize = 14.sp)
-                frame != null -> Image(frame.asImageBitmap(), "Video from the main phone", cropped, contentScale = ContentScale.Fit)
+                // the last light picture stays up until the live stream draws its first picture, so the screen never goes blank
+                frame != null && (!live || !v.liveShowing) -> Image(frame.asImageBitmap(), "Video from the main phone", cropped, contentScale = ContentScale.Fit)
+                live && v.liveShowing -> {}
                 else -> Text("Waiting for video…", color = p.secondary, fontSize = 14.sp)
             }
+        }
+        val pictureAge = if (v.frameAtMs > 0) (maxOf(now, android.os.SystemClock.elapsedRealtime()) - v.frameAtMs).coerceAtLeast(0) / 1000.0 else null
+        videoStatus(v, pictureAge)?.let { (text, warn) ->
+            SpChip(text, if (warn) DsIcons.Warn else DsIcons.Info, Modifier.align(Alignment.Center).testTag("companion-video-status"),
+                tint = if (warn) p.caution else p.text, border = if (warn) p.caution else null)
         }
 
         Column(Modifier.fillMaxSize()) {

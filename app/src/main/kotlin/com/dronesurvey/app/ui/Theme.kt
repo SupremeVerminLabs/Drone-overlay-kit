@@ -3,36 +3,52 @@ package com.dronesurvey.app.ui
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.data.Appearance
 
 /**
- * Colours from Astra's tokens: pack 01 ("day") as extended by pack 05 and pack 07 (tokens-07.json "palette"), with pack 07's
- * bright-sun overrides (black panels, white secondary text and borders, heavier borders, 17 sp flight values) for flying in
- * full sun. Sizes follow the packs' dp layout; see [Pack07] for the flight screen's rectangles.
+ * The app's colours. Since GUI 1 they follow Astra pack 13's flagship tokens (r2d/tokens.json) in three appearances:
+ * [Outdoor] (default, sunlight first), [Contrast] (Menu › App › Bright-sun colours: black and white with saturated signal
+ * colours) and [Amber] (dim warm colours for dusk). [Night] is the older red-on-black set for full dark (Full survey mode).
+ * Field names are the ones every screen already uses; the pack's own names are noted beside each.
+ *
+ * Two deliberate departures from the pack, so nothing gets harder to read: [danger] stays the app's #BF162D (the pack's darker
+ * reds are meant only as fills, but some screens still draw warning text in [danger]; new screens use [criticalText] for red
+ * text on dark), and Outdoor's [border] is lifted from the pack's #45586A to 3:1 against a panel so controls keep their edges
+ * in sunlight. Sizes of the flight screen follow [Pack07]; the pack's type, spacing, radius and outline steps are in [DsType]
+ * and [DsTokens] for the screens that move to the flagship layout.
  */
 @Immutable
 data class Palette(
+    /** Pack: base, panel, control, outline. */
     val base: Color, val surface: Color, val raised: Color, val border: Color,
+    /** Pack: text, secondary, action, healthy (going home, fine, GO). */
     val text: Color, val secondary: Color, val accent: Color, val goingHome: Color, val disabledText: Color,
+    /** Pack: simulation (violet DEMO) is [demo]; caution; danger (fills, with [onDanger] text). */
     val holdTrack: Color, val rec: Color, val demo: Color, val danger: Color, val caution: Color, val info: Color,
+    /** Contrast appearance: heavier borders, black panels ([com.dronesurvey.app.fork.ForkStyle] reads it too). */
     val brightSun: Boolean,
     // ---- pack 07 additions ----
     /** A softer panel fill (menu category column). */
-    val soft: Color = Color(0xFF11293C),
+    val soft: Color = Color(0xFF101922),
     /** The selected segment or category behind light text. */
-    val selected: Color = Color(0xFF103E41),
+    val selected: Color = Color(0xFF155A70),
     /** A value that is still waiting for the drone. */
     val pending: Color = Color(0xFFC5D7E5),
     /** The view-crop warning and the next-spot preview colour. */
     val preview: Color = Color(0xFFFFDA47),
-    /** Immediate Stop buttons (stop return, stop landing). */
+    /** Immediate Stop buttons (stop return, stop landing): always a red fill with [onDanger] text. */
     val stop: Color = Color(0xFFBF162D),
     /** Camera footprint and area outlines. */
     val area: Color = Color(0xFF19DFFF),
-    val holdFill: Color = Color(0xFF14665F),
+    /** Pack: hold (the fill of a press-and-hold button). */
+    val holdFill: Color = Color(0xFF155A70),
     val edge: Color = Color(0xFF95AFC2),
-    val divider: Color = Color(0xFF345166),
+    val divider: Color = Color(0xFF45586A),
     /** Border width of ordinary controls, and of the emphasised ones (selected, safety). */
     val controlBorder: Dp = 1.dp,
     val emphasisedBorder: Dp = 1.2.dp,
@@ -40,23 +56,57 @@ data class Palette(
     val flightValueSp: Float = 16f,
     /** Text on a filled danger colour (dark at night, where danger is a bright red). */
     val onDanger: Color = Color.White,
+    // ---- pack 13 (flagship) additions ----
+    /** Text on a filled caution, going-home, accent or demo colour (pack: onBright). */
+    val onBright: Color = Color(0xFF0B1016),
+    /** Red text on a dark background: a critical reading or reason (pack: criticalText). */
+    val criticalText: Color = Color(0xFFFF686F),
+    /** A control while a finger is on it (pack: pressed). */
+    val pressed: Color = Color(0xFF38B8D6),
+    /** Behind a sheet or dialog over the video (pack: scrim). */
+    val scrim: Color = Color(0x95000000),
+    /** Map tint under instruments (pack: mapShade). */
+    val mapShade: Color = Color(0x40061423),
+    /** Verified photo coverage, planned cells and overlap on the map (pack: coverage, planned, overlap). */
+    val coverage: Color = Color(0x873FED9C),
+    val planned: Color = Color(0x75102433),
+    val overlap: Color = Color(0x60FFD269),
+    /** Which colour set this is. */
+    val appearance: Appearance = Appearance.OUTDOOR,
 ) {
     /** Text on a filled caution, going-home, accent or demo colour (dark, per the pack's foreground rules). */
-    val onLight: Color get() = if (brightSun) Color.Black else Color(0xFF06141D)
+    val onLight: Color get() = onBright
 
     companion object {
-        val Day = Palette(
-            base = Color(0xFF081522), surface = Color(0xFF102334), raised = Color(0xFF1A3449), border = Color(0xFF6A879D),
-            text = Color.White, secondary = Color(0xFFAEC8DB), accent = Color(0xFF70F2DF), goingHome = Color(0xFF84F4A6),
-            disabledText = Color(0xFFA5B6C4), holdTrack = Color(0xFF113837), rec = Color(0xFFFF4144), demo = Color(0xFFFFDA47),
-            danger = Color(0xFFBF162D), caution = Color(0xFFFFAE49), info = Color(0xFF374C60), brightSun = false,
+        /** Pack 13 "outdoor": the default, sunlight first. */
+        val Outdoor = Palette(
+            base = Color(0xFF0B1016), surface = Color(0xFF141E29), raised = Color(0xFF233344), border = Color(0xFF5E7488),
+            text = Color.White, secondary = Color(0xFFBED0DF), accent = Color(0xFF72E6FF), goingHome = Color(0xFF91F2B4),
+            disabledText = Color(0xFFA5B6C4), holdTrack = Color(0xFF0E2A36), rec = Color(0xFFFF4144), demo = Color(0xFFDFABFF),
+            danger = Color(0xFFBF162D), caution = Color(0xFFFFD269), info = Color(0xFF374C60), brightSun = false,
         )
-        /** tokens-07.json brightSunOverrides. */
-        val BrightSun = Day.copy(
-            base = Color.Black, surface = Color.Black, raised = Color(0xFF111111), soft = Color.Black, selected = Color(0xFF103532),
-            secondary = Color.White, pending = Color.White, border = Color.White, edge = Color.White, divider = Color(0xFFDDDDDD),
-            holdTrack = Color.Black, brightSun = true, controlBorder = 1.5.dp, emphasisedBorder = 1.8.dp, flightValueSp = 17f,
+        /** Pack 13 "contrast" with pack 07's bright-sun sizes (heavier borders, 17 sp flight values). */
+        val Contrast = Outdoor.copy(
+            base = Color.Black, surface = Color(0xFF1C1C1C), raised = Color(0xFF1C1C1C), soft = Color.Black, selected = Color(0xFF103532),
+            border = Color.White, text = Color.White, secondary = Color.White, pending = Color.White, edge = Color.White, divider = Color(0xFFDDDDDD),
+            accent = Color(0xFF00FFFF), goingHome = Color(0xFF97FF68), caution = Color(0xFFFFFF00), demo = Color(0xFFF7BAFF), area = Color(0xFF00FFFF),
+            holdTrack = Color.Black, onBright = Color.Black, brightSun = true, controlBorder = 1.5.dp, emphasisedBorder = 1.8.dp, flightValueSp = 17f,
+            appearance = Appearance.CONTRAST,
         )
+        /**
+         * Pack 13 "amber": dim warm colours for dusk. Warnings keep their shapes, danger stays white text on red, caution stays the
+         * pack's yellow and DEMO stays violet; only ordinary text, controls and lines turn amber.
+         */
+        val Amber = Outdoor.copy(
+            base = Color(0xFF150C07), surface = Color(0xFF27160F), raised = Color(0xFF392418), soft = Color(0xFF1C100A), selected = Color(0xFF67391A),
+            border = Color(0xFFA96C39), text = Color(0xFFFFCD94), secondary = Color(0xFFF2B979), accent = Color(0xFFFFAF54), goingHome = Color(0xFFFFC773),
+            disabledText = Color(0xFFB08A66), holdTrack = Color(0xFF2A170C), holdFill = Color(0xFF67391A), info = Color(0xFF3A2616),
+            pending = Color(0xFFE8B27A), preview = Color(0xFFFFD269), area = Color(0xFFFFAF54), edge = Color(0xFFC98A52), divider = Color(0xFF5A3A22),
+            pressed = Color(0xFFE59443), scrim = Color(0xC9200B03), appearance = Appearance.AMBER,
+        )
+        /** The old names: Day is Outdoor, BrightSun is Contrast. */
+        val Day = Outdoor
+        val BrightSun = Contrast
         /**
          * Night colours (Full survey mode, from FieldSurveyCamera's night mode): red on black, so eyes stay used to the dark.
          * Warnings keep their own hues, brighter than the rest. The video and map pictures themselves aren't tinted.
@@ -64,13 +114,22 @@ data class Palette(
          * never read like NO-GO / Fail and ordinary readouts don't look like the amber caution. Danger is bright enough for
          * small text on black (about 5.7:1) and takes dark text when it is a fill.
          */
-        val Night = Day.copy(
+        val Night = Outdoor.copy(
             base = Color.Black, surface = Color(0xFF0A0202), raised = Color(0xFF1C0606), soft = Color(0xFF0A0202), selected = Color(0xFF3A0B0B),
             border = Color(0xFF7A1E1A), text = Color(0xFFFF6A5A), secondary = Color(0xFFB8463E), accent = Color(0xFFF2A99E),
             goingHome = Color(0xFFD9B8B0), danger = Color(0xFFFF2D2D), onDanger = Color(0xFF140303), disabledText = Color(0xFF6E2C27), holdTrack = Color(0xFF220707), demo = Color(0xFFFF9A40),
-            pending = Color(0xFFE07A6E), preview = Color(0xFFFFA040), area = Color(0xFFFF5A48), holdFill = Color(0xFF5E1212),
-            edge = Color(0xFFA0423A), divider = Color(0xFF4A1616), info = Color(0xFF3A1414),
+            caution = Color(0xFFFFAE49), pending = Color(0xFFE07A6E), preview = Color(0xFFFFA040), area = Color(0xFFFF5A48), holdFill = Color(0xFF5E1212),
+            edge = Color(0xFFA0423A), divider = Color(0xFF4A1616), info = Color(0xFF3A1414), onBright = Color(0xFF06141D), criticalText = Color(0xFFFF2D2D),
+            pressed = Color(0xFF7A1E1A), stop = Color(0xFFBF162D),
         )
+
+        /** The palette for an appearance. Contrast wins over night colours (the two are for opposite light); night wins over Amber. */
+        fun of(look: Appearance, night: Boolean = false): Palette = when {
+            look == Appearance.CONTRAST -> Contrast
+            night -> Night
+            look == Appearance.AMBER -> Amber
+            else -> Outdoor
+        }
     }
 }
 
@@ -130,13 +189,68 @@ object MapColors {
     const val DRONE_CORE = "#007586"
 }
 
-/** Bright-sun and night colours are for opposite light, so turning one on turns the other off. */
+/**
+ * Pack 13's type scale (tokens.json "type"), in sp, with tabular figures so changing numbers don't jiggle. Sizes still follow
+ * the phone's font scale. The flight screen keeps its own measured sizes ([Pack07], [Palette.flightValueSp]) until its GUI PR.
+ */
+object DsType {
+    private fun style(size: Int, line: Int, weight: Int) =
+        TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), fontFeatureSettings = "tnum")
+    val caption = style(11, 14, 700)
+    val badge = style(12, 16, 700)
+    val label = style(13, 16, 700)
+    val body = style(14, 20, 400)
+    val status = style(14, 18, 700)
+    val warning = style(15, 20, 700)
+    val action = style(16, 22, 700)
+    val emergency = style(18, 22, 700)
+    val telemetry = style(21, 25, 700)
+    val title = style(22, 28, 700)
+    val display = style(31, 38, 700)
+}
+
+/** Pack 13's spacing, corner radius, outline and size steps (tokens.json "dimensions"), in dp. */
+object DsTokens {
+    object Space {
+        val hair = 2.dp; val xs = 4.dp; val sm = 8.dp; val md = 12.dp; val lg = 16.dp; val xl = 24.dp; val gutter = 32.dp; val xxl = 40.dp
+    }
+    object Radius {
+        val track = 3.dp; val chip = 6.dp; val button = 8.dp; val panel = 9.dp; val sheet = 12.dp
+    }
+    object Outline {
+        val thin = 1.dp; val strong = 2.dp; val halo = 3.dp; val focus = 3.dp
+        /** Icon stroke, in the icons' own 24-unit box (FlightIcons draws with it). */
+        const val ICON = 1.85f
+    }
+    object Size {
+        /** Every phone action is at least [hit] square; a held action at least [hold]. Read-only chips can be smaller. */
+        val hit = 48.dp; val hold = 52.dp; val icon = 24.dp; val chip = 26.dp; val banner = 36.dp
+        val sliderThumb = 20.dp; val sliderTrack = 6.dp
+    }
+}
+
+/**
+ * Pack 13's motion steps (tokens.json "motion", Implementation.md motion table), in ms. Danger is 0: a danger warning shows
+ * at once, with no fade or slide. The hold time is the pack's example; each held command keeps the app's own hold time.
+ */
+object DsMotion {
+    const val INFO = 140; const val CAUTION = 90; const val DANGER = 0; const val EXIT = 120; const val CANCEL = 80
+    const val SHEET_IN = 180; const val SHEET_OUT = 140; const val SWAP = 120; const val LAYOUT = 160; const val FADE = 80; const val ACK = 120
+}
+
+/** Bright-sun (Contrast) and night colours are for opposite light, so turning one on turns the other off. */
 fun setBrightSun(app: com.dronesurvey.app.AppState, on: Boolean) {
-    app.settings.update { it.copy(brightSun = on) }
+    app.settings.update { it.copy(brightSun = on, appearance = if (on) Appearance.CONTRAST else if (it.appearance == Appearance.CONTRAST) Appearance.OUTDOOR else it.appearance) }
     if (on) app.surveyMode.setNight(false)
 }
 
 fun setNightColours(app: com.dronesurvey.app.AppState, on: Boolean) {
     app.surveyMode.setNight(on)
-    if (on) app.settings.update { it.copy(brightSun = false) }
+    if (on) app.settings.update { it.copy(brightSun = false, appearance = if (it.appearance == Appearance.CONTRAST) Appearance.OUTDOOR else it.appearance) }
+}
+
+/** Pick Outdoor, Contrast or Amber. Night colours go off for Contrast or Amber, so the pick is what shows. */
+fun setAppearance(app: com.dronesurvey.app.AppState, look: Appearance) {
+    app.settings.update { it.copy(appearance = look, brightSun = look == Appearance.CONTRAST) }
+    if (look != Appearance.OUTDOOR) app.surveyMode.setNight(false)
 }

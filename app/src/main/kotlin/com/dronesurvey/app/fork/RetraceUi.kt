@@ -32,7 +32,8 @@ const val RETRACE_LABEL = "Flown with stick emulation (virtual sticks): it follo
 
 /**
  * Return along my path (default off): opened from Return home's confirm. On, arm, then start, each its own hold; the usual 5-second
- * warning and STOP follow. A real drone in the air refuses it in this build.
+ * warning and STOP follow. It flies the demo drone, DJI's simulator or a real drone in the air (core/RetracePath.kt); untested
+ * in real flight.
  */
 @Composable
 fun RetracePanel(

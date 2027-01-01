@@ -30,5 +30,6 @@ File › Models › View › **Close-up route** turns a point model into a route
 
 ## Flying it
 
-The phone opens the mission as a guided route: fly it by hand to the shown spots, or one reviewed leg at a time with automated sticks on the demo drone and in
-DJI's simulator (docs/AUTO_STICKS.md). Automated legs are refused on a real drone in the air. Don't count on the drone braking for obstacles by itself.
+The phone opens the mission as a guided route: fly it by hand to the shown spots, or with automated sticks (docs/AUTO_STICKS.md), one reviewed
+run at a time, on the demo drone, in DJI's simulator or, since Dec 31, on a real drone in the air (untested in real flight). Don't count on the drone
+braking for obstacles by itself.

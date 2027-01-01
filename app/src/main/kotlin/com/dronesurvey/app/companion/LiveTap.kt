@@ -1,6 +1,7 @@
 package com.dronesurvey.app.companion
 
 import android.os.SystemClock
+import com.dronesurvey.core.ParamSets
 
 /**
  * The live stream for the second phone (docs/COMPANION.md, "Picture options"): DJI's video feed hands its bytes to
@@ -15,17 +16,20 @@ object LiveTap {
     @Volatile var height = 0; private set
     @Volatile private var lastAt = 0L
     @Volatile private var viewOn = false
+    /** The stream's parameter sets, kept from whenever DJI last sent them, so a second phone can start at any moment. */
+    val params = ParamSets()
 
     /** DjiVideoView is on screen (it goes away while the pilot is switched to DJI Fly). */
-    fun viewShown(on: Boolean) { viewOn = on; if (!on) lastAt = 0L }
+    fun viewShown(on: Boolean) { viewOn = on; if (!on) { lastAt = 0L; params.clear() } }
 
     fun size(w: Int, h: Int) { if (w > 0 && h > 0) { width = w; height = h } }
 
     /** From DJI's video listener, after the bytes went to the pilot's own decoder. */
     fun offer(buf: ByteArray, size: Int) {
         lastAt = SystemClock.elapsedRealtime()
-        val s = sink ?: return
         if (size <= 0 || size > buf.size) return
+        runCatching { params.learn(buf, size) }
+        val s = sink ?: return
         runCatching { s(buf.copyOf(size)) }
     }
 

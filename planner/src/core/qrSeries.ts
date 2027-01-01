@@ -1,8 +1,9 @@
 // Send to phone without Wi-Fi (docs/MISSION_TRANSFER.md, "Without Wi-Fi: the mission in the QR code itself", format
 // DSQ2): the mission is packed (route and other lists of like objects written as columns, numbers in columns as whole-number
-// steps), compressed with raw DEFLATE, and shown in one QR code or a numbered series that the phone reads in any order.
-// Each code is "DSQ2" + base45 + ".", all in the QR alphanumeric set, so a code of a given size carries about a third more
-// than DSQ1's base64url text did. Pure logic, no DOM: the page and the tests share it. The phone still reads DSQ1 codes.
+// steps), compressed with raw DEFLATE, and shown as a numbered series of small codes that the phone reads in any order.
+// Each code is "DSQ2" + base45 + ".", all in the QR alphanumeric set. Codes stay at version 8 (49 x 49 modules) so a phone
+// camera reads them off an ordinary laptop or phone screen; bigger codes (up to version 25) needed a huge screen to scan.
+// Pure logic, no DOM: the page and the tests share it. The phone still reads DSQ1 codes and the old big DSQ2 codes.
 // CompressionStream / DecompressionStream ("deflate-raw") are built into Chromium (the planner's page) and Node 18+.
 import { ALNUM_CHARS, alnumCapacityM, versionFor } from "./qr";
 import { toHex, transferFileName } from "./transfer";
@@ -12,10 +13,10 @@ export const DSQ_VERSION = 2;
 export const DSQ_PREFIX = `DSQ${DSQ_VERSION}`;
 /** Ends every code, so a scanner that trims spaces can't cut base45's space off the end. */
 export const DSQ_END = ".";
-/** One code when the whole mission fits in a QR code of this version at error correction M. */
-export const SINGLE_MAX_VERSION = 25;
-/** Each code of a series fits in this version at level M (the size DSQ1's 700-character slices came to). */
-export const SERIES_VERSION = 23;
+/** Each code of a series fits in this version at level M: 49 x 49 modules, 138 bytes of mission per code. */
+export const SERIES_VERSION = 8;
+/** One code only when the whole mission fits a code as small as a series code. */
+export const SINGLE_MAX_VERSION = SERIES_VERSION;
 /** A series longer than this isn't offered; the window picks the Wi-Fi link instead. */
 export const SERIES_MAX_PARTS = 120;
 /** Codes a second, by speed setting: normal, slower, slowest. */
@@ -209,7 +210,7 @@ function sliceBytes(version: number, head: number): number {
   return Math.floor(chars / 3) * 2 + (chars % 3 === 2 ? 1 : 0) - head;
 }
 
-/** The single code's text, or null when the mission doesn't fit in one code of version 25. */
+/** The single code's text, or null when the mission doesn't fit in one small code (SINGLE_MAX_VERSION). */
 export function singleCode(m: DsqMission): string | null {
   const t = dsqText(1, 1, m.id, m.stream);
   return versionFor(t) <= SINGLE_MAX_VERSION ? t : null;

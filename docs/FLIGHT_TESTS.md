@@ -278,8 +278,10 @@ M6. **Field mission on a slope, no false "Takeoff moved":** on a hillside, make 
 
 ### Dronelink-style mission additions (feature/dl-app; demo first, then bench, then one low flight)
 
-None of these changes what a leg may do: legs stay one at a time, each reviewed and held, and on a real drone in the air a
-leg is still shown only, never sent. Mavic Air 2 first, then Mini 2.
+None of these adds a way to fly by itself, but the old "on a real drone a leg is shown only" is gone: since Dec 31, **holding to
+start a leg makes a real drone in the air fly itself**, and nothing in the app refuses it for being a real drone. Untested in
+real flight. On the real drone, do the rows below by hand: do NOT arm, hold to start a leg or hold on the **Start mission**
+card. Mavic Air 2 first, then Mini 2.
 
 D1. **Mission library (demo, no drone):** Missions › Demo sample, close it, open Missions again: **Mission library** shows
     "Demo sample mission" with "Demo sample", the date, size, drone and spots. Rename it, save it (it moves to the top and
@@ -295,7 +297,8 @@ D3. **Start from spot / part (demo):** in the review, **Start from spot…**, pi
 D4. **Resume goes through every check (bench, props off, then a low flight):** with a plan that has a safe start climb,
     resume from a later spot: the route guides spot 1 (the climb over the takeoff) first and then goes on to the resumed
     spot. Power the drone 30 m from the planned takeoff: the takeoff check asks again and its words name the spot the run
-    starts at. Every leg still needs its own review and holds; on the real drone legs are still shown only.
+    starts at. In the low flight, follow the route by hand (Lead me) and do NOT arm or hold to start: legs are no longer shown
+    only, so the hold makes the real drone fly itself.
 D5. **Points of interest and planning zones (demo, then bench):** the Demo sample draws "POI · Demo adit" and a dashed
     orange circle labelled "Planning zone · No-fly: Demo houses" on the map (planning only: they are not drone geofences
     and nothing stops the drone at them). With AR pins on, the POI shows as a pin on the video; its height is marked as a
@@ -704,11 +707,15 @@ E5. **Sign:** the watts stay positive in flight. If they read 0 or flicker to "n
 CR1. **Planner:** open a build with a building, Measure › Area round it, Make the route. The height it says should match the building.
      The rings go round it on the map, and no spot is over a tree you can see.
 CR2. **Demo:** open the mission on the phone, use it as a guided route, arm and fly three legs, one of them the drop between rings.
-CR3. **Switch:** with DJI's simulator on and "Legs in DJI's simulator" off, One leg is refused. Turn the switch on and it can be started.
+CR3. **No switch any more:** the "Legs in DJI's simulator" switch and its refusal are gone since Dec 31. With DJI's simulator on, One leg can
+     be started straight away. With the simulator off and the drone in the air, the same hold makes the real drone fly itself: props off, and
+     do NOT hold to start unless the app shows DJI's simulator is on.
 CR4. **Simulator (Air 2, then Mini 2):** near the planned takeoff, fly the first ring. Note how far the drone drifts off each straight line and how
      near each spot it stops. Touch a stick, press pause and STOP mid-leg: each ends it.
-CR5. **Simulator stopped mid-leg:** the run ends and locks.
-CR6. **By hand, outdoors:** with the switch still on, One leg is refused in the air. Follow the guided route by hand on the top ring only, and note
+CR5. **Simulator stopped mid-leg (props off):** the app no longer ends a run because the simulator stopped; only the usual stops do, such as the
+     drone reporting it isn't flying. Note whether the run ends and locks, and what the app says. Be ready on STOP.
+CR6. **By hand, outdoors:** One leg is no longer refused in the air: holding to start makes the real drone fly itself. Do NOT turn on automated
+     sticks, arm or hold to start here. Follow the guided route by hand on the top ring only, and note
      how far the building really is at four spots (rangefinder or map) against the distance picked.
 
 ## Sensor check (demo first, then on the ground, then one hover; Mavic Air 2 first, then Mini 2)
@@ -902,8 +909,11 @@ SS5. **Your sticks win:** mid-session, touch the remote's sticks. It hands back 
 SS6. **Obstacle hold (Air 2, simulator off, props off, on the bench):** hold a board 3 m in front of the drone; push forward on
      the second phone in the simulator. The second phone says "Obstacle … stopped that way"; back still works.
 SS7. **Background:** press Home on the second phone mid-session, then on the main phone in another session. Each hands back.
-SS8. **Real hover (only with "Second phone sticks on a real drone" on, low, open field, pilot's thumbs on the sticks):** 20 ft
-     up, gentle stick moves from the second phone; the pilot takes over with the remote's sticks at least once.
+SS8. **Real hover (low, open field, pilot's thumbs on the sticks):** 20 ft up, gentle stick moves from the second phone; the
+     pilot takes over with the remote's sticks at least once. The "Second phone sticks on a real drone" switch is gone since
+     Dec 31, so nothing refuses a real drone: **Hold to hand over** lets the second phone fly it. Do NOT hold it on a real drone
+     in the air before SS1 to SS7 pass, and don't push the sticks to the edge: full stick is your Top speed across and 9 mph up
+     or down, and the app has no floor that stops it above the ground.
 
 ## Return along my path (demo first, then DJI's simulator, props off; never a real automated flight yet)
 
@@ -914,9 +924,11 @@ RT2. **Simulator, an L-shaped flight:** fly 100 m out, turn 90°, 50 m on with a
      first where the trail was higher, follows both legs and stops over the take-off point, never lower than flown plus 6 ft.
 RT3. **Simulator, stops:** during a return, nudge a stick (stops at once), weaken the link (stops), and start one with too
      little battery for the way back (refused with the battery line).
-RT4. **Real drone, recording only:** fly a short loop by hand with the feature on, hover at the end and open Return home ›
-     Return along my path instead. The path length and stretches match what you flew, and the panel refuses to start on a real
-     drone. Nothing is sent.
+RT4. **Real drone, recording only. The panel does NOT refuse a real drone any more (since Dec 31): holding to start makes the
+     real drone fly itself back.** Do NOT turn on automated sticks, arm or hold to start in this test. Before the flight, in
+     demo mode, switch Return along my path on (RT1; the setting is kept), turn automated sticks off again and leave demo mode.
+     Then fly a short loop by hand, hover at the end and tap Return home › Return along my path instead (a tap; don't hold the
+     Return home bar). Check that the path length and stretches match what you flew, close the panel and land by hand.
 RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft in front of the drone on the bench while a
      return is running in the simulator: it stops with "Obstacle sensors: something … ahead".
 
@@ -940,6 +952,13 @@ E6. **Fallbacks:** Bluetooth off on the second phone: the QR still joins (and wo
     Typed address and code still join on the same Wi-Fi.
 E7. **Range and drop:** walk the second phone away until the link drops: the main phone says it lost the second phone and
     keeps all control. Walk back and tap Reconnect: it joins without asking.
+E8. **Live video with the real Air 2 (drone on the ground, props off):** pair, then watch the second phone. Within about
+    5 s it should show the drone's live video (the first second may look smeared). Note the fps and delay on its top row.
+    If it shows the light picture instead, note the reason line on both phones.
+E9. **Live video after a blip:** turn the second phone's Wi-Fi off for 5 s, then on. It says "Joining again by itself",
+    rejoins without a tap and the video comes back. Repeat with the main phone's Wi-Fi.
+E10. **Weak link:** walk the second phone to the edge of Wi-Fi range. It should switch to the light picture with a note
+    rather than freeze, get smaller pictures while slow, and go back to the live stream by itself once close again.
 
 ## People spotting (on the ground first, then one hover; nothing is sent to the drone)
 
@@ -986,3 +1005,14 @@ FW1. **Simulator, Mavic Air 2:** Fight wind on, Top speed 15 mph, simulator wind
 FW2. **Demo:** Smooth, then Sport, on the same 300 ft leg 60 ft higher than the drone: the drone climbs on the way (no climb
      first), Sport reaches speed and stops sooner. Note the card's time against the stopwatch.
 
+
+## One-tap mission start (demo first, then DJI's simulator, props off, then one low real run)
+
+QS1. **Demo:** open a mission with the drone 500 ft from its start. **Start mission** sits on the flight screen with the
+     distance; tap it, check the card's numbers (to start, climbs to, speed, time, battery) and hold. The drone climbs straight
+     up, goes across at that height, comes down onto spot 1, takes its photo and goes on to spot 2 with no more presses.
+QS2. **Demo, on the ground:** the same from the ground: the card says Hold to take off and start; DJI's take-off, then the climb.
+QS3. **Simulator:** during the climb, the crossing, a photo and the gap between two legs: touch a stick, press pause, press
+     STOP on the bar. Each one ends it, the drone hovers and control is back on the remote at once.
+QS4. **Real drone (open field, nothing within 300 ft, start 300 ft away, route at 100 ft):** one run, thumbs on the sticks.
+     Note that the photo at each stop saves before it moves on, and the time and battery against the card's.
