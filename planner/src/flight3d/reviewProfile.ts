@@ -26,7 +26,7 @@ export function profileSvg(r: ClearanceReview): string {
   const unknown = surfaceRuns(s.map((p) => ({ ...p, unknown: p.unknown || p.groundM == null }))).filter((u) => u.kind === "unknown")
     .map((u) => `<rect x="${X(mid(u.from - 1, u.from))}" width="${Math.max(3, Number(X(mid(u.to, u.to + 1))) - Number(X(mid(u.from - 1, u.from)))).toFixed(1)}" y="0" height="${H}" fill="#ff6b6b" opacity="0.28"/>`).join("");
   const isLow = (i: number) => { const top = Math.max(s[i].groundM ?? -Infinity, s[i].surfaceM ?? -Infinity); return Number.isFinite(top) && s[i].droneM - top < r.thresholdM; };
-  return `<svg role="img" aria-label="Height profile along the path. Click it to jump there." viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:64px;background:#0a1621;border-radius:8px;cursor:pointer">`
+  return `<svg role="img" aria-label="Height profile along the path. Click it to jump there." viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:50px;background:#0a1621;border-radius:8px;cursor:pointer">`
     + unknown
     + line((i) => s[i].groundM, 'stroke="#b08a5a" stroke-width="2"')
     + line((i) => s[i].surfaceM, 'stroke="#5fbf60" stroke-width="1.5" stroke-linecap="round"')

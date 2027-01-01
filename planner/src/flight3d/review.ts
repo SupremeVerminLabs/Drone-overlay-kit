@@ -48,14 +48,14 @@ export function mountReview(box: HTMLDetailsElement, host: ReviewHost): { refres
   const input = Object.assign(document.createElement("input"), { type: "number", min: "0", step: "1", value: entryText("len", thresholdM) });
   const label = document.createElement("label");
   label.append("List places closer than ", input, ` ${entryUnit("len")}`);
-  const about = p("hint3", "For looking only: it never changes, hides or accepts a mission check, and a place that isn't listed isn't proven clear.");
+  const about = p("hint3", "For looking only. It never changes, hides or accepts a check. Not listed doesn't mean clear.");
   const more = document.createElement("details");
   more.className = "more3";
   more.append(Object.assign(document.createElement("summary"), { textContent: "What it covers and the colours" }), p("hint3", "The path from its first spot on, not the climb from launch. Treetops and roofs are read from lidar, which can be years old and misses thin wires; bare ground is a separate layer. Power lines and towers come from the map data and your own heights, measured to their tops."));
   more.insertAdjacentHTML("beforeend", PROFILE_KEY);
   const sum = p(""), list = document.createElement("div"), chart = document.createElement("div");
   sum.setAttribute("role", "status");
-  list.style.cssText = "max-height:clamp(96px,calc(100vh - 672px),340px);overflow:auto" // fits a 1366 x 768 screen without the panel scrolling;
+  list.style.cssText = "max-height:clamp(90px,calc(100vh - 740px),340px);overflow:auto" // fits a 1366 x 768 screen without the panel scrolling;
   about.style.margin = sum.style.margin = "5px 0";
   box.append(label, about, sum, chart, list, more);
 

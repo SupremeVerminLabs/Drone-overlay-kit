@@ -44,8 +44,7 @@ describe("clearanceReview", () => {
     expect(r.spots).toHaveLength(1);
     expect(r.spots[0]).toMatchObject({ kind: "surface", at: { leg: 0 } });
     expect(r.spots[0].gapM).toBeCloseTo(10, 1);
-    expect(r.spots[0].at!.t * 150).toBeGreaterThan(85);
-    expect(r.spots[0].at!.t * 150).toBeLessThan(115);
+    expect(Math.abs(r.spots[0].at!.t * 150 - 100)).toBeLessThan(4); // beside the tree, not where the buffer first touches it
   });
 
   it("lists missing lidar as unknown, and still reads the bare ground there without calling it a treetop", () => {

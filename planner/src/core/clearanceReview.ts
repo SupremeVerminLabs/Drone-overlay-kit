@@ -98,6 +98,14 @@ export function clearanceReview(points: Array<LatLon & { altM: number }>, thresh
         const g = gapOf(s[k]);
         if (g != null && (gapM == null || g < gapM)) { gapM = g; at = k; }
       }
+      // A treetop counts at every sample within the buffer of it, all with about the same gap: point to their middle, beside it.
+      if (gapM != null) {
+        const same = (k: number) => { const g = k >= from && k <= i ? gapOf(s[k]) : null; return g != null && g <= gapM! + 0.3; };
+        let a = at, b = at;
+        while (same(a - 1)) a--;
+        while (same(b + 1)) b++;
+        at = (a + b) >> 1;
+      }
       // Each sample stands for half the way to its neighbours.
       const a = from > 0 ? (s[from - 1].distM + s[from].distM) / 2 : s[from].distM;
       const b = i + 1 < s.length ? (s[i].distM + s[i + 1].distM) / 2 : s[i].distM;

@@ -1290,6 +1290,22 @@ scheduleCompute(0, true);
         marginM:above?s.surfaceClearanceM??10:s.obstacleClearanceM??15,
         reachM:above?s.surfaceBufferM??10:s.obstacleBufferM??30,
         onClose:()=>{treeLidar.request([],undefined,false);studioArea=[];studioReload=undefined},
+        // What the low-clearance list reads (src/core/clearanceReview.ts). Looking only: it never changes the plan or its checks.
+        review:()=>{
+          const st=store.plan.settings;
+          treeLidar.model.raises=surfaceLoader.model.raises; // what a camera check flight saw counts here too
+          return {home,elev,model:treeLidar.model,surface:surfaceOptions(st),obstacles:knownObstacles(),obstacleBufferM:st.obstacleBufferM??30,plans:st.powerLinePlans,
+            obstaclesUnknown:path=>{
+              if(!obstacles.enabled)return "The known obstacle check is off, so they aren't in this list.";
+              if(obstacles.status==="partial")return `${obstacles.missing.join(" and ")} couldn't be loaded, so some may be missing from this list.`;
+              if(obstacles.status==="failed")return "They couldn't be loaded, so they aren't in this list.";
+              if(obstacles.status==="tooBig")return "The plan covers too much ground to load them at once, so they aren't in this list.";
+              if(obstacles.status!=="ready")return "They haven't loaded yet, so they may be missing from this list.";
+              const b=bbox([...planPoints(),...studioArea],500);
+              return b&&path.every(p=>p.lat>=b.south&&p.lat<=b.north&&p.lon>=b.west&&p.lon<=b.east)?null
+                :"Part of this path is outside the area they're loaded for. Pick a wider area under Route, area and ground.";
+            }};
+        },
         flights:()=>flights.all,
         toLocal:p=>toLocal(home,p),
         onCompared:(ss,spots)=>flights.setComparison(ss,spots),
