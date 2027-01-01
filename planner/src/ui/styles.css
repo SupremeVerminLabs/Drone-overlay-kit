@@ -652,4 +652,8 @@ dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 
   #side .field select, #side .box input { height: 36px; }
   #side .field-note, #side .note { font-size: 12.5px; margin: 3px 0; }
   #side .form { gap: 2px 14px; }
+  /* the summary on two short lines: title on one line, each figure beside its name */
+  .summary-head h2 { font-size: 17px; white-space: nowrap; }
+  .sum-grid > div { flex-direction: row; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+  .sum-grid dd { font-size: 15px; }
 }

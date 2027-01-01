@@ -38,6 +38,12 @@ export function syncPager(): void {
   const p = pane();
   const b = bar();
   if (!p) return;
+  // a section taller than a page would be pushed whole to the next page, leaving a blank one; let it flow instead
+  for (const el of p.querySelectorAll<HTMLElement>(".block, .card, .subcard")) {
+    const tall = [...el.getClientRects()].reduce((t, r) => t + r.height, 0) > p.clientHeight - 2;
+    const want = tall ? "auto" : "";
+    if (el.style.breakInside !== want) el.style.breakInside = want;
+  }
   const n = count(p);
   // focus or a re-render can leave it between pages; settle on the page holding the focused field, else the nearest
   const f = document.activeElement;

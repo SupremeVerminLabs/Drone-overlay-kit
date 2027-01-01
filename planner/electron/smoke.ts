@@ -808,6 +808,7 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.sideFit1366 = await within(js<Record<string, { pages: number; scrolls: boolean; split: string[] }>>(sideFit), "side fit");
       console.log("side panel pages at 1366x768", JSON.stringify(result.sideFit1366));
       for (const [t, f] of Object.entries(result.sideFit1366 as Record<string, { scrolls: boolean }>)) if (f.scrolls) errors.push(`side panel ${t} scrolls at 1366x768 (it should turn pages)`);
+      await wait(400);
       await shot("02f-side-1366x768.png");
       await within(js("document.querySelector('#side-pages .sp-next')?.click(); true"), "side page 2");
       await wait(300);
