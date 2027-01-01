@@ -177,7 +177,11 @@ class AppState(private val context: Context) {
         obstacleSlow = { settings.settings.value.obstacleSlow },
         feel = { com.dronesurvey.core.FlightFeel.of(settings.settings.value.autoFeel) },
         fightWind = { settings.settings.value.fightWind },
-        passed = { i -> scan.markDone(i) })
+        passed = { i -> scan.markDone(i) },
+        photoAt = { i -> missions.running() && missions.open.value?.mission?.route?.getOrNull(i)?.takesPhoto == true })
+
+    /** One-tap mission start: the Start mission card's hold (core/MissionQuickStart.kt). */
+    val quickStart = com.dronesurvey.app.fork.QuickStartRunner(scope, source, telemetry, missions, sticks)
 
     /** A fly-through line asked for spot [i]'s photo: shoot it, log it and count it for that spot; a miss goes in the run log. */
     private fun linePhoto(i: Int) {

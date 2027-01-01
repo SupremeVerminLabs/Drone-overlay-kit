@@ -993,3 +993,14 @@ FW1. **Simulator, Mavic Air 2:** Fight wind on, Top speed 15 mph, simulator wind
 FW2. **Demo:** Smooth, then Sport, on the same 300 ft leg 60 ft higher than the drone: the drone climbs on the way (no climb
      first), Sport reaches speed and stops sooner. Note the card's time against the stopwatch.
 
+
+## One-tap mission start (demo first, then DJI's simulator, props off, then one low real run)
+
+QS1. **Demo:** open a mission with the drone 500 ft from its start. **Start mission** sits on the flight screen with the
+     distance; tap it, check the card's numbers (to start, climbs to, speed, time, battery) and hold. The drone climbs straight
+     up, goes across at that height, comes down onto spot 1, takes its photo and goes on to spot 2 with no more presses.
+QS2. **Demo, on the ground:** the same from the ground: the card says Hold to take off and start; DJI's take-off, then the climb.
+QS3. **Simulator:** during the climb, the crossing, a photo and the gap between two legs: touch a stick, press pause, press
+     STOP on the bar. Each one ends it, the drone hovers and control is back on the remote at once.
+QS4. **Real drone (open field, nothing within 300 ft, start 300 ft away, route at 100 ft):** one run, thumbs on the sticks.
+     Note that the photo at each stop saves before it moves on, and the time and battery against the card's.

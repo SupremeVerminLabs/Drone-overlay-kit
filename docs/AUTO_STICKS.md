@@ -11,8 +11,8 @@ What runs where in this build:
 
 | | Demo drone | DJI simulator (real drone, motors off) | Real drone in the air |
 |---|---|---|---|
-| Axis checks (short timed moves) | Yes | Yes | No (arming is refused) |
-| One leg to a scan spot | Yes | Only once switched on (off by default) | No (shown in shadow, never sent) |
+| Axis checks (short timed moves) | Yes | Yes | Meant for the bench and the simulator |
+| Legs, fluid runs, one-tap missions | Yes | Only once switched on (off by default) | Yes since Dec 31 (Vermin: real drone allowed, no app speed cap below the drone's own) |
 
 Code: `core/StickAuthority.kt` (the 15-state contract, checked against pack 05's 20 traces in `StickAuthorityTest`),
 `core/AutoSticks.kt` (`AutoStickGuard`, the one owner of every state change, `AutoSticksTest`), `core/LegSupervisor.kt` (one
@@ -25,8 +25,9 @@ leg: review, turn, fly, brake, settle), `app/drone/DjiSticks.kt` (the only DJI c
 - **Waypoint missions are not supported** on Mini 2 or Mavic Air 2 (DJI's WaypointMission reference). Virtual sticks are the
   only way an app can move these drones.
 - Virtual stick commands have to arrive **5 to 25 times a second**; if they stop, the drone hovers until the next one. The
-  app sends 10 a second. DJI's limits: 15 m/s horizontal, 4 m/s vertical. The app's own limits are much lower: 3 m/s
-  (6.7 mph) horizontal, 1 m/s vertical, 30°/s turning; the test moves use 1 m/s or less.
+  app sends 10 a second. DJI's limits: 15 m/s horizontal, 4 m/s vertical. Since Dec 31 the app's own cap is the pilot's
+  Top speed (default 5 m/s, 11 mph), up to the drone's Sport speed or DJI's 15 m/s; 3 m/s (6.7 mph) stays the cap for second
+  phone sticks and moves, and wherever no fresh obstacle reading covers the way; the test moves use 1 m/s or less.
 - The **signal-loss setting** (`ConnectionFailSafeBehavior`: hover, land, return home) can be read and set on Mini 2 and
   Mavic Air 2. The app can't act after the link is lost: the drone's own setting decides. DJI doesn't document how long a
   "hover" lasts before low battery takes over; check in DJI Fly or on the bench.
@@ -64,8 +65,8 @@ Neutral and Braking send zero; every other state sends nothing.
 2. **Arming** is a hold and needs: flying (never takes off), battery over 50 %, GPS 4+, a home point, the link at
    70 %+ **both ways** (one direction missing counts as missing), the flight controller's reports arriving (receipt time,
    under 1 s), the remote reporting its sticks within 1 s and centred (no report is never "centred"), the signal-loss setting
-   read in the last 15 s, virtual sticks **read back off** in the last 6 s, and nothing DJI is doing. On a real drone outside
-   DJI's simulator arming is refused in this build.
+   read in the last 15 s, virtual sticks **read back off** in the last 6 s, and nothing DJI is doing. Since Dec 31 a real drone
+   arms too (Vermin: "both, it should be able to fly in sport mode if selected").
 3. **Starting** is a hold bound to one run (one axis check or one leg). Then the 5-second warning with a beep each second,
    NEXT MOVE (the preview) and LAST SENT (zero). Virtual sticks stay off; nothing is submitted. STOP here: "Canceled. No motion
    submitted."
@@ -93,7 +94,7 @@ on a real drone the ground under the spot must be known from lidar. The leg turn
 2 m/s, slows so it can stop 1.5 m short, cancels if it drifts 5 m off the line, stops getting closer for 6 s or runs past its
 time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the leg is complete only when the photo at that
 spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
-On a real drone the card shows what the leg would send right now ("Shadow"), and nothing is sent.
+Since Dec 31 a real drone flies legs too; on a real drone the ground under the spot must be known from lidar.
 
 **Since Dec 31 a leg flies the fluid way** (Vermin: "it shouldnt pause anywhere its not told to"): it climbs or comes down
 while it moves across instead of climbing first and coming down last, turns while it starts moving unless it faces more than
@@ -241,6 +242,38 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
   down, held 2 s) or holds the override. The check reaches the supervisor as `StickInput.routeBlock`, which can only add a
   refusal, at review and again at the end of the warning; the override lifts that one refusal and nothing else. Missions made
   in the field (New mission) go through exactly the same review.
+
+## One-tap mission start (Jan 1)
+
+Vermin: "hitting start from a safe altitude should just make it start heading to the start of the mission from wherever it
+is ... as simple to start as a quickshot in the dji fly app". Before this, starting a mission took about 12 presses before the
+drone first moved (Missions, library, the mission, accept warnings, the takeoff choice, Use as guided route, take off, climb by
+hand, open the leg, turn on, arm, start) and 2 or 3 more at every stop, with the shutter pressed by hand at each photo spot.
+
+Now: with a mission open, **Start mission** sits on the flight screen (and in the mission's review, and on the route bar), with
+the distance to the start. One tap opens one card; one hold starts it. 2 presses with a mission open, 5 from the library.
+
+- **Reach:** the start spot must be within 3,300 ft (1,000 m), the longest single run the app already flies.
+- **The card:** the mission's name, distance to the start, the height it climbs to, the speed (feel and Top speed), the time
+  (take-off, the approach and the mission at your pace) and the battery it needs (from the drone's usable minutes per battery).
+  Anything that stops the start (safety notes unread, battery at 50 % or less, the power-line under-pass not accepted, a
+  lockout, DJI's take-off checks) keeps the hold off; warnings (the mission's own, weather, restrictions, planes, a battery that
+  won't last the whole route) are listed and holding accepts them, noted in the flight log.
+- **The approach** (`core/MissionQuickStart.kt`): DJI's own take-off if the drone is on the ground, then straight up to the
+  transit height, across at that height to above the start, and down onto it. The transit height is the highest of where the
+  drone is, the plan's safe start climb and every waypoint of the route (the plan's own clearance over what it knows), never
+  above 400 ft. It flies at your Top speed. It may start outside the mission's boundary: its review takes in its own path.
+- **The takeoff check:** when the drone isn't where the plan expects to take off, the approach flies option A for you
+  (heights follow a known ground difference; spot 1 is reached by the approach instead of by hand, held 2 s).
+- **Then the whole mission:** the app takes the photo at each photo waypoint on arrival (asked again after 8 s, three times at
+  most), and the next leg or fluid run starts as soon as the last is captured, with no second hold or 5-second warning
+  (`AutoStickGuard.continueLeg`, only from Captured, every start check again). Below 50 % the mission carries on; automation
+  still stops at 35 %. Waypoints that ask for video or a panorama are hovered for their time; the app doesn't record or shoot
+  panoramas there. At the end the drone hovers over the last spot.
+- **Stops:** the first leg has the usual 5-second warning. STOP on the bar, any stick, pause, return home, the mode switch, a
+  weak link, battery at 35 %, a fault or a drift off the route end it; the drone hovers and control is back on the remote.
+  Start mission again carries on from the saved progress.
+- Not flown on a real drone or in DJI's simulator yet (FLIGHT_TESTS QS1 to QS4).
 
 ## Demo mode test (no drone)
 

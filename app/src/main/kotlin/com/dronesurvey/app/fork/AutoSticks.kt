@@ -185,6 +185,8 @@ class AutoSticksController(
     private val fightWind: () -> Boolean = { false },
     /** A fluid route run flew through waypoint n of the running mission: count it done. */
     private val passed: (Int) -> Unit = {},
+    /** Waypoint n of the running mission asks for a photo: a one-tap mission takes it on arrival (core/MissionQuickStart.kt). */
+    private val photoAt: (Int) -> Boolean = { false },
 ) {
     /** The second phone's stick frames, written by the second phone link (companion/CompanionHost.kt), read on each tick. */
     val remoteLink = RemoteStickLink()
@@ -302,6 +304,7 @@ class AutoSticksController(
         // a route run flew through waypoints: they're done, only for the run that passed them
         if (out.epoch == guard.epoch) out.passedSpots.forEach { i -> log("Route: flew through waypoint ${i + 1}"); passed(i) }
 
+        quickTick(inp, n)
         traceChanges()
         persist()
         beep(n)
@@ -633,6 +636,85 @@ class AutoSticksController(
     /** The on-screen sticks moved. Sends nothing by itself: the next tick hands them to the guard. */
     fun screenSticks(p: StickPositions) { screen = p }
 
+    // ---------------- one-tap mission (core/MissionQuickStart.kt) ----------------
+
+    /** A one-tap mission is running: after each captured leg the next one starts by itself, and arrival photos are taken. */
+    @Volatile var quickRunning = false; private set
+    /** How a one-tap mission ended: done, or why it stopped. Called on the main scope once per run. */
+    var onQuickEnd: ((done: Boolean, why: String) -> Unit)? = null
+    private var quickShot = -1
+    private var quickShotAt = 0L
+    private var quickShotTries = 0
+    private var quickWaitSince = 0L
+
+    /**
+     * The pilot's one hold on the Start mission card, once the drone is flying: arms, then starts the approach (climb to the
+     * transit height, across, down onto the start spot) with the usual 5-second warning. [safeStartM] is the plan's safe start
+     * climb, if any. Every later leg of this mission follows by itself ([quickTick]).
+     */
+    fun startQuick(safeStartM: Double?): String? {
+        val n = now()
+        val s = scanSession() ?: return "Start the mission's route first.".also { message = it; step0() }
+        val spot = s.targetSpot ?: return "Every spot of this mission is done.".also { message = it; step0() }
+        arm()?.let { return it }
+        val inp = input(n)
+        val pos = inp.t.position?.takeIf { it.valid }
+        val h = inp.t.heightM?.takeIf { it.isFinite() }
+        if (pos == null || h == null) { disarm(); return "The drone's position isn't known.".also { message = it; step0() } }
+        val transit = com.dronesurvey.core.MissionQuickStart.transitHeightM(s.plan.spots.map { it.heightM }, safeStartM, h)
+        val run = com.dronesurvey.core.MissionQuickStart.approach(spot, pos, h, transit, revision(s), inp.topMs, inp.feel, inp.fightWind,
+            com.dronesurvey.core.AutoSpeed.maxMs(inp.t.model))
+        val e = guard.start(Motion.Leg(LegSupervisor.specFor(run, inp.topMs).copy(approach = true)), n, inp)
+        if (e != null) { disarm(); message = e; step0(); return e }
+        quickRunning = true; quickShot = -1; quickShotTries = 0; quickWaitSince = 0L
+        log("One-tap mission: climb to ${Units.ft(transit)}, across to spot ${spot.index + 1}, then every spot in order")
+        step0()
+        return null
+    }
+
+    /** Ends a one-tap mission without touching the sticks (STOP does that): the drone hovers where the last leg left it. */
+    fun endQuick(why: String) { if (quickRunning) quickDone(false, why) }
+
+    private fun quickDone(done: Boolean, why: String) {
+        quickRunning = false
+        log(if (done) "One-tap mission: done" else "One-tap mission stopped: $why")
+        val cb = onQuickEnd
+        scope.launch { cb?.invoke(done, why) }
+    }
+
+    /** One tick of a one-tap mission: the arrival photo, then the next leg with no second warning, or the end. */
+    private fun quickTick(inp: StickInput, n: Long) {
+        if (!quickRunning) return
+        val g = guard
+        when (g.auth) {
+            Authority.OFF, Authority.DISARMED, Authority.LOCKED, Authority.UNKNOWN, Authority.LAND_FIRST ->
+                quickDone(false, g.reason ?: g.note ?: "Stopped.")
+            Authority.ARRIVED -> {
+                val i = (g.motion as? Motion.Leg)?.spec?.spotIndex ?: return
+                if (i in inp.spotsDone || !photoAt(i)) return
+                // the photo at this spot; asked again if the drone hasn't saved one in 8 s, three times at most
+                if (quickShot != i) { quickShot = i; quickShotTries = 0; quickShotAt = 0L }
+                if (quickShotAt == 0L || n - quickShotAt > QUICK_PHOTO_RETRY_MS) {
+                    if (quickShotTries >= QUICK_PHOTO_TRIES) { quickDone(false, "The photo at spot ${i + 1} didn't save. Hovering there."); return }
+                    quickShotTries++; quickShotAt = n
+                    log("One-tap mission: photo at spot ${i + 1}")
+                    shoot(i)
+                }
+            }
+            Authority.CAPTURED -> {
+                val s = scanSession()
+                if (s == null || s.finished || s.targetSpot == null) { quickDone(true, "Every spot is done. Hovering at the last one."); return }
+                val leg = legReview(inp)
+                val e = if (leg == null) "No next spot to fly to." else g.continueLeg(Motion.Leg(leg.spec), n, inp)
+                if (e == null) { quickWaitSince = 0L; log("One-tap mission: on to spot ${leg!!.number}"); return }
+                // a short wait is normal (the takeoff check confirming the start spot, a fresh read-back); a long one ends the run
+                if (quickWaitSince == 0L) quickWaitSince = n
+                if (n - quickWaitSince > QUICK_WAIT_MS) quickDone(false, e)
+            }
+            else -> {}
+        }
+    }
+
     /** STOP: always allowed, never needs a hold. Release starts now, not on the next tick. */
     fun stop() { screen = StickPositions.CENTRE; guard.stop(now()); link?.armed(false); releaseNow(); step0() }
 
@@ -719,6 +801,10 @@ class AutoSticksController(
         const val READBACK_MS = 3_000L
         const val FAILSAFE_REFRESH_MS = 5_000L
         const val TRACE_LINES = 40
+        /** One-tap mission: how long the next leg may wait for its checks (the takeoff check's 2 s hold, a read-back) before the run ends. */
+        const val QUICK_WAIT_MS = 15_000L
+        const val QUICK_PHOTO_RETRY_MS = 8_000L
+        const val QUICK_PHOTO_TRIES = 3
         private val SENDING = setOf(Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
         /** States where virtual sticks are meant to be on: a read-back saying on is expected there and nowhere else. */
         private val ON_STATES = setOf(Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)

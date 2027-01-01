@@ -48,6 +48,12 @@ data class LegSpec(
     val fightWind: Boolean = false,
     /** The drone's most: its fastest mode or DJI's virtual stick limit. */
     val maxMs: Double = StickCommand.CEILING_MS,
+    /**
+     * A one-tap start's approach to the mission's start spot (core/MissionQuickStart.kt): its review takes in its own path
+     * from outside the mission's boundary, and the takeoff check doesn't refuse it, since reaching the start spot is what that
+     * check asks for. Every other check and stop is the same as any leg.
+     */
+    val approach: Boolean = false,
 ) {
     val turnInPlace: Boolean get() = turnToYawDeg != null
     val distanceM: Double get() = Geo.distanceM(start, target)
