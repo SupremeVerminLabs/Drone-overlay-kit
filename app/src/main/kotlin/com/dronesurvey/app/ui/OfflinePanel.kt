@@ -106,11 +106,15 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
     val pages = rememberPanelPages(tab)
     Row(Modifier.fillMaxSize().background(p.base)) {
         // ---- the map with the area frame ----
-        Box(Modifier.weight(1.15f).fillMaxHeight()) {
+        // the map gives the choices room for two columns on a phone in landscape
+        Box(Modifier.weight(0.75f).fillMaxHeight()) {
             AreaMap(baseId, chosen.firstOrNull { it.startsWith("lidar:") }, start, mapAreas, heightAreas) { box = it }
             Box(Modifier.fillMaxSize().padding(FRAME_INSET).border(3.dp, p.accent, RoundedCornerShape(4.dp)))
             Text(b?.let { "Area: " + it.sizeText() } ?: "Move the map to the area", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = FRAME_INSET + 6.dp, top = FRAME_INSET + 6.dp)
+                    .clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp))
+            Text("Save an area before you lose signal: pan and zoom so the frame covers where you'll fly.", color = p.text, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = FRAME_INSET + 6.dp, end = FRAME_INSET + 6.dp, bottom = FRAME_INSET + 6.dp)
                     .clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
         // ---- choices, size and saved areas ----
@@ -136,9 +140,6 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                 Gap(8.dp)
                 when (tab) {
                     0 -> {
-                        Text("Save an area at full detail before you lose signal. The frame on the map is the area; pan and zoom to fit where you'll fly.",
-                            color = p.secondary, fontSize = 12.sp)
-                        Gap(8.dp)
                         Caption("Lidar (USGS 3DEP, US only)")
                         Gap(4.dp)
                         for (l in MapLayers.lidar) {
