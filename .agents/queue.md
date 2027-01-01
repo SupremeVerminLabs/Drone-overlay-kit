@@ -8,7 +8,7 @@ for: w
 paths: none
 task: claim, message `v`, wait for the reply, release. See HANDOFF-worker.md "Handshake".
 
-## Q7 GUI 2 cockpit: finish PR 257
+## Q7 GUI 2 cockpit: finish PR 257 (DONE: merged 51f7138, w1)
 for: w
 paths: as in claim w4-gui-cockpit (ui/FlyScreen.kt, new ui/Cockpit*.kt, tests)
 task: PR 257 (branch w/gui-cockpit) has emulator-shard (3) red on ba78563. If w4's claim is stale, take it over: find the
@@ -55,7 +55,7 @@ task: Astra r3 (Design.md, 20 frames): field kit, offline coverage, conditions, 
   field kit builder, source permissions, spacing worksheet, repair a missed strip, photo evidence, redacted public copy,
   shareable recipe (a recipe never starts a mission), device sharing audit. r3 JS is reference only: reimplement.
 
-## Q14 Amber switch in the menu
+## Q14 Amber switch in the menu (DONE in PR 257: Camera overlays › Amber colours)
 for: w
 paths: app/.../ui/Panels.kt (v10 holds it now)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
