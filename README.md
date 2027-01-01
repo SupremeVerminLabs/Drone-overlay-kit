@@ -88,7 +88,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
 - **Menu in nine groups:** Missions, Layers, Camera, Safety, Inspect, Share, Aircraft, Records and Settings, all on one page;
-  the group you opened last is outlined.
+  the group you opened last is outlined ([picture](docs/images/phone-menu-groups.jpg)).
 - **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
   and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,

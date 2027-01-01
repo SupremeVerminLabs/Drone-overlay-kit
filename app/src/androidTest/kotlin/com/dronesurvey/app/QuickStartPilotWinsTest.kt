@@ -127,7 +127,7 @@ class QuickStartPilotWinsTest : DemoAppTestBase() {
 
         // with the menu open, and in the Automated sticks panel's own STOP
         toTheStop(app)
-        openMenu(MenuCategory.FLIGHT)
+        openMenu(MenuCategory.MISSIONS)
         stopWhole("menu open")
         Ds.shot("quick_wins_3_menu_open")
         tap("sticks-stop")
@@ -135,7 +135,7 @@ class QuickStartPilotWinsTest : DemoAppTestBase() {
         closePanel(scenario!!)
 
         toTheStop(app)
-        openMenu(MenuCategory.FLIGHT)
+        openMenu(MenuCategory.MISSIONS)
         compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
         check(hasTag("sticks-panel")) { "the Automated sticks panel didn't open" }
         stopWhole("Automated sticks panel")
