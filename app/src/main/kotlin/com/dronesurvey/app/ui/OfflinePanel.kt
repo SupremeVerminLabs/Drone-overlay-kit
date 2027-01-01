@@ -161,14 +161,17 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         Gap(8.dp)
                         Caption("Backgrounds")
                         Gap(4.dp)
-                        val bases = OfflineCatalog.items.filter { it.id.startsWith("base:") }
+                        val bases = OfflineCatalog.items.filter { it.id.startsWith("base:") && it.allowed }
                         Pairs(bases.size) { i ->
                             val item = bases[i]
-                            if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), null, sub = est?.perItem?.get(item.id)?.takeIf { chosen.contains(item.id) }?.let { tilesText(it) },
+                            ChoiceRow(item.label, chosen.contains(item.id), null, sub = est?.perItem?.get(item.id)?.takeIf { chosen.contains(item.id) }?.let { tilesText(it) },
                                 modifier = Modifier.weight(1f)) {
                                 chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
-                            } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false, modifier = Modifier.weight(1f)) {}
+                            }
                         }
+                        // the ones that can't be saved, with each one's reason, as plain lines rather than switches that do nothing
+                        for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") && !it.allowed })
+                            Text("${item.label}: ${item.notAllowed}", color = p.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                     2 -> {
                         Caption("Detail")
@@ -179,8 +182,7 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         Stepper("Least detail", OfflineCatalog.zoomText(zMin, lat), zMin > OfflineCatalog.MIN_ZOOM, zMin < zMax,
                             onMinus = { zMin-- }, onPlus = { zMin++ })
                         Gap(6.dp)
-                        Text("OpenStreetMap and OpenTopoMap can't be saved ahead: their rules ask apps not to bulk download. Lidar comes from USGS, which draws each piece on request, so big areas take a while.",
-                            color = p.secondary, fontSize = 11.sp)
+                        Text("Lidar comes from USGS, which draws each piece on request, so big areas take a while.", color = p.secondary, fontSize = 11.sp)
                     }
                     else -> {
                         // ---- saved areas ----
