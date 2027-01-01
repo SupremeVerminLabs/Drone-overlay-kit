@@ -45,6 +45,19 @@ object MissionQuickStart {
     const val NOT_A_SPOT = -1
 
     /**
+     * Why the pilot has the drone, or may have it, whenever a one-tap mission isn't flying a leg (taking off, getting ready, a
+     * photo stop): any stick, pause, return home or mode switch. Missing or late stick reports count too, because then a touch
+     * can't be seen. Null: the remote is reporting and nobody touched it.
+     */
+    fun takenOver(i: StickInput): String? = i.edges.reason() ?: i.pilot.sticks.let { s ->
+        when {
+            s == null || i.pilotAgeMs == null || i.pilotAgeMs > AutoStickGuard.PILOT_FRESH_MS -> "The remote's stick reports stopped, so the app can't tell if you took over."
+            s.maxAbs > AutoStickGuard.PILOT_DEADBAND -> "You moved the sticks."
+            else -> null
+        }
+    }
+
+    /**
      * The height the approach crosses at: the highest of where the drone is, the plan's safe start climb and every waypoint of
      * the route (the plan's own clearance over what it knows), never above 400 ft.
      */

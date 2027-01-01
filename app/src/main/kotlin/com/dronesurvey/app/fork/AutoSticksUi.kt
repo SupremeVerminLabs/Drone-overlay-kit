@@ -173,7 +173,7 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         ?: (v.motion as? Motion.AxisCheck)?.move?.label ?: v.motion?.label
     return when (v.auth) {
         Authority.OFF -> "Off" to null
-        Authority.DISARMED -> "On, not armed" to v.note
+        Authority.DISARMED -> "On, not armed" to (v.missionLine ?: v.note)
         Authority.ARMED -> "Armed: you're flying. Nothing moves until you start a move." to v.note
         Authority.WARN -> "Warning: ${v.countdownSec ?: 0} s. Nothing sent yet." to listOfNotNull(what, NO_BRAKE).joinToString(". ")
         Authority.ENABLING -> "Asking the drone for virtual sticks" to "Nothing is sent until the drone confirms."
@@ -183,11 +183,11 @@ fun statusLine(v: AutoSticksView): Pair<String, String?> {
         Authority.BRAKE -> "Braking: sending zero" to "Waiting for the drone to slow below 1 ft/s."
         Authority.RELEASE -> "Releasing virtual sticks" to "Waiting for the drone to confirm they're off."
         Authority.ARRIVED -> "Released at the spot" to when (v.motion) {
-            is Motion.Leg -> "Take the photo. The next leg needs its own review."
+            is Motion.Leg -> v.missionLine ?: "Take the photo. The next leg needs its own review."
             is Motion.Line -> "Waiting for the last photo to save. Take it by hand if it doesn't."
             else -> v.note
         }
-        Authority.CAPTURED -> "Spot saved" to v.note
+        Authority.CAPTURED -> "Spot saved" to (v.missionLine ?: v.note)
         Authority.CANCELING -> "Canceling: virtual sticks being released" to v.reason
         Authority.UNKNOWN -> "Control unconfirmed" to (v.reason ?: "The drone hasn't confirmed virtual sticks are off.")
         Authority.LOCKED -> "Locked" to v.reason
