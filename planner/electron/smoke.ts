@@ -791,16 +791,35 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     const within = <T>(p: Promise<T>, what: string) =>
       Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(`timed out: ${what}`)), 30_000))]);
     try {
-      // A common laptop screen from here on (Vermin, Jan 1: no scrolling to see a single module): how far each side panel
-      // tab and each Flight studio section runs past the panel, in px (0 = it fits). Recorded and pictured, not failed:
-      // a long shape form still scrolls in the side panel.
+      // A common laptop screen from here on (Vermin, Jan 1: no scrolling to see a single module). The side panel shows
+      // pages, not a scroll bar (sidePages.ts): per tab, its page count and the sections split across a page edge
+      // (recorded and pictured). A pane that scrolls again fails the run.
       win.setContentSize(1366, 768);
       await wait(800);
-      result.sideFit1366 = await within(js<Record<string, number>>(`(() => { const out = {}; const sc = document.getElementById('side-scroll');
-        for (const t of ['tab-mission', 'tab-shape', 'tab-checks']) { document.getElementById(t)?.click(); out[t] = Math.max(0, sc.scrollHeight - sc.clientHeight); }
-        document.getElementById('tab-mission')?.click(); return out; })()`), "side fit");
-      console.log("side panel overflow at 1366x768", JSON.stringify(result.sideFit1366));
+      const sideFit = `(async () => { const out = {};
+        for (const t of ['tab-mission', 'tab-shape', 'tab-checks']) {
+          document.getElementById(t)?.click(); await new Promise((r) => setTimeout(r, 200));
+          const p = document.querySelector('#side-scroll > .pane:not([hidden])');
+          const name = (el) => el.id || (el.querySelector('h2,h3,summary')?.textContent ?? el.className).trim().slice(0, 40);
+          const split = [...p.querySelectorAll('.block, .card')].filter((el) => el.getClientRects().length > 1 && !el.parentElement.closest('.block, .card')).map(name);
+          out[t] = { pages: Math.round(p.scrollWidth / p.clientWidth), scrolls: p.scrollHeight - p.clientHeight > 1, split };
+        }
+        document.getElementById('tab-mission')?.click(); return out; })()`;
+      result.sideFit1366 = await within(js<Record<string, { pages: number; scrolls: boolean; split: string[] }>>(sideFit), "side fit");
+      console.log("side panel pages at 1366x768", JSON.stringify(result.sideFit1366));
+      for (const [t, f] of Object.entries(result.sideFit1366 as Record<string, { scrolls: boolean }>)) if (f.scrolls) errors.push(`side panel ${t} scrolls at 1366x768 (it should turn pages)`);
+      await wait(400);
       await shot("02f-side-1366x768.png");
+      await within(js("document.querySelector('#side-pages .sp-next')?.click(); true"), "side page 2");
+      await wait(300);
+      await shot("02g-side-mission-page2.png");
+      await within(js("document.getElementById('tab-shape')?.click(); true"), "side shape");
+      await wait(300);
+      await shot("02h-side-shape.png");
+      await within(js("document.getElementById('tab-checks')?.click(); true"), "side checks");
+      await wait(300);
+      await shot("02i-side-checks.png");
+      await within(js("document.getElementById('tab-mission')?.click(); true"), "side mission");
       // a native confirm (no takeoff yet: "Use map centre … as takeoff?") would block the page, so answer it here
       await within(js("window.confirm = () => true; window.alert = (m) => console.log('alert: ' + m); document.getElementById('btn-flight3d')?.click(); true"), "studio open click");
       // How long the ground, its aerial picture, trees and buildings take to show from opening (the view's own marks).

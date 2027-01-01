@@ -324,6 +324,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Stick view beside plan playback:** the plan's drone's remote with both sticks and the gimbal as the plan would use
   them, Mode 2 by default (Mode 1 and 3 too). Approximate and preview only: nothing is sent to a drone
   ([picture](docs/images/planner-sticks-air2.jpg)).
+- **Side panel pages, no scrolling:** the Mission, Shape and Checks tabs show one page at a time, turned by "Page 1 of 3"
+  under the panel or the mouse wheel, and each section keeps to one page when it fits. Checked at 1366 × 768 on every build.
 
 ![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)
 
