@@ -104,6 +104,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
   long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
+- **Every panel reads whole, no scrolling:** on a phone in landscape a panel's rows flow into two side-by-side columns;
+  one that still doesn't fit gets a "1 OF 2 >" button in its title. Tabs stay on top. Checked on every build at the
+  OnePlus Nord / Galaxy S20 FE size, normal and large text.
+
+![Pre-flight checklist in two columns on a phone-sized screen, no scrolling](docs/images/phone-panels-fit.jpg)
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Flies the demo drone, DJI's simulator or your real drone.
 - **Automated flight at a top speed you pick:** legs, fly-through lines, Return along my path, on-screen sticks and second
