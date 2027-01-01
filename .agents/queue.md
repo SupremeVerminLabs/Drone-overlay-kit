@@ -41,7 +41,7 @@ paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
   acceptance), pair controller, "how to read the cockpit" tour with synthetic data only. Tour never binds real commands.
 
-## Q12 GUI 7 planner (start templates: v18; rest ask v13)
+## Q12 GUI 7 planner (start templates: done, PR 268; rest ask v13)
 for: w
 paths: planner/src/ui/* (styles.css and panel.ts are in v10's claim until it releases)
 task: Astra r2c/PNG/Planner 26-35, 45-52: template library and 8 configurators, multi-battery plan, 3D frustums, layers
@@ -60,15 +60,3 @@ for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
 
-## Q18 Planner limits that no longer match the app (claimed: v15)
-for: any
-paths: planner/src/core/warnings.ts, planner/src/core/types.ts#L405-L415, planner/src/ui/compute.ts#L345-L360 ,
-  planner/src/ui/panel.ts L329 (free), tests
-task: the planner raises "danger: the app refuses legs over 100 m" and "the app will refuse that leg" under 16 ft. The app takes legs up to
-  1,000 m (LegSupervisor.MAX_LEG_M) and has no floor since 8798975b. Make the checks and the hint agree with the app in one PR. Under 16 ft
-  must still warn (low height), just not say the app refuses it: PR 236's open question to Vermin.
-
-## Q19 Last stale comments about the guard (claimed: v16)
-for: any
-paths: core/.../RemoteSticks.kt L20, AutoSticks.kt L30/L55/L614/L819, ui/FlyScreen.kt L1562/L1658 (w5 holds parts of it: leave for later)
-task: comments only. A removed setting, the 3 m/s cap and the 16 ft floor are still described. Details in PR 261's hand-back.

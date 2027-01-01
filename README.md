@@ -87,6 +87,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
+- **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
+  and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
 - **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
@@ -291,6 +293,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **Mission shapes:** waypoint paths with per-spot actions, area mapping grids, orbits and spirals, corridors, panoramas,
   oblique and 3D grids, inspection spots, facade and tower scans, and points of interest.
+- **Start a mission** from nine templates, now with double grid, corridor, wall and tower spiral; the spiral asks for your tower's radius, heights and a guy wire check first ([picture](docs/images/planner-start-templates.jpg)).
 - **Grid settings:** front and side overlap, line direction, crosshatch, tree density, overlap held on treetops or roofs,
   GSD, photo count and a suggested shutter speed.
 - **Terrain following** from USGS 3DEP ground heights, and **heights above obstacles** from USGS lidar treetops, roofs
