@@ -343,7 +343,7 @@ interface Need { req: number | null; s: SurfaceSample }
  *
  * The first leg from the ground at the takeoff isn't checked (the drone is on the ground there); a climb spot straight
  * above the takeoff (safe start) is treated like any other spot, keeping its own height as a floor. Every other spot gets
- * at least the app's 5 m minimum.
+ * at least the planner's 5 m minimum.
  *
  * When the takeoff ground is unknown nothing can be set: the route keeps its heights, heightRef "launch", complete false.
  * Unknown points (no lidar, no assumed height) make complete false; the spots near them get the highest known surface

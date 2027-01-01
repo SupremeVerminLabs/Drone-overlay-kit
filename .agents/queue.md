@@ -15,12 +15,13 @@ task: PR 257 (branch w/gui-cockpit) has emulator-shard (3) red on ba78563. If w4
   root cause, fix, get all checks green, merge, confirm the app build publishes. Primary flight display, honest proximity
   "no sensing" state, Amber wiring. See .agents/HANDOFF-w1-20270101.md.
 
-## Q8 GUI 3 warnings, return gauge, E-STOP states (claimed: w5)
+## Q8 GUI 3 warnings, return gauge, E-STOP states (first slice merged: PR 271, w5; rest open)
 for: w
 paths: claim once designed (FLIGHT paths: full emulator suite)
-task: Astra pack r1 (warning queue, return gauge, E-STOP placement) and r2a/PNG/Components/41 (action and feedback
-  states: idle, pressing, submitted, acknowledged, rejected, unknown; 1,000 ms holds; E-STOP one tap). Display what core/
-  decides; no second set of flight rules in Compose. Never move or shrink STOP.
+task: done in PR 271 (docs/WARNINGS.md): return strip in the home battery card, warning source/age + one read-out, feedback line
+  under the button that still sends the command. Left: the pack's 24 dp top strip and E-STOP in a bottom bar (layout change;
+  never move or shrink STOP without v agreeing), a RETURN NOW danger banner, haptic/sound patterns (r2d), feedback for Stop leg /
+  mission / automated-stick commands.
 
 ## Q9 GUI 4 missions, battery swap and resume (claimed: w6)
 for: w
@@ -41,7 +42,7 @@ paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
   acceptance), pair controller, "how to read the cockpit" tour with synthetic data only. Tour never binds real commands.
 
-## Q12 GUI 7 planner (start templates: v18; rest ask v13)
+## Q12 GUI 7 planner (start templates: done, PR 268; rest ask v13)
 for: w
 paths: planner/src/ui/* (styles.css and panel.ts are in v10's claim until it releases)
 task: Astra r2c/PNG/Planner 26-35, 45-52: template library and 8 configurators, multi-battery plan, 3D frustums, layers
@@ -60,15 +61,3 @@ for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
 
-## Q18 Planner limits that no longer match the app (claimed: v15)
-for: any
-paths: planner/src/core/warnings.ts, planner/src/core/types.ts#L405-L415, planner/src/ui/compute.ts#L345-L360 ,
-  planner/src/ui/panel.ts L329 (free), tests
-task: the planner raises "danger: the app refuses legs over 100 m" and "the app will refuse that leg" under 16 ft. The app takes legs up to
-  1,000 m (LegSupervisor.MAX_LEG_M) and has no floor since 8798975b. Make the checks and the hint agree with the app in one PR. Under 16 ft
-  must still warn (low height), just not say the app refuses it: PR 236's open question to Vermin.
-
-## Q19 Last stale comments about the guard (claimed: v16)
-for: any
-paths: core/.../RemoteSticks.kt L20, AutoSticks.kt L30/L55/L614/L819, ui/FlyScreen.kt L1562/L1658 (w5 holds parts of it: leave for later)
-task: comments only. A removed setting, the 3 m/s cap and the 16 ft floor are still described. Details in PR 261's hand-back.
