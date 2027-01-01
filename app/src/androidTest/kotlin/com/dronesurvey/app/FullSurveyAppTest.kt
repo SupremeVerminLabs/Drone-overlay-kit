@@ -120,6 +120,13 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("only the second photo") { tagShown("survey-row-photo-2") && !tagShown("survey-row-photo-1") }
         checkNoTextCutVertically("survey records search")
         Ds.shot("fs_5_records_search")
+        // the list can lay out again after the keyboard goes (the panel grows back); wait for the row, and say what the list
+        // held if it never comes back
+        check(runCatching { compose.waitUntil(10_000) { tagShown("survey-row-photo-2") } }.isSuccess) {
+            "the P-002 row went away: records ${app.survey.records.value.map { "${it.kind}/${it.photoNumber}/${it.tags}" }}, search ${
+                compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text }
+            }, rows ${compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) }.filter { it.startsWith("survey-row") }}"
+        }
         tag("survey-row-photo-2").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("detail opens") { tagShown("survey-record-detail") }
         val pos = textOf("survey-record-position")
