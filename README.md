@@ -350,6 +350,8 @@ All of this runs on your own PC, with an OpenDroneMap processing node (NodeODM) 
 uploaded.
 
 - **Photo intake:** camera, GPS, gimbal and blur read from each photo, duplicates and blurred photos flagged.
+- **Check for missed photos:** which photo spots of a mission have no photo file, and a new mission for just the gaps
+  ([picture](docs/images/planner-missed-photos.jpg)).
 - **Builds:** point cloud, textured mesh, overhead picture (orthophoto) and top-surface heights, with a **quick look**
   option and rolling shutter correction.
 - **Ground control:** suggested marker spots, surveyed points and a checkpoint accuracy report (RMS and ASPRS 95%)
