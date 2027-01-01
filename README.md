@@ -235,6 +235,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Warnings you can accept:** each warning can be accepted for the flight, and accepted ones are listed and logged.
 - **Flight log:** each flight and each battery's history, with CSV, GPX and KML exports and a detailed track for Airdata
   that includes the radio link figures.
+- **Battery book:** name each battery, and flag or retire one with your own reason. The pre-flight checklist then tells you when
+  that battery is in the drone. It's your own record, not a battery test, and it never stops a flight.
 - **Maintenance records:** per drone, total flights, hours and distance flown, and flight hours since the propellers,
   motors and arms, gimbal and camera, and a general check were last marked serviced, with a gentle "check due" (Matrice-style,
   in the flight log; the intervals are rules of thumb, as DJI publishes none for these drones).

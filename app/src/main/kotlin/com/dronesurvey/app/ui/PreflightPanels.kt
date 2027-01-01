@@ -28,6 +28,7 @@ import com.dronesurvey.app.AppState
 import com.dronesurvey.app.CrashReports
 import com.dronesurvey.app.MainActivity
 import com.dronesurvey.core.AirspaceCheck
+import com.dronesurvey.core.BatteryBook
 import com.dronesurvey.core.CheckState
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FlightWeather
@@ -165,11 +166,12 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
     val airspace by app.airspace.saved.collectAsState()
     val tfrs by app.tfrs.saved.collectAsState()
     val planes by app.traffic.saved.collectAsState()
+    val packNotes by app.flightLog.batteryNotes.collectAsState()
     val here = app.checkPlace()
     val now = nowMs()
     val items = Preflight.items(t, ticks, weatherCall(app, model), AirspaceCheck.lines(airspace, here, now)[0], sunCall(app),
         TfrCheck.lines(tfrs, here, now)[0], Traffic.lines(planes, here, app.droneAltFt(), now)[0], accepted,
-        com.dronesurvey.core.SensorCheck.summary(com.dronesurvey.core.SensorCheck.rows(sensors, t)))
+        com.dronesurvey.core.SensorCheck.summary(com.dronesurvey.core.SensorCheck.rows(sensors, t)), BatteryBook.check(t, packNotes))
     CenterPanel("Pre-flight checklist", onClose, modifier.testTag("checklist-panel")) {
         for (i in items) {
             val word = when (i.state) {

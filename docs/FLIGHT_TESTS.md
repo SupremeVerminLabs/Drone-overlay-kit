@@ -846,6 +846,17 @@ K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new o
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
+## Battery book (on the ground, drone on, props off; nothing is sent to the drone)
+
+BB1. **Which battery:** put a battery in and open Menu › Flight › Flight log › Show batteries. One battery says "in the drone now". Name it,
+     and write the same name on it. If the screen says the drone hasn't said which battery is in it, write that down: names and flags
+     can't work on that drone.
+BB2. **Swap:** turn the drone off, put another battery in and turn it on. "In the drone now" moves to the other battery, never stays on the
+     first one. Put the first one back: its name comes back with it.
+BB3. **Flag:** flag the battery in the drone and open the pre-flight checklist. "Your note on this battery: Check" shows your reason under
+     the Battery row, which still shows the charge. Swap to a battery you didn't flag: the row goes.
+BB4. **DJI's figures:** after a flight, note whether charge cycles, life left and full charge are shown or "not reported" (Mini 2 and Air 2).
+
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
 DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
