@@ -865,7 +865,7 @@ K3. **Check due:** after about 10 h of flying since the mark, Propellers says "c
 ## Battery book (on the ground, drone on, props off; nothing is sent to the drone)
 
 BB1. **Which battery:** put a battery in and open Menu › Flight › Flight log › Show batteries. One battery says "in the drone now". Name it,
-     and write the same name on it. If the screen says the drone hasn't said which battery is in it, write that down: names and flags
+     and write the same name on it. While you type, the line you type in and its Save button stay above the phone's keyboard. If the screen says the drone hasn't said which battery is in it, write that down: names and flags
      can't work on that drone.
 BB2. **Swap:** turn the drone off, put another battery in and turn it on. "In the drone now" moves to the other battery, never stays on the
      first one. Put the first one back: its name comes back with it.

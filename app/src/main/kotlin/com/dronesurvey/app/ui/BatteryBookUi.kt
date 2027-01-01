@@ -1,13 +1,18 @@
 package com.dronesurvey.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,8 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
@@ -29,6 +40,13 @@ import com.dronesurvey.core.Units
 
 private const val NONE = "not reported"
 private const val SHORT = 10
+
+/** What the pilot is typing about a battery, with the button that keeps it. */
+private enum class Typing(val hint: String, val button: String, val max: Int) {
+    NAME("Your name for this battery", "Save", BatteryBook.NAME_MAX),
+    FLAG("Why (you can leave this out)", "Flag it", BatteryBook.REASON_MAX),
+    RETIRE("Why (you can leave this out)", "Mark retired", BatteryBook.REASON_MAX),
+}
 
 /**
  * Flight log > Show batteries: each battery's history with the pilot's own name, flag and retired mark (core/BatteryBook.kt).
@@ -46,9 +64,19 @@ fun BatteryBookPanel(modifier: Modifier, app: AppState, onFlights: () -> Unit, o
     var open by remember { mutableStateOf<String?>(null) }
     // a battery with no flights or notes leaves the list when the link drops; its page stays, so nothing typed is lost
     val pack = packs.firstOrNull { key(it) == open } ?: open?.takeIf { it.isNotEmpty() }?.let { Pack(it, n.of(it), emptyList(), false) }
-    BackHandler(enabled = pack != null) { open = null }
+    var typing by remember { mutableStateOf<Typing?>(null) }
+    BackHandler(enabled = pack != null) { if (typing != null) typing = null else open = null }
+    val what = typing
+    if (pack?.serial != null && what != null) {
+        TypeBar(modifier, what, pack, n, onCancel = { typing = null }) { text ->
+            val now = System.currentTimeMillis()
+            app.flightLog.noteBattery(pack.serial!!) { when (what) { Typing.NAME -> it.named(text); Typing.FLAG -> it.flag(text, now); Typing.RETIRE -> it.retire(text, now) } }
+            typing = null
+        }
+        return
+    }
     if (pack != null) {
-        CenterPanel(pack.title, { open = null }, modifier.imePadding().testTag("battery-page")) { PackPage(app, pack, n, ready = notes != null) }
+        CenterPanel(pack.title, { open = null }, modifier.testTag("battery-page")) { PackPage(app, pack, ready = notes != null) { typing = it } }
         return
     }
     CenterPanel("Batteries", onClose, modifier.testTag("battery-book"), footer = {
@@ -90,12 +118,12 @@ private fun Problems(app: AppState) {
 }
 
 @Composable
-private fun PackPage(app: AppState, b: Pack, notes: BatteryNotes, ready: Boolean) {
+private fun PackPage(app: AppState, b: Pack, ready: Boolean, onType: (Typing) -> Unit) {
     val p = LocalPalette.current
     Problems(app)
     if (b.serial == null) Text("These flights came with no battery number. They may be from several batteries, so they can't be named or flagged.", color = p.secondary, fontSize = 13.sp)
     else if (!ready) Text("Reading your battery notes.", color = p.secondary, fontSize = 13.sp)
-    else Marks(app, b.serial!!, b.mark, notes)
+    else Marks(app, b.serial!!, b.mark, onType)
     Gap(8.dp)
     Text(listOfNotNull("In the drone now".takeIf { b.inDrone }, b.serial?.let { "Battery number $it" }, flown(b)).joinToString(" · "), color = p.text, fontSize = 13.sp)
     if (b.flights.isEmpty()) return
@@ -113,38 +141,46 @@ private fun PackPage(app: AppState, b: Pack, notes: BatteryNotes, ready: Boolean
 
 /** The pilot's name, flag and retired mark. Taking a mark off needs a second tap: one stray tap would lose a warning. */
 @Composable
-private fun Marks(app: AppState, serial: String, mark: PackMark, notes: BatteryNotes) {
+private fun Marks(app: AppState, serial: String, mark: PackMark, onType: (Typing) -> Unit) {
     val p = LocalPalette.current
-    var name by remember(serial, mark.name) { mutableStateOf(mark.name ?: "") }
-    var why by remember(serial, mark.flaggedMs, mark.retiredMs) { mutableStateOf("") }
-    var sure by remember(serial, mark) { mutableStateOf<String?>(null) }
-    val taken = notes.nameTaken(serial, name)
+    var sure by remember(serial, mark) { mutableStateOf<Typing?>(null) }
     BatteryBook.said(mark)?.let {
         Text("$it ${BatteryBook.OWN_NOTE}", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("battery-said"))
         Gap(6.dp)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(name, { name = it.take(BatteryBook.NAME_MAX) }, Modifier.weight(1f).testTag("battery-name"), singleLine = true, label = { Text("Your name for it") })
-        DsButton("Save", null, Modifier.testTag("battery-name-save"), style = BtnStyle.ACCENT, enabled = !taken && name.trim() != (mark.name ?: ""), width = 80.dp) {
-            app.flightLog.noteBattery(serial) { it.named(name) }
-        }
-    }
-    if (taken) Text("Another battery already has this name.", color = p.caution, fontSize = 12.sp, modifier = Modifier.testTag("battery-name-taken"))
+    PanelRow(null, mark.name?.let { "Your name for it: $it" } ?: "Give it a name", if (mark.name == null) "Write the same name on the battery" else "Change it", Modifier.testTag("battery-name")) { onType(Typing.NAME) }
     Gap(6.dp)
-    if (mark.flaggedMs == null || mark.retiredMs == null) {
-        OutlinedTextField(why, { why = it.take(BatteryBook.REASON_MAX) }, Modifier.fillMaxWidth().testTag("battery-why"), singleLine = true, label = { Text("Why (you can leave this out)") })
-        Gap(6.dp)
-    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DsButton(if (mark.flaggedMs == null) "Flag it" else if (sure == "flag") "Tap again to clear" else "Clear flag", null, Modifier.weight(1f).testTag("battery-flag"), style = BtnStyle.QUIET, width = null) {
-            if (mark.flaggedMs == null) app.flightLog.noteBattery(serial) { it.flag(why, System.currentTimeMillis()) }
-            else if (sure == "flag") app.flightLog.noteBattery(serial) { it.clearFlag() } else sure = "flag"
+        DsButton(if (mark.flaggedMs == null) "Flag it" else if (sure == Typing.FLAG) "Tap again to clear" else "Clear flag", null, Modifier.weight(1f).testTag("battery-flag"), style = BtnStyle.QUIET, width = null) {
+            if (mark.flaggedMs == null) onType(Typing.FLAG)
+            else if (sure == Typing.FLAG) app.flightLog.noteBattery(serial) { it.clearFlag() } else sure = Typing.FLAG
         }
-        DsButton(if (mark.retiredMs == null) "Mark retired" else if (sure == "retired") "Tap again to use it" else "Back in use", null, Modifier.weight(1f).testTag("battery-retire"), style = BtnStyle.QUIET, width = null) {
-            if (mark.retiredMs == null) app.flightLog.noteBattery(serial) { it.retire(why, System.currentTimeMillis()) }
-            else if (sure == "retired") app.flightLog.noteBattery(serial) { it.backInUse() } else sure = "retired"
+        DsButton(if (mark.retiredMs == null) "Mark retired" else if (sure == Typing.RETIRE) "Tap again to use it" else "Back in use", null, Modifier.weight(1f).testTag("battery-retire"), style = BtnStyle.QUIET, width = null) {
+            if (mark.retiredMs == null) onType(Typing.RETIRE)
+            else if (sure == Typing.RETIRE) app.flightLog.noteBattery(serial) { it.backInUse() } else sure = Typing.RETIRE
         }
     }
     Gap(4.dp)
     Text("A mark only adds a line to the pre-flight checklist. It never stops a flight.", color = p.secondary, fontSize = 12.sp)
+}
+
+/**
+ * One line to type in, in place of the page. In landscape the keyboard leaves about 70 dp of the panel's room (CI emulator:
+ * 235 of 360 dp is keyboard), less than a panel's title and one field, so a field on the page itself couldn't be seen or saved.
+ */
+@Composable
+private fun TypeBar(modifier: Modifier, what: Typing, b: Pack, notes: BatteryNotes, onCancel: () -> Unit, onDone: (String) -> Unit) {
+    val p = LocalPalette.current
+    val focus = remember { FocusRequester() }
+    val start = if (what == Typing.NAME) b.mark.name ?: "" else ""
+    var text by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    val taken = what == Typing.NAME && notes.nameTaken(b.serial ?: "", text.text)
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(modifier.clip(RoundedCornerShape(8.dp)).background(p.surface).padding(horizontal = 8.dp).testTag("battery-type"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(text, { text = it.copy(text = it.text.take(what.max)) }, Modifier.weight(1f).focusRequester(focus).testTag("battery-type-text"), singleLine = true, isError = taken,
+            placeholder = { Text(what.hint) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (!taken) onDone(text.text) }))
+        DsButton(if (taken) "Name in use" else what.button, null, Modifier.testTag("battery-type-save"), style = BtnStyle.ACCENT, enabled = !taken, width = 104.dp) { onDone(text.text) }
+        DsButton("Cancel", null, style = BtnStyle.QUIET, width = 80.dp, onClick = onCancel)
+    }
 }
