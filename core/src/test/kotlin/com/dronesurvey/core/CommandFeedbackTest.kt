@@ -12,15 +12,17 @@ class CommandFeedbackTest {
 
     @Test fun acceptedThenConfirmedByTheDronesStateThenGone() {
         var fb: CommandFeedback? = CommandFeedbacks.sent(FlightAction.RETURN_HOME, air, t0)
-        assertEquals("Return sent", CommandFeedbacks.line(fb, FeedbackSlot.SECOND))
-        assertNull(CommandFeedbacks.line(fb, FeedbackSlot.FIRST))
+        assertEquals("Sent", CommandFeedbacks.line(fb, FlightAction.RETURN_HOME))
+        assertNull(CommandFeedbacks.line(fb, FlightAction.LAND))
         fb = CommandFeedbacks.result(fb, FlightAction.RETURN_HOME, null, t0 + 300)
         assertEquals(FeedbackPhase.ACCEPTED, fb!!.phase)
+        assertEquals("Accepted", CommandFeedbacks.line(fb, FlightAction.RETURN_HOME))
         fb = CommandFeedbacks.update(fb, air, t0 + 500)
         assertEquals(FeedbackPhase.ACCEPTED, fb!!.phase)
         fb = CommandFeedbacks.update(fb, air.copy(goingHome = true), t0 + 900)
         assertEquals(FeedbackPhase.CONFIRMED, fb!!.phase)
-        assertEquals("Return confirmed", CommandFeedbacks.line(fb, FeedbackSlot.SECOND))
+        // the button is Stop return home now: nothing under it about the return
+        assertNull(CommandFeedbacks.line(fb, FlightAction.CANCEL_RETURN_HOME))
         assertNull(CommandFeedbacks.update(fb, air.copy(goingHome = true), t0 + 900 + CommandFeedbacks.SHOW_CONFIRMED_MS))
     }
 
@@ -28,7 +30,7 @@ class CommandFeedbackTest {
         var fb: CommandFeedback? = CommandFeedbacks.sent(FlightAction.TAKEOFF, air.copy(flying = false), t0)
         fb = CommandFeedbacks.result(fb, FlightAction.TAKEOFF, "In a no-fly zone", t0 + 200)
         assertEquals(FeedbackPhase.REFUSED, fb!!.phase)
-        assertEquals("Take-off refused", CommandFeedbacks.line(fb, FeedbackSlot.FIRST))
+        assertEquals("Refused", CommandFeedbacks.line(fb, FlightAction.TAKEOFF))
         assertTrue(CommandFeedbacks.said(fb).contains("In a no-fly zone"))
         assertTrue(CommandFeedbacks.problem(fb))
         // stays a while, then goes; never turns into anything else by itself
@@ -40,7 +42,7 @@ class CommandFeedbackTest {
         val fb = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.LAND, air, t0), FlightAction.LAND,
             "No answer from the drone. Check it before trying again.", t0 + 10_000)
         assertEquals(FeedbackPhase.NO_ANSWER, fb!!.phase)
-        assertEquals("Landing: no answer", CommandFeedbacks.line(fb, FeedbackSlot.FIRST))
+        assertEquals("No answer", CommandFeedbacks.line(fb, FlightAction.LAND))
     }
 
     @Test fun noCallbackAtAllIsNoAnswer() {
@@ -53,7 +55,7 @@ class CommandFeedbackTest {
         val fb = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.LAND, air, t0), FlightAction.LAND, null, t0 + 100)
         val later = CommandFeedbacks.update(fb, air, t0 + 100 + CommandFeedbacks.CONFIRM_WAIT_MS)
         assertEquals(FeedbackPhase.NOT_SEEN, later!!.phase)
-        assertEquals("Landing not seen", CommandFeedbacks.line(later, FeedbackSlot.FIRST))
+        assertEquals("Not seen", CommandFeedbacks.line(later, FlightAction.LAND))
     }
 
     @Test fun aStateThatAlreadyShowedItConfirmsNothing() {
@@ -75,26 +77,37 @@ class CommandFeedbackTest {
         assertNull(CommandFeedbacks.result(null, FlightAction.LAND, null, t0))
     }
 
-    @Test fun theLineNamesTheCommandSoAMovedButtonCantMisleadIt() {
-        // after a take-off the first button is Land: its line must say the take-off was confirmed, not "confirmed"
+    @Test fun aLineOnlyEverSitsUnderTheCommandsOwnButton() {
+        val ret = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.RETURN_HOME, air, t0), FlightAction.RETURN_HOME, null, t0 + 10)
+        for (b in FlightAction.entries) if (b != FlightAction.RETURN_HOME) assertNull("a Return home line under $b", CommandFeedbacks.line(ret, b))
+        // after a take-off the first button is Land: no take-off line under it
         val up = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.TAKEOFF, air.copy(flying = false), t0), FlightAction.TAKEOFF, null, t0 + 10)
-        assertEquals("Take-off confirmed", CommandFeedbacks.line(CommandFeedbacks.update(up, air, t0 + 20), FeedbackSlot.FIRST))
-        // after Stop return home the second button is Return home again: the line says the stop was confirmed
+        assertNull(CommandFeedbacks.line(CommandFeedbacks.update(up, air, t0 + 20), FlightAction.LAND))
+        // after Stop return home the button is Return home again: no stop line under it
         val stop = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.CANCEL_RETURN_HOME, air.copy(goingHome = true), t0), FlightAction.CANCEL_RETURN_HOME, null, t0 + 10)
-        assertEquals("Stop confirmed", CommandFeedbacks.line(CommandFeedbacks.update(stop, air, t0 + 20), FeedbackSlot.SECOND))
+        assertEquals("Accepted", CommandFeedbacks.line(stop, FlightAction.CANCEL_RETURN_HOME))
+        assertNull(CommandFeedbacks.line(CommandFeedbacks.update(stop, air, t0 + 20), FlightAction.RETURN_HOME))
     }
 
-    @Test fun slots() {
-        assertEquals(FeedbackSlot.FIRST, CommandFeedbacks.slot(FlightAction.CANCEL_LANDING))
-        assertEquals(FeedbackSlot.FIRST, CommandFeedbacks.slot(FlightAction.CONFIRM_LANDING))
-        assertEquals(FeedbackSlot.SECOND, CommandFeedbacks.slot(FlightAction.CANCEL_RETURN_HOME))
-        assertNull(CommandFeedbacks.slot(FlightAction.START_SIMULATOR))
-        assertNull(CommandFeedbacks.line(CommandFeedbacks.sent(FlightAction.START_SIMULATOR, air, t0), FeedbackSlot.FIRST))
+    @Test fun everyLineFitsTheFlightButtonAtLargeFont() {
+        // 136 dp button, 95 dp for text: about 11 bold characters at 11.5 sp x 1.3
+        for (ph in FeedbackPhase.entries) {
+            val l = CommandFeedbacks.line(CommandFeedback(FlightAction.LAND, ph, t0, t0, false), FlightAction.LAND)!!
+            assertTrue("'$l' is too long for the button", l.length <= 10)
+        }
+    }
+
+    @Test fun simulatorCommandsHaveNoFlightButtonLine() {
+        val sim = CommandFeedbacks.sent(FlightAction.START_SIMULATOR, air, t0)
+        for (b in listOf(FlightAction.TAKEOFF, FlightAction.LAND, FlightAction.RETURN_HOME)) assertNull(CommandFeedbacks.line(sim, b))
     }
 
     @Test fun landConfirmedByLandingOrTheLandingCheck() {
         val fb = CommandFeedbacks.result(CommandFeedbacks.sent(FlightAction.LAND, air, t0), FlightAction.LAND, null, t0 + 50)
         assertEquals(FeedbackPhase.CONFIRMED, CommandFeedbacks.update(fb, air.copy(landing = true), t0 + 100)!!.phase)
-        assertEquals(FeedbackPhase.CONFIRMED, CommandFeedbacks.update(fb, air.copy(landingConfirmationNeeded = true), t0 + 100)!!.phase)
+        // waiting for the landing check, the first button is still Land: "Confirmed" under Land is right
+        val waiting = CommandFeedbacks.update(fb, air.copy(landingConfirmationNeeded = true), t0 + 100)
+        assertEquals(FeedbackPhase.CONFIRMED, waiting!!.phase)
+        assertEquals("Confirmed", CommandFeedbacks.line(waiting, FlightAction.LAND))
     }
 }

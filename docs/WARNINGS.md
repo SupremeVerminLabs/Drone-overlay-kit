@@ -9,14 +9,14 @@ Land and Return home keep their 1-second hold. STOP and the flight buttons don't
 ## Turning it on
 
 It shows with **Flight instruments** (Menu › Map & AR › Camera overlays, off by default; see [COCKPIT.md](COCKPIT.md)).
-With them off the flying screen is as before. One change applies either way: the band and the list keep one row per
-hazard (below).
+With them off the flying screen is as before. One change applies either way: a warning kept from before a remote switch
+gives way to the current one with the same key when that is at least as serious (below).
 
 ## Warning queue
 
 | Part | Source (core) | Notes |
 |---|---|---|
-| Order | `WarningQueue.order` | Most serious first, the order within a level as the checks give it. A hazard that comes from two places at once (the same key, such as a wind warning kept from before a remote switch and the current one) keeps its most serious copy. Without duplicates this is exactly the old sort. |
+| Order | `WarningQueue.order` | Most serious first, the order within a level as the checks give it (exactly the old sort). A copy kept from before a remote switch ("... (before switching)") is dropped only when a current warning with the same key is at least as serious; a more serious old copy stays beside the current one. Current warnings are never dropped. |
 | Source line in the list | `WarningQueue.source` from the warning's key | Drone, DJI fly zones, Air traffic and airspace, Wind estimate, Sensor check, This app. |
 | "For 3 min" after the level ("CAUTION · Drone · For 3 min") | `WarningQueue.step` | When the warning first showed. Gone for under 10 s counts as the same stretch. |
 | TalkBack read-out | `WarningQueue.step` `announce` | Once, when a warning appears at caution or danger or rises above the most serious level it has shown in that stretch. A drop and a rise back (battery 20 %/21 %) stays quiet. Info never reads out. No sound or flashing of its own. |
@@ -41,23 +41,24 @@ Turning "Battery to get home" off (Camera overlays › Flight gauges) hides the 
 
 ## Command feedback
 
-Under the first flight button (Take off / Land / Stop landing) and the second (Return home / Stop return home), for the
-last command those buttons sent (`CommandFeedbacks`):
+Under Take off, Land, Stop landing, Return home and Stop return home, a short second line says what became of the last
+command that button sent (`CommandFeedbacks`), **only while the button still sends that command**. Once the drone's state
+changes the button (Return home becomes Stop return home, Take off becomes Land, a stopped return brings Return home back),
+the button goes back to its usual line ("Hold 1 s", "Tap to stop"): the new button is the drone's own confirmation, and a
+line can never sit under a button that now means something else.
 
-Each line names the command (Take-off, Landing, Return, Stop), because the button in that place changes with the flight:
-after a take-off the first button is Land, after a stop the second is Return home again.
-
-| Line (for a return) | Meaning | Shown |
+| Line | Meaning | Shown |
 |---|---|---|
-| Return sent | Sent, no answer yet | Until the answer |
-| Return accepted | The drone accepted it; its state hasn't shown it yet | Up to 10 s |
-| Return confirmed | The drone's own state shows it (flying, landing, going home, or not) | 4 s |
-| Return refused | The drone or the app refused it; the reason is in the message, as before | 30 s |
-| Return: no answer | No answer within the link's 10 s timeout (12 s at most) | 30 s |
-| Return not seen | Accepted, but the drone's state never showed it | 30 s |
+| Sent | Sent, no answer yet | Until the answer |
+| Accepted | The drone accepted it; its state hasn't shown it yet | Up to 10 s |
+| Confirmed | The drone's state shows it while the button is still the same (Land while DJI waits for the landing check) | 4 s |
+| Refused | The drone or the app refused it; the reason is in the message, as before | 30 s |
+| No answer | No answer within the link's 10 s timeout (12 s at most) | 30 s |
+| Not seen | Accepted, but the drone's state never showed it | 30 s |
 
-Nothing is retried or queued, and a late answer is ignored. A state that already showed the result when the command went
-out confirms nothing. Confirm landing and the simulator commands have no line of their own.
+The words fit the 136 dp button at font 1.3. TalkBack reads the button's label and line together. Nothing is retried or
+queued, and a late answer is ignored. A state that already showed the result when the command went out confirms nothing.
+Confirm landing and the simulator commands have no line of their own.
 
 ## Left for later
 

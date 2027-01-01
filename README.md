@@ -159,8 +159,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Return strip, warning sources and command feedback** (with Flight instruments on): the home battery card becomes a
   strip from 0 to 100 % with the battery needed to get home plus spare in amber, the spare in green and RETURN NOW in red;
   with no estimate it stays, empty, with the reason. Each warning in the list says where it comes from and how long it has
-  shown, and TalkBack reads a warning once when it appears or gets worse. Under Land and Return home a line says what became
-  of the last command ("Return confirmed", "Stop refused", "Landing: no answer"). Display only; STOP and the holds are unchanged
+  shown, and TalkBack reads a warning once when it appears or gets worse. While a flight button still sends the same command,
+  its second line says what became of it (Sent, Accepted, Refused, No answer, Not seen). Display only; STOP and the holds are unchanged
   ([docs/WARNINGS.md](docs/WARNINGS.md)).
 
 ![Return strip on the demo drone with Flight instruments on: the home card shows the battery needed to get home in amber, 65 % spare in green and a white mark at the charge](docs/images/phone-return-strip.jpg)

@@ -21,9 +21,6 @@ data class CommandFeedback(
     val reason: String? = null,
 )
 
-/** Which place in the flight column a command's feedback shows in: the first button (Take off / Land) or the second (Return home). */
-enum class FeedbackSlot { FIRST, SECOND }
-
 object CommandFeedbacks {
     /** No callback by then: no answer. A little over the DJI link's own 10 s timeout, which normally answers first. */
     const val NO_ANSWER_MS = 12_000L
@@ -35,12 +32,6 @@ object CommandFeedbacks {
     const val SHOW_PROBLEM_MS = 30_000L
     /** The start of the DJI link's timeout message (drone/DjiDrone.kt NO_ANSWER): that result is "no answer", not a refusal. */
     const val NO_ANSWER_TEXT = "No answer from the drone"
-
-    fun slot(a: FlightAction): FeedbackSlot? = when (a) {
-        FlightAction.TAKEOFF, FlightAction.LAND, FlightAction.CANCEL_LANDING, FlightAction.CONFIRM_LANDING -> FeedbackSlot.FIRST
-        FlightAction.RETURN_HOME, FlightAction.CANCEL_RETURN_HOME -> FeedbackSlot.SECOND
-        FlightAction.START_SIMULATOR, FlightAction.STOP_SIMULATOR -> null
-    }
 
     /** Whether the drone's own state shows [a] took effect; null when there is no current state to tell. */
     fun seen(a: FlightAction, t: Telemetry): Boolean? {
@@ -87,29 +78,22 @@ object CommandFeedbacks {
     }
 
     /**
-     * The short line under a flight button in [slot], or null to keep its usual line ("Hold 1 s", "Tap to stop"). It names
-     * the command, because the button in that place changes with the flight (after a take-off the first button is Land, after
-     * a stop the second is Return home again), so a bare "confirmed" could be read as the wrong command.
+     * The short line under the flight button that sends [button], or null to keep its usual line ("Hold 1 s", "Tap to stop").
+     * Only while that button is still the command's own button: once the drone's state changes the button (Return home
+     * becomes Stop return home, Take off becomes Land, a stopped return brings Return home back), the line goes, so a line
+     * can never sit under a button that means something else. The new button is then the drone's own confirmation. Words fit
+     * the 136 dp flight button at font 1.3.
      */
-    fun line(fb: CommandFeedback?, slot: FeedbackSlot): String? {
-        if (fb == null || slot(fb.action) != slot) return null
-        val name = shortName(fb.action)
+    fun line(fb: CommandFeedback?, button: FlightAction): String? {
+        if (fb == null || fb.action != button) return null
         return when (fb.phase) {
-            FeedbackPhase.SENT -> "$name sent"
-            FeedbackPhase.ACCEPTED -> "$name accepted"
-            FeedbackPhase.CONFIRMED -> "$name confirmed"
-            FeedbackPhase.REFUSED -> "$name refused"
-            FeedbackPhase.NO_ANSWER -> "$name: no answer"
-            FeedbackPhase.NOT_SEEN -> "$name not seen"
+            FeedbackPhase.SENT -> "Sent"
+            FeedbackPhase.ACCEPTED -> "Accepted"
+            FeedbackPhase.CONFIRMED -> "Confirmed"
+            FeedbackPhase.REFUSED -> "Refused"
+            FeedbackPhase.NO_ANSWER -> "No answer"
+            FeedbackPhase.NOT_SEEN -> "Not seen"
         }
-    }
-
-    fun shortName(a: FlightAction): String = when (a) {
-        FlightAction.TAKEOFF -> "Take-off"
-        FlightAction.LAND, FlightAction.CONFIRM_LANDING -> "Landing"
-        FlightAction.CANCEL_LANDING, FlightAction.CANCEL_RETURN_HOME -> "Stop"
-        FlightAction.RETURN_HOME -> "Return"
-        FlightAction.START_SIMULATOR, FlightAction.STOP_SIMULATOR -> "Simulator"
     }
 
     /** The whole state for TalkBack and the flight log style: "Return home: refused, <reason>". */

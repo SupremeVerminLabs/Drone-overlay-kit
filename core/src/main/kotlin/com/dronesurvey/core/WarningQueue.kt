@@ -25,10 +25,10 @@ data class WarningQueueState(val seen: Map<String, Seen> = emptyMap()) {
 data class WarningQueueStep(val state: WarningQueueState, val items: List<QueuedWarning>, val announce: Warning?)
 
 /**
- * The warning queue (Astra pack 13, r1 section 4): one row per hazard, the most serious first, each with its source and how
- * long it has been showing, and a single announcement when a warning appears at caution or danger or turns more serious.
- * It only orders and labels what FlightSafety, FlyZones, Traffic and the rest already decided; it adds, drops or softens no
- * warning (duplicates of one hazard keep their most serious copy), and nothing here touches the drone.
+ * The warning queue (Astra pack 13, r1 section 4): the most serious first, each with its source and how long it has been
+ * showing, and a single announcement when a warning appears at caution or danger or turns more serious. It only orders and
+ * labels what FlightSafety, FlyZones, Traffic and the rest already decided; it adds or softens no warning and drops only an
+ * old copy from before a remote switch that a current one at least as serious replaces. Nothing here touches the drone.
  */
 object WarningQueue {
     /** A warning gone for less than this is the same stretch when it comes back: no new announcement, same "since". */
@@ -39,18 +39,15 @@ object WarningQueue {
     private fun rank(s: Severity) = when (s) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 }
 
     /**
-     * Most serious first; within a level, in the order given. A key that appears more than once (the same hazard from two
-     * places, such as a wind warning kept from before a remote switch and a current one) keeps its most serious copy, the
-     * first one at that level, in the place the key first appeared. Without duplicate keys this is exactly a stable sort by
-     * level.
+     * Most serious first; within a level, in the order given (exactly the old stable sort). [isStale] marks copies kept from
+     * before a remote switch ("... (before switching)"): such a copy is dropped only when a current warning with the same key
+     * is at least as serious, so an old copy never hides a current one and a more serious old one stays beside the current
+     * one. Current warnings are never dropped.
      */
-    fun order(ws: List<Warning>): List<Warning> {
-        val byKey = LinkedHashMap<String, Warning>()
-        for (w in ws) {
-            val had = byKey[w.key]
-            if (had == null || w.severity.ordinal > had.severity.ordinal) byKey[w.key] = w
-        }
-        return byKey.values.sortedBy { rank(it.severity) }
+    fun order(ws: List<Warning>, isStale: (Warning) -> Boolean = { false }): List<Warning> {
+        val liveLevel = HashMap<String, Int>()
+        for (w in ws) if (!isStale(w)) liveLevel[w.key] = maxOf(liveLevel[w.key] ?: -1, w.severity.ordinal)
+        return ws.filter { !isStale(it) || (liveLevel[it.key] ?: -1) < it.severity.ordinal }.sortedBy { rank(it.severity) }
     }
 
     fun source(key: String): WarningSource = when {

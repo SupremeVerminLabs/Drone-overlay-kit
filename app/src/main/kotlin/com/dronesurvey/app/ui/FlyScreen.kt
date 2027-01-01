@@ -89,7 +89,6 @@ import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.zoomed
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
-import com.dronesurvey.core.FeedbackSlot
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FlyZone
@@ -548,8 +547,10 @@ private fun FlyScreenBody(app: AppState) {
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
         surveyStorageWarning(storageProblem),
     ) + staleWarnings + liveWarnings
-    // most serious first; the order within a level stays as FlightSafety gives it; one row per hazard (core/WarningQueue.kt)
-    val allWarnings = com.dronesurvey.core.WarningQueue.order(warnings)
+    // most serious first; the order within a level stays as FlightSafety gives it. A copy from before a remote switch goes only
+    // when a current warning with the same key is at least as serious (core/WarningQueue.kt); current ones always stay
+    val staleSet = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Warning, Boolean>()).apply { addAll(staleWarnings) }
+    val allWarnings = com.dronesurvey.core.WarningQueue.order(warnings) { it in staleSet }
     // the pilot can accept any warning: it hides until it gets more serious or something new appears (a new TFR, plane, wind step)
     val acks by app.warningAcks.collectAsState()
     SideEffect { WarningAcks.refresh(acks, allWarnings, airNow).let { if (it !== acks) app.warningAcks.value = it } }
@@ -888,10 +889,11 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----
-            // with the Flight instruments on, a button's second line says what became of its last command (sent, confirmed,
-            // refused, no answer) for a few seconds; the buttons, their holds and their places are unchanged
-            fun fbLine(slot: FeedbackSlot, usual: String): String =
-                if (settings.cockpit) com.dronesurvey.core.CommandFeedbacks.line(cmdFeedback, slot) ?: usual else usual
+            // with the Flight instruments on, a button's second line says what became of its last command (sent, accepted,
+            // refused, no answer, not seen), only while the button still sends that command; the buttons, holds and places
+            // are unchanged
+            fun fbLine(button: FlightAction, usual: String): String =
+                if (settings.cockpit) com.dronesurvey.core.CommandFeedbacks.line(cmdFeedback, button) ?: usual else usual
             Column(Modifier.padding(start = Pack07.EDGE, top = centreTop), verticalArrangement = Arrangement.spacedBy(actionGap)) {
                 val noData = switching || !t.connected || !t.stateFresh
                 when {
@@ -901,14 +903,14 @@ private fun FlyScreenBody(app: AppState) {
                         ActionButton("Return home", "Unavailable", DsIcons.Home, actionH, enabled = false) {}
                     }
                     !t.flying -> {
-                        ActionButton("Take off", if (t.connected) fbLine(FeedbackSlot.FIRST, "Hold 1 s") else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
+                        ActionButton("Take off", if (t.connected) fbLine(FlightAction.TAKEOFF, "Hold 1 s") else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
                         ActionButton("Return home", "Unavailable", DsIcons.Home, actionH, enabled = false) {}
                     }
                     else -> {
-                        if (t.landing) ActionButton("Stop landing", fbLine(FeedbackSlot.FIRST, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
-                        else ActionButton("Land", fbLine(FeedbackSlot.FIRST, "Hold 1 s"), DsIcons.Land, actionH) { ask(FlightAction.LAND) }
-                        if (t.goingHome) ActionButton("Stop return home", fbLine(FeedbackSlot.SECOND, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
-                        else ActionButton("Return home", fbLine(FeedbackSlot.SECOND, "Hold 1 s"), DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
+                        if (t.landing) ActionButton("Stop landing", fbLine(FlightAction.CANCEL_LANDING, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
+                        else ActionButton("Land", fbLine(FlightAction.LAND, "Hold 1 s"), DsIcons.Land, actionH) { ask(FlightAction.LAND) }
+                        if (t.goingHome) ActionButton("Stop return home", fbLine(FlightAction.CANCEL_RETURN_HOME, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+                        else ActionButton("Return home", fbLine(FlightAction.RETURN_HOME, "Hold 1 s"), DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
                         if (t.landingConfirmationNeeded) ActionButton("Confirm landing", "Hold 1 s", DsIcons.Check, actionH, style = ActionStyle.CONFIRM) { ask(FlightAction.CONFIRM_LANDING) }
                     }
                 }
@@ -1608,7 +1610,7 @@ private fun FlyScreenBody(app: AppState) {
                             onEditPoints = { app.fieldMissions.startTapping(if (fieldDraft.mode == com.dronesurvey.core.FieldMode.ORBIT) com.dronesurvey.app.fork.FieldTap.PIN else com.dronesurvey.app.fork.FieldTap.POINTS) },
                             onClose = { app.fieldMissions.clearMessage(); mui.pointSettings = null; sheet = Sheet.NONE })
                     }
-                    // pack 07 frames 37-46: one leg's review (read-only on a real aircraft), or how the last leg ended
+                    // pack 07 frames 37-46: one leg's review (the same holds fly a real drone in the air), or how the last leg ended
                     // one-tap mission start (core/MissionQuickStart.kt): one card, one hold
                     Sheet.QUICK_START -> {
                         val o = missionOpen
@@ -1704,8 +1706,9 @@ private fun FlyScreenBody(app: AppState) {
         if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(8f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp).arKeepOut(arKeep),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
-        // on-screen sticks (default off, demo and DJI simulator only): bottom corners of the centre, above the numbers strip so
-        // height and speed stay readable, greyed until the guard tracks
+        // on-screen sticks (default off; they fly the demo drone, DJI's simulator or a real drone in the air, untested in real
+        // flight): bottom corners of the centre, above the numbers strip so height and speed stay readable, greyed until the
+        // guard tracks
         if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
             Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
             Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),

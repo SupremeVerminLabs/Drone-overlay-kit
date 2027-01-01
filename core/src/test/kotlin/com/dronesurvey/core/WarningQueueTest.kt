@@ -16,15 +16,26 @@ class WarningQueueTest {
         assertEquals(old, WarningQueue.order(ws))
     }
 
-    @Test fun oneRowPerHazardKeepingTheMostSeriousCopy() {
-        val stale = w("wind-aloft", Severity.CAUTION, "Wind (before switching)")
-        val live = w("wind-aloft", Severity.DANGER, "Wind now")
-        val out = WarningQueue.order(listOf(w("sim", Severity.INFO), stale, w("tfr", Severity.CAUTION), live))
-        assertEquals(listOf("wind-aloft", "tfr", "sim"), out.map { it.key })
-        assertEquals("Wind now", out[0].text)
-        // at the same level the first copy stays
-        val same = WarningQueue.order(listOf(stale, live.copy(severity = Severity.CAUTION)))
-        assertEquals(listOf(stale), same)
+    @Test fun anOldCopyGivesWayOnlyToACurrentOneAtLeastAsSerious() {
+        val old = w("traffic", Severity.CAUTION, "Plane 2 mi west (before switching)")
+        val live = w("traffic", Severity.CAUTION, "Plane 1 mi north")
+        val stale = setOf(old)
+        // same level, different words: the current one stays, the old copy goes
+        assertEquals(listOf(live), WarningQueue.order(listOf(old, live)) { it in stale })
+        // current more serious: still only the current one
+        val liveDanger = live.copy(severity = Severity.DANGER)
+        assertEquals(listOf(liveDanger), WarningQueue.order(listOf(old, liveDanger)) { it in stale })
+        // old more serious: both stay, most serious first
+        val oldDanger = old.copy(severity = Severity.DANGER)
+        assertEquals(listOf(oldDanger, live), WarningQueue.order(listOf(oldDanger, live)) { it in setOf(oldDanger) })
+        // an old copy with no current one stays
+        assertEquals(listOf(old), WarningQueue.order(listOf(old)) { it in stale })
+    }
+
+    @Test fun currentWarningsAreNeverDropped() {
+        val a = w("zone:1", Severity.CAUTION, "first")
+        val b = w("zone:1", Severity.CAUTION, "second")
+        assertEquals(listOf(a, b), WarningQueue.order(listOf(a, b)))
     }
 
     @Test fun sources() {

@@ -1,5 +1,8 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -9,13 +12,16 @@ import org.junit.runner.RunWith
 
 /**
  * GUI 3 (Astra pack 13: warning queue, return strip, command feedback) on the demo drone, with the Flight instruments on:
- * the home battery card becomes the return strip; after holding Return home its button's second line says the drone's state
- * confirmed the return (the demo drone really turns for home), and Stop return home is still one tap; the warning list shows where a
- * warning comes from and how long it has been showing. With the instruments off the screen is as before. Demo mode only.
+ * the home battery card becomes the return strip; after holding Return home the Stop return home button that replaces it keeps
+ * its own line (no feedback about the return under a button that now means stop), Stop return home is still one tap, and
+ * Return home comes back with its own line; the warning list shows where a warning comes from and how long it has shown. With the instruments off the screen is as before. Demo mode only.
  */
 @RunWith(AndroidJUnit4::class)
 class WarningsFlagshipDemoTest : DemoAppTestBase() {
     private fun tagged(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
+    /** The second line of the flight button [label] ("Tap to stop"), from its "label, line" description; null when not shown. */
+    private fun line(label: String): String? = compose.onAllNodes(hasContentDescription("$label, ", substring = true)).fetchSemanticsNodes()
+        .firstNotNullOfOrNull { n -> n.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull { it.startsWith("$label, ") }?.removePrefix("$label, ") }
     private fun anyStrip() = listOf("ok", "tight", "return_now", "unknown").any { tagged("return-strip-$it").isNotEmpty() }
 
     @Test fun returnStripFeedbackAndWarningSources() {
@@ -36,24 +42,29 @@ class WarningsFlagshipDemoTest : DemoAppTestBase() {
             checkNoOverlap(strip + listOfNotNull(target("Land button", button("Land")), target("Return home button", button("Return home"))), "return strip")
         }
 
-        // Return home still needs the hold; its line then says the drone confirmed it
+        // Return home still needs the hold. Once the drone turns for home the button is Stop return home, and its line must be
+        // its own ("Tap to stop"), never a line about the return that could read as the stop being confirmed
         compose.waitUntil(10_000) { has("Return home") }
         button("Return home").performClick()
         compose.waitUntil(5_000) { has("Hold to return home", substring = true) }
         check(!Ds.simPhase().name.startsWith("RTH")) { "a tap on Return home started the return without the hold" }
         holdBar("Hold to return home")
-        val confirmed = runCatching { compose.waitUntil(10_000) { has("Return confirmed") } }.isSuccess
+        runCatching { compose.waitUntil(10_000) { has("Stop return home") } }
         check(Ds.simPhase().name.startsWith("RTH")) { "the hold didn't start the demo return (phase ${Ds.simPhase()})" }
-        check(confirmed) { "no 'Return confirmed' under the flight button after the demo drone turned for home" }
-        compose.waitForIdle(); Ds.shot("gui3_2_return_confirmed")
+        val end = System.currentTimeMillis() + 4_000
+        while (System.currentTimeMillis() < end) {
+            val l = line("Stop return home")
+            check(l == null || l == "Tap to stop") { "Stop return home reads '$l' under it after a Return home" }
+            Thread.sleep(250)
+        }
+        compose.waitForIdle(); Ds.shot("gui3_2_returning")
 
-        // stopping is still one tap
-        compose.waitUntil(10_000) { has("Stop return home") }
+        // stopping is still one tap; then Return home is back with its own line
         button("Stop return home").performClick()
         runCatching { compose.waitUntil(8_000) { !Ds.simPhase().name.startsWith("RTH") } }
         check(!has("Hold to stop return home", substring = true)) { "Stop return home asked for a hold" }
-        // the line under the Return home button now names the stop, never a bare "confirmed" that reads as the return
-        check(runCatching { compose.waitUntil(8_000) { has("Stop confirmed") || has("Stop accepted") } }.isSuccess) { "no stop feedback under the second flight button" }
+        runCatching { compose.waitUntil(8_000) { line("Return home") != null } }
+        check(line("Return home") == "Hold 1 s") { "Return home reads '${line("Return home")}' under it after a stop" }
 
         // a low battery warning: the list says where it comes from and for how long
         Ds.withSim { s -> Ds.field(s, "battery").set(s, 29.0) }
