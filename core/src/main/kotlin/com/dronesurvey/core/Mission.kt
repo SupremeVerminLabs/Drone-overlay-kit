@@ -368,6 +368,7 @@ object MissionCheck {
     const val SECONDS_PER_LEG = 15.0
     /** At a stop: settle, the photo, the next run's 1-second hold and 5-second warning (an estimate for the time shown). */
     const val SECONDS_PER_STOP = 8.0
+    internal const val NO_HOME = "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
 
     /**
      * Every warning for [m], in order: takeoff against the drone's [home] point, heights outside the band, speeds over the
@@ -380,7 +381,7 @@ object MissionCheck {
             val look = if (exception.contains(" zone \"")) "Check the zone on site." else "Inspect the crossing."
             w += "Planning exception · $exception. $look This planner note grants no flight permission."
         }
-        if (home == null || !home.valid) w += "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
+        if (home == null || !home.valid) w += NO_HOME
         else {
             val d = Geo.distanceM(home, m.takeoff.position)
             if (d > TAKEOFF_HOME_M) w += "The planned takeoff is ${Units.ft(d)} from the drone's home point (more than ${Units.ft(TAKEOFF_HOME_M)}). " +
@@ -473,7 +474,8 @@ object MissionRoute {
         settings = ScanSettings(pattern = ScanPattern.MAP, model = m.drone ?: DroneModel.MAVIC_AIR_2),
         spots = spots(m, heightOffsetM),
         lineBearingDeg = 0.0,
-        warnings = MissionCheck.warnings(m, null, null).drop(1),
+        // no home point is passed here, so its line says nothing; the takeoff check covers it
+        warnings = MissionCheck.warnings(m, null, null) - MissionCheck.NO_HOME,
         refGroundM = null,
     )
 
