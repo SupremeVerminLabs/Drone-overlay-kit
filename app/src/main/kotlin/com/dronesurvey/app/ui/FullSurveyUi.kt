@@ -79,8 +79,8 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         return
     }
-    CenterPanel("Full survey mode", onClose, modifier.imePadding().testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    CenterPanel("Full survey mode", onClose, modifier.imePadding().testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22), pageKey = tab) {
+        Row(Modifier.panelTop(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in FullSurveyTab.entries) {
                 val on = tab == t
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))

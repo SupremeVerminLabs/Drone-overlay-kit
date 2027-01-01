@@ -252,7 +252,7 @@ fun MenuPanel(
             MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
         )
     }
-    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat, alwaysScroll = true,
+    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat,
         side = {
             Row(Modifier.padding(end = 10.dp)) {
                 Column(Modifier.width(112.dp)) {
@@ -305,8 +305,8 @@ fun LayersPanel(
 ) {
     val p = LocalPalette.current
     var tab by remember { mutableStateOf(if (s.lidarOn.isEmpty()) 0 else 1) }
-    CenterPanel("Map layers", onClose, modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    CenterPanel("Map layers", onClose, modifier, pageKey = tab) {
+        Row(Modifier.panelTop(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Background", "Lidar", "Map options").forEachIndexed { i, label ->
                 val on = tab == i
                 Box(

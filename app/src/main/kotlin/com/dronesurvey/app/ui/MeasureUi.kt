@@ -119,9 +119,9 @@ fun MeasureView(modifier: Modifier, app: AppState, f: Freeze, onAgain: () -> Uni
         }
     }
 
-    CenterPanel("Measure on picture", onClose, modifier.testTag("measure-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN") {
+    CenterPanel("Measure on picture", onClose, modifier.testTag("measure-view"), tag = if (f.demo) "DEMO STILL" else "FROZEN", pageKey = mode) {
         // full width above the picture: three tabs in the side column were too narrow for their names
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().panelTop(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (m in MeasureMode.entries) {
                 val on = m == mode
                 Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))

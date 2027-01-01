@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.dronesurvey.app.ui.Body
+import com.dronesurvey.app.ui.Turn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,29 +125,31 @@ fun signedFt(m: Double): String = when {
 }
 
 /**
- * A pack 07 centre sheet: a 48 dp title row (icon, title, short tag, close), a body that scrolls if it must, and a footer
- * pinned under it, so the title and the actions never scroll away.
+ * A pack 07 centre sheet: a 48 dp title row (icon, title, short tag, close), a body that flows into columns and pages
+ * instead of scrolling (CenterPanel's body), and a footer pinned under it, so the title and the actions never move.
  */
 @Composable
 fun MSheet(
     title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, icon: ImageVector? = null, iconTint: Color? = null,
     tag: String? = null, tagColor: Color? = null, onTag: (() -> Unit)? = null, footer: (@Composable () -> Unit)? = null,
-    body: @Composable ColumnScope.() -> Unit,
+    pageKey: Any? = null, body: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
-    // the same frame as the flight shell's PagedSheet (title row, divider, pinned footer); the body scrolls instead of paging
+    val pg = com.dronesurvey.app.ui.rememberPanelPages(pageKey)
+    // the same frame as the flight shell's PagedSheet (title row, divider, pinned footer)
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = iconTint ?: p.accent); Spacer(Modifier.width(10.dp)) }
             com.dronesurvey.app.ui.CutText(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                 modifier = Modifier.padding(horizontal = 8.dp).let { if (onTag != null) it.clickable(onClick = onTag).padding(vertical = 12.dp) else it })
+            pg.Turn()
             if (onClose != null) Box(Modifier.size(48.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                 Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
             }
         }
         Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.divider))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), content = body)
+        pg.Body(Modifier.weight(1f, fill = false).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), body)
         if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }
     }
 }
