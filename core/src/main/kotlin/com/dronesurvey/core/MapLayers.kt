@@ -67,6 +67,36 @@ object Naip {
         "?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=jpgpng&transparent=false&f=image"
 }
 
+/**
+ * Google's satellite map (Map Tiles API) with the pilot's own Google Maps Platform key: sharper and quicker than the free
+ * maps, worldwide, to zoom 22. Not in [MapLayers.bases]: its address needs a session made at run time, and Google's terms
+ * don't allow saving its tiles, so it never goes into an offline download. Same source as the planner's Google choice.
+ */
+object GoogleTiles {
+    const val ID = "base:google"
+    const val LABEL = "Satellite, Google (your own key)"
+    const val ATTRIBUTION = "Google"
+    const val MAX_ZOOM = 22
+    const val SESSION_BODY = """{"mapType":"satellite","language":"en-US","region":"US"}"""
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    fun sessionUrl(key: String) = "https://tile.googleapis.com/v1/createSession?key=${enc(key)}"
+    fun tiles(session: String, key: String) = "https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${enc(session)}&key=${enc(key)}"
+
+    /** Google's copyright lines for the box on screen, which must be shown with its map. */
+    fun viewportUrl(session: String, key: String, zoom: Int, north: Double, south: Double, east: Double, west: Double): String =
+        "https://tile.googleapis.com/tile/v1/viewport?session=${enc(session)}&key=${enc(key)}" +
+            String.format(Locale.ROOT, "&zoom=%d&north=%.6f&south=%.6f&east=%.6f&west=%.6f", zoom.coerceIn(0, MAX_ZOOM), north, south, east, west)
+
+    fun parseSession(json: String): String? = Regex("\"session\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
+    fun parseCopyright(json: String): String? = Regex("\"copyright\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+
+    /** Plain words for a refused session (HTTP status), so the pilot knows what to fix. */
+    fun problem(status: Int): String = if (status == 400 || status == 403)
+        "Google turned the key down. Check that the Map Tiles API is on for it and its project has billing set up."
+    else "Google's map didn't start (HTTP $status)."
+}
+
 object MapLayers {
     /** Backgrounds: exactly one shows at a time. */
     val bases: List<MapLayer> = listOf(

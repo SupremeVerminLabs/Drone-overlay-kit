@@ -323,6 +323,22 @@ fun LayersPanel(
                     PanelRow(null, b.label, checked = s.baseId == b.id) { onChange(s.copy(baseId = b.id)) }
                     Gap(6.dp)
                 }
+                PanelRow(null, com.dronesurvey.core.GoogleTiles.LABEL, checked = s.baseId == com.dronesurvey.core.GoogleTiles.ID,
+                    modifier = Modifier.testTag("google-base")) { onChange(s.copy(baseId = com.dronesurvey.core.GoogleTiles.ID)) }
+                if (s.baseId == com.dronesurvey.core.GoogleTiles.ID) {
+                    var key by remember(s.googleKey) { mutableStateOf(s.googleKey) }
+                    Gap(4.dp)
+                    Text("Needs your own Google Maps Platform key with billing set up and the Map Tiles API on. Google gives 100,000 map tiles free a month, then charges your account. Online only.",
+                        color = p.secondary, fontSize = 11.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.OutlinedTextField(key, { key = it.trim().take(100) }, Modifier.weight(1f).testTag("google-key"), singleLine = true,
+                            label = { Text("API key") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                        Text("Save", color = if (key != s.googleKey) p.accent else p.secondary, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = key != s.googleKey) { onChange(s.copy(googleKey = key)) }
+                                .padding(12.dp).testTag("google-key-save"))
+                    }
+                }
+                Gap(6.dp)
                 if (onOpenMap != null) {
                     Gap(4.dp)
                     Caption("Phone maps from the planner · work offline")
