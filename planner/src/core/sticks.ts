@@ -1,15 +1,15 @@
 // What the remote's sticks and gimbal wheel would do during a plan's playback, for the stick view beside it.
 // Purely visual: it never talks to a drone. The drone app flies a plan with DJI virtual sticks in body velocity mode:
 // forward and sideways speed, climb rate and turn rate. This shows those commands as the stick throws a pilot would
-// make, scaled the way the app's own stick preview scales them (core AutoSticks.kt StickCommand.toStick).
+// make, scaled the way the app's own stick preview scales them (core AutoSticks.kt StickCommand.asSticks at its default cap).
 //
 // Approximate: the motion comes from the playback timeline (core/simulate.ts), not from the phone's controller, so
 // the real flight's small corrections, wind and speed-ups aren't in it. The view says so on screen.
 import type { DroneKind } from "./types";
 import type { SimSegment, Timeline } from "./simulate";
 
-/** Full right-stick throw in the app's stick preview (AutoSticks.kt StickCommand.MAX_HORIZONTAL_MS); faster is shown as full. */
-export const MAX_HORIZONTAL_MS = 3;
+/** Full right-stick throw in the app's stick preview (AutoSticks.kt StickCommand.CEILING_MS, DJI's limit); faster is shown as full. */
+export const CEILING_MS = 15;
 /** Full throttle throw (AutoSticks.kt StickCommand.MAX_VERTICAL_MS). */
 export const MAX_VERTICAL_MS = 4;
 /** Full yaw throw (AutoSticks.kt StickCommand.MAX_YAW_DEG_S). */
@@ -89,7 +89,7 @@ export function sticksForMode(pitch: number, roll: number, throttle: number, yaw
 
 function build(forwardMs: number, rightMs: number, upMs: number, yawDegS: number, gimbalDeg: number, gimbalDegS: number,
   headingDeg: number, phase: Sticks["phase"], mode: StickMode): Sticks {
-  const pitch = clamp1(forwardMs / MAX_HORIZONTAL_MS), roll = clamp1(rightMs / MAX_HORIZONTAL_MS);
+  const pitch = clamp1(forwardMs / CEILING_MS), roll = clamp1(rightMs / CEILING_MS);
   const throttle = clamp1(upMs / MAX_VERTICAL_MS), yaw = clamp1(yawDegS / MAX_YAW_DEG_S);
   return { forwardMs, rightMs, upMs, yawDegS, pitch, roll, throttle, yaw, ...sticksForMode(pitch, roll, throttle, yaw, mode),
     gimbalDeg, gimbalDegS, headingDeg, phase };

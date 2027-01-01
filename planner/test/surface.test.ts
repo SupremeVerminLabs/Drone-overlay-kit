@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASSUMED_SOURCE_ID, SURFACE_ZOOM, SurfaceModel, UNKNOWN_SOURCE_ID, applySurfaceHeights, planCameraCheck, sourceText,
-  surfaceAround, surfaceProfile, type HagTile,
+  ASSUMED_SOURCE_ID, POINT_CACHE_MAX, SURFACE_ZOOM, SurfaceModel, UNKNOWN_SOURCE_ID, applySurfaceHeights, planCameraCheck, sourceText,
+  surfaceAround, surfaceProfile, type HagTile, type PointCache,
 } from "../src/core/surface";
 import { lonLatToTile, tileToLonLat } from "../src/core/elevation";
 import { destination, distanceM, lerp } from "../src/core/geo";
@@ -90,6 +90,37 @@ describe("surfaceAround", () => {
     const s = surfaceAround(m, flat, HOME, 1, { nowYear: NOW });
     expect(s.topM).toBeCloseTo(128, 3);
     expect(s.sourceId).toBe("lidar:B");
+  });
+
+  it("gives the same answer from a shared cache as from a fresh look-up, wherever the disk moves", () => {
+    const m = new SurfaceModel();
+    const o = { nowYear: NOW, assumeUnknownM: 0 }; // no lidar: the top is the ground itself
+    for (const lat of [-62, -33.9, 0, 38.905, 64.1]) for (const lon of [-120.838, 0.0003, 151.2]) {
+      const c = { lat, lon };
+      for (const east of [-10, 10]) {
+        // the ground steps up 30 m at a line 10 m to one side
+        const edge = destination(c, 90, east).lon;
+        const rise = (p: LatLon) => ((east > 0 ? p.lon >= edge : p.lon <= edge) ? 30 : 0);
+        for (const [bearing, dist] of [[0, 4], [180, 4], [0, 1], [45, 6], [0, 11], [180, 400]]) {
+          const cache: PointCache = new Map();
+          surfaceAround(m, rise, c, 12, o, cache);
+          const moved = destination(c, bearing, dist);
+          const warm = surfaceAround(m, rise, moved, 12, o, cache);
+          expect(warm, `${lat},${lon} edge ${east} m, moved ${dist} m at ${bearing}`).toEqual(surfaceAround(m, rise, moved, 12, o));
+          if (bearing !== 45) expect(warm.topM).toBe(30); // the diagonal move can leave the step out of reach
+        }
+      }
+    }
+  });
+
+  it("keeps the cache within its limit without changing the answer", () => {
+    const m = model(tree(destination(HOME, 90, 8), 3, 20));
+    const filler = { top: 0, src: "x", gr: 0, ground: 0 };
+    const cache: PointCache = new Map(Array.from({ length: POINT_CACHE_MAX - 50 }, (_, i) => [`filler ${i}`, filler]));
+    const s = surfaceAround(m, flat, HOME, 12, { nowYear: NOW }, cache); // fills up part way through this disk
+    expect(s).toEqual(surfaceAround(m, flat, HOME, 12, { nowYear: NOW }));
+    expect(s.topM).toBeCloseTo(120, 0);
+    expect(cache.size).toBeLessThan(s.total);
   });
 });
 
