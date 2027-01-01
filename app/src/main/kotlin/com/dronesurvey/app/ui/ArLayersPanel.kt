@@ -46,6 +46,7 @@ fun ArLayersPanel(
     hudOff: Set<String> = emptySet(), onToggleHud: (com.dronesurvey.core.HudGauge) -> Unit = {},
     spotOn: Boolean = false, spotLine: String? = null, onToggleSpot: () -> Unit = {},
     trafficOn: Boolean = true, trafficLine: String? = null, onToggleTraffic: () -> Unit = {},
+    cockpitOn: Boolean = false, onToggleCockpit: () -> Unit = {}, amberOn: Boolean = false, onToggleAmber: () -> Unit = {},
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
@@ -54,6 +55,13 @@ fun ArLayersPanel(
         Text("Video view: ${view.label} · switch it at the bottom left",
             color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
+        // flagship cockpit (Astra pack 13): the flight instruments over the video, and the amber colours for dusk
+        PanelRow(FlightIcons.Horizon, "Flight instruments", "Attitude, heading, speed, height and obstacle sensing from the drone; in place of the right-hand gauges",
+            modifier = Modifier.testTag("ar-cockpit"), checked = cockpitOn, onClick = onToggleCockpit)
+        Gap(6.dp)
+        PanelRow(FlightIcons.Night, "Amber colours", "Dim warm colours for dusk · warnings and Stop keep their colours",
+            modifier = Modifier.testTag("ar-amber"), checked = amberOn, onClick = onToggleAmber)
+        Gap(6.dp)
         // the synthetic view: Survey plus the ground drawn from map data, for when the video shows nothing (fog)
         val synth = view == VideoView.SYNTHETIC
         PanelRow(DsIcons.Terrain, "Synthetic ground (fog view)", "Ground, power lines, route and home drawn from map data over the video",
