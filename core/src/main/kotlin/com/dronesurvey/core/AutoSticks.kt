@@ -26,8 +26,9 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
     val isZero: Boolean get() = forwardMs == 0.0 && rightMs == 0.0 && upMs == 0.0 && yawDegS == 0.0
 
     /**
-     * Kept inside the app's own (deliberately slow) limits; the horizontal speed is limited as a whole, not per axis. [maxH] is
-     * [MAX_HORIZONTAL_MS] for everything but a fly-through line, and never more than [CEILING_MS].
+     * Kept inside [maxH] across (limited as a whole, not per axis) and DJI's limits up and down and for turns. Callers pass the
+     * cap that applies: the pilot's Top speed for legs and runs, [MAX_HORIZONTAL_MS] for second phone sticks and moves, never
+     * more than [CEILING_MS].
      */
     fun clamped(maxH: Double = MAX_HORIZONTAL_MS): StickCommand {
         val cap = maxH.coerceIn(0.0, CEILING_MS)
@@ -39,10 +40,13 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
         )
     }
 
-    /** Where these values would put the sticks of a Mode 2 remote (left: turn and climb, right: sideways and forward). */
-    fun asSticks(): StickPositions = StickPositions(
+    /**
+     * Where these values would put the sticks of a Mode 2 remote (left: turn and climb, right: sideways and forward), full throw
+     * being [maxH] across: DJI's 15 m/s by default, so a fast leg's preview isn't drawn pinned at 3 m/s.
+     */
+    fun asSticks(maxH: Double = CEILING_MS): StickPositions = StickPositions(
         leftX = (yawDegS / MAX_YAW_DEG_S).coerceIn(-1.0, 1.0), leftY = (upMs / MAX_VERTICAL_MS).coerceIn(-1.0, 1.0),
-        rightX = (rightMs / MAX_HORIZONTAL_MS).coerceIn(-1.0, 1.0), rightY = (forwardMs / MAX_HORIZONTAL_MS).coerceIn(-1.0, 1.0),
+        rightX = (rightMs / maxH).coerceIn(-1.0, 1.0), rightY = (forwardMs / maxH).coerceIn(-1.0, 1.0),
     )
 
     companion object {
