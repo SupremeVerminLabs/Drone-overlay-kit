@@ -157,6 +157,104 @@ class MissionQuickStartTest {
         assertEquals("no second 5-second warning", Authority.ENABLING, g.auth)
     }
 
+    /** A demo drone at the end of its first leg: [g] in ARRIVED, then CAPTURED once spot 0 is in [done]. */
+    private inner class BetweenLegs {
+        val sim = DemoSim(home).apply { holdHere(); repeat(5) { step(0.1) } }
+        private val p0 = sim.telemetry().position!!
+        private val h0 = sim.telemetry().heightM!!
+        private val a = spot(0, Geo.destination(p0, 0.0, 20.0), h0)
+        private val b = spot(1, Geo.destination(p0, 0.0, 40.0), h0)
+        private val env = FlightEnvelope.of(listOf(Geo.destination(p0, 225.0, 30.0), Geo.destination(p0, 135.0, 30.0), Geo.destination(p0, 45.0, 80.0), Geo.destination(p0, 315.0, 80.0)), listOf(a.position, b.position))
+        private var target = a
+        private var vsOn = false
+        val done = HashSet<Int>()
+        val g = AutoStickGuard().apply { turnOn() }
+        var now = 0L
+
+        fun inp() = StickInput(sim.telemetry().copy(batteryPct = 90), pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER,
+            planRevision = 1, spot = target, envelope = env, spotsDone = done.toSet())
+        fun tick(i: StickInput = inp()) {
+            val o = g.tick(i, now)
+            if (o.virtualSticks && !vsOn) { assertNull(sim.setVirtualSticks(true)); vsOn = true; g.enableVerified(now) }
+            else if (!o.virtualSticks && vsOn) { sim.setVirtualSticks(false); vsOn = false; g.offVerified(now) }
+            o.send?.let { if (vsOn) { assertNull(sim.sendSticks(it)); g.sendAcked() } }
+            sim.step(0.1); now += 100
+        }
+        private fun legTo(s: ScanSpot): Motion.Leg { val t = sim.telemetry(); return Motion.Leg(LegSpec(s.index, "${s.index + 1}", s.position, s.heightM, t.position!!, t.heightM!!, 1)) }
+        fun next(): String? { target = b; return g.continueLeg(legTo(b), now, inp()) }
+        fun byHand(): String? { target = b; return g.arm(now, inp()) ?: g.start(legTo(b), now, inp()) }
+
+        init {
+            assertNull(g.arm(0, inp())); assertNull(g.start(legTo(a), 0, inp()))
+            while (now < 120_000 && g.auth != Authority.ARRIVED && !g.auth.latched) tick()
+            assertEquals(g.reason ?: "", Authority.ARRIVED, g.auth)
+        }
+        fun capture() { done += 0; tick(); assertEquals(Authority.CAPTURED, g.auth) }
+    }
+
+    private val touches: Map<String, (StickInput) -> StickInput> = mapOf(
+        "a stick pulse between two ticks, centred again" to { i -> i.copy(edges = PilotEdges(stickMoved = true)) },
+        "a stick held over" to { i -> i.copy(pilot = PilotInput(StickPositions(rightY = 0.6))) },
+        "pause" to { i -> i.copy(edges = PilotEdges(pause = true)) },
+        "return home" to { i -> i.copy(edges = PilotEdges(goHome = true)) },
+        "the mode switch" to { i -> i.copy(edges = PilotEdges(switchChanged = true)) },
+        "stick reports over a second late" to { i -> i.copy(pilotAgeMs = 1_500) },
+        "no stick reports" to { i -> i.copy(pilot = PilotInput(null)) },
+        "no stick report on this link yet" to { i -> i.copy(pilotAgeMs = null) },
+    )
+
+    /** The pilot takes over at a photo stop for one tick and lets go: the mission must never take the drone back. */
+    @Test fun anyPilotTouchBetweenLegsEndsTheMissionForGood() {
+        for ((what, touch) in touches) for (captured in listOf(false, true)) {
+            val r = BetweenLegs()
+            val at = "$what, ${if (captured) "captured" else "arrived"}"
+            if (captured) r.capture()
+            r.tick(touch(r.inp()))
+            assertTrue("$at: no lockout for it", !r.g.auth.latched)
+            if (!captured) r.capture()
+            // hands off again, all checks fine, right away and half a minute later
+            repeat(3) { r.tick(); assertNotNull("$at: the next leg started by itself", r.next()) }
+            repeat(300) { r.tick() }
+            assertNotNull("$at: the next leg started by itself later", r.next())
+            assertEquals(at, Authority.CAPTURED, r.g.auth)
+        }
+    }
+
+    /** The same rule before the first leg, while the drone takes off and gets ready (the controller asks it on each tick). */
+    @Test fun aTouchBeforeTheFirstLegCountsToo() {
+        val idle = StickInput(flying, pilot = PilotInput(StickPositions.CENTRE))
+        assertNull(MissionQuickStart.takenOver(idle))
+        assertNull("a centred stick's jitter isn't a touch", MissionQuickStart.takenOver(idle.copy(pilot = PilotInput(StickPositions(rightX = 0.03)))))
+        for ((what, touch) in touches) assertNotNull(what, MissionQuickStart.takenOver(touch(idle)))
+        assertEquals("You moved the sticks.", MissionQuickStart.takenOver(idle.copy(edges = PilotEdges(stickMoved = true))))
+    }
+
+    @Test fun untouchedTheMissionStillCarriesOn() {
+        val r = BetweenLegs()
+        repeat(20) { r.tick() }
+        r.capture()
+        repeat(20) { r.tick() }
+        assertNull(r.next())
+        r.tick()
+        assertTrue("the next leg got under way: ${r.g.auth}", r.g.auth.motionCapable)
+    }
+
+    /** By hand the pilot may fly between legs: the next leg needs its own arm, hold and warning, and nothing else changes. */
+    @Test fun byHandLegsDontMindTheSticksBetweenThem() {
+        for ((what, touch) in touches) {
+            val r = BetweenLegs()
+            r.tick(touch(r.inp()))
+            assertEquals(what, Authority.ARRIVED, r.g.auth)
+            r.capture()
+            r.tick(touch(r.inp()))
+            assertEquals(what, Authority.CAPTURED, r.g.auth)
+            r.tick()
+            assertNull(what, r.byHand())
+            assertEquals(what, Authority.WARN, r.g.auth)
+            assertEquals(what, 5, r.g.countdownLeftSec(r.now))
+        }
+    }
+
     @Test fun approachIgnoresTheTakeoffCheckButNothingElse() {
         val here = at(0.0, 0.0)
         val s = spot(0, at(0.0, 120.0), 30.0)
