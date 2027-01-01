@@ -150,7 +150,7 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 /* Pages, not scrolling (sidePages.ts): each pane is one fixed-height column and what doesn't fit flows into further
    columns to the right, shown one at a time. Sections, fields and rows keep off a page edge when they fit. */
 .pane { position: absolute; inset: 0; column-count: 1; column-gap: 0; column-fill: auto; overflow: hidden; padding-bottom: 12px; box-sizing: border-box; }
-.pane .block, .pane .card, .pane .subcard, .pane .field, .pane ul.items li, .pane tr, .pane .field-row, .pane .row { break-inside: avoid; }
+.pane .block, .pane .card, .pane .subcard, .pane .field, .pane li, .pane p, .pane .status-line, .pane tr, .pane .field-row, .pane .row { break-inside: avoid; }
 .pane h2, .pane h3, .pane h4, .pane summary { break-after: avoid; }
 .pane[hidden] { display: none; }
 .side-pages { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 14px; border-top: var(--bw) solid var(--divider); background: var(--soft); }
