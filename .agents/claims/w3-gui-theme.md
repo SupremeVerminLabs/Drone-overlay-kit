@@ -7,6 +7,6 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlightIcons.kt
   - app/src/main/kotlin/com/dronesurvey/app/data/Settings.kt
 started: 2027-01-01T03:06Z
-heartbeat: 2027-01-01T03:06Z
+heartbeat: 2027-01-01T03:33Z
 ttl: 6h
-pr:
+pr: 256
