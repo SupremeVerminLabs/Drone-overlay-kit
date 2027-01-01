@@ -14,6 +14,8 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/Air2PhoneSweepTest.kt
   - docs/images/phone-panels-fit*.jpg
   - planner/src/flight3d/studio.ts
+  - planner/src/flight3d/studio.css
+  - .github/workflows/planner.yml#L69
   - planner/src/ui/panel.ts
   - planner/src/ui/styles.css
   - planner/src/main.ts#L328-L334
