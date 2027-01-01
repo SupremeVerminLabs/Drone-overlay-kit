@@ -318,8 +318,11 @@ export class Panel {
     const s = this.store;
     const st = () => s.plan.settings;
     const applyAll = btn("Use cruise speed for every shape", () => this.change((p) => { for (const it of p.items) it.speedMps = p.settings.speedMps; }, "speed-all"), "small");
-    return h("section", { class: "block", id: "more-block" },
-      h("h3", {}, "More settings"),
+    // rarely changed, so folded under its title until opened (Vermin, Jan 1: no scrolling to see a single module)
+    const box = h("details", { class: "block fold", id: "more-block" }, h("summary", {}, "More settings"));
+    box.open = localStorage.getItem("planner.more.open") === "1";
+    box.addEventListener("toggle", () => localStorage.setItem("planner.more.open", box.open ? "1" : "0"));
+    box.append(
       this.form(
         this.text("Mission name", () => s.plan.name, (v) => { s.plan.name = v; }),
         applyAll,
@@ -331,6 +334,7 @@ export class Panel {
           : []),
       ),
     );
+    return box;
   }
 
   private itemsSection(): HTMLElement {
