@@ -8,14 +8,6 @@ for: w
 paths: none
 task: claim, message `v`, wait for the reply, release. See HANDOFF-worker.md "Handshake".
 
-## Q5 PdfWriter fixes
-for: w
-paths: core/src/main/kotlin/com/dronesurvey/core/PdfWriter.kt, core/src/test/kotlin/com/dronesurvey/core/PdfWriterTest.kt
-task: fix the 4 bugs the @Ignore'd tests in PdfWriterTest (PR 241, merged) found: Info strings in PDFDocEncoding (or
-  UTF-16BE with BOM), wrap(maxLines = 0) returns nothing, wrap with negative width ends, Jpeg.info refuses 12-bit and
-  lossless frames. Remove each @Ignore as its fix lands. Not a flight-control file: gate + build only.
-done when: PR open with all 21 tests running, msg to `v`.
-
 ## Q6 stick and gimbal view beside plan playback (feature, Vermin Dec 31 21:02 UTC)
 for: w
 paths: claim yours once designed; expect planner/src/ui/playback.ts, planner/src/flight3d/studio.ts (playback part),
