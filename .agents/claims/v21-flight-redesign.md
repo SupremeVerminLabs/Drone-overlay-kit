@@ -10,7 +10,7 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/GoingOfflineTest.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/MenuGroupsTest.kt
 started: 2027-01-01T19:05Z
-heartbeat: 2027-01-01T19:09Z
+heartbeat: 2027-01-01T19:52Z
 ttl: 10h
 pr: 285
 note: v21 was v20 (that id was taken). One menu line changes in each test that opens the menu, and "Menu › X" wording in hints and docs; no claim on those files, I merge main in and redo them last. FullSurveyUi.kt and FullSurveyAppTest.kt wording waits for PR 282
