@@ -60,13 +60,3 @@ task: Astra r3 (Design.md, 20 frames): field kit, offline coverage, conditions, 
 for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
-
-
-## Q18 QuickStartDemoTest timing gap
-for: holder of QuickStart*Test.kt (v16) or any
-paths: app/src/androidTest/**/QuickStartDemoTest.kt, core/.../AutoSticks.kt (FLIGHT)
-task: oneTapStartFromTheGround fails now and then on shard 3 ("Canceled at the end of the warning: Bring the drone to a
-  hover first"): seen on PRs 257, 272, 273; passes on main. w8's read: after a spot's photo, quickTick -> guard.continueLeg
-  checks hover on that tick, enters a 0 ms warning, and the end-of-warning check on the next tick cancels if speed > 1 m/s.
-  No DemoSim path found that moves the drone between ticks. Next step: log demo phase and velocity at continueLeg and at the
-  cancel, find the cause, fix without loosening the hover check.
