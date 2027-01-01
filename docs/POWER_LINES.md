@@ -35,8 +35,13 @@ over the **highest** of: the ground at the crossing and the ground at the two li
   the under floor (default 5 m / 16 ft) above the highest ground along the stretch, and at least 16 ft above the takeoff
   (the drone app's minimum). If the floor is above the ceiling, or the path crosses the line at less than 25°, the plan
   can't be made and the crossing stays a warning with the reason.
-- The drone app flies each leg by climbing first and coming down last, so it reaches the under height only once it is
-  over the spot before the line, and climbs again only once over the spot after it.
+- Both spots are saved with `"stop": true`, so the drone app stops at each one. Spots with nothing to do are otherwise
+  flown straight through: the app blends height along the stretch and rounds the corner (core/RouteRun.kt), which
+  could start a descent or climb inside the buffer, or cut across the line off the planned point. Stopping there means
+  the drone reaches the crossing height at the spot before the line, flies the line level, and changes height again
+  only after the spot beyond it. The two stops add about 8 s each to the time estimate.
+- Missions saved before this change have these spots without `stop`; open and save them again so the phone stops
+  there.
 
 ## Mission file: top-level `powerLines` (optional)
 

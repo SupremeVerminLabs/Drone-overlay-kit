@@ -566,8 +566,11 @@ export function applyPowerLinePlans(
       if (e.x <= s[i - 1] + 0.5 || e.x >= s[i] - 0.5) continue;
       const q = posAt(e.x);
       const g = ground(q);
+      // stop: true: the drone app flies spots with nothing to do straight through, blending height along the stretch
+      // and rounding the corner (core RouteRun.kt). At a line's approach or exit it must instead arrive at this exact
+      // point at this exact height, so the span is flown level and never entered mid-climb or mid-descent.
       const spot: RouteWaypoint = {
-        ...b, lat: q.lat, lon: q.lon, actions: [], added: "powerline", altM: e.alt,
+        ...b, lat: q.lat, lon: q.lon, actions: [], added: "powerline", altM: e.alt, stop: true,
         groundM: g, aglM: g != null ? e.alt + tg - g : e.alt,
       };
       delete spot.pano;
@@ -578,7 +581,8 @@ export function applyPowerLinePlans(
     const x = s[i];
     const endHere = ends.find((e) => Math.abs(e.x - x) <= 0.5);
     const sp = inSpan(x);
-    out.push(withAlt(b, endHere ? endHere.alt : sp ? sp.alt(x) : b.altM));
+    const kept = withAlt(b, endHere ? endHere.alt : sp ? sp.alt(x) : b.altM);
+    out.push(endHere ? { ...kept, stop: true } : kept);   // a span end that lands on a spot already there: stop there too
   }
   return { route: out.map((w, i) => ({ ...w, index: i })), added, failures };
 }
