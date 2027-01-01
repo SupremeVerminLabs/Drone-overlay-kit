@@ -397,9 +397,9 @@ fun MapPanel(
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         if (googleOn) googleLine?.let {
-            // top left: the corner map's own label and expand button sit at the bottom and top right; the line wraps, never cut
+            // top left, clear of the corner map's expand button (top right) and its label (bottom); the line wraps, never cut
             Text(it, color = Color(0xFF222222), fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0xC8FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp).testTag("google-credit"))
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp, end = 56.dp).background(Color(0xC8FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp).testTag("google-credit"))
         }
     }
 }
