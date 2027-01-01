@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.core.Authority
 import com.dronesurvey.core.PairInfo
+import com.dronesurvey.core.RemoteSticks
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,5 +112,37 @@ class CompanionScreenStopTest : DemoAppTestBase() {
         check(bounds("companion-stop-auto") == before) { "Stop moved with the page: $before to ${bounds("companion-stop-auto")}" }
         stopWorks(app, "companion-move", listOf("companion-back-to-watch", "companion-move-tr"))
         leave(app, "stopStaysOnTheMovePageWhenItScrolls")
+    }
+
+    /** Asking for the sticks puts the pad up, but Give back sticks can't end another run: Stop has to show until the run is its own. */
+    @Test fun stopWhileOnlyAskingForTheSticks() {
+        val app = join()
+        compose.runOnUiThread { app.companion.setSticksAllowed(true) }
+        waitFor("the Sticks button") { tagged("companion-sticks-ask").isNotEmpty() }
+        startRun(app)
+        stopWorks(app, "companion-watch", listOf("companion-mode", "companion-map-small", "companion-pin", "companion-suggest"))
+
+        startRun(app)
+        waitFor("Stop while watching") { tagged("companion-stop-auto").isNotEmpty() }
+        tap("companion-sticks-ask")
+        // the main side takes the ask although another automated run is on
+        waitFor("the ask reached the pilot during the run") { app.companion.view.value.sticksAskAt != null }
+        waitFor("the pad") { app.companionClient.view.value.sticks.state == "asked" && tagged("companion-stick-left").isNotEmpty() }
+        check(app.sticks.runningLabel() != null) { "the run ended by itself, so this shows nothing" }
+        stopWorks(app, "companion-asking", listOf("companion-mode", "companion-stick-left", "companion-stick-right", "companion-sticks-state", "companion-sticks-give-back"))
+
+        // handed over: now the run is this phone's own, and Give back sticks is the one that ends it
+        compose.runOnUiThread { app.companionClient.endSticks() }
+        waitFor("the ask withdrawn") { app.companion.view.value.sticksAskAt == null && tagged("companion-sticks-ask").isNotEmpty() }
+        armAndHover(app)
+        tap("companion-sticks-ask")
+        waitFor("the stick link judged good", ms = 8_000) { app.companion.view.value.sticksAskAt != null && (app.sticks.view.value.remotePct ?: 0) >= RemoteSticks.HANDBACK_PCT }
+        waitFor("pilot's hold accepted", ms = 10_000) { var e: String? = "x"; compose.runOnUiThread { e = app.companion.giveSticks() }; e == null }
+        waitFor("the second phone's own run") { app.companionClient.view.value.let { it.auto != null && it.sticks.state in listOf("warn", "live") } }
+        waitFor("only Give back sticks") { tagged("companion-stop-auto").isEmpty() && tagged("companion-sticks-give-back").isNotEmpty() }
+        tap("companion-sticks-give-back")
+        waitFor("given back", ms = 5_000) { !app.sticks.remoteRunning }
+        clearLock(app)
+        leave(app, "stopWhileOnlyAskingForTheSticks")
     }
 }

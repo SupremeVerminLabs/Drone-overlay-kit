@@ -359,8 +359,6 @@ private fun WatchView(app: AppState, v: ClientView) {
                         .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
                 }
 
-                // with the sticks up, Give back sticks is this phone's Stop (it hands back the same way), so the corner stays clear
-                if (!sticksUp) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
                 if (sticksUp) SecondPhoneSticksPad(client, v.sticks)
 
                 note?.let {
@@ -368,6 +366,11 @@ private fun WatchView(app: AppState, v: ClientView) {
                         .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.92f)).border(1.5.dp, p.caution, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp).testTag("companion-note"))
                 }
+
+                // while this phone's own sticks run, Give back sticks ends that run, so Stop isn't needed. While it only asks for
+                // them (the pad is up, grey), Give back can't end another run: Stop shows, well above the pad. Last: nothing covers it
+                val ownRun = v.sticks.state in listOf("warn", "live", "ending")
+                if (!ownRun) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 50.dp)) { client.stopAuto() } }
             }
         }
     }
