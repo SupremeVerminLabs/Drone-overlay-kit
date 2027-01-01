@@ -7,10 +7,12 @@ paths:
   - planner/src/ui/sendPhone.ts
   - planner/electron/smoke.ts
   - planner/package.json
+  - planner/package-lock.json
+  - docs/images/planner-send-small-codes.jpg
   - planner/docs/RELEASE-*.md
   - planner/README.md#L50-L60
   - docs/MISSION_TRANSFER.md
 started: 2027-01-01T00:40Z
-heartbeat: 2027-01-01T00:40Z
+heartbeat: 2027-01-01T00:55Z
 ttl: 4h
-pr:
+pr: 249
