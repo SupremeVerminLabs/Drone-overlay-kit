@@ -28,6 +28,7 @@ import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile 
 import { FlightsPanel } from "./ui/flights";
 import { looksLikeFlightLog } from "./core/flights/log";
 import { typingInField } from "./ui/dom";
+import { initSidePages, showInSide, syncPager } from "./ui/sidePages";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
 import { HeightsCard } from "./ui/heightsCard";
@@ -312,6 +313,7 @@ function setTab(pane: string): void {
     t.tabIndex = on ? 0 : -1;
     $(t.dataset.pane as string).hidden = !on;
   }
+  syncPager();
 }
 for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")) {
   t.addEventListener("click", () => setTab(t.dataset.pane as string));
@@ -325,12 +327,13 @@ for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")
   });
 }
 setTab(currentTab);
+initSidePages();
 summary.onBadgeClick = () => setTab("pane-checks");
 docTitle.addEventListener("click", () => {
   setTab("pane-mission");
   const more = document.querySelector<HTMLDetailsElement>("#more-block");
   if (more) more.open = true;
-  document.querySelector<HTMLInputElement>("#more-block input[type=text]")?.focus();
+  requestAnimationFrame(() => { showInSide(more); document.querySelector<HTMLInputElement>("#more-block input[type=text]")?.focus({ preventScroll: true }); });
 });
 
 const chip = $("map-chip");
@@ -887,7 +890,7 @@ extras.groundModel = () => {
 extras.missingModelName = () => missingModel;
 extras.onDrawZone = (zoneKind, shape) => { chooser.hide(); draw.start({ kind: "zone", zoneKind, shape, corners: [] }); };
 extras.onShowZone = (z) => view.fitPoints(zoneRing(z, 16), 18);
-draw.onZoneAdded = () => { setTab("pane-mission"); requestAnimationFrame(() => $("zones-block")?.scrollIntoView({ block: "nearest" })); };
+draw.onZoneAdded = () => { setTab("pane-mission"); requestAnimationFrame(() => showInSide($("zones-block"))); };
 
 /** A hidden file box for the pickers that read a file's bytes in the page (no main-process help needed). */
 function pickLocal(accept: string): Promise<File | null> {

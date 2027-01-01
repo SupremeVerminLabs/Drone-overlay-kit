@@ -23,7 +23,7 @@ task: done in PR 271 (docs/WARNINGS.md): return strip in the home battery card, 
   never move or shrink STOP without v agreeing), a RETURN NOW danger banner, haptic/sound patterns (r2d), feedback for Stop leg /
   mission / automated-stick commands.
 
-## Q9 GUI 4 missions, battery swap and resume (claimed: w6)
+## Q9 GUI 4 missions, battery swap and resume (first slice merged #273; left: r2b frames 09 templates, 10 waypoint actions, 11 live route+coverage, 12 coverage footprints, 18 airborne resume confirm, 19 compare revisions)
 for: w
 paths: claim once designed (mission/* and fork/ files are FLIGHT paths)
 task: Astra r2b/PNG/Missions 09-19 and r2d/Implementation.md "Missions" + "Swap walkthrough": new mission, waypoint
@@ -36,7 +36,7 @@ paths: claim once designed
 task: Astra r2b/PNG/Records 20-25: aircraft health, battery health (real cell count, unknown stays unknown), site
   workspace, live share + spectator. A pilot flag is a record, not a safety diagnosis.
 
-## Q11 GUI 6 first run (claimed: w7)
+## Q11 GUI 6 first run (DONE: #270)
 for: w
 paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
@@ -61,3 +61,12 @@ for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
 
+
+## Q18 QuickStartDemoTest timing gap
+for: holder of QuickStart*Test.kt (v16) or any
+paths: app/src/androidTest/**/QuickStartDemoTest.kt, core/.../AutoSticks.kt (FLIGHT)
+task: oneTapStartFromTheGround fails now and then on shard 3 ("Canceled at the end of the warning: Bring the drone to a
+  hover first"): seen on PRs 257, 272, 273; passes on main. w8's read: after a spot's photo, quickTick -> guard.continueLeg
+  checks hover on that tick, enters a 0 ms warning, and the end-of-warning check on the next tick cancels if speed > 1 m/s.
+  No DemoSim path found that moves the drone between ticks. Next step: log demo phase and velocity at continueLeg and at the
+  cancel, find the cause, fix without loosening the hover check.
