@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -142,8 +144,11 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                     0 -> {
                         Caption("Lidar (USGS 3DEP, US only)")
                         Gap(4.dp)
-                        for (l in MapLayers.lidar) {
-                            ChoiceRow(l.label, chosen.contains(l.id), est?.perItem?.get(l.id)?.let { tilesText(it) }) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
+                        val lidar = MapLayers.lidar
+                        Pairs(lidar.size) { i ->
+                            val l = lidar[i]
+                            ChoiceRow(l.label, chosen.contains(l.id), null, sub = est?.perItem?.get(l.id)?.takeIf { chosen.contains(l.id) }?.let { tilesText(it) },
+                                modifier = Modifier.weight(1f)) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
                         }
                     }
                     1 -> {
@@ -156,10 +161,13 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         Gap(8.dp)
                         Caption("Backgrounds")
                         Gap(4.dp)
-                        for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") }) {
-                            if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), est?.perItem?.get(item.id)?.let { tilesText(it) }) {
+                        val bases = OfflineCatalog.items.filter { it.id.startsWith("base:") }
+                        Pairs(bases.size) { i ->
+                            val item = bases[i]
+                            if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), null, sub = est?.perItem?.get(item.id)?.takeIf { chosen.contains(item.id) }?.let { tilesText(it) },
+                                modifier = Modifier.weight(1f)) {
                                 chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
-                            } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false) {}
+                            } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false, modifier = Modifier.weight(1f)) {}
                         }
                     }
                     2 -> {
@@ -223,10 +231,19 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
     }
 }
 
+/** Two choices to a line, so a list of short switches takes half the height. */
 @Composable
-private fun ChoiceRow(text: String, on: Boolean, right: String?, sub: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Pairs(n: Int, cell: @Composable RowScope.(Int) -> Unit) {
+    for (i in 0 until n step 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        cell(i)
+        if (i + 1 < n) cell(i + 1) else Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ChoiceRow(text: String, on: Boolean, right: String?, sub: String? = null, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.5f))
+    Row(modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.5f))
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DsSwitch(on, enabled) { onClick() }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
