@@ -29,37 +29,40 @@ describe("buildTimeline", () => {
       expect(Math.abs(tl.totalS - est.appTimeS)).toBeLessThan(1);
     }
   });
-  it("climbs straight up first, then flies across, interpolating each part", () => {
+  it("climbs on the way across, interpolating the leg", () => {
     const a = destination(O, 90, 100);
     const route = [wp(a, 40, { index: 0 })];
     const tl = buildTimeline(route, O, "MAVIC_AIR_2", "app");
-    // 40 m climb at 1 m/s = 40 s, then 100 m at 2 m/s = 50 s
-    expect(tl.segments[0].t1).toBeCloseTo(40, 6);
-    expect(tl.segments[1].t1).toBeCloseTo(90, 6);
-    const up = stateAt(tl, 20);
-    expect(up.phase).toBe("move");
-    expect(distanceM(up.pos, O)).toBeLessThan(0.01); // still over the takeoff
-    expect(up.altM).toBeCloseTo(20, 6);
-    const s = stateAt(tl, 65);
+    // 100 m at the spot's 2 m/s = 50 s; the 40 m climb at 3 m/s fits inside it
+    expect(tl.segments[0].t1).toBeCloseTo(50, 6);
+    const s = stateAt(tl, 25);
+    expect(s.phase).toBe("move");
     expect(distanceM(s.pos, O)).toBeCloseTo(50, 0);
-    expect(s.altM).toBeCloseTo(40, 6);
+    expect(s.altM).toBeCloseTo(20, 6);
     expect(s.headingDeg).toBeCloseTo(90, 0); // follows the path
     expect(s.spot).toBe(0);
   });
 
-  it("flies across first, then comes down, on a descending leg", () => {
+  it("comes down on the way across on a descending leg", () => {
     const route = [wp(O, 60, { index: 0 }), wp(destination(O, 0, 40), 30, { index: 1 })];
     const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
-    const mid = stateAt(tl, 15 + 10); // 15 s at spot 1, then 10 s of the 20 s across
-    expect(mid.altM).toBeCloseTo(60, 6);
+    // 40 m at the spot's 2 m/s = 20 s (30 m down at 3 m/s fits in it); spot 1 asks for nothing, so no stop there
+    const mid = stateAt(tl, 10);
+    expect(mid.altM).toBeCloseTo(45, 6);
     expect(distanceM(mid.pos, O)).toBeCloseTo(20, 0);
   });
-  it("waits at a spot for 15 s plus hover, and reports the hover left", () => {
+  it("stops only where the plan asks for something", () => {
+    const route = [wp(O, 30, { index: 0 }), wp(destination(O, 0, 20), 30, { index: 1, stop: true }), wp(destination(O, 0, 40), 30, { index: 2, actions: [{ type: "photo" }] }), wp(destination(O, 0, 60), 30, { index: 3 })];
+    const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
+    expect(tl.segments.filter((s) => s.kind === "spot").map((s) => Math.round(s.t1 - s.t0))).toEqual([0, 8, 8, 8]);
+    expect(Math.abs(tl.totalS - estimate(route, null, "MAVIC_AIR_2", 2).appTimeS)).toBeLessThan(1e-9);
+  });
+  it("waits at a spot for 8 s plus hover, and reports the hover left", () => {
     const route = [wp(O, 30, { actions: [{ type: "hover", seconds: 10 }] }), wp(destination(O, 0, 20), 30, { index: 1, headingDeg: 45 })];
     const tl = buildTimeline(route, null, "MAVIC_AIR_2", "app");
     expect(tl.segments.map((s) => s.kind)).toEqual(["spot", "move", "spot"]);
-    expect(tl.segments[0].t1).toBe(25);
-    const s = stateAt(tl, 20);
+    expect(tl.segments[0].t1).toBe(18);
+    const s = stateAt(tl, 13);
     expect(s.phase).toBe("spot");
     expect(s.hoverLeftS).toBeCloseTo(5, 6);
     expect(stateAt(tl, 30).headingDeg).toBe(45);

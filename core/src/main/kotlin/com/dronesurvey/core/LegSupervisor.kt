@@ -10,13 +10,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * One supervised leg to one reviewed scan spot (Astra pack 05): climb straight up first if the spot is higher, turn to face
- * the spot, fly to it at walking pace holding the height if the spot is lower, brake, come straight down, settle (brake
- * before it, settle. Pure maths; it only proposes a command for the current tick, and [AutoStickGuard] decides whether
- * anything may be sent. Never a queue of timed pulses, never more than one spot per authorisation.
- *
- * In this build a leg only ever drives the demo drone, or DJI's simulator when the pilot switches that on. On a real drone it runs in shadow: the command is worked out and
- * shown, never sent.
+ * One supervised leg to one reviewed scan spot (Astra pack 05). Since Dec 31 an ordinary leg is flown the fluid way
+ * ([RouteRun.single]): it turns, climbs or comes down while it moves, speeds up and brakes as the pilot's Smooth, Normal or
+ * Sport feel says, and stops at the spot. A turn in place and a second phone's held-heading move keep the steps below. Pure
+ * maths; it only proposes a command for the current tick, and [AutoStickGuard] decides whether anything may be sent. Never a
+ * queue of timed pulses, never more than one spot per authorisation.
  */
 data class LegSpec(
     val spotIndex: Int,
@@ -39,6 +37,17 @@ data class LegSpec(
     val arriveM: Double = LegSupervisor.ARRIVE_M,
     /** Fly sideways or backwards without turning the nose (a second phone's short move keeps the camera's view). */
     val holdHeading: Boolean = false,
+    /**
+     * A fluid run through a planner mission's fly-through waypoints to [spotIndex] (core/RouteRun.kt), or null for an ordinary
+     * leg. With a run, [start] is where the drone was and [target] the waypoint it stops at; the run's own review and steps apply.
+     */
+    val route: RouteSpec? = null,
+    /** How hard it speeds up and brakes, and how fast it turns and climbs (Smooth, Normal, Sport; core/AutoSpeed.kt). */
+    val feel: FlightFeel = FlightFeel.NORMAL,
+    /** Ask for more than [speedCapMs], up to [maxMs], to hold it over the ground in a headwind (core/RouteRun.kt). */
+    val fightWind: Boolean = false,
+    /** The drone's most: its fastest mode or DJI's virtual stick limit. */
+    val maxMs: Double = StickCommand.CEILING_MS,
 ) {
     val turnInPlace: Boolean get() = turnToYawDeg != null
     val distanceM: Double get() = Geo.distanceM(start, target)
@@ -99,6 +108,8 @@ data class LegStep(
     val phase: String = "",
     /** A fly-through line passed this spot on this tick: take its photo now (LineSupervisor). */
     val shootSpot: Int? = null,
+    /** Waypoints a fluid route run flew through on this tick: they are done (RouteRun). */
+    val passedSpots: List<Int> = emptyList(),
 )
 
 object LegSupervisor {
@@ -114,8 +125,8 @@ object LegSupervisor {
     const val FACE_DEG = 10.0
     /** Off the straight start→spot line by more than this: cancel. */
     const val CORRIDOR_M = 5.0
-    /** First version: short legs only. */
-    const val MAX_LEG_M = 100.0
+    /** About 3,300 ft, the same as a fluid run: one hold covers it (Dec 31, Vermin: no pauses it isn't told to make). */
+    const val MAX_LEG_M = 1_000.0
     const val MIN_LEG_M = 2.0
     /** Settled: slower than this for [SETTLE_MS]. */
     const val SETTLE_SPEED_MS = 0.3
@@ -134,14 +145,22 @@ object LegSupervisor {
      * already within [MIN_LEG_M] across and [ARRIVE_HEIGHT_M] up or down of it is a turn in place to the spot's heading;
      * anything else is an ordinary leg (which flies to the spot first).
      */
-    fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int, topMs: Double = SPEED_MS): LegSpec {
+    fun specFor(spot: ScanSpot, prev: ScanSpot?, pos: LatLon, heightM: Double, planRevision: Int, topMs: Double = SPEED_MS,
+                feel: FlightFeel = FlightFeel.NORMAL, fightWind: Boolean = false, maxMs: Double = StickCommand.CEILING_MS): LegSpec {
         val turn = MissionExtras.isTurnSpot(prev, spot) && Geo.distanceM(pos, spot.position) < MIN_LEG_M && abs(heightM - spot.heightM) < ARRIVE_HEIGHT_M
         return LegSpec(spot.index, "${spot.index + 1}", spot.position, spot.heightM, pos, heightM, planRevision, if (turn) Geo.norm360(spot.yawDeg) else null,
-            speedCapMs = min(topMs, spot.speedMs?.takeIf { it > 0 } ?: topMs).coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS))
+            speedCapMs = min(topMs, spot.speedMs?.takeIf { it > 0 } ?: topMs).coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS),
+            feel = feel, fightWind = fightWind, maxMs = maxMs)
     }
+
+    /** The leg for a fluid [route] run: from where the drone was to the waypoint the run stops at. */
+    fun specFor(route: RouteSpec, topMs: Double): LegSpec = LegSpec(route.stopSpot, "${route.stopSpot + 1}", route.corners.last(), route.heights.last(),
+        route.corners.first(), route.heights.first(), route.planRevision, speedCapMs = topMs.coerceIn(AutoSpeed.MIN_MS, StickCommand.CEILING_MS), route = route,
+        feel = route.feel, fightWind = route.fightWind, maxMs = route.maxMs)
 
     /** Problems that block the leg at review (and again at the end of the warning). Empty = OK to authorise. */
     fun review(spec: LegSpec, spot: ScanSpot?, envelope: FlightEnvelope?, t: Telemetry, requireTerrain: Boolean): List<String> {
+        spec.route?.let { return RouteRun.review(it, envelope, t, requireTerrain) }
         val p = mutableListOf<String>()
         val pos = t.position?.takeIf { it.valid }
         val h = t.heightM
@@ -166,7 +185,7 @@ object LegSupervisor {
             if (envelope == null) p += "No flight boundary: the scan area is missing."
             else {
                 // the whole straight path, plus a braking margin past the spot, must stay inside the boundary (C02)
-                val brake = spec.speedCapMs * spec.speedCapMs / (2 * DECEL_MS2) + ARRIVE_M
+                val brake = spec.speedCapMs * spec.speedCapMs / (2 * spec.feel.accelMs2) + ARRIVE_M
                 val n = max(2, (d + brake).toInt() + 1)
                 val brg = Geo.bearingDeg(pos, spec.target)
                 for (i in 0..n) {
@@ -181,6 +200,11 @@ object LegSupervisor {
 
     /** The command for one tick of the leg. [startMs] is when TRACK began; [best] tracks progress for the convergence check. */
     fun step(spec: LegSpec, t: Telemetry, nowMs: Long, startMs: Long, progress: Progress): LegStep {
+        spec.route?.let { return RouteRun.step(it, t, nowMs, startMs, progress) }
+        // an ordinary leg flies the fluid way too: climbing or coming down and turning while it moves, speeding up and braking
+        // as the feel says (Dec 31, Vermin: "it shouldnt pause anywhere its not told to"). A second phone's held-heading move
+        // and a turn in place keep their own steps below.
+        if (!spec.holdHeading && spec.turnToYawDeg == null) return RouteRun.step(RouteRun.single(spec), t, nowMs, startMs, progress)
         val pos = t.position?.takeIf { it.valid } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's position was lost.")
         val h = t.heightM?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's height was lost.")
         val yaw = t.aircraftYawDeg?.takeIf { it.isFinite() } ?: return LegStep(StickCommand.ZERO, Double.NaN, Double.NaN, fault = "The drone's heading was lost.")
@@ -262,8 +286,17 @@ object LegSupervisor {
         private var bestH = Double.MAX_VALUE
         /** A fly-through line's next spot to photograph (index into its spots); back to 0 at the start of a run. */
         var nextMark = 0
-        /** Starts the closing-in watch again (and, at the start of a run, the turn watch and the photo count with it). */
-        fun reset(nowMs: Long, d: Double) { since = nowMs; bestM = d; if (d == Double.MAX_VALUE) { bestTurn = Double.MAX_VALUE; nextMark = 0 } }
+        /** A fluid route run (core/RouteRun.kt): the stretch it's on and how many fly-through spots it has reported passed. */
+        var stretch = 0
+        var passed = 0
+        /** Fight wind: the speed added to make up for a headwind, and the last tick's time. */
+        var boost = 0.0
+        var lastMs = 0L
+        /** Starts the closing-in watch again (and, at the start of a run, the turn watch and the photo and route counts with it). */
+        fun reset(nowMs: Long, d: Double) {
+            since = nowMs; bestM = d
+            if (d == Double.MAX_VALUE) { bestTurn = Double.MAX_VALUE; nextMark = 0; stretch = 0; passed = 0; boost = 0.0; lastMs = 0L }
+        }
         fun heightReset() { bestH = Double.MAX_VALUE }
         private var tSince = 0L
         private var bestTurn = Double.MAX_VALUE

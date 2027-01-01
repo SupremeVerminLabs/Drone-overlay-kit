@@ -212,6 +212,10 @@ data class StickInput(
     val topMs: Double = StickCommand.MAX_HORIZONTAL_MS,
     /** The pilot's choice to slow for what the front sensors see (off by default; core/AutoSpeed.kt). */
     val obstacleSlow: Boolean = false,
+    /** How automated legs and runs speed up, brake, turn and climb (Smooth, Normal or Sport; core/AutoSpeed.kt). */
+    val feel: FlightFeel = FlightFeel.NORMAL,
+    /** Fight wind: a run may ask for more than Top speed, up to the drone's most, to hold Top speed over the ground (core/RouteRun.kt). */
+    val fightWind: Boolean = false,
 )
 
 /** What the controller should do after a tick. */
@@ -224,6 +228,8 @@ data class StickOutput(
     val epoch: Int,
     /** A fly-through line asks for this spot's photo now (only while tracking or on arrival). */
     val shootSpot: Int? = null,
+    /** Waypoints a fluid route run flew through: mark them done (only while tracking or on arrival). */
+    val passedSpots: List<Int> = emptyList(),
 )
 
 /**
@@ -480,6 +486,7 @@ class AutoStickGuard(
                 val s = LegSupervisor.step(m.leg!!, i.t, nowMs, stateSince, progress)
                 legStep = s
                 requested = s.command
+                passed += s.passedSpots
                 when {
                     s.fault != null -> revoke(s.fault, nowMs)
                     s.arrive -> { requested = StickCommand.ZERO; event(AuthEvent.arrive, nowMs); settleSince = 0L }
@@ -532,7 +539,9 @@ class AutoStickGuard(
         // a photo only from the tick that asked for it, and only while that run is still tracking or just arrived
         val photo = shoot?.takeIf { auth == Authority.TRACK || auth == Authority.BRAKE }
         shoot = null
-        return StickOutput(vs, send, epoch, photo)
+        val through = passed.toList()
+        passed.clear()
+        return StickOutput(vs, send, epoch, photo, through)
     }
 
     // ---------------- helpers ----------------
@@ -541,6 +550,8 @@ class AutoStickGuard(
     private var lastIn: StickInput? = null
     /** The photo the line asked for on this tick, handed out once by [out]. */
     private var shoot: Int? = null
+    /** The waypoints a route run flew through on this tick, handed out once by [out]. */
+    private val passed = ArrayList<Int>()
 
     private fun set(a: Authority, nowMs: Long) {
         if (a == auth) return
@@ -584,7 +595,8 @@ class AutoStickGuard(
         val c2 = c.copy(upMs = up)
         // up to the pilot's top speed; slower for what the front sensors see only when the pilot turned that on (core/AutoSpeed.kt)
         val i = lastIn
-        val top = i?.topMs ?: StickCommand.MAX_HORIZONTAL_MS
+        // a run fighting the wind may ask for more than Top speed to hold it over the ground, never past the drone's most
+        val top = max(i?.topMs ?: StickCommand.MAX_HORIZONTAL_MS, (motion as? Motion.Leg)?.spec?.route?.takeIf { it.fightWind }?.maxMs ?: 0.0)
         return c2.clamped(if (i?.obstacleSlow == true) min(top, AutoSpeed.allowedMs(c2, t.model, t.obstacles, i.wallMs)) else top)
     }
 
@@ -723,6 +735,13 @@ class AutoStickGuard(
     }
 
     private fun firstLegCommand(s: LegSpec): StickCommand {
+        s.route?.let { r ->
+            // a route run turns onto its first stretch, else starts forward
+            val yaw = lastT.aircraftYawDeg ?: return StickCommand(forwardMs = AutoSpeed.MIN_MS)
+            val err = Geo.norm180(Geo.bearingDeg(r.corners[0], r.corners[1]) - yaw)
+            return if (kotlin.math.abs(err) > RouteRun.TURN_FIRST_DEG) StickCommand(yawDegS = (1.5 * err).coerceIn(-StickCommand.MAX_YAW_DEG_S, StickCommand.MAX_YAW_DEG_S))
+            else StickCommand(forwardMs = AutoSpeed.MIN_MS)
+        }
         s.turnToYawDeg?.let { want ->
             // a turn in place previews its turn only
             val yaw = lastT.aircraftYawDeg ?: return StickCommand(yawDegS = LegSupervisor.TURN_DEG_S)

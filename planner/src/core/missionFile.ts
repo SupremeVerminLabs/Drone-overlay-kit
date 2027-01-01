@@ -245,6 +245,7 @@ export function buildMissionFile(
       ...surfaceSpotFields(w, s),
       ...writeRouteTags(w),
       ...(w.part !== undefined ? { part: w.part } : {}),
+      ...(w.stop ? { stop: true } : {}),
     })),
     plan: { ...((plan.extras?.plan ?? {}) as object), items: roundDeep(plan.items) },
     ...(plan.pois?.length ? { pois: writePois(plan.pois, poiGround) } : {}),
@@ -322,6 +323,7 @@ function parseItemKnown(v: unknown, i: number): PlanItem {
         if (typeof p.speedMps === "number" && Number.isFinite(p.speedMps)) q.speedMps = Math.min(APP_SPEED_CAP_MPS, Math.max(0.5, p.speedMps));
         const poiId = parsePointPoi(p);
         if (poiId) q.poiId = poiId;
+        if (p.stop === true) q.stop = true;
         return keepUnknown(q, p, KNOWN_POINT_FIELDS);
       });
       const item: WaypointsItem = { ...base, type: t, points };
@@ -392,7 +394,7 @@ export const KNOWN_ITEM_FIELDS: Record<PlanItem["type"], string[]> = {
   panorama: [...KNOWN_BASE_FIELDS, ...EXTRA_ITEM_FIELDS.panorama],
   inspection: [...KNOWN_BASE_FIELDS, ...EXTRA_ITEM_FIELDS.inspection],
 };
-export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions", "poiId"];
+export const KNOWN_POINT_FIELDS = ["lat", "lon", "id", "aglM", "headingDeg", "gimbalPitchDeg", "speedMps", "actions", "poiId", "stop"];
 
 /** Copies the fields of `src` this planner doesn't know onto `out` (a known field always wins), so a save keeps them. */
 function keepUnknown<T extends object>(out: T, src: unknown, known: string[]): T {

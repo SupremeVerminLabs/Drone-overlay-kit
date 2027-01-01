@@ -18,6 +18,7 @@ import {
 import type { Action, LatLon, PathPoint, Plan, PlanItem, RouteWaypoint, WaypointsItem } from "./types";
 import { APP_SPEED_CAP_MPS } from "./types";
 import { assertRouteHeightsComplete } from "./missionFile";
+import { stopsAt } from "./estimate";
 
 /** The WPML namespace we write. Readers match elements by local name, so any 1.0.x version imports. */
 export const WPML_NS = "http://www.dji.com/wpmz/1.0.2";
@@ -417,7 +418,9 @@ function headingXml(w: RouteWaypoint): string {
   return `<wpml:waypointHeadingParam><wpml:waypointHeadingMode>smoothTransition</wpml:waypointHeadingMode><wpml:waypointHeadingAngle>${numText(toDjiHeading(w.headingDeg), 1)}</wpml:waypointHeadingAngle><wpml:waypointHeadingPathMode>followBadArc</wpml:waypointHeadingPathMode></wpml:waypointHeadingParam>`;
 }
 
-const TURN = "<wpml:waypointTurnParam><wpml:waypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:waypointTurnMode><wpml:waypointTurnDampingDist>0</wpml:waypointTurnDampingDist></wpml:waypointTurnParam>";
+const turnXml = (mode: string) => `<wpml:waypointTurnParam><wpml:waypointTurnMode>${mode}</wpml:waypointTurnMode><wpml:waypointTurnDampingDist>0</wpml:waypointTurnDampingDist></wpml:waypointTurnParam>`;
+/** Stop where the plan asks for something (core/estimate.ts stopsAt); fly through, with a smooth curve, everywhere else. */
+const turn = (route: RouteWaypoint[], i: number) => turnXml(stopsAt(route, i) ? "toPointAndStopWithDiscontinuityCurvature" : "toPointAndPassWithContinuityCurvature");
 
 export function speedOf(route: RouteWaypoint[], plan: Plan, capMps = APP_SPEED_CAP_MPS): number {
   const s = route.length ? route[0].speedMps : plan.settings.speedMps;
@@ -439,11 +442,11 @@ const header = (plan: Plan, now: number, st: WpmlStyle) =>
 export function buildWpml(plan: Plan, route: RouteWaypoint[], now = Date.now(), st: WpmlStyle = INTERCHANGE_STYLE): { template: string; waylines: string } {
   const speed = numText(speedOf(route, plan, st.speedCapMps), 1);
   const coord = (w: RouteWaypoint) => `<Point><coordinates>${numText(w.lon, 7)},${numText(w.lat, 7)}</coordinates></Point>`;
-  const tPlacemarks = route.map((w) =>
-    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:ellipsoidHeight>${numText(w.altM, 2)}</wpml:ellipsoidHeight><wpml:height>${numText(w.altM, 2)}</wpml:height><wpml:useGlobalHeight>0</wpml:useGlobalHeight><wpml:useGlobalSpeed>1</wpml:useGlobalSpeed><wpml:useGlobalHeadingParam>0</wpml:useGlobalHeadingParam>${headingXml(w)}<wpml:useGlobalTurnParam>1</wpml:useGlobalTurnParam><wpml:gimbalPitchAngle>${numText(w.gimbalPitchDeg, 1)}</wpml:gimbalPitchAngle>${groupXml(w, false, st.actionIdStart)}</Placemark>`).join("\n");
+  const tPlacemarks = route.map((w, i) =>
+    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:ellipsoidHeight>${numText(w.altM, 2)}</wpml:ellipsoidHeight><wpml:height>${numText(w.altM, 2)}</wpml:height><wpml:useGlobalHeight>0</wpml:useGlobalHeight><wpml:useGlobalSpeed>1</wpml:useGlobalSpeed><wpml:useGlobalHeadingParam>0</wpml:useGlobalHeadingParam>${headingXml(w)}<wpml:useGlobalTurnParam>0</wpml:useGlobalTurnParam>${turn(route, i)}<wpml:gimbalPitchAngle>${numText(w.gimbalPitchDeg, 1)}</wpml:gimbalPitchAngle>${groupXml(w, false, st.actionIdStart)}</Placemark>`).join("\n");
   const template = `${header(plan, now, st)}<Folder><wpml:templateType>waypoint</wpml:templateType><wpml:templateId>0</wpml:templateId><wpml:waylineCoordinateSysParam><wpml:coordinateMode>WGS84</wpml:coordinateMode><wpml:heightMode>relativeToStartPoint</wpml:heightMode></wpml:waylineCoordinateSysParam><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed><wpml:gimbalPitchMode>usePointSetting</wpml:gimbalPitchMode><wpml:globalWaypointHeadingParam><wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode><wpml:waypointHeadingPathMode>followBadArc</wpml:waypointHeadingPathMode></wpml:globalWaypointHeadingParam><wpml:globalWaypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:globalWaypointTurnMode>\n${tPlacemarks}\n</Folder></Document>\n</kml>\n`;
-  const wPlacemarks = route.map((w) =>
-    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:executeHeight>${numText(w.altM, 2)}</wpml:executeHeight><wpml:waypointSpeed>${speed}</wpml:waypointSpeed>${headingXml(w)}${TURN}${groupXml(w, true, st.actionIdStart)}</Placemark>`).join("\n");
+  const wPlacemarks = route.map((w, i) =>
+    `<Placemark>${coord(w)}<wpml:index>${w.index}</wpml:index><wpml:executeHeight>${numText(w.altM, 2)}</wpml:executeHeight><wpml:waypointSpeed>${speed}</wpml:waypointSpeed>${headingXml(w)}${turn(route, i)}${groupXml(w, true, st.actionIdStart)}</Placemark>`).join("\n");
   const waylines = `${header(plan, now, st)}<Folder><wpml:templateId>0</wpml:templateId><wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode><wpml:waylineId>0</wpml:waylineId><wpml:autoFlightSpeed>${speed}</wpml:autoFlightSpeed>\n${wPlacemarks}\n</Folder></Document>\n</kml>\n`;
   return { template, waylines };
 }

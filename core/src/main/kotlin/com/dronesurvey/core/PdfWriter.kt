@@ -65,7 +65,10 @@ class PdfWriter(out: OutputStream) {
         open = null
         val contentId = nextId++; val pageId = nextId++
         val bos = ByteArrayOutputStream()
-        DeflaterOutputStream(bos, Deflater(Deflater.BEST_COMPRESSION)).use { it.write(p.content.toString().toByteArray(Charsets.ISO_8859_1)) }
+        val deflater = Deflater(Deflater.BEST_COMPRESSION)
+        try {
+            DeflaterOutputStream(bos, deflater).use { it.write(p.content.toString().toByteArray(Charsets.ISO_8859_1)) }
+        } finally { deflater.end() }   // a Deflater handed to the stream isn't ended by it; free its native memory now
         streamObj(contentId, "/Filter /FlateDecode", bos.toByteArray())
         val xo = if (p.images.isEmpty()) "" else " /XObject << " + p.images.joinToString(" ") { "/Im$it $it 0 R" } + " >>"
         val gs = if (p.alphas.isEmpty()) "" else " /ExtGState << " + p.alphas.joinToString(" ") { a -> "/GA$a << /ca ${n(a / 100.0)} /CA ${n(a / 100.0)} >>" } + " >>"
@@ -83,8 +86,8 @@ class PdfWriter(out: OutputStream) {
         obj(2, "<< /Type /Pages /Kids [" + pageIds.joinToString(" ") { "$it 0 R" } + "] /Count ${pageIds.size} >>")
         obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
         val infoId = nextId++
-        val info = listOfNotNull(title?.let { "/Title ${PdfText.literal(it)}" }, author?.let { "/Author ${PdfText.literal(it)}" },
-            creator?.let { "/Creator ${PdfText.literal(it)}" }, "/Producer (Field Survey Camera)")
+        val info = listOfNotNull(title?.let { "/Title ${PdfText.info(it)}" }, author?.let { "/Author ${PdfText.info(it)}" },
+            creator?.let { "/Creator ${PdfText.info(it)}" }, "/Producer (DroneSurvey)")
         obj(infoId, "<< " + info.joinToString(" ") + " >>")
         val xref = sink.count
         val sb = StringBuilder("xref\n0 $nextId\n0000000000 65535 f \n")
@@ -230,6 +233,17 @@ object PdfText {
         return sb.append(')').toString()
     }
 
+    /**
+     * A string for the document's Info (title, author, creator). Viewers read these as PDFDocEncoding, not WinAnsi, so
+     * plain ASCII stays a literal and anything else is written as UTF-16BE with a byte-order mark, which every viewer reads.
+     */
+    fun info(s: String): String {
+        if (s.all { it in ' '..'~' }) return literal(s)
+        val sb = StringBuilder("<FEFF")
+        for (ch in s) sb.append(String.format(Locale.ROOT, "%04X", ch.code))
+        return sb.append('>').toString()
+    }
+
     fun width(s: String, size: Double, bold: Boolean = false): Double {
         val t = if (bold) BOLD else REGULAR
         var units = 0
@@ -247,12 +261,13 @@ object PdfText {
 
     /** Word wrap to [maxWidth]; keeps the text's own line breaks; breaks a single over-long word. At most [maxLines], the last ending "..." when cut. */
     fun wrap(s: String, size: Double, maxWidth: Double, bold: Boolean = false, maxLines: Int = Int.MAX_VALUE): List<String> {
+        if (maxLines <= 0) return emptyList()
         val out = ArrayList<String>()
         for (para in s.replace("\r\n", "\n").split('\n')) {
             var line = ""
             for (word0 in para.split(' ').filter { it.isNotEmpty() }) {
                 var word = word0
-                while (width(word, size, bold) > maxWidth) {        // break a long word
+                while (word.isNotEmpty() && width(word, size, bold) > maxWidth) {   // break a long word (one letter a line at worst)
                     if (line.isNotEmpty()) { out += line; line = "" }
                     var k = word.length
                     while (k > 1 && width(word.substring(0, k), size, bold) > maxWidth) k--
@@ -322,6 +337,8 @@ object Jpeg {
             val len = ((b[i + 2].toInt() and 0xFF) shl 8) or (b[i + 3].toInt() and 0xFF)
             if (marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
                 if (i + 9 >= b.size) return null
+                // the PDF carries it as 8-bit DCTDecode: only baseline, extended and progressive Huffman frames at 8 bits
+                if (marker !in 0xC0..0xC2 || (b[i + 4].toInt() and 0xFF) != 8) return null
                 val h = ((b[i + 5].toInt() and 0xFF) shl 8) or (b[i + 6].toInt() and 0xFF)
                 val w = ((b[i + 7].toInt() and 0xFF) shl 8) or (b[i + 8].toInt() and 0xFF)
                 val comps = b[i + 9].toInt() and 0xFF

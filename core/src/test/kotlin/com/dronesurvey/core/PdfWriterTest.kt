@@ -8,7 +8,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Ignore
 import org.junit.Test
 
 /** PdfWriter, PdfText and Jpeg: the file's structure, text encoding and wrapping, and JPEG header reading. */
@@ -119,8 +118,9 @@ class PdfWriterTest {
     }
 
     @Test fun documentInfoStringsAreEscapedToo() {
-        val s = latin(pdf { w -> w.finish(title = "Site (north) \\ é") })
-        assertTrue(s, s.contains("/Title (Site \\(north\\) \\\\ \\351)"))
+        val s = latin(pdf { w -> w.finish(title = "Site (north) \\ 2") })
+        assertTrue(s, s.contains("/Title (Site \\(north\\) \\\\ 2)"))
+        assertTrue(s, s.contains("/Producer (DroneSurvey)"))
     }
 
     @Test fun numbersHaveAtMostTwoDecimalsAndNoNegativeZero() {
@@ -189,24 +189,20 @@ class PdfWriterTest {
         assertFalse(s.contains("/GA200"))
     }
 
-    // Bugs found while writing these tests. PdfWriter.kt is left as it is (Q4); each test fails today and is switched
-    // off with the reason, so a fix can switch it back on.
+    // Bugs found while writing these tests (PR 241), now fixed (Q5).
 
-    @Ignore("Info strings are written as WinAnsi bytes, but viewers read them as PDFDocEncoding: a typed ’ shows as ™ in Document Properties")
-    @Test fun infoStringsUsePdfDocEncoding() {
-        val s = latin(pdf { w -> w.finish(title = "Vermin\u2019s mine \u20AC5 \u2013 north") })
-        val title = Regex("/Title (\\([^\n]*?\\)) /").find(s)!!.groupValues[1]
-        assertFalse("’ written as \\222, which PDFDocEncoding reads as ™: $title", title.contains("\\222"))
-        assertFalse("€ written as \\200, a bullet in PDFDocEncoding: $title", title.contains("\\200"))
-        assertFalse("– written as \\226: $title", title.contains("\\226"))
+    @Test fun infoStringsOutsideAsciiAreUtf16WithByteOrderMark() {
+        val title = "Vermin\u2019s mine \u20AC5 \u2013 north, caf\u00E9"
+        val s = latin(pdf { w -> w.finish(title = title) })
+        val hex = Regex("/Title <FEFF([0-9A-F]*)>").find(s)?.groupValues?.get(1) ?: error("title not written as UTF-16: $s")
+        val decoded = String(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), Charsets.UTF_16BE)
+        assertEquals(title, decoded)
     }
 
-    @Ignore("wrap(maxLines = 0) throws IndexOutOfBoundsException at keep[maxLines - 1]")
     @Test fun wrapWithZeroMaxLinesReturnsNothing() {
         assertEquals(emptyList<String>(), PdfText.wrap("a b c", 10.0, 5.0, maxLines = 0))
     }
 
-    @Ignore("wrap with a negative maxWidth never ends: width(\"\") = 0 > maxWidth keeps adding empty lines")
     @Test fun wrapWithNegativeWidthEnds() {
         var result: List<String>? = null
         val t = Thread { result = runCatching { PdfText.wrap("ab", 10.0, -1.0) }.getOrNull() }.apply { isDaemon = true; start() }
@@ -215,7 +211,6 @@ class PdfWriterTest {
         assertTrue(result != null)
     }
 
-    @Ignore("Jpeg.info accepts 12-bit and lossless frames, which addJpeg then labels 8-bit DCTDecode, so the PDF shows a broken image")
     @Test fun jpegInfoRefusesWhatDctDecodeCannotCarry() {
         fun sof(marker: Int, precision: Int) =
             byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), marker.toByte(), 0, 17, precision.toByte(), 0, 2, 0, 3, 3)

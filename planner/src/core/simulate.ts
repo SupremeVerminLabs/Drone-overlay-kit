@@ -1,10 +1,10 @@
 // Playback of a route, for the preview bar under the map. Purely visual: it never talks to a drone.
 // buildTimeline turns the route into moving and waiting segments; stateAt says where the drone is at a given second.
-// "app" pace matches core/estimate.ts appTimeS exactly (the drone app's own pace: each leg at 2 m/s across or 1 m/s up
-// and down, whichever is slower, then 15 s per spot plus any hover). "planned" pace flies each leg at its planned speed
+// "app" pace matches core/estimate.ts appTimeS exactly (the drone app's own pace: each leg at 5 m/s, or slower planned speed, across or 3 m/s up
+// and down, whichever is slower, then 8 s at each spot it stops at (core/estimate.ts stopsAt) plus any hover). "planned" pace flies each leg at its planned speed
 // (climbs at 3 m/s), 2 s per photo plus hovers, and stops at the last spot (no return or landing shown).
 import type { DroneKind, LatLon, RouteWaypoint } from "./types";
-import { APP_HORIZONTAL_MPS, APP_LEVEL_M, APP_SECONDS_PER_WAYPOINT, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO } from "./estimate";
+import { APP_SECONDS_PER_WAYPOINT, appSpeed, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO, stopsAt } from "./estimate";
 import { cameraSpec, halfFovTangents } from "./camera";
 import { bearingDeg, distanceM, lerp, rad, type XY } from "./geo";
 
@@ -59,28 +59,18 @@ export function buildTimeline(route: RouteWaypoint[], takeoff: LatLon | null, dr
       const hM = distanceM(prev.p, to.p);
       const vM = Math.abs(to.altM - prev.altM);
       let d: number;
-      if (pace === "app" && vM > APP_LEVEL_M) {
-        // The app climbs straight up before it moves across, and moves across before it comes down.
-        const up = to.altM > prev.altM;
-        const mid: Node = up ? { ...prev, altM: to.altM } : { ...to, altM: prev.altM };
-        const d1 = up ? vM / APP_VERTICAL_MPS : hM / APP_HORIZONTAL_MPS;
-        const d2 = up ? hM / APP_HORIZONTAL_MPS : vM / APP_VERTICAL_MPS;
-        segments.push({ kind: "move", t0: t, t1: t + d1, from: prev, to: mid, spot: i, hoverS: 0 });
-        segments.push({ kind: "move", t0: t + d1, t1: t + d1 + d2, from: mid, to, spot: i, hoverS: 0 });
-        t += d1 + d2;
-        d = -1;
-      } else if (pace === "app") d = Math.max(hM / APP_HORIZONTAL_MPS, vM / APP_VERTICAL_MPS);
+      // the app climbs or comes down while it moves across
+      if (pace === "app") d = Math.max(hM / appSpeed(w), vM / APP_VERTICAL_MPS);
       else {
         const v = w.speedMps > 0 ? w.speedMps : 3;
         d = i === 0 && takeoff ? vM / CLIMB_MPS + hM / v : Math.max(hM / v, vM / CLIMB_MPS);
       }
-      if (d >= 0) {
-        segments.push({ kind: "move", t0: t, t1: t + d, from: prev, to, spot: i, hoverS: 0 });
-        t += d;
-      }
+      segments.push({ kind: "move", t0: t, t1: t + d, from: prev, to, spot: i, hoverS: 0 });
+      t += d;
     }
     const hover = hoverOf(w);
-    const wait = (pace === "app" ? APP_SECONDS_PER_WAYPOINT : SECONDS_PER_PHOTO * photosOf(w)) + hover;
+    // the app stops only where the plan asks for something; other spots are flown through
+    const wait = (pace === "app" ? (stopsAt(route, i) ? APP_SECONDS_PER_WAYPOINT : 0) : SECONDS_PER_PHOTO * photosOf(w)) + hover;
     segments.push({ kind: "spot", t0: t, t1: t + wait, from: to, to, spot: i, hoverS: hover });
     t += wait;
     prev = to;
