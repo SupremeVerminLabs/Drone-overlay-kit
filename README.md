@@ -315,6 +315,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **3D view** of the route over lidar ground, trees, buildings, power lines and towers, coloured by clearance, with heights
   you can set by hand. Areas up to 3 × 3 km, movable off the plan.
+- **Low clearance list:** every place the path runs closer than a height you pick over trees, roofs, ground or power
+  lines, lowest first, with unknown stretches listed as unknown. Click one to jump there; a height profile follows along.
+  For looking only: it never changes a mission check. The ground the camera sees is outlined under the drone
+  ([picture, made-up site](docs/images/planner-clearance-review.jpg)).
 - **Real roofs:** with the aerial photo on, each building's roof shows its own aerial photo; walls keep their clearance
   colours. A quick picture shows first and the sharp one replaces it.
 - **3D houses with real roof shapes (free):** gabled, hip, pyramid and lean-to roofs, read from OpenStreetMap's roof tags,
