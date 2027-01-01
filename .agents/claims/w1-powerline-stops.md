@@ -5,9 +5,6 @@ paths:
   - planner/src/core/powerLines.ts
   - planner/test/powerLines.test.ts
   - docs/POWER_LINES.md
-  - planner/package.json
-  - planner/package-lock.json
-  - planner/docs/RELEASE-0.12.10.md
 started: 2027-01-01T02:25Z
 heartbeat: 2027-01-01T02:25Z
 ttl: 4h
