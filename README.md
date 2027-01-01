@@ -99,6 +99,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 ![Range card beside the centre cross: 386 ft to the ground in the middle of the picture, 807 ft above sea level, from USGS heights](docs/images/phone-rangefinder.jpg)
 
+- **Practice without a drone:** three short exercises on a made-up site (where the saved ground heights end, when to
+  head back with the real one-second Return home hold, and one-tap STOP on an automated move), then a review. Offered
+  only while no drone is linked; nothing is sent anywhere. Menu › Full survey mode › Revisit ([docs/PRACTICE.md](docs/PRACTICE.md)).
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
   sensors).
