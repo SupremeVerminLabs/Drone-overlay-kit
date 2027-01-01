@@ -192,7 +192,7 @@ private fun Banner(text: String, severity: Severity, modifier: Modifier = Modifi
         Severity.INFO -> p.accent to p.onBright
     }
     Row(modifier.fillMaxWidth().heightIn(min = DsTokens.Size.banner).clip(RoundedCornerShape(DsTokens.Radius.button)).background(bg)
-        .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        .padding(horizontal = 10.dp, vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(if (severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(18.dp), tint = fg)
         Text(text, color = fg, style = DsType.warning)

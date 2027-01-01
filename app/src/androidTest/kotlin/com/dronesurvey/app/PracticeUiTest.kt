@@ -2,39 +2,54 @@
 
 package com.dronesurvey.app
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.ui.PracticeScreen
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Practice without a drone (ui/PracticeUi.kt, core Practice.kt) on the CI emulator's 780 x 360 dp screen, with the test clock
- * driven by hand. The screen takes no drone source, so nothing here can reach an aircraft; this checks the exercises run,
- * the hold behaves as on the flying screen, and STOP ends the practice at once.
+ * Practice without a drone (ui/PracticeUi.kt, core Practice.kt) on the CI emulator's screen turned to landscape (780 x 360
+ * dp), with the test clock driven by hand. The screen takes no drone source, so nothing here can reach an aircraft; this
+ * checks the exercises run, the hold behaves as on the flying screen, and STOP ends the practice at once.
  */
 @RunWith(AndroidJUnit4::class)
 class PracticeUiTest {
-    @get:Rule val compose = createComposeRule(MainEffects.context())
+    // a plain test screen turned to landscape, as the app always is (the emulator's own screen is portrait)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(MainEffects.context())
 
     private val closed = AtomicInteger()
     private val clock get() = compose.mainClock
 
     private fun show() {
+        compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        val until = SystemClock.uptimeMillis() + 15_000
+        var landscape = false
+        while (!landscape && SystemClock.uptimeMillis() < until) {
+            compose.activityRule.scenario.onActivity {
+                val v = it.window.decorView
+                landscape = it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && v.width > v.height
+            }
+            if (!landscape) Thread.sleep(100)
+        }
+        assertTrue("the test screen should have turned to landscape", landscape)
         clock.autoAdvance = false
-        compose.setContent { Box(Modifier.size(780.dp, 360.dp)) { PracticeScreen(onClose = { closed.incrementAndGet() }) } }
+        compose.setContent { PracticeScreen(onClose = { closed.incrementAndGet() }, modifier = Modifier.fillMaxSize()) }
         frames(100)
     }
 
