@@ -292,6 +292,7 @@ abstract class DemoAppTestBase {
         openMenu(cat)
         val rows = compose.onAllNodes(hasClickAction() and inMenu).fetchSemanticsNodes()
             .filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Tab && it.children.none { c -> c.config.getOrNull(SemanticsProperties.ToggleableState) != null } }
+            .filter { it.config.getOrNull(SemanticsProperties.TestTag) != "sheet-page" }   // the "1 OF 2" page turn, not a row
             .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
             .filter { it !in notPanels }
         Ds.log("menu ${cat.label}: $rows")
@@ -319,6 +320,7 @@ abstract class DemoAppTestBase {
         for (n in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
             if (n.size.width == 0 || n.size.height == 0 || !generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }) continue
             val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
+            if (vis.isEmpty && onPagedBody(n)) continue   // on another page of a paged body: checked when that page is shown
             val name = nodeLabel(n)
             val vScroll = scrollsAlong(n, SemanticsProperties.VerticalScrollAxisRange)
             val hScroll = scrollsAlong(n, SemanticsProperties.HorizontalScrollAxisRange)

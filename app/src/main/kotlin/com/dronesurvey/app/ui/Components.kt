@@ -165,11 +165,11 @@ fun PanelPages.Turn() { if (pages > 1 && !scroll) PageTurn(shown, pages) { page 
 @Composable
 fun PanelPages.Body(modifier: Modifier, body: @Composable ColumnScope.() -> Unit) {
     Box(modifier) {
-        if (scroll) {
-            val state = rememberScrollState()
-            Column(Modifier.verticalScroll(state), content = body)
-            if (state.canScrollForward) MoreBelow()
-        } else PagedColumn(shown, { n -> if (n != pages) pages = n }, gap = 0.dp, onTooTall = { scroll = true }, onPage = { page = it }) { FlowColumnScope.body() }
+        // the same composition whether it pages or scrolls, so what the body remembers (an open section, typed text) stays
+        val state = rememberScrollState()
+        PagedColumn(shown, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap = 0.dp,
+            onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll) { FlowColumnScope.body() }
+        if (scroll && state.canScrollForward) MoreBelow()
     }
 }
 
@@ -389,14 +389,19 @@ fun Modifier.keepWithNext(): Modifier = flowSlot { keep = true }
 fun PagedColumn(
     page: Int, onPages: (Int) -> Unit, modifier: Modifier = Modifier, gap: Dp = 6.dp, onTooTall: () -> Unit = {},
     /** Asked to show another page: TalkBack's scroll gesture (and a test's scroll) turns pages. */
-    onPage: (Int) -> Unit = {}, minColumn: Dp = 210.dp, maxColumns: Int = 3, content: @Composable () -> Unit,
+    onPage: (Int) -> Unit = {}, minColumn: Dp = 250.dp, maxColumns: Int = 3,
+    /** false: the owner scrolls it (a child too tall for a whole column), so it is a plain column with no pages. */
+    paging: Boolean = true, content: @Composable () -> Unit,
 ) {
     val pagesCb by rememberUpdatedState(onPages)
     val tallCb by rememberUpdatedState(onTooTall)
     val pageCb by rememberUpdatedState(onPage)
-    // pages and page height from the last measure, read by the semantics below
-    val last = remember { intArrayOf(1, 0) }
-    val paged = modifier.clipToBounds().testTag("panel-pages").semantics {
+    // pages, page height and child count from the last measure, read by the semantics below
+    val last = remember { intArrayOf(1, 0, -1) }
+    // fewest columns allowed: lowered when a child came out taller than a column at that width (its height couldn't be
+    // known before measuring), so the next pass lays it out wider; back to the most when the children change
+    var colCap by remember { androidx.compose.runtime.mutableIntStateOf(maxColumns) }
+    val paged = if (!paging) modifier else modifier.clipToBounds().testTag("panel-pages").semantics {
         verticalScrollAxisRange = androidx.compose.ui.semantics.ScrollAxisRange(
             value = { (page * last[1]).toFloat() }, maxValue = { ((last[0] - 1).coerceAtLeast(0) * last[1]).toFloat() })
         scrollBy { _, y ->
@@ -426,7 +431,8 @@ fun PagedColumn(
         val colGap = 10.dp.roundToPx()
         // room under the tabs: a body's own spacer after them would be dropped at the top of the column
         val topGap = maxOf(g, 8.dp.roundToPx())
-        val mostCols = ((maxW + colGap) / (minColumn.roundToPx() + colGap)).coerceIn(1, maxColumns)
+        if (ms.size != last[2]) { last[2] = ms.size; if (colCap != maxColumns) colCap = maxColumns }
+        val mostCols = ((maxW + colGap) / (minColumn.roundToPx() + colGap)).coerceIn(1, colCap.coerceIn(1, maxColumns))
         val colW = { n: Int -> (maxW - colGap * (n - 1)) / n }
         val topIdx = ms.indices.filter(isTop)
         val flowIdx = ms.indices.filterNot(isTop)
@@ -467,7 +473,7 @@ fun PagedColumn(
         val w = colW(cols)
         val flow = flowIdx.associateWith { ms[it].measure(androidx.compose.ui.unit.Constraints(maxWidth = w)) }
         val colH = (maxH - topH).coerceAtLeast(0)
-        if (flow.values.any { it.height > colH }) tallCb()
+        if (flow.values.any { it.height > colH }) { if (cols > 1) colCap = cols - 1 else tallCb() }
         val pages = pack({ flow.getValue(it).height }, colH, cols)
         last[0] = pages.size; last[1] = maxH
         pagesCb(pages.size)
@@ -540,13 +546,14 @@ fun PagedSheet(
             // ---- body ----
             Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (footer == null) 10.dp else 6.dp)) {
                 if (side != null) side()
-                if (scroll) Box(Modifier.weight(1f)) {
+                // one composition whether it pages or scrolls, so the body keeps what it remembers
+                Box(Modifier.weight(1f)) {
                     val state = rememberScrollState()
-                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { body() }
+                    PagedColumn(shownPage, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap,
+                        onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll, content = body)
                     // more below: a small hint, since a scrolled body has no page count
-                    if (state.canScrollForward) MoreBelow()
+                    if (scroll && state.canScrollForward) MoreBelow()
                 }
-                else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = body)
             }
             // ---- footer ----
             if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }

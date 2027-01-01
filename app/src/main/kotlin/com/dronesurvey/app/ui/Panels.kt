@@ -346,7 +346,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    if (onOffline != null) { Gap(6.dp); PanelRow(DsIcons.Download, "Going offline", offlineStatus ?: "Save map tiles and USGS ground heights for the area the map shows, for no signal", modifier = Modifier.testTag("pmap-offline"), onClick = onOffline) }
+                    // Going offline is on the Lidar tab (and Menu › App): one row, not the same row on two tabs
                 }
             }
             1 -> {
