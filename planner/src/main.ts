@@ -28,6 +28,7 @@ import { interopHeightAdvice, openExportDialog, pickImportFile, readInteropFile 
 import { FlightsPanel } from "./ui/flights";
 import { looksLikeFlightLog } from "./core/flights/log";
 import { typingInField } from "./ui/dom";
+import { initSidePages, showInSide, syncPager } from "./ui/sidePages";
 import type { ImportResult } from "./core/kml";
 import { Playback } from "./ui/playback";
 import { HeightsCard } from "./ui/heightsCard";
@@ -312,6 +313,7 @@ function setTab(pane: string): void {
     t.tabIndex = on ? 0 : -1;
     $(t.dataset.pane as string).hidden = !on;
   }
+  syncPager();
 }
 for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")) {
   t.addEventListener("click", () => setTab(t.dataset.pane as string));
@@ -325,12 +327,13 @@ for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")
   });
 }
 setTab(currentTab);
+initSidePages();
 summary.onBadgeClick = () => setTab("pane-checks");
 docTitle.addEventListener("click", () => {
   setTab("pane-mission");
   const more = document.querySelector<HTMLDetailsElement>("#more-block");
   if (more) more.open = true;
-  document.querySelector<HTMLInputElement>("#more-block input[type=text]")?.focus();
+  requestAnimationFrame(() => { showInSide(more); document.querySelector<HTMLInputElement>("#more-block input[type=text]")?.focus({ preventScroll: true }); });
 });
 
 const chip = $("map-chip");
@@ -698,37 +701,10 @@ $("version").addEventListener("click", () => closeMenus());
 
 // ------------------------------------------------------------------ mission modes
 
-/** What each "Start a mission" choice does: the tool it starts, the settings its shape gets, and the hint's next step. */
-const MODES: Record<Exclude<MissionMode, "test">, { tool: () => Tool; preset: Preset | null; next: string }> = {
-  scan: {
-    tool: TOOLS.area,
-    next: "click the corners of the area to map",
-    preset: (it, p) => {
-      if (it.type === "grid") { it.aglM = 60; it.frontOverlapPct = 75; it.sideOverlapPct = 65; it.crosshatch = false; }
-      p.settings.terrainFollow = true;
-    },
-  },
-  orbit: {
-    tool: TOOLS.orbit,
-    next: "click the pin to circle around",
-    // Terrain follow keeps every orbit spot the same height above the ground under it (constant AGL).
-    preset: (it, p) => {
-      if (it.type === "orbit") { it.autoGimbal = true; it.radiusM = 30; it.points = 16; }
-      p.settings.terrainFollow = true;
-    },
-  },
-  patrol: {
-    tool: TOOLS.patrol,
-    next: "click the corners or points to patrol",
-    preset: (it) => { if (it.type === "patrol") { it.laps = 1; it.photoEveryM = 0; it.video = true; } },
-  },
-  waypoints: { tool: TOOLS.waypoints, next: "click the map to add the spots to fly to", preset: null },
-};
-
-chooser.onPick = (mode) => {
-  if (mode === "test") { draw.cancel(); pickTestPattern(view, store, toast); return; }
-  const m = MODES[mode];
-  draw.startMode(m.tool(), m.preset, m.next);
+/** What each "Start a mission" choice does; its tool, settings and hint are in ui/modes.ts MODE_STARTS. */
+chooser.onPick = (mode: MissionMode, start, preset: Preset | null) => {
+  if (mode === "test" || !start) { draw.cancel(); pickTestPattern(view, store, toast); return; }
+  draw.startMode(TOOLS[start.tool](), preset, start.next);
 };
 chooser.onBlank = () => toast("Blank mission. Set the takeoff point, then draw a shape with the tools over the map.");
 
@@ -914,7 +890,7 @@ extras.groundModel = () => {
 extras.missingModelName = () => missingModel;
 extras.onDrawZone = (zoneKind, shape) => { chooser.hide(); draw.start({ kind: "zone", zoneKind, shape, corners: [] }); };
 extras.onShowZone = (z) => view.fitPoints(zoneRing(z, 16), 18);
-draw.onZoneAdded = () => { setTab("pane-mission"); requestAnimationFrame(() => $("zones-block")?.scrollIntoView({ block: "nearest" })); };
+draw.onZoneAdded = () => { setTab("pane-mission"); requestAnimationFrame(() => showInSide($("zones-block"))); };
 
 /** A hidden file box for the pickers that read a file's bytes in the page (no main-process help needed). */
 function pickLocal(accept: string): Promise<File | null> {

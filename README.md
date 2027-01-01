@@ -87,6 +87,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
+- **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
+  and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
 - **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
@@ -104,6 +106,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
   long name ends in "…", hold it to read it whole), and Bright-sun and Night colours keep it readable in sun or in the dark.
 - **Game controller:** camera buttons on a Bluetooth gamepad.
+- **Every panel reads whole, no scrolling:** on a phone in landscape a panel's rows flow into two side-by-side columns;
+  one that still doesn't fit gets a "1 OF 2 >" button in its title. Tabs stay on top. Checked on every build at the
+  OnePlus Nord / Galaxy S20 FE size, normal and large text.
+
+![Pre-flight checklist in two columns on a phone-sized screen, no scrolling](docs/images/phone-panels-fit.jpg)
 - **Automated sticks and on-screen sticks (off by default, pre-alpha):** one reviewed move at a time to a scan spot, with
   a stick preview, a 5-second warning and a STOP button. Flies the demo drone, DJI's simulator or your real drone.
 - **Automated flight at a top speed you pick:** legs, fly-through lines, Return along my path, on-screen sticks and second
@@ -151,6 +158,14 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   that shows only what the drone's sensors report (the Mavic Air 2's front and back; "No sensing" on the Mini 2). A reading
   that is missing or stale is removed, never drawn as level flight or zero. Camera overlays › Amber colours turns on the
   dusk colours. Drawing only ([docs/COCKPIT.md](docs/COCKPIT.md)).
+- **Return strip, warning sources and command feedback** (with Flight instruments on): the home battery card becomes a
+  strip from 0 to 100 % with the battery needed to get home plus spare in amber, the spare in green and RETURN NOW in red;
+  with no estimate it stays, empty, with the reason. Each warning in the list says where it comes from and how long it has
+  shown, and TalkBack reads a warning once when it appears or gets worse. While a flight button still sends the same command,
+  its second line says what became of it (Sent, Accepted, Refused, No answer, Not seen). Display only; STOP and the holds are unchanged
+  ([docs/WARNINGS.md](docs/WARNINGS.md)).
+
+![Return strip on the demo drone with Flight instruments on: the home card shows the battery needed to get home in amber, 65 % spare in green and a white mark at the charge](docs/images/phone-return-strip.jpg)
 
 ### Phone app: maps and AR
 
@@ -295,6 +310,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **Mission shapes:** waypoint paths with per-spot actions, area mapping grids, orbits and spirals, corridors, panoramas,
   oblique and 3D grids, inspection spots, facade and tower scans, and points of interest.
+- **Start a mission** from nine templates, now with double grid, corridor, wall and tower spiral; the spiral asks for your tower's radius, heights and a guy wire check first ([picture](docs/images/planner-start-templates.jpg)).
 - **Grid settings:** front and side overlap, line direction, crosshatch, tree density, overlap held on treetops or roofs,
   GSD, photo count and a suggested shutter speed.
 - **Terrain following** from USGS 3DEP ground heights, and **heights above obstacles** from USGS lidar treetops, roofs
@@ -317,6 +333,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Stick view beside plan playback:** the plan's drone's remote with both sticks and the gimbal as the plan would use
   them, Mode 2 by default (Mode 1 and 3 too). Approximate and preview only: nothing is sent to a drone
   ([picture](docs/images/planner-sticks-air2.jpg)).
+- **Side panel pages, no scrolling:** the Mission, Shape and Checks tabs show one page at a time, turned by "Page 1 of 3"
+  under the panel or the mouse wheel, and each section keeps to one page when it fits. Checked at 1366 × 768 on every build.
 
 ![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)
 

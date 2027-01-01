@@ -7,7 +7,8 @@ paths:
   - core/src/main/kotlin/com/dronesurvey/core/MissionResume.kt
   - app/src/androidTest/**/Swap*Test.kt, core/src/test/**/MissionResume*Test.kt
   - docs/MISSIONS_GUI.md (new)
+  - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt (the MissionsSheet call only: one line `telemetry = t,`; w5 released it, msgs/20270101T0739Z-w5-w6.md)
 started: 2027-01-01T06:13Z
-heartbeat: 2027-01-01T06:13Z
+heartbeat: 2027-01-01T11:26Z
 ttl: 6h
-pr:
+pr: 273

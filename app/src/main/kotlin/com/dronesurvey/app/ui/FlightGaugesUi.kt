@@ -48,13 +48,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** What each gauge has to show right now; null where it has nothing (on the ground, no reading, not taking photos). */
+/**
+ * What each gauge has to show right now; null where it has nothing (on the ground, no reading, not taking photos).
+ * [ret]: the flagship return strip (ReturnGaugeUi.kt), set only while the Flight instruments are on; it takes the home
+ * battery card's place and stays, empty and labelled, when there is no estimate in the air.
+ */
 data class GaugeValues(
     val home: HomeBattery? = null, val ground: AboveGround? = null, val footprint: FootprintShape? = null,
     val wind: WindGaugeReading? = null, val overlap: Overlap? = null, val range: TapFix? = null,
+    val ret: com.dronesurvey.core.ReturnGauge? = null,
 ) {
     fun has(g: HudGauge): Boolean = when (g) {
-        HudGauge.HOME_BATTERY -> home != null
+        HudGauge.HOME_BATTERY -> home != null || ret != null
         HudGauge.ABOVE_GROUND -> ground != null
         HudGauge.FOOTPRINT -> footprint != null
         HudGauge.WIND -> wind != null
@@ -100,7 +105,7 @@ fun GaugeColumn(shown: List<HudGauge>, v: GaugeValues, modifier: Modifier = Modi
     ChromeFont(FlightGaugesUi.FONT_MAX) { Column(modifier, verticalArrangement = Arrangement.spacedBy(FlightGaugesUi.GAP)) {
         shown.forEachIndexed { i, g -> CoverOptional(10 + rank * 10 + i) {
             when (g) {
-                HudGauge.HOME_BATTERY -> HomeCard(v.home!!)
+                HudGauge.HOME_BATTERY -> v.ret?.let { ReturnStripCard(it) } ?: HomeCard(v.home!!)
                 HudGauge.ABOVE_GROUND -> GroundCard(v.ground!!)
                 HudGauge.FOOTPRINT -> FootprintCard(v.footprint!!)
                 HudGauge.WIND -> WindCard(v.wind!!)

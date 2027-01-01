@@ -15,8 +15,10 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
   the ground; a height profile shows where the route passes close to the ground.
 - **Estimates:** distance, photos, time as the drone app flies it today (one reviewed leg per spot) and as a smooth
   flight, batteries needed (keeping a 30% reserve).
-- **Mission modes:** start from Scan an area, Orbit a pin (constant height above the ground), Patrol an area (loops or
-  out-and-back, several laps) or Waypoint mission, then adjust.
+- **Mission modes:** New opens "Start a mission" with Scan an area, Double grid, Corridor, Orbit a pin (constant height
+  above the ground), Tower spiral, Wall (facade), Patrol an area (loops or out-and-back, several laps), Waypoint mission
+  and Test pattern; each starts a drawing tool with settings you can then adjust. Tower spiral asks for your tower's
+  radius and heights and a look for guy wires before it can be drawn, and its name says so until you rename it.
 - **Above obstacles (test builds):** Mission settings > Height measured from > Above obstacles (lidar) flies each spot a
   clearance above the highest treetop, roof or tower near the flight line, from USGS 3DEP lidar, and won't save while
   any part of the route has no lidar. Thin wires and dead snags can be missed. See [docs/OBSTACLE_HEIGHTS.md](docs/OBSTACLE_HEIGHTS.md).
@@ -29,6 +31,9 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
   lidar, else the map's height tag or floor count), power lines and towers (the known obstacles) are drawn the same way,
   coloured and clickable, with their height's source; a height set by hand on any of them is saved in the plan and
   used by the route check.
+- **Low clearance list (3D view):** lists where the path runs closer than a height you pick over the lidar surface, bare
+  ground, power lines, towers and buildings, lowest first, and every stretch where that isn't known. Click one to jump
+  there; the height profile above it follows the drone. For looking only: it never changes, hides or accepts a check.
 - **Line of sight (3D view):** shades pink the parts of the flight line you couldn't see from launch (eyes 1.5 m up)
   because of the ground, trees, buildings or towers drawn in the 3D view, with your hand-set heights. Crowns count as
   solid; power line wires don't count. It looks for a spot within 150 m of launch, on open ground, that sees more of the

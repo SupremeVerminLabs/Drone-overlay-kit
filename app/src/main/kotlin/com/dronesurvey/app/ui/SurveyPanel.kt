@@ -258,7 +258,8 @@ private fun RecordsList(items: List<ListItem>, search: String?, onSearch: (Strin
             color = p.secondary, fontSize = 12.sp)
         Gap(8.dp)
         if (search != null) {
-            androidx.compose.material3.OutlinedTextField(search, { onSearch(it.take(60)) }, Modifier.fillMaxWidth().testTag("survey-search"), singleLine = true,
+            // above every page of the list, so the search box never moves to a page of its own while you type
+            androidx.compose.material3.OutlinedTextField(search, { onSearch(it.take(60)) }, Modifier.fillMaxWidth().panelTop().testTag("survey-search"), singleLine = true,
                 label = { Text("Search: P-012, a tag like roof, a file name") })
             Gap(6.dp)
         }

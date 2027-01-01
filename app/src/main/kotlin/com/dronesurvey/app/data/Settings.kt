@@ -88,6 +88,16 @@ data class AppSettings(
     val spotting: Boolean = false,
     /** Flight instruments over the video (Menu › Map & AR › Camera overlays, ui/CockpitUi.kt): off until the pilot turns them on. */
     val cockpit: Boolean = false,
+    /**
+     * First run (ui/FirstRunUi.kt, core/FirstRun.kt) is finished. True unless this is a new install: settings saved before
+     * first run existed count as finished, so an update never sends an existing pilot through it.
+     */
+    val firstRunDone: Boolean = true,
+    /** The first-run step to resume at if the app closed part way (core FirstRun.Step name), "" when none. */
+    val firstRunStep: String = "",
+    /** The first-run safety review the pilot accepted (core FirstRun.SAFETY_VERSION), 0 for none; and when, phone time ms. */
+    val safetyReviewVersion: Int = 0,
+    val safetyReviewAtMs: Long = 0L,
 ) {
     /** The appearance that shows: [brightSun] always means Contrast (so a bright-sun flag set on its own still wins). */
     val look: Appearance get() = when {
@@ -122,7 +132,8 @@ class SettingsStore(context: Context) {
     }
 
     private fun load(): AppSettings = runCatching {
-        val o = JSONObject(prefs.getString("json", null) ?: return AppSettings())
+        // nothing saved yet: a new install, so first run shows
+        val o = JSONObject(prefs.getString("json", null) ?: return AppSettings(firstRunDone = false))
         val m = o.optJSONObject("map") ?: JSONObject()
         val lidar = m.optJSONObject("lidar")?.let { l -> l.keys().asSequence().filter { MapLayers.byId(it) != null }.associateWith { l.getDouble(it).toFloat() } } ?: emptyMap()
         AppSettings(
@@ -161,6 +172,9 @@ class SettingsStore(context: Context) {
             localData = o.optBoolean("localData", false),
             spotting = o.optBoolean("spotting", false),
             cockpit = o.optBoolean("cockpit", false),
+            firstRunDone = com.dronesurvey.core.FirstRun.doneOnLoad(savedSettings = true, savedFlag = if (o.has("firstRun")) o.optBoolean("firstRun", true) else null),
+            firstRunStep = o.optString("firstRunStep", ""),
+            safetyReviewVersion = o.optInt("safetyVer", 0), safetyReviewAtMs = o.optLong("safetyAt", 0L),
         )
     }.getOrDefault(AppSettings())
 
@@ -173,6 +187,7 @@ class SettingsStore(context: Context) {
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("autoFeel", s.autoFeel).put("fightWind", s.fightWind).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
         .put("spotting", s.spotting).put("cockpit", s.cockpit)
+        .put("firstRun", s.firstRunDone).put("firstRunStep", s.firstRunStep).put("safetyVer", s.safetyReviewVersion).put("safetyAt", s.safetyReviewAtMs)
 }
 
 /** The synthetic view's three strengths over the video, percent. */

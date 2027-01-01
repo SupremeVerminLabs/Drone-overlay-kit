@@ -164,7 +164,7 @@ class MissionDemoTest {
         val seen = ArrayList<String>()
         repeat(2) { k ->
             seen += textOf("warn-text")
-            if (k < 1) { compose.onNodeWithTag("warn-next", useUnmergedTree = true).performClick(); idle(300) }
+            if (k < 1) { compose.onNodeWithTag("warn-next", useUnmergedTree = true).performScrollTo().performClick(); idle(300) }
         }
         val all = seen.joinToString(" | ")
         val missing = listOf("Waypoint 5 is above 394 ft", "\"panorama\"").filterNot { all.contains(it) }

@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -114,33 +115,82 @@ fun StatusPill(icon: ImageVector, text: String, tint: Color, modifier: Modifier 
 }
 
 /**
- * The centre panel (menu, map layers, files, safety, about, hold-to-confirm). Title row with a close button, a scrolling
- * body, and an optional footer that never scrolls (the hold bar lives there, so it can't be pushed off a short screen).
+ * The centre panel (menu, map layers, files, safety, about, hold-to-confirm). Title row with a close button, a body that
+ * never scrolls (it flows into side-by-side columns, then pages: [PagedColumn]), and an optional footer that never moves
+ * (the hold bar lives there, so it can't be pushed off a short screen). [pageKey] (a tab) starts the body at page 1 again.
+ * A body child taller than a whole column (very large text) can't be shown whole: then, and only then, the body scrolls.
  */
 @Composable
 fun CenterPanel(
     title: String, onClose: (() -> Unit)?, modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null,
     /** A short caption at the right of the title (Astra pack 03: "TEST BUILD", "ESTIMATE / CLEAR"). */
-    tag: String? = null, tagColor: Color? = null,
+    tag: String? = null, tagColor: Color? = null, pageKey: Any? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
+    val pg = rememberPanelPages(pageKey)
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(12.dp))) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
             if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
+            pg.Turn()
             if (onClose != null) Box(Modifier.size(44.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                 Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
             }
         }
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(p.border.copy(alpha = 0.6f)))
-        Box(Modifier.weight(1f, fill = false)) {
-            val state = rememberScrollState()
-            Column(Modifier.verticalScroll(state).padding(horizontal = 16.dp, vertical = 10.dp), content = body)
-            if (state.canScrollForward) MoreBelow()
-        }
+        pg.Body(Modifier.weight(1f, fill = false).padding(horizontal = 16.dp, vertical = 10.dp), body)
         if (footer != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { footer() }
     }
+}
+
+/** Page state of a panel body that pages instead of scrolling ([CenterPanel], the mission sheets, Going offline). */
+class PanelPages {
+    var page by mutableStateOf(0)
+    var pages by mutableStateOf(1)
+    /** A child taller than a whole column: the body scrolls (the screen-fit tests report it). */
+    var scroll by mutableStateOf(false)
+    val shown get() = if (page >= pages) 0 else page
+}
+
+/** [key] (a tab) starts the body at page 1 again. */
+@Composable
+fun rememberPanelPages(key: Any? = null) = remember(key) { PanelPages() }
+
+/** The page control for the title row; shows only when the body has more than one page. */
+@Composable
+fun PanelPages.Turn() { if (pages > 1 && !scroll) PageTurn(shown, pages) { page = (shown + 1) % pages } }
+
+/** The body: whole children in columns and pages ([PagedColumn]); scrolls only if one child can't fit a column. */
+@Composable
+fun PanelPages.Body(modifier: Modifier, body: @Composable ColumnScope.() -> Unit) {
+    Box(modifier) {
+        // the same composition whether it pages or scrolls, so what the body remembers (an open section, typed text) stays
+        val state = rememberScrollState()
+        PagedColumn(shown, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap = 0.dp,
+            onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll) { FlowColumnScope.body() }
+        if (scroll && state.canScrollForward) MoreBelow()
+    }
+}
+
+/** The "1 OF 3 >" control in a panel's title row: a tap shows the next page (tests and the screen walk find it by its tag). */
+@Composable
+internal fun PageTurn(shown: Int, pages: Int, onNext: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.heightIn(min = 44.dp).clickable(onClick = onNext).testTag("sheet-page")
+        .semantics(mergeDescendants = true) { contentDescription = "Page ${shown + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("${shown + 1} OF $pages", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Icon(DsIcons.Right, null, Modifier.padding(start = 2.dp).size(16.dp), tint = p.accent)
+    }
+}
+
+/** Panel bodies are written as Column content; in a [PagedColumn] a Column child's weight and alignment have no meaning. */
+private object FlowColumnScope : ColumnScope {
+    override fun Modifier.weight(weight: Float, fill: Boolean): Modifier = this
+    override fun Modifier.align(alignment: Alignment.Horizontal): Modifier = this
+    override fun Modifier.alignBy(alignmentLine: androidx.compose.ui.layout.VerticalAlignmentLine): Modifier = this
+    override fun Modifier.alignBy(alignmentLineBlock: (androidx.compose.ui.layout.Measured) -> Int): Modifier = this
 }
 
 /**
@@ -261,11 +311,11 @@ internal fun holdLabelWrap(label: String) = label.replace(" · ", "\u00A0·\u00A
 
 @Composable
 fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), color = LocalPalette.current.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = modifier)
+    Text(text.uppercase(), color = LocalPalette.current.secondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = modifier.keepWithNext())
 }
 
 @Composable
-fun Gap(h: Dp = 8.dp) = Spacer(Modifier.height(h))
+fun Gap(h: Dp = 8.dp) = Spacer(Modifier.height(h).flowGap())
 
 
 // ---------------------------------------------------------------------------------------------------------------- pack 07
@@ -307,55 +357,157 @@ fun FitText(
 }
 
 /**
- * A column that shows whole children a page at a time (tokens-07 "bodyOverflow": page at complete rows), instead of scrolling
- * part of a sentence out of sight. Every child is measured at the column's width; children are packed into pages that fit the
- * column's height; only the children of [page] are placed. [onPages] gets the number of pages after each measure. A child
- * taller than a whole page gets a page of its own and is cut at the bottom, so keep children short (one paragraph or row).
- * With no height limit everything is one page.
+ * How a child of a [PagedColumn] is laid out: [top] children span every column and stay at the top of every page (a panel's
+ * tabs), [gap] children are spacers dropped at the top or bottom of a column, [keep] children (section names) move to the
+ * next column rather than sit alone at the bottom of one.
+ */
+class FlowSlot(var top: Boolean = false, var gap: Boolean = false, var keep: Boolean = false)
+
+private fun Modifier.flowSlot(set: FlowSlot.() -> Unit): Modifier = this.then(object : androidx.compose.ui.layout.ParentDataModifier {
+    // a Row's or Column's own data (weight) wins: this child then lays out as a plain one
+    override fun androidx.compose.ui.unit.Density.modifyParentData(parentData: Any?): Any? =
+        if (parentData == null || parentData is FlowSlot) ((parentData as? FlowSlot) ?: FlowSlot()).apply(set) else parentData
+})
+
+/** This child spans every column and stays at the top of every page of its panel (tabs). */
+fun Modifier.panelTop(): Modifier = flowSlot { top = true }
+/** A spacer: dropped where it would start or end a column. */
+fun Modifier.flowGap(): Modifier = flowSlot { gap = true }
+/** A section name: never left alone at the bottom of a column. */
+fun Modifier.keepWithNext(): Modifier = flowSlot { keep = true }
+
+/**
+ * A panel body that shows whole children without scrolling (Vermin, Jan 1: "no reason I should have to scroll up and down
+ * just to see a single module"). If everything fits in one column it is a plain column. Otherwise the children flow into
+ * side-by-side columns (newspaper order: down the first, then the next), the fewest columns of at least [minColumn] that
+ * hold everything; only if even the most columns can't, it pages at whole children ([page], "1 OF 2" in the title row).
+ * Every child is measured once, at the width it is shown at. [onPages] gets the number of pages after each measure; a
+ * child taller than a whole column can't be shown whole, so [onTooTall] is called and the owner falls back to scrolling.
+ * Other pages are placed above or below, outside the clip, so a test's or TalkBack's scroll-to turns to the right page.
  */
 @Composable
 fun PagedColumn(
     page: Int, onPages: (Int) -> Unit, modifier: Modifier = Modifier, gap: Dp = 6.dp, onTooTall: () -> Unit = {},
     /** Asked to show another page: TalkBack's scroll gesture (and a test's scroll) turns pages. */
-    onPage: (Int) -> Unit = {}, content: @Composable () -> Unit,
+    onPage: (Int) -> Unit = {}, minColumn: Dp = 250.dp, maxColumns: Int = 3,
+    /** false: the owner scrolls it (a child too tall for a whole column), so it is a plain column with no pages. */
+    paging: Boolean = true, content: @Composable () -> Unit,
 ) {
     val pagesCb by rememberUpdatedState(onPages)
     val tallCb by rememberUpdatedState(onTooTall)
     val pageCb by rememberUpdatedState(onPage)
-    val count = remember { intArrayOf(1) }
-    val scrollable = modifier.clipToBounds().semantics {
+    // pages, page height and child count from the last measure, read by the semantics below
+    val last = remember { intArrayOf(1, 0, -1) }
+    // fewest columns allowed: lowered when a child came out taller than a column at that width (its height couldn't be
+    // known before measuring), so the next pass lays it out wider; back to the most when the children change
+    var colCap by remember { androidx.compose.runtime.mutableIntStateOf(maxColumns) }
+    val paged = if (!paging) modifier else modifier.clipToBounds().testTag("panel-pages").semantics {
+        verticalScrollAxisRange = androidx.compose.ui.semantics.ScrollAxisRange(
+            value = { (page * last[1]).toFloat() }, maxValue = { ((last[0] - 1).coerceAtLeast(0) * last[1]).toFloat() })
         scrollBy { _, y ->
-            when {
-                y > 0f && page < count[0] - 1 -> { pageCb(page + 1); true }
-                y < 0f && page > 0 -> { pageCb(page - 1); true }
-                else -> false
-            }
+            val h = last[1].coerceAtLeast(1)
+            val steps = if (y > 0f) kotlin.math.ceil(y / h).toInt().coerceAtLeast(1) else if (y < 0f) kotlin.math.floor(y / h).toInt() else 0
+            val to = (page + steps).coerceIn(0, last[0] - 1)
+            if (to != page) { pageCb(to); true } else false
         }
     }
-    androidx.compose.ui.layout.Layout(content, scrollable) { measurables, constraints ->
-        val maxH = constraints.maxHeight
-        val bounded = maxH != androidx.compose.ui.unit.Constraints.Infinity
-        val child = androidx.compose.ui.unit.Constraints(minWidth = 0, maxWidth = constraints.maxWidth, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-        val placeables = measurables.map { it.measure(child) }
+    // The page height, set by the outer layout just before it measures the inner one. The inner layout stacks the pages
+    // (each [page height] tall) inside its own bounds, and the outer one shows one page of it, like a scroll view moved a
+    // whole page at a time: everything stays inside its parent, so tests and TalkBack find the rows of every page.
+    val hold = remember { intArrayOf(androidx.compose.ui.unit.Constraints.Infinity) }
+    val inner: @Composable () -> Unit = { androidx.compose.ui.layout.Layout(content) { ms, c ->
+        val inf = androidx.compose.ui.unit.Constraints.Infinity
         val g = gap.roundToPx()
-        val pages = ArrayList<ArrayList<Int>>()
-        var cur = ArrayList<Int>(); var h = 0
-        placeables.forEachIndexed { i, pl ->
-            val add = if (cur.isEmpty()) pl.height else g + pl.height
-            if (cur.isNotEmpty() && bounded && h + add > maxH) { pages += cur; cur = arrayListOf(i); h = pl.height } else { cur += i; h += add }
+        val slots = ms.map { it.parentData as? FlowSlot }
+        val isTop = { i: Int -> slots[i]?.top == true }
+        val isGap = { i: Int -> slots[i]?.gap == true }
+        val isKeep = { i: Int -> slots[i]?.keep == true }
+        val maxW = c.maxWidth
+        val maxH = hold[0]
+        if (maxH == inf || maxW == inf) {
+            // nothing limits the height: a plain column
+            val pl = ms.map { it.measure(androidx.compose.ui.unit.Constraints(maxWidth = maxW)) }
+            last[0] = 1; pagesCb(1)
+            val h = pl.sumOf { it.height } + g * (pl.size - 1).coerceAtLeast(0)
+            val w = pl.maxOfOrNull { it.width } ?: 0
+            return@Layout layout(w.coerceAtLeast(c.minWidth), h.coerceAtLeast(c.minHeight)) { var y = 0; for (p in pl) { p.placeRelative(0, y); y += p.height + g } }
         }
-        if (cur.isNotEmpty() || pages.isEmpty()) pages += cur
-        count[0] = pages.size
+        val colGap = 10.dp.roundToPx()
+        // room under the tabs: a body's own spacer after them would be dropped at the top of the column
+        val topGap = maxOf(g, 8.dp.roundToPx())
+        if (ms.size != last[2]) { last[2] = ms.size; if (colCap != maxColumns) colCap = maxColumns }
+        val mostCols = ((maxW + colGap) / (minColumn.roundToPx() + colGap)).coerceIn(1, colCap.coerceIn(1, maxColumns))
+        val colW = { n: Int -> (maxW - colGap * (n - 1)) / n }
+        val topIdx = ms.indices.filter(isTop)
+        val flowIdx = ms.indices.filterNot(isTop)
+
+        // pack [flowIdx] into columns of height [colH], [cols] to a page, by the heights [h]; returns pages of columns
+        fun pack(h: (Int) -> Int, colH: Int, cols: Int): List<List<List<Int>>> {
+            val pages = ArrayList<List<List<Int>>>(); var page = ArrayList<List<Int>>(); var col = ArrayList<Int>(); var used = 0
+            fun nextCol() { page += col; col = ArrayList(); used = 0; if (page.size == cols) { pages += page; page = ArrayList() } }
+            for ((k, i) in flowIdx.withIndex()) {
+                if (isGap(i)) { if (col.isNotEmpty() && used + g + h(i) <= colH) { col += i; used += g + h(i) }; continue }
+                val add = (if (col.isEmpty()) 0 else g) + h(i)
+                // a section name takes the next real child with it
+                val next = flowIdx.drop(k + 1).firstOrNull { !isGap(it) }
+                val need = add + if (isKeep(i) && next != null) g + h(next) else 0
+                if (col.isNotEmpty() && used + need > colH) nextCol()
+                col += i; used += (if (col.size == 1) 0 else g) + h(i)
+            }
+            if (col.isNotEmpty()) page += col
+            if (page.isNotEmpty() || pages.isEmpty()) pages += page
+            // a trailing spacer at a column's end shows nothing
+            return pages.map { p -> p.map { cl -> cl.dropLastWhile(isGap) } }
+        }
+        // a child that can't say its height without being measured (it measures itself, like a lazy list) counts as one row
+        val row = 48.dp.roundToPx()
+        fun intrinsic(i: Int, w: Int): Int = runCatching { ms[i].minIntrinsicHeight(w) }.getOrNull() ?: row
+
+        val top = topIdx.associateWith { ms[it].measure(androidx.compose.ui.unit.Constraints(maxWidth = maxW)) }
+        val topH = top.values.sumOf { it.height } + topGap * top.size
+        // the fewest columns that show everything on one page, judged by intrinsic heights (no child is measured twice)
+        var cols = mostCols
+        for (n in 1..mostCols) {
+            val w = colW(n)
+            val hs = flowIdx.associateWith { intrinsic(it, w) }
+            val colH = maxH - topH
+            if (hs.values.any { it > colH }) continue
+            if (pack({ hs.getValue(it) }, colH, n).size == 1) { cols = n; break }
+        }
+        val w = colW(cols)
+        val flow = flowIdx.associateWith { ms[it].measure(androidx.compose.ui.unit.Constraints(maxWidth = w)) }
+        val colH = (maxH - topH).coerceAtLeast(0)
+        if (flow.values.any { it.height > colH }) { if (cols > 1) colCap = cols - 1 else tallCb() }
+        val pages = pack({ flow.getValue(it).height }, colH, cols)
+        last[0] = pages.size; last[1] = maxH
         pagesCb(pages.size)
-        if (bounded && placeables.any { it.height > maxH }) tallCb()
-        val shown = pages[page.coerceIn(0, pages.size - 1)]
-        val contentH = shown.sumOf { placeables[it].height } + g * (shown.size - 1).coerceAtLeast(0)
-        val w = if (constraints.maxWidth != androidx.compose.ui.unit.Constraints.Infinity) constraints.maxWidth else (placeables.maxOfOrNull { it.width } ?: 0)
-        val height = if (bounded) contentH.coerceIn(constraints.minHeight, maxH) else contentH.coerceAtLeast(constraints.minHeight)
-        layout(w, height) {
-            var y = 0
-            for (i in shown) { placeables[i].placeRelative(0, y); y += placeables[i].height + g }
+        val shown = page.coerceIn(0, pages.size - 1)
+        fun colHeight(cl: List<Int>) = cl.sumOf { flow.getValue(it).height } + g * (cl.size - 1).coerceAtLeast(0)
+        val usedH = topH + (pages[0].maxOfOrNull { colHeight(it) } ?: 0)
+        // every page a whole page height tall, stacked; one page wraps its content, like a Column
+        val height = if (pages.size > 1) maxH * pages.size else usedH.coerceAtMost(maxH)
+        // one column wraps its widest child, like a Column; side-by-side columns take the whole width
+        val width = (if (cols == 1) (listOf(0) + top.values.map { it.width } + flow.values.map { it.width }).max() else maxW).coerceIn(c.minWidth, maxW)
+        layout(width, height) {
+            // the tabs sit at the top of the page shown
+            var y = shown * maxH
+            for (p in top.values) { p.placeRelative(0, y); y += p.height + topGap }
+            pages.forEachIndexed { pi, pg ->
+                pg.forEachIndexed { ci, cl ->
+                    var yy = pi * maxH + topH
+                    for (i in cl) { val p = flow.getValue(i); p.placeRelative(ci * (w + colGap), yy); yy += p.height + g }
+                }
+            }
         }
+    } }
+    androidx.compose.ui.layout.Layout(inner, paged) { m, c ->
+        val inf = androidx.compose.ui.unit.Constraints.Infinity
+        hold[0] = c.maxHeight
+        val p = m[0].measure(androidx.compose.ui.unit.Constraints(minWidth = c.minWidth, maxWidth = c.maxWidth))
+        val pages = last[0].coerceAtLeast(1)
+        val shown = page.coerceIn(0, pages - 1)
+        val h = if (c.maxHeight == inf) p.height else if (pages > 1) c.maxHeight else p.height.coerceAtMost(c.maxHeight)
+        layout(p.width, h.coerceAtLeast(c.minHeight)) { p.placeRelative(0, if (pages > 1) -shown * c.maxHeight else 0) }
     }
 }
 
@@ -397,12 +549,7 @@ fun PagedSheet(
                     if (icon != null) Icon(icon, null, Modifier.padding(end = 10.dp).size(22.dp), tint = p.accent)
                     Text(title, color = p.text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
-                    if (pages > 1 && !scroll) Row(Modifier.heightIn(min = 46.dp).clickable { page = (shownPage + 1) % pages }.testTag("sheet-page")
-                        .semantics(mergeDescendants = true) { contentDescription = "Page ${shownPage + 1} of $pages, show the next page" }.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("${shownPage + 1} OF $pages", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        Icon(DsIcons.Right, null, Modifier.padding(start = 2.dp).size(16.dp), tint = p.accent)
-                    }
+                    if (pages > 1 && !scroll) PageTurn(shownPage, pages) { page = (shownPage + 1) % pages }
                     if (onClose != null) Box(Modifier.size(46.dp).clickable(onClick = onClose).semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                         Icon(DsIcons.Close, null, Modifier.size(20.dp), tint = p.text)
                     }
@@ -413,13 +560,14 @@ fun PagedSheet(
             // ---- body ----
             Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (footer == null) 10.dp else 6.dp)) {
                 if (side != null) side()
-                if (scroll) Box(Modifier.weight(1f)) {
+                // one composition whether it pages or scrolls, so the body keeps what it remembers
+                Box(Modifier.weight(1f)) {
                     val state = rememberScrollState()
-                    Column(Modifier.verticalScroll(state), verticalArrangement = Arrangement.spacedBy(gap)) { body() }
+                    PagedColumn(shownPage, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap,
+                        onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll, content = body)
                     // more below: a small hint, since a scrolled body has no page count
-                    if (state.canScrollForward) MoreBelow()
+                    if (scroll && state.canScrollForward) MoreBelow()
                 }
-                else PagedColumn(shownPage, { n -> if (n != pages) pages = n }, Modifier.weight(1f), gap, onTooTall = { scroll = true }, onPage = { page = it }, content = body)
             }
             // ---- footer ----
             if (footer != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { footer() }

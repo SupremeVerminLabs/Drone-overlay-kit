@@ -279,6 +279,7 @@ abstract class DemoAppTestBase {
     private fun eachPage(where: String, visit: (where: String) -> Unit) {
         val pageText = compose.onAllNodes(hasTestTag("sheet-page")).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
         val pages = Regex("""of (\d+)""").find(pageText ?: "")?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        Ds.log("PANEL PAGES: $where has $pages page(s)")
         visit(where)
         for (p in 2..pages) {
             compose.onNodeWithTag("sheet-page").performClick(); walkSettle()
@@ -291,6 +292,7 @@ abstract class DemoAppTestBase {
         openMenu(cat)
         val rows = compose.onAllNodes(hasClickAction() and inMenu).fetchSemanticsNodes()
             .filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Tab && it.children.none { c -> c.config.getOrNull(SemanticsProperties.ToggleableState) != null } }
+            .filter { it.config.getOrNull(SemanticsProperties.TestTag) != "sheet-page" }   // the "1 OF 2" page turn, not a row
             .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
             .filter { it !in notPanels }
         Ds.log("menu ${cat.label}: $rows")
@@ -318,11 +320,13 @@ abstract class DemoAppTestBase {
         for (n in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
             if (n.size.width == 0 || n.size.height == 0 || !generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }) continue
             val full = Rect(n.positionInWindow, n.size.toSize()); val vis = n.boundsInWindow
+            if (vis.isEmpty && onPagedBody(n)) continue   // on another page of a paged body: checked when that page is shown
             val name = nodeLabel(n)
             val vScroll = scrollsAlong(n, SemanticsProperties.VerticalScrollAxisRange)
             val hScroll = scrollsAlong(n, SemanticsProperties.HorizontalScrollAxisRange)
-            // a list that scrolls cuts its rows off at its edge, or hides them, by design; the rows must still fit the other way
-            val scrolledAway = vis.isEmpty && (vScroll || hScroll)
+            // a list that scrolls cuts its rows off at its edge, or hides them, by design; the rows must still fit the other way.
+            // A paged body hides the rows of its other pages, but shows the rows of its page whole
+            val scrolledAway = vis.isEmpty && (vScroll || hScroll || onPagedBody(n))
             if (!hScroll) check(full.left >= win.left - 1 && full.right <= win.right + 1 && (scrolledAway || vis.width >= full.width - 1.5f)) {
                 "$where: '$name' runs off the side or is cut off sideways (shows ${vis.width.toInt()} of ${full.width.toInt()} px, at x ${full.left.toInt()}..${full.right.toInt()} of ${win.width.toInt()})"
             }
@@ -332,10 +336,34 @@ abstract class DemoAppTestBase {
         }
         checkNoTextCutVertically(where)
         checkRowLabelsWhole(where)
+        checkNothingScrolls(where)
     }
 
+    /**
+     * Nothing on screen scrolls up and down (Vermin, Jan 1: "no reason I should have to scroll up and down just to see a single
+     * module, especially on mobile"). A panel body flows into columns and then pages (tag "panel-pages", "1 OF 2" in its
+     * title), which is fine; anything else with content out of sight above or below is a problem. A panel body only scrolls
+     * when one of its parts is taller than a whole column, so the fix is to split that part.
+     */
+    protected fun checkNothingScrolls(where: String) {
+        val scrollers = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true).fetchSemanticsNodes()
+        for (n in scrollers) {
+            if (n.config.getOrNull(SemanticsProperties.TestTag) == "panel-pages") continue
+            if (!generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced } || n.boundsInWindow.isEmpty) continue
+            val out = n.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+            if (out <= 1f) continue
+            val first = generateSequence(listOf(n)) { l -> l.flatMap { it.children }.takeIf { it.isNotEmpty() } }.flatten()
+                .firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text } ?: "?"
+            check(false) { "$where: a part starting '${first.take(40)}' scrolls (${out.toInt()} px out of sight); it should fit or page, not scroll" }
+        }
+    }
+
+    /** Inside a body that pages (PagedColumn): the rows of its other pages are placed out of sight, not scrolled. */
+    private fun onPagedBody(n: SemanticsNode): Boolean =
+        generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(SemanticsProperties.TestTag) == "panel-pages" }
+
     private fun scrollsAlong(n: SemanticsNode, axis: androidx.compose.ui.semantics.SemanticsPropertyKey<*>): Boolean =
-        generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(axis) != null }
+        generateSequence(n.parent) { it.parent }.any { it.config.getOrNull(axis) != null && it.config.getOrNull(SemanticsProperties.TestTag) != "panel-pages" }
 
     private fun nodeLabel(n: SemanticsNode): String =
         n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.takeIf { it.isNotBlank() }
@@ -345,7 +373,8 @@ abstract class DemoAppTestBase {
     protected fun insideScroller(n: androidx.compose.ui.semantics.SemanticsNode): Boolean {
         var p = n.parent
         while (p != null) {
-            if (p.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null) return true
+            // a paged body is not a scroller: the rows of its page show whole (the other pages' rows have no visible size)
+            if (p.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && p.config.getOrNull(SemanticsProperties.TestTag) != "panel-pages") return true
             p = p.parent
         }
         return false

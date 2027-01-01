@@ -273,16 +273,24 @@ describe("parts in the file", () => {
     expect(parseParts(json.parts, json.route.length)).toHaveLength(c.parts.length);
   });
 
-  it("without the climb, says when a part starts more than one leg from the takeoff", () => {
+  /** A mission whose later parts start on an arc r metres from the takeoff, without the climb at each part. */
+  function arcMission(r: number): ReturnType<typeof computeMission> {
     const p = defaultPlan();
     p.takeoff = { ...C };
     p.settings.safeStartM = null;
     const it = newItem("waypoints", destination(C, 0, 30), p.drone) as WaypointsItem;
-    it.points = Array.from({ length: 50 }, (_, i) => destination(destination(C, 0, 30), 90, i * 20));
+    it.points = Array.from({ length: 60 }, (_, i) => destination(C, i, r));
     p.items.push(it);
     p.settings.batterySplit = { flightTimeS: 300, climbEachPart: false };
     const c = computeMission(p, flat, []);
-    expect(c.warnings.some((w) => w.level === "caution" && /^Parts? [\d, ]+(and \d+ more )?starts? more than one 100 m leg from the takeoff \(Part \d+: \d+ m/.test(w.text))).toBe(true);
+    expect(c.parts.slice(1).some((pt) => Math.abs(distanceM(C, c.route[pt.from]) - r) < 1)).toBe(true);
+    return c;
+  }
+
+  it("without the climb, says when a part starts more than one leg from the takeoff: the app's 1,000 m, not less", () => {
+    expect(arcMission(995).warnings.some((w) => /leg from the takeoff/.test(w.text))).toBe(false);
+    const c = arcMission(1005);
+    expect(c.warnings.some((w) => w.level === "caution" && /^Parts? [\d, ]+(and \d+ more )?starts? more than one 1000 m \(3281 ft\) leg from the takeoff \(Part \d+: \d+ m/.test(w.text))).toBe(true);
     // A long split gives one row per kind of problem, not one per part.
     expect(c.warnings.filter((w) => /so far from the takeoff/.test(w.text)).length).toBeLessThanOrEqual(1);
     expect(c.warnings.filter((w) => /leg from the takeoff/.test(w.text))).toHaveLength(1);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { checkMission, droneLimitsText, fmtHeight, speedWarnings } from "../src/core/warnings";
+import { readFileSync } from "node:fs";
+import { APP_MAX_LEG_M, checkMission, droneLimitsText, fmtHeight, speedWarnings } from "../src/core/warnings";
 import { defaultPlan, newItem } from "../src/core/missionFile";
 import { applyHeights, legClearances } from "../src/core/heights";
 import { generateRoute } from "../src/core/generate";
@@ -47,6 +48,20 @@ describe("checkMission", () => {
     expect(texts(d)).toMatch(/legal limit/);
   });
 
+  it("a low spot is still a danger, but not one the app refuses: it has no floor", () => {
+    const low = checkMission(plan(), [rw(destination(T, 0, 50), 3, 0)], [], true).filter((x) => x.waypoint === 0);
+    expect(low).toHaveLength(1);
+    expect(low[0].level).toBe("danger");
+    expect(low[0].text).not.toMatch(/refuse/);
+    expect(low[0].text).toMatch(/has no lower limit/);
+  });
+
+  it("legs are long only past the app's own limit, read from its Kotlin", () => {
+    const kt = readFileSync(new URL("../../core/src/main/kotlin/com/dronesurvey/core/LegSupervisor.kt", import.meta.url), "utf8");
+    expect(APP_MAX_LEG_M).toBe(Number(/const val MAX_LEG_M = ([\d_.]+)/.exec(kt)![1].replace(/_/g, "")));
+    expect(texts(checkMission(plan(), [rw(destination(T, 0, 950), 60, 0)], [], true))).not.toMatch(/refuses legs/);
+  });
+
   it("many low spots are summed up", () => {
     const route = Array.from({ length: 9 }, (_, i) => rw(destination(T, 0, 10 + i * 10), 2, i));
     const w = checkMission(plan(), route, [], true).filter((x) => /below/.test(x.text));
@@ -69,9 +84,9 @@ describe("checkMission", () => {
   });
 
   it("long legs, missing elevation and battery count", () => {
-    const far = destination(T, 0, 150);
+    const far = destination(T, 0, 1200);
     const w = checkMission(plan(), [rw(far, 60, 0)], [], false);
-    expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/takeoff to spot 1 is 150 m long/);
+    expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/takeoff to spot 1 is 1200 m \(3937 ft\) long\. The drone app refuses legs over 1000 m \(3281 ft\)/);
     expect(w.filter((x) => x.level === "danger").map((x) => x.text).join("\n")).toMatch(/Terrain follow is on/);
     const many = Array.from({ length: 200 }, (_, i) => rw(T, 60, i));
     expect(texts(checkMission(plan(), many, [], true))).toMatch(/about 2 batteries/);

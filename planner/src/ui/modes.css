@@ -1,0 +1,26 @@
+/* "Start a mission": nine cards three across, and the tower spiral's own questions. Base styles are in styles.css. */
+.mode-chooser .mode-dialog { width: min(1080px, 100%); }
+.mode-dialog .mode-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-dialog [hidden] { display: none; }
+.mode-dialog .mode-card { gap: 14px; padding: 14px; }
+#mode-spiral .mode-icon { background: rgba(25, 223, 255, 0.12); color: var(--area); }
+
+.mode-spiral h3 { margin: 12px 0 4px; font-size: 18px; }
+.mode-spiral-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 12px 0; }
+.mode-spiral-wires { display: flex; align-items: flex-start; gap: 10px; line-height: 1.4; }
+.mode-spiral-wires input { flex: none; margin-top: 3px; }
+.mode-spiral-status { color: var(--preview); font-weight: 600; }
+.mode-spiral-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* Small windows: drop the pictures so all nine still fit without scrolling. */
+@media (max-width: 1250px), (max-height: 720px) {
+  .mode-chooser .mode-dialog { padding: 14px 18px; }
+  .mode-dialog h2 { font-size: 20px; }
+  .mode-dialog .note { margin: 4px 0; }
+  .mode-dialog .mode-grid { gap: 8px; margin: 8px 0; }
+  .mode-dialog .mode-card { min-height: 0; padding: 8px 10px; }
+  .mode-dialog .mode-icon { display: none; }
+  .mode-dialog .mode-text b { font-size: 15px; }
+  .mode-dialog .mode-text span { font-size: 12.5px; line-height: 1.3; }
+  .mode-dialog .mode-blank { padding: 6px; }
+}
