@@ -16,8 +16,10 @@ paths:
   - planner/docs/RELEASE-0.13.1.md     # new
   - app/src/main/kotlin/com/dronesurvey/app/ui/OfflinePanel.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/SensorCheckUi.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/SensorCheckAppTest.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/GoingOfflineTest.kt
 started: 2027-01-01T10:20Z
-heartbeat: 2027-01-01T10:45Z
+heartbeat: 2027-01-01T11:05Z
 ttl: 6h
-pr: 279
+pr: 279, 280
 note: Full survey page count waits on v19's PR 276 (holds FullSurveyUi.kt, Components.kt)
