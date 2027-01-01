@@ -400,6 +400,8 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
                     at?.let { client.pin(it, label.trim()) }; done(true)
                 }
             }
+            // last, so it's over the map; at the top left, clear of the card and as far above the keyboard as it goes
+            v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 12.dp, top = 8.dp)) { client.stopAuto() } }
         }
     }
 }
@@ -426,8 +428,12 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                     labels = draft.mapIndexed { i, ll -> ll to "${i + 1}" } + v.pins.map { it.first to "P" }),
                 onMapTap = { ll: LatLon -> if (draft.size < PathRequest.MAX_POINTS) draft.add(ll); Unit })
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-                SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,
-                    Modifier.align(Alignment.TopStart).padding(12.dp).testTag("companion-path-count"), tint = SuggestPurple, border = SuggestPurple)
+                // Stop above the count: as far above the keyboard as it goes, and clear of the card
+                Column(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = if (v.auto == null) 12.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    v.auto?.let { StopAutoButton(it, Modifier) { client.stopAuto() } }
+                    SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,
+                        Modifier.testTag("companion-path-count"), tint = SuggestPurple, border = SuggestPurple)
+                }
                 Row(Modifier.align(Alignment.BottomStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpButton("Undo", SpIcons.Undo, Modifier.width(118.dp), enabled = draft.isNotEmpty()) { if (draft.isNotEmpty()) draft.removeAt(draft.size - 1) }
                     SpButton("Clear", SpIcons.Trash, Modifier.width(112.dp), enabled = draft.isNotEmpty()) { draft.clear() }

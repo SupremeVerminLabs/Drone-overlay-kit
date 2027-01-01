@@ -1,0 +1,99 @@
+package com.dronesurvey.app
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.core.Authority
+import com.dronesurvey.core.PairInfo
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The second phone's Stop (docs/COMPANION.md, "Co-pilot moves") on each of its pages: it shows while the main side runs an
+ * automated move, whole and with nothing over it, and a press ends that move. Both sides on one emulator with the demo drone;
+ * not two real phones, and the phone's keyboard isn't brought up here.
+ */
+@RunWith(AndroidJUnit4::class)
+class CompanionScreenStopTest : DemoAppTestBase() {
+    private fun tagged(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
+    private fun waitFor(what: String, ms: Long = 20_000, ok: () -> Boolean) {
+        runCatching { compose.waitUntil(ms) { ok() } }.onFailure { Ds.shot("cstop_failed"); throw AssertionError("timed out: $what", it) }
+    }
+    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+    private fun tap(tag: String) { node(tag).performClick() }
+    private fun bounds(tag: String): Rect = node(tag).fetchSemanticsNode().boundsInWindow
+
+    @After fun forgetSticks() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("autosticks", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun join(): AppState {
+        launch()
+        val app = Ds.app()
+        compose.runOnUiThread { app.sticks.turnOn(); app.companion.start() }
+        waitFor("sharing with an address") { app.companion.view.value.pair?.addresses?.isNotEmpty() == true }
+        val pair = app.companion.view.value.pair!!
+        compose.runOnUiThread { app.companionClient.connect(PairInfo.fromQr(pair.toQr())!!) }
+        waitFor("joined") { app.companionClient.view.value.connected && app.companion.view.value.peer != null }
+        return app
+    }
+
+    private fun leave(app: AppState, test: String) {
+        compose.runOnUiThread { app.sticks.turnOff(); app.companionClient.leave() }
+        waitFor("left") { app.companion.view.value.peer == null }
+        compose.runOnUiThread { app.companion.stop() }
+        assertNoProblems(test)
+    }
+
+    private fun armAndHover(app: AppState) {
+        waitFor("armed") { var e: String? = "x"; compose.runOnUiThread { e = if (app.sticks.view.value.auth == Authority.ARMED) null else app.sticks.arm() }; e == null }
+        waitFor("hovering", ms = 10_000) { app.telemetry.value.horizontalSpeedMs < 0.5 }
+    }
+
+    /** The main side's on-screen sticks: an automated run that lasts long enough (a 5 s warning, then 20 s untouched) and moves nothing. */
+    private fun startRun(app: AppState) {
+        armAndHover(app)
+        waitFor("a run started", ms = 10_000) { var e: String? = "x"; compose.runOnUiThread { e = app.sticks.startHand() }; e == null }
+    }
+
+    /** Stop shows whole, clear of [controls], and a touch at its place ends the run: that only works if nothing lies over it. */
+    private fun stopWorks(app: AppState, page: String, controls: List<String>) {
+        waitFor("Stop on $page") { tagged("companion-stop-auto").isNotEmpty() }
+        compose.waitForIdle()
+        Ds.shot("cstop_$page")
+        val stop = bounds("companion-stop-auto")
+        val size = node("companion-stop-auto").fetchSemanticsNode().size
+        check(stop.height >= size.height - 1.5f && stop.width >= size.width - 1.5f) { "$page: Stop is cut off: $stop of $size" }
+        for (c in controls) check(!stop.overlaps(bounds(c))) { "$page: Stop $stop overlaps $c ${bounds(c)}" }
+        tap("companion-stop-auto")
+        waitFor("the run ended from $page", ms = 5_000) { app.sticks.runningLabel() == null }
+        check(app.sticks.view.value.auth != Authority.TRACK) { "$page: still flying after Stop" }
+        waitFor("Stop gone again on $page") { tagged("companion-stop-auto").isEmpty() }
+        clearLock(app)
+    }
+
+    private fun clearLock(app: AppState) =
+        waitFor("lockout cleared", ms = 15_000) { var e: String? = "x"; compose.runOnUiThread { e = app.sticks.clearLock() }; e == null && app.sticks.view.value.auth == Authority.DISARMED }
+
+    @Test fun stopOnThePinAndPathPages() {
+        val app = join()
+        for ((open, controls) in listOf(
+            "companion-pin" to listOf("companion-back-to-watch", "companion-pin-label", "companion-send-pin"),
+            "companion-suggest" to listOf("companion-back-to-watch", "companion-path-count", "companion-path-note", "companion-send-path"),
+        )) {
+            waitFor("the $open button") { tagged(open).isNotEmpty() }
+            tap(open)
+            waitFor("the $open page") { tagged("companion-back-to-watch").isNotEmpty() }
+            check(tagged("companion-stop-auto").isEmpty()) { "$open: Stop shows with nothing running" }
+            startRun(app)
+            stopWorks(app, open, controls)
+            check(tagged("companion-back-to-watch").isNotEmpty()) { "$open: Stop closed the page" }
+            tap("companion-back-to-watch")
+        }
+        leave(app, "stopOnThePinAndPathPages")
+    }
+}
