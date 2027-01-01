@@ -1,5 +1,5 @@
 // Send to phone without Wi-Fi (docs/MISSION_TRANSFER.md, format DSQ2): base45, packing the mission JSON into columns,
-// the exact text of a code, cutting the stream into a series, the version 25 rule for one code, the automatic method pick,
+// the exact text of a code, cutting the stream into a series, the small-code rule (version 8) for every code, the automatic method pick,
 // a full round trip (any order, inflate, hash, unpack), and how many codes a typical mission takes.
 import { describe, it, expect } from "vitest";
 import { randomBytes } from "node:crypto";
@@ -112,27 +112,30 @@ describe("the code text", () => {
   });
 });
 
-describe("series and the version 25 rule", () => {
-  it("cuts the stream into even slices, numbered from 1, each code at most version 23", () => {
+describe("series and the small-code rule", () => {
+  it("cuts the stream into even slices, numbered from 1, each code at most version 8", () => {
     const m = { id: ID, stream: new Uint8Array(randomBytes(5000)), name: "r", size: 5000 };
     const codes = seriesCodes(m);
-    expect(codes.length).toBe(Math.ceil(5000 / 822)); // version 23 at level M: 1,248 characters, 822 bytes after the head
+    expect(codes.length).toBe(Math.ceil(5000 / 138)); // version 8 at level M: 221 characters, 138 bytes after the head
+    expect(SERIES_VERSION).toBe(8);
     for (const c of codes) expect(versionFor(c)).toBeLessThanOrEqual(SERIES_VERSION);
     expect(singleCode(m)).toBeNull();
   });
 
-  it("one code when the whole mission fits version 25", async () => {
+  it("one code only when the whole mission fits a small code; the sample mission is a series", async () => {
     const m = await packMission("Bottle Hill.dsmission", sample);
-    const one = singleCode(m)!;
-    expect(versionFor(one)).toBeLessThanOrEqual(SINGLE_MAX_VERSION);
-    expect(encodeQr(one).version).toBe(versionFor(one));
-    const big = { ...m, stream: new Uint8Array(randomBytes(1100)) };
-    expect(singleCode(big)).toBeNull();
-    expect(singleCode({ ...m, stream: big.stream.subarray(0, 900) })).not.toBeNull();
+    expect(singleCode(m)).toBeNull();
+    const codes = seriesCodes(m);
+    for (const c of codes) expect(encodeQr(c).version).toBeLessThanOrEqual(SERIES_VERSION);
+    expect(SINGLE_MAX_VERSION).toBe(SERIES_VERSION);
+    const tiny = { ...m, stream: new Uint8Array(randomBytes(130)) };
+    const one = singleCode(tiny)!;
+    expect(encodeQr(one).version).toBeLessThanOrEqual(SINGLE_MAX_VERSION);
+    expect(singleCode({ ...m, stream: new Uint8Array(randomBytes(145)) })).toBeNull();
   });
 
   it("keeps a long series readable past 127 parts", () => {
-    const m = { id: ID, stream: new Uint8Array(randomBytes(822 * 130)), name: "r", size: 1 };
+    const m = { id: ID, stream: new Uint8Array(randomBytes(138 * 130)), name: "r", size: 1 };
     const codes = seriesCodes(m);
     expect(codes.length).toBeGreaterThan(127);
     for (const c of [codes[0], codes[codes.length - 1]]) expect(versionFor(c)).toBeLessThanOrEqual(SERIES_VERSION);
@@ -183,12 +186,13 @@ describe("round trip", () => {
 });
 
 describe("how many codes a typical mission takes", () => {
-  it.each([[100, 100, 3, 1], [250, 200, 6, 2], [500, 400, 17, 2]])("a %i x %i m grid: DSQ1 took %i codes, DSQ2 takes %i", async (w, h, before, after) => {
+  it.each([[100, 100, 3, 7], [250, 200, 6, 8], [500, 400, 17, 11]])("a %i x %i m grid: DSQ1 took %i big codes, now %i small ones", async (w, h, before, after) => {
     const g = gridMission(w, h);
     expect(await dsq1Codes(g)).toBe(before);
     const m = await packMission("Grid", g);
     const codes = singleCode(m) ? [singleCode(m)!] : seriesCodes(m);
     expect(codes.length).toBe(after);
+    for (const c of codes) expect(encodeQr(c).version).toBeLessThanOrEqual(8);
   });
 });
 

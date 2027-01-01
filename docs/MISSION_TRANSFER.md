@@ -64,11 +64,14 @@ DSQ2 (planner 0.11.9 on):
   holds `DSQ2` + base45 (RFC 9285) of `part (varint, from 1) | total (varint) | first 4 bytes of the SHA-256 | slice` + `.`.
   Every character is in the QR alphanumeric set, so the code is drawn in alphanumeric mode (11 bits for two characters).
   The closing `.` keeps a scanner that trims spaces from cutting base45's space off the end.
-- **Sizes.** One code when it fits a QR of version 25 at error correction M; otherwise a series whose codes are at most
-  version 23 (as big as DSQ1's 700-character slices came to), carrying 822 bytes each against DSQ1's 525. Same timing,
-  Pause, Slower and 120-part limit as before.
-- **How many codes** (planner-made mapping grids, synthetic place, planner/test/qrSeries.test.ts): 100 x 100 m 3 → 1,
-  250 x 200 m 6 → 2, 500 x 400 m 17 → 2.
+- **Sizes** (planner 0.12.8 on). Every code is at most QR version 8 at error correction M (49 x 49 modules, 221
+  characters, 138 bytes of stream after the head), so a phone camera reads it off an ordinary laptop or phone screen. One
+  code only when the whole stream fits one such code; otherwise a series, with the same timing, Pause, Slower and
+  120-part limit as before. Planner 0.11.9 to 0.12.7 drew one code up to version 25 and series codes up to version 23
+  (117 x 117 and 109 x 109 modules): on the 380-pixel window those were too fine to scan without a very large screen.
+  The phone reads codes of any version, so it needs no update for this.
+- **How many codes** (planner-made mapping grids, synthetic place, planner/test/qrSeries.test.ts): 100 x 100 m 7,
+  250 x 200 m 8, 500 x 400 m 11 small codes (DSQ1 needed 3, 6 and 17 big ones).
 - **Phone.** Collects parts for one 4-byte id in any order (the name shows once part 1 is in), joins the slices, reads the
   head, inflates (refusing more than 5 MB out or more than the size promised), checks the size and SHA-256, unpacks a packed
   body and writes it out as ordinary mission JSON (refusing anything that would come to more than 5 MB), then opens it in
