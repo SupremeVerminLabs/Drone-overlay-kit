@@ -107,6 +107,10 @@ describe("applyPowerLinePlans", () => {
     expect(r.added).toBe(2);
     expect(r.route).toHaveLength(3);
     expect(r.route[0].added).toBe("powerline");
+    // the drone app must stop at both, not fly through blending height and rounding the corner
+    expect(r.route[0].stop).toBe(true);
+    expect(r.route[1].stop).toBe(true);
+    expect(r.route[2].stop).toBeUndefined();
     expect(r.route[0].altM).toBeCloseTo(40, 5);
     expect(r.route[1].altM).toBeCloseTo(40, 5);
     expect(r.route[0].actions).toHaveLength(0);
@@ -324,6 +328,7 @@ describe("keep-out bubble on crossings", () => {
     const r = applyPowerLinePlans(straightNorth(), T, flat, 800, [big], { "osm:way/1": { mode: "over" } }, opts);
     const added = r.route.filter((w) => w.added === "powerline");
     expect(added).toHaveLength(2);
+    expect(added.every((w) => w.stop === true)).toBe(true);
     // 42 m bubble + 2 m, either side of the line at 150 m north
     for (const w of added) expect(Math.abs(toLocal(T, w).y - 150)).toBeCloseTo(44, 0);
     const ro = crossingReadouts(r.route, T, flat, 800, [big], { "osm:way/1": { mode: "over" } }, opts);
