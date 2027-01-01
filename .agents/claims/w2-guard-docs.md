@@ -15,6 +15,6 @@ paths:
   - planner/src/core/types.ts#L190-L200
   - planner/src/core/split.ts#L130-L140
 started: 2027-01-01T02:30Z
-heartbeat: 2027-01-01T02:30Z
+heartbeat: 2027-01-01T02:33Z
 ttl: 4h
-pr:
+pr: 255
