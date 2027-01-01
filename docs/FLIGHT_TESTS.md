@@ -868,8 +868,8 @@ KB1. **Every field shows:** Menu › Tools › Full survey mode. Type in each fi
      Survey PDF and a flight test's note. The field stays in sight above the keyboard, and so does a button beside it (Add). Note the
      phone, its text size and any field the keyboard covers.
 KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
-KB3. **Demo, STOP:** start an automated move, open Full survey mode and tap a field. The keyboard goes away again by itself and STOP stays
-     in sight.
+KB3. **Demo, STOP:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in sight
+     and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in sight.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 

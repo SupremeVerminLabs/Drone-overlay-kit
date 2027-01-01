@@ -216,8 +216,9 @@ private fun Modifier.aboveKeyboard(pg: PanelPages): Modifier = composed {
 }
 
 /**
- * While [on] (an automated move that STOP can end), puts the keyboard away whenever it comes up: STOP sits lower than the
- * keyboard's top edge. What was typed stays in its field. [onClosed] is told each time.
+ * While [on] (a one-tap stop is showing: STOP, Stop leg, Stop return home or Stop landing), puts the keyboard away whenever it
+ * comes up, whatever panel the field is in: the stops sit lower than the keyboard's top edge. What was typed stays in its
+ * field. [onClosed] is told each time.
  */
 @Composable
 fun NoKeyboardWhile(on: Boolean, onClosed: () -> Unit = {}) {

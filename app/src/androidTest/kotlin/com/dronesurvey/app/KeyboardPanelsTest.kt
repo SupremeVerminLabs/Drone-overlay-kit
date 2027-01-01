@@ -2,15 +2,9 @@ package com.dronesurvey.app
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -20,7 +14,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.dronesurvey.app.ui.NoKeyboardWhile
+import com.dronesurvey.core.DemoSim
 import com.dronesurvey.core.LatLon
 import java.io.File
 import org.junit.After
@@ -37,6 +31,7 @@ class KeyboardPanelsTest : DemoAppTestBase() {
     private fun clean() {
         Ds.ctx.getSharedPreferences(com.dronesurvey.app.data.SurveyModeStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         File(Ds.ctx.filesDir, "survey").deleteRecursively()
+        Ds.ctx.getSharedPreferences("autosticks", Context.MODE_PRIVATE).edit().clear().commit()
     }
     @Before fun fromClean() = clean()
     @After fun leaveClean() = clean()
@@ -161,27 +156,45 @@ class KeyboardPanelsTest : DemoAppTestBase() {
 
     private fun keyboardGone(s: ActivityScenario<MainActivity>) { if (keyboardTop(s) != null) keyboardAway(s) }
 
-    @Test fun noKeyboardOverStopWhileAnAutomatedMoveRuns() {
+    /** The stop button [find] shows whole. */
+    private fun checkStop(name: String, find: SemanticsNodeInteraction) {
+        val n = find.fetchSemanticsNode()
+        check(n.boundsInWindow.height >= n.size.height - 1.5f) { "$name isn't in sight: ${n.boundsInWindow} of ${n.size}" }
+    }
+
+    @Test fun keyboardNeverCoversAStopButton() {
         val s = launch()
-        val running = mutableStateOf(false)
-        val text = mutableStateOf("")
-        var told = 0
-        s.onActivity { a -> a.setContent { MaterialTheme { Column {
-            NoKeyboardWhile(running.value) { told++ }
-            OutlinedTextField(text.value, { text.value = it }, Modifier.testTag("field"))
-        } } } }
-        waitFor("field")
-        compose.onNodeWithTag("field").performTextInput("half a no")
-        keyboardUp(s)
-        compose.runOnUiThread { running.value = true }
-        waitFor("the keyboard to go when a move starts") { keyboardTop(s) == null }
-        check(text.value == "half a no" && told == 1) { "text '${text.value}', told $told times" }
-        compose.onNodeWithTag("field").performClick()
-        Thread.sleep(2_000); compose.waitForIdle()
-        check(keyboardTop(s) == null) { "the keyboard came back during the move" }
-        compose.runOnUiThread { running.value = false }; compose.waitForIdle()
-        compose.onNodeWithTag("field").performClick()
-        keyboardUp(s)
-        assertNoProblems("no keyboard over STOP")
+        val app = Ds.app()
+        compose.runOnUiThread { app.settings.update { it.copy(screenSticks = true) }; app.sticks.turnOn() }
+        fullSurvey(); tap("fs-tab-job")
+        type(s, "fs-job-project", "Hillside")
+
+        // a real automated move (on-screen sticks on the demo drone), started while the pilot types
+        fun onUi(f: () -> String?): String? { var e: String? = null; compose.runOnUiThread { e = f() }; Ds.log("sticks: $e"); Thread.sleep(300); return e }
+        waitFor("automated sticks to arm") { onUi { app.sticks.arm() } == null }
+        check(keyboardTop(s) != null) { "the keyboard went away before anything moved" }
+        waitFor("the move to start") { onUi { app.sticks.startHand() } == null }
+        waitFor("the keyboard to go when the move starts") { app.sticks.view.value.stopShown && keyboardTop(s) == null }
+        Ds.shot("kb_stop")
+        val stop = compose.onNodeWithTag("sticks-stop", useUnmergedTree = true)
+        checkStop("STOP", stop); stop.performClick()
+        waitFor("STOP to end the move") { !app.sticks.view.value.stopShown }
+        check(typed("fs-job-project") == "Hillside") { "the move lost the typed text: '${typed("fs-job-project")}'" }
+
+        // the drone's own return home, with its one-tap stop in the flight column
+        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick(); keyboardUp(s)
+        Ds.withSim { sim -> Ds.field(sim, "phase").set(sim, DemoSim.Phase.RTH_CLIMB) }
+        waitFor("the keyboard to go when the drone returns home") { app.telemetry.value.goingHome && keyboardTop(s) == null }
+        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick()
+        Thread.sleep(1_500); compose.waitForIdle()
+        check(keyboardTop(s) == null) { "the keyboard came back during the return home" }
+        Ds.shot("kb_stop_return_home")
+        checkStop("Stop return home", button("Stop return home")); button("Stop return home").performClick()
+        waitFor("the return home to stop") { !app.telemetry.value.goingHome }
+
+        // nothing to stop any more: typing works again
+        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick(); keyboardUp(s)
+        compose.runOnUiThread { app.sticks.turnOff() }
+        assertNoProblems("no keyboard over a stop")
     }
 }

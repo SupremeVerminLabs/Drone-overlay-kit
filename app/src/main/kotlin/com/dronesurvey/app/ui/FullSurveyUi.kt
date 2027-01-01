@@ -59,7 +59,6 @@ enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("
 fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = FullSurveyTab.TOOLS, canMeasure: Boolean = false, grabbing: Boolean = false, toast: (String) -> Unit = {}, onOpen: (SurveyTool) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val s by app.surveyMode.state.collectAsState()
-    NoKeyboardWhile(app.sticks.view.collectAsState().value.stopShown) { toast("No typing while an automated move runs: the keyboard would cover STOP.") }
     var tab by remember { mutableStateOf(start) }
     // a page of its own inside the panel (control points, nav calculator); Back returns to the tabs
     var page by remember { mutableStateOf<SurveyTool?>(null) }
