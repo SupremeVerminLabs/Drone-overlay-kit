@@ -222,7 +222,8 @@ private fun LostView(app: AppState, v: ClientView) {
                 Icon(DsIcons.Warn, null, Modifier.size(24.dp), tint = p.caution)
                 Text("Lost the main phone", color = p.caution, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
-            Text(v.error ?: "The link dropped.", color = p.text, fontSize = 14.sp)
+            // the title already says it when the reason is the plain drop
+            (v.error ?: "The link dropped.").takeIf { it.trimEnd('.') != "Lost the main phone" }?.let { Text(it, color = p.text, fontSize = 14.sp) }
             if (v.retrying > 0) Text("Joining again by itself (try ${v.retrying})…", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("companion-rejoining"))
             Text("All control is back on the main phone. Reconnect joins the same main phone again without asking the pilot; the camera stays with the pilot until you ask again.",
