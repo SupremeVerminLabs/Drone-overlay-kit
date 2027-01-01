@@ -226,10 +226,10 @@ fun MapPanel(
     LaunchedEffect(style, googleOn, settings.googleKey) {
         val st = style ?: return@LaunchedEffect
         val key = settings.googleKey
-        if (googleOn && key.isBlank()) googleLine = "Add your Google key in Map layers to see Google's map."
+        if (googleOn && key.isBlank()) googleLine = "Google map: add your key in Map layers"
         if (googleOn && key.isNotBlank() && google?.first != key) {
             val r = withContext(Dispatchers.IO) { runCatching { googleSession(key) } }
-            r.onSuccess { google = key to it }.onFailure { googleLine = it.message ?: "Google's map couldn't be reached." }
+            r.onSuccess { google = key to it }.onFailure { googleLine = it.message ?: "Google map: no signal" }
         }
         withContext(Dispatchers.Main) {
             val g = google
@@ -397,8 +397,9 @@ fun MapPanel(
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         if (googleOn) googleLine?.let {
-            Text(it, color = Color(0xFF222222), fontSize = 10.sp, maxLines = 2,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).background(Color(0xC8FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp).testTag("google-credit"))
+            // top left: the corner map's own label and expand button sit at the bottom and top right; the line wraps, never cut
+            Text(it, color = Color(0xFF222222), fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0xC8FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp).testTag("google-credit"))
         }
     }
 }
@@ -412,9 +413,9 @@ private fun googleSession(key: String): String {
         c.setRequestProperty("Content-Type", "application/json")
         c.outputStream.use { it.write(GoogleTiles.SESSION_BODY.toByteArray()) }
         if (c.responseCode != 200) throw java.io.IOException(GoogleTiles.problem(c.responseCode))
-        return GoogleTiles.parseSession(c.inputStream.bufferedReader().readText()) ?: throw java.io.IOException("Google's map didn't start.")
+        return GoogleTiles.parseSession(c.inputStream.bufferedReader().readText()) ?: throw java.io.IOException("Google map didn't start")
     } catch (e: java.net.UnknownHostException) {
-        throw java.io.IOException("Google's map couldn't be reached (no signal?).")
+        throw java.io.IOException("Google map: no signal")
     } finally { c.disconnect() }
 }
 

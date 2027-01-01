@@ -91,10 +91,8 @@ object GoogleTiles {
     fun parseSession(json: String): String? = Regex("\"session\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1)
     fun parseCopyright(json: String): String? = Regex("\"copyright\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
 
-    /** Plain words for a refused session (HTTP status), so the pilot knows what to fix. */
-    fun problem(status: Int): String = if (status == 400 || status == 403)
-        "Google turned the key down. Check that the Map Tiles API is on for it and its project has billing set up."
-    else "Google's map didn't start (HTTP $status)."
+    /** A few words for a refused session (HTTP status), short enough for the corner map; Map layers says what a key needs. */
+    fun problem(status: Int): String = if (status == 400 || status == 403) "Google refused the key" else "Google map didn't start (HTTP $status)"
 }
 
 object MapLayers {

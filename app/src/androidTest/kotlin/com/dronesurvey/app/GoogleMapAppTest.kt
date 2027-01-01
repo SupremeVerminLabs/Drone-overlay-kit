@@ -41,7 +41,7 @@ class GoogleMapAppTest : DemoAppTestBase() {
             check(Ds.app().settings.settings.value.map.googleKey == "made-up-test-key") { "the key wasn't saved" }
             closePanel(s)
             runCatching { compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("google-credit"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
-            check(has("key down", substring = true) || has("couldn't be reached", substring = true) || has("didn't start", substring = true)) {
+            check(has("refused the key", substring = true) || has("no signal", substring = true) || has("didn't start", substring = true)) {
                 "no line under the map saying Google refused the made-up key"
             }
             Ds.shot("google_map_2_refused")

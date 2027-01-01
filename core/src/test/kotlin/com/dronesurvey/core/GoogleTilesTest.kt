@@ -25,7 +25,7 @@ class GoogleTilesTest {
     @Test fun neverABackgroundInTheStyleOrAnOfflineDownload() {
         assertNull(MapLayers.byId(GoogleTiles.ID))   // needs a session at run time; Google's terms bar saving tiles
         assertNull(OfflineCatalog.byId(GoogleTiles.ID))
-        assertTrue(GoogleTiles.problem(403).contains("Map Tiles API"))
-        assertFalse(GoogleTiles.problem(500).contains("key down"))
+        assertEquals("Google refused the key", GoogleTiles.problem(403))
+        assertFalse(GoogleTiles.problem(500).contains("refused"))
     }
 }
