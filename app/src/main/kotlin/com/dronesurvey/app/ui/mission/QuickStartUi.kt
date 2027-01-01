@@ -114,7 +114,7 @@ fun QuickStartSheet(
         }
         val fromSpot = plan.from; val spots = plan.spotCount
         val first = if (fromSpot == 0) "spot 1" else "spot ${fromSpot + 1}"
-        Text((if (flying) "" else "Takes off, then ") + "climbs straight up to ${Units.ft(plan.transitHeightM)}, flies to above $first, comes down to " +
+        Text((if (flying) "Climbs" else "Takes off, then climbs") + " straight up to ${Units.ft(plan.transitHeightM)}, flies to above $first, comes down to " +
             "${Units.ft(plan.startHeightM)} and flies the ${if (fromSpot == 0) "whole mission" else "rest of the mission"} (${spots - fromSpot} spots), taking each planned photo.",
             color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("quick-what"))
         if (all.isNotEmpty()) {

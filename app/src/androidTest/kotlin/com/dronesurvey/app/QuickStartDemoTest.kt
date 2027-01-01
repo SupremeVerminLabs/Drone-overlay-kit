@@ -71,7 +71,8 @@ class QuickStartDemoTest : DemoAppTestBase() {
             Ds.shot("quick_1_button")
             compose.onNodeWithTag("quick-chip", useUnmergedTree = true).performClick(); walkSettle()
             waitFor("the card") { hasTag("quick-panel") }
-            check(has("Climbs to", substring = true) && has("Hold to start", substring = true)) { "the card in flight is missing its numbers or its hold" }
+            // the numbers' labels are drawn in capitals, so look for their values by tag
+            check(hasTag("quick-distance") && hasTag("quick-climb") && hasTag("quick-battery") && has("Hold to start", substring = true)) { "the card in flight is missing its numbers or its hold" }
             Ds.shot("quick_2_card_in_flight")
             compose.onNodeWithTag("quick-review", useUnmergedTree = true).performClick(); walkSettle()
             waitFor("the review's Start mission") { hasTag("mission-quick") }

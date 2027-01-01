@@ -207,7 +207,12 @@ object RouteRun {
             val upOnly = (0.6 * (s.heights[i + 1] - h)).coerceIn(-vert, vert)
             if (!pr.ok(nowMs, left)) return LegStep(StickCommand.ZERO, remaining, dh, fault = "Not getting to the waypoint's height.", passedSpots = passed)
             return LegStep(StickCommand(upMs = upOnly).clamped(StickCommand.CEILING_MS), remaining, dh,
-                phase = if (s.heights[i + 1] > h) "Climbing at waypoint ${s.spots[i] + 1}" else "Coming down at waypoint ${s.spots[i] + 1}", passedSpots = passed)
+                phase = when {
+                    // a one-tap start's climb or descent in place (no waypoint there)
+                    s.spots[i] < 0 -> if (s.heights[i + 1] > h) "Climbing to ${Units.ft(s.heights[i + 1])} to cross" else "Coming down"
+                    s.heights[i + 1] > h -> "Climbing at waypoint ${s.spots[i] + 1}"
+                    else -> "Coming down at waypoint ${s.spots[i] + 1}"
+                }, passedSpots = passed)
         }
 
         // nose first toward a point a little ahead on the route, further ahead at speed so steering stays smooth
@@ -252,7 +257,11 @@ object RouteRun {
         if (!pr.ok(nowMs, left)) return LegStep(StickCommand.ZERO, remaining, dh, fault = "Not getting along the route.", passedSpots = passed)
         val r = Geo.rad(err)
         return LegStep(StickCommand(ask * cos(r), (ask * sin(r)).coerceIn(-2.0, 2.0), up, yawRate).clamped(StickCommand.CEILING_MS), remaining, dh,
-            phase = if (last) "Flying to waypoint ${s.stopSpot + 1}" else "Flying through waypoint ${s.spots[i] + 1}", passedSpots = passed)
+            phase = when {
+                last -> "Flying to waypoint ${s.stopSpot + 1}"
+                s.spots[i] < 0 -> "Crossing to waypoint ${s.stopSpot + 1} at ${Units.ft(s.heights[i + 1])}"
+                else -> "Flying through waypoint ${s.spots[i] + 1}"
+            }, passedSpots = passed)
     }
 
     /** How far along a→b the point [p] lies, metres. */

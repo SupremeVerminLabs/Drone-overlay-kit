@@ -175,9 +175,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   with no more presses. STOP, a touch of the sticks, pause or return home ends it and the drone hovers. Not flown on a real
   drone yet ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#one-tap-mission-start-jan-1)).
 
-![Start mission card on a OnePlus Nord sized screen: Quick start demo, 492 ft to the start, climbs to 131 ft, Normal speed, the time and battery it needs, the warnings it accepts and a Hold to take off and start bar](docs/images/quick-start-card.jpg)
+![Flight screen on a OnePlus Nord sized screen with a mission open: a Start mission button above the readings says the start is 562 ft away and the run takes 2m 29s](docs/images/quick-start-button.jpg)
 
-![Demo drone flying a mission after one hold: the bar says Mission, spot 2 of 5, with a Stop button](docs/images/quick-start-flying.jpg)
+![Start mission card on the ground: Quick start demo, 562 ft to the start, climbs to 131 ft, Normal 11 mph, 2m 46s, about 13% of a battery, what it will do in one sentence, and a Hold to take off and start bar beside Review](docs/images/quick-start-card.jpg)
+
+![Demo drone flying the mission after that one hold: the bar says Mission, spot 3 of 5, 2 of 5 done, with a red Stop button](docs/images/quick-start-flying.jpg)
 
 - **New mission on the phone** and a review of every mission before flying: heights, parts per battery, power line
   crossings ([docs/POWER_LINES.md](docs/POWER_LINES.md)), zones and planning exceptions, and a progress record so a
