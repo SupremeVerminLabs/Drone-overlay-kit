@@ -251,9 +251,9 @@ export function surfaceAround(model: SurfaceModel, elev: ElevationFn | null, cen
   let unknown = 0, assumed = 0, total = 0;
   const r = Math.max(0, radiusM);
   // Points on a fixed grid (1.5 m cells in latitude/longitude), so neighbouring disks share points and the cache works.
+  // Each row's longitude step comes from the row's own latitude, never the centre's: a cache key i,j is always one place.
   const dLat = DISK_STEP_M / 111_320;
-  const dLon = dLat / Math.max(0.01, Math.cos((center.lat * Math.PI) / 180));
-  const ci = Math.round(center.lat / dLat), cj = Math.round(center.lon / dLon);
+  const ci = Math.round(center.lat / dLat);
   const n = Math.ceil(r / DISK_STEP_M) + 1;
   const raises = model.raises.filter((x) => distanceM(x, center) <= r + x.radiusM + DISK_STEP_M);
   const visit = (q: LatLon, key: string | null) => {
@@ -265,7 +265,10 @@ export function surfaceAround(model: SurfaceModel, elev: ElevationFn | null, cen
       const h = ground == null ? null : model.topAt(q, ground, p.growth, p.nowYear);
       if (ground != null && h) pt = { top: h.topM, src: h.sourceId, gr: h.growthM, ground };
       else pt = { top: null, src: UNKNOWN_SOURCE_ID, gr: 0, ground };
-      if (key && cache) cache.set(key, pt);
+      if (key && cache) {
+        if (cache.size >= POINT_CACHE_MAX) cache.clear(); // only costs looking points up again
+        cache.set(key, pt);
+      }
     }
     let top = pt.top, src = pt.src, gr = pt.gr;
     if (top == null) {
@@ -277,15 +280,21 @@ export function surfaceAround(model: SurfaceModel, elev: ElevationFn | null, cen
     if (top != null && (topM == null || top > topM)) { topM = top; sourceId = src; growthM = gr; }
   };
   visit(center, null);
-  if (r > 0) for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) {
-    const q = { lat: i * dLat, lon: j * dLon };
-    if (distanceM(center, q) <= r) visit(q, `${i},${j}`);
+  if (r > 0) for (let i = ci - n; i <= ci + n; i++) {
+    const lat = i * dLat, dLon = dLat / Math.max(0.01, Math.cos((lat * Math.PI) / 180));
+    const cj = Math.round(center.lon / dLon);
+    for (let j = cj - n; j <= cj + n; j++) {
+      const q = { lat, lon: j * dLon };
+      if (distanceM(center, q) <= r) visit(q, `${i},${j}`);
+    }
   }
   return { topM, sourceId, growthM, unknown, assumed, total };
 }
 
 /** Looked-up points shared between neighbouring disks within one computation (ground + lidar per grid point). */
 export type PointCache = Map<string, { top: number | null; src: string; gr: number; ground: number | null }>;
+/** Most points a PointCache holds (about 40 MB). */
+export const POINT_CACHE_MAX = 200_000;
 
 /** A stretch of a leg whose surface couldn't be looked up in full. */
 export interface UnknownStretch {

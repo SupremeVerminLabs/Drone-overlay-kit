@@ -15,16 +15,8 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/Air2PhoneSweepTest.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/{ScreenSticksDemoTest,ScreenSticksLargeFontTest,AutoSticksDemoTest,MissionDemoTest,FieldMissionDemoTest,FullSurveyAppTest}.kt
   - docs/images/phone-panels-fit*.jpg
-  - planner/src/flight3d/studio.ts
-  - planner/src/flight3d/studio.css
-  - .github/workflows/planner.yml#L69
-  - planner/src/ui/panel.ts
-  - planner/src/ui/styles.css
-  - planner/src/main.ts#L328-L334
-  - planner/electron/smoke.ts
-  - planner/package.json
-  - planner/docs/RELEASE-0.12.9.md
 started: 2027-01-01T00:25Z
-heartbeat: 2027-01-01T02:52Z
+heartbeat: 2027-01-01T05:57Z
 ttl: 4h
 pr: 250 (251 merged)
+note: planner lines removed by v13 at 06:00Z. Vermin says this chat looks closed; that work merged in PR 251 and the branch has no planner changes. App files stay held by PR 250.

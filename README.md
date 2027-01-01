@@ -146,6 +146,12 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 ![Photos by distance: the line card shows line 1 of 6, the distance left and the speed to keep while the app takes the photos](docs/images/phone-photos-by-distance.jpg)
 
+- **Flight instruments** (Astra's flagship cockpit, Camera overlays › Flight instruments, off by default): attitude and
+  horizon from the aircraft's own roll and pitch, a heading tape, and speed and height (H) tapes, beside an obstacle ring
+  that shows only what the drone's sensors report (the Mavic Air 2's front and back; "No sensing" on the Mini 2). A reading
+  that is missing or stale is removed, never drawn as level flight or zero. Camera overlays › Amber colours turns on the
+  dusk colours. Drawing only ([docs/COCKPIT.md](docs/COCKPIT.md)).
+
 ### Phone app: maps and AR
 
 - **Lidar map layers:** USGS 3DEP lidar hillshades, slope, aspect and contours over street, USGS topo, USGS satellite or

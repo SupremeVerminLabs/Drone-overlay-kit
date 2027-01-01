@@ -2,12 +2,12 @@
 // (draw, rename, change kind, floor and ceiling, size, delete), and the ground model loaded from a GeoTIFF.
 // The logic lives in core/split.ts, core/zones.ts and core/geotiff.ts; this file only shows it and edits the plan.
 import { phoneDoneWords, phoneResumeIndex, type PhoneProgress } from "../core/phoneProgress";
-import type { Plan, PlanZone } from "../core/types";
+import type { LatLon, Plan, PlanZone } from "../core/types";
 import type { Computed } from "./compute";
 import type { Store } from "./state";
 import { btn, h, tip } from "./dom";
 import { entryText, entryUnit, fmtClockShort, fmtEntry, fromEntry } from "./units";
-import { defaultPartTimeS, partOfIndex, startIndex, MAX_PART_S, MIN_PART_S, type StartPick } from "../core/split";
+import { defaultPartTimeS, partOfIndex, startIndex, MAX_PART_S, MIN_PART_S, type SplitResult, type StartPick } from "../core/split";
 import { icon } from "./icons";
 import { MAX_ZONE_HEIGHT_M, MAX_ZONE_RADIUS_M, MIN_ZONE_RADIUS_M, ZONE_DISCLAIMER, zoneHeightText, zoneOverrideId } from "../core/zones";
 
@@ -26,6 +26,14 @@ export interface GroundModelInfo {
 
 /** Part colours, the same as the map's route line and the profile. */
 const PART_SWATCH = ["#ffda47", "#80d8ff", "#ff80ab", "#ccff90"];
+
+/** What the panel says when the split made one part: that it fits only when out, route and back are within the budget. */
+export function oneBatteryNote(split: SplitResult, takeoff: LatLon | null): string {
+  const time = fmtClockShort(split.whole.estimate.flightTimeS);
+  if (split.overBudget.length || split.tooFar.length) return `The whole route takes longer than one battery and wasn't cut into parts (${time} out, route and back; one battery is ${fmtClockShort(split.budgetS)}).`;
+  if (!takeoff) return `Set a takeoff point to see whether the route fits one battery: the flight out and back isn't counted yet (${time} without it).`;
+  return `The whole route fits one battery (${time} out, route and back at the drone app's pace).`;
+}
 
 export class MissionExtras {
   /** Start drawing a zone on the map. */
@@ -148,13 +156,16 @@ export class MissionExtras {
     const c = this.last;
     const parts = c?.parts ?? [];
     if (!c || !c.route.length) block.append(h("p", { class: "note" }, "Parts appear once there is a route."));
-    else if (!parts.length) block.append(h("p", { class: "note", id: "split-one" }, `The whole route fits one battery (${fmtClockShort(c.est.appTimeS)} at the drone app's pace).`));
     else {
       const over = new Set([...(c.split?.overBudget ?? []), ...(c.split?.tooFar ?? [])]);
-      block.append(h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Estimated parts"),
+      if (parts.length) block.append(h("div", { class: "field-row" }, h("span", { class: "field-label" }, "Estimated parts"),
         h("span", { class: "value-box", id: "split-count" }, `${parts.length} · One mission file`)));
+      else if (c.split) block.append(h("p", { class: "note", id: "split-one" }, oneBatteryNote(c.split, plan.takeoff)));
+      // One part that's over is listed too, marked over like any other; one that fits needs no list.
+      const rows = parts.length || !over.size || !c.split ? parts : [c.split.whole];
+      if (!rows.length) return block;
       const list = h("ul", { class: "part-list", id: "part-list" });
-      for (const p of parts) {
+      for (const p of rows) {
         list.append(h("li", { class: over.has(p.index + 1) ? "over" : "", "data-part": p.index },
           h("span", { class: "part-swatch", style: `background:${PART_SWATCH[p.index % PART_SWATCH.length]}` }),
           h("span", { class: "part-name" }, h("strong", {}, p.name), ` / ${p.from + 1}–${p.to + 1}`),

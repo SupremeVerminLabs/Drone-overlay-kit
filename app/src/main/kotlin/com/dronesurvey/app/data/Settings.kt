@@ -86,6 +86,8 @@ data class AppSettings(
     val localData: Boolean = false,
     /** People and vehicle spotting on the live video (on the phone only); off until the pilot turns it on. */
     val spotting: Boolean = false,
+    /** Flight instruments over the video (Menu › Map & AR › Camera overlays, ui/CockpitUi.kt): off until the pilot turns them on. */
+    val cockpit: Boolean = false,
 ) {
     /** The appearance that shows: [brightSun] always means Contrast (so a bright-sun flag set on its own still wins). */
     val look: Appearance get() = when {
@@ -158,6 +160,7 @@ class SettingsStore(context: Context) {
             powerTab = o.optBoolean("powerTab", false),
             localData = o.optBoolean("localData", false),
             spotting = o.optBoolean("spotting", false),
+            cockpit = o.optBoolean("cockpit", false),
         )
     }.getOrDefault(AppSettings())
 
@@ -169,7 +172,7 @@ class SettingsStore(context: Context) {
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("autoFeel", s.autoFeel).put("fightWind", s.fightWind).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)
         .put("hudOff", org.json.JSONArray(s.hudOff.sorted())).put("powerTab", s.powerTab).put("localData", s.localData)
-        .put("spotting", s.spotting)
+        .put("spotting", s.spotting).put("cockpit", s.cockpit)
 }
 
 /** The synthetic view's three strengths over the video, percent. */
