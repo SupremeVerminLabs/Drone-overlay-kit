@@ -408,8 +408,9 @@ export const MISSION_VERSION = 1;
  * plans are held to the chosen drone's own top speed (core/camera.ts maxSpeedMps), which can be lower.
  */
 export const APP_SPEED_CAP_MPS = 15;
-/** The drone app refuses legs below 16 ft and above 400 ft above takeoff. */
+/** The planner's own minimum height above takeoff, 16 ft. The drone app has no floor (core/Mission.kt MissionCheck) and flies lower spots as planned. */
 export const APP_MIN_ALT_M = 5;
+/** The drone app refuses legs above 400 ft above takeoff. */
 export const APP_MAX_ALT_M = 120;
 /** The drone app refuses a mission file with more spots than this (ScanPlanner.MAX_SPOTS). */
 export const APP_MAX_WAYPOINTS = 2000;

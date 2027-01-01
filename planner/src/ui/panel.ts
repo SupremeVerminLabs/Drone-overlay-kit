@@ -11,7 +11,7 @@ let lastSafeStart: number | null = null;
 /** Assumed obstacle height offered when the pilot first picks "Assume obstacles this tall", metres (148 ft). */
 const DEFAULT_ASSUME_M = 45;
 import { cameraSpec, maxSpeedMps } from "../core/camera";
-import { droneLimitsText } from "../core/warnings";
+import { APP_MAX_LEG_M, droneLimitsText, fmtHeight } from "../core/warnings";
 import { generateItem, orbitGimbalDeg, PATROL_MAX_LAPS, patrolLapM } from "../core/generate";
 import { longestSideAngle, moveItem, removeItem, type Store } from "./state";
 import { gridStats } from "./compute";
@@ -326,7 +326,7 @@ export class Panel {
       this.form(
         this.text("Mission name", () => s.plan.name, (v) => { s.plan.name = v; }),
         applyAll,
-        this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, unit: "len", key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, hint: "Longer legs get plain in-between spots. The drone app refuses legs over 100 m (328 ft)." }),
+        this.slider({ label: "Longest straight leg", min: 20, max: 95, step: 1, unit: "len", key: "set:maxleg", get: () => st().maxLegM, set: (v) => { st().maxLegM = v; }, hint: `Longer legs get plain in-between spots. The drone app itself flies legs up to ${fmtHeight(APP_MAX_LEG_M)}.` }),
         this.slider({ label: "Obstacle distance", min: 5, max: 200, step: 1, unit: "len", key: "set:obsbuf", get: () => st().obstacleBufferM ?? 30, set: (v) => { st().obstacleBufferM = v; }, hint: "Power lines, towers and buildings closer to the route than this count as in the way." }),
         this.slider({ label: "Clearance above obstacles", min: 3, max: 60, step: 1, unit: "len", key: "set:obsclr", get: () => st().obstacleClearanceM ?? 15, set: (v) => { st().obstacleClearanceM = v; }, hint: "How far above an obstacle's top the drone must be when it's close." }),
         ...((st().ignoredObstacles?.length ?? 0) > 0
