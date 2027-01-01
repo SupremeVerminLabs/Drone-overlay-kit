@@ -6,8 +6,9 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/Components.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/FullSurveyAppTest.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/Keyboard*Test.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt#L322-L332 (one line after toast; w5 told)
 started: 2027-01-01T06:38Z
-heartbeat: 2027-01-01T06:38Z
+heartbeat: 2027-01-01T06:46Z
 ttl: 6h
-pr:
+pr: 276
 note: coordinated by v13 (msgs to v13)
