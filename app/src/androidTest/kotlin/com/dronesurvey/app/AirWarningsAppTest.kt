@@ -54,7 +54,10 @@ class AirWarningsAppTest : DemoAppTestBase() {
         launch()
         Ds.withSim { s -> Ds.field(s, "phase").set(s, DemoSim.Phase.GROUND); Ds.field(s, "height").set(s, 0.0) }
         samples()
-        menu("menu-tfr"); waitFor("tfr-panel"); Ds.shot("air_1_tfr")
+        menu("menu-tfr"); waitFor("tfr-panel")
+        // a live FAA lookup still running can replace the sample: put it back until the panel shows it
+        for (i in 1..10) { if (has("Near a temporary flight restriction", substring = true)) break; samples(); Thread.sleep(500) }
+        Ds.shot("air_1_tfr")
         check(has("Near a temporary flight restriction", substring = true)) { "the sample TFR didn't read as near" }
         checkNoTextCutVertically("tfr panel")
         desc("Close").performClick(); compose.waitForIdle()
