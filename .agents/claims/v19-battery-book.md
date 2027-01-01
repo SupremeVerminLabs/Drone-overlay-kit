@@ -12,8 +12,10 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/BatteryBookAppTest.kt    # FLIGHT regex: full emulator suite
   - docs/PREFLIGHT.md
   - docs/images/phone-battery-book.jpg
+  - docs/FLIGHT_TESTS.md (added rows only)
+  - README.md (one feature line)
 started: 2027-01-01T05:52Z
-heartbeat: 2027-01-01T05:52Z
+heartbeat: 2027-01-01T06:09Z
 ttl: 8h
-pr:
+pr: 264
 note: coordinated by v13 (msgs to v13)
