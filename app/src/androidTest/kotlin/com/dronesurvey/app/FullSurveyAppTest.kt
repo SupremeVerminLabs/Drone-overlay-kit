@@ -127,7 +127,12 @@ class FullSurveyAppTest : DemoAppTestBase() {
                 compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text }
             }, rows ${compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) }.filter { it.startsWith("survey-row") }}"
         }
-        tag("survey-row-photo-2").performScrollTo().performClick(); compose.waitForIdle()
+        runCatching { tag("survey-row-photo-2").performScrollTo().performClick() }.onFailure { e ->
+            throw AssertionError("P-002 row gone after it showed: records ${app.survey.records.value.map { "${it.kind}/${it.photoNumber}/${it.tags}/${it.id.take(6)}" }}, rows ${
+                compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes()
+                    .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.filter { it.startsWith("survey") }}", e)
+        }
+        compose.waitForIdle()
         waitFor("detail opens") { tagShown("survey-record-detail") }
         val pos = textOf("survey-record-position")
         check(Regex("""^\d{1,2}[C-X] [A-Z]{2} \d{5} \d{5}$""").matches(pos)) { "position isn't MGRS: $pos" }
