@@ -232,6 +232,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Maintenance records:** per drone, total flights, hours and distance flown, and flight hours since the propellers,
   motors and arms, gimbal and camera, and a general check were last marked serviced, with a gentle "check due" (Matrice-style,
   in the flight log; the intervals are rules of thumb, as DJI publishes none for these drones).
+- **Appearance: Outdoor, Contrast, Amber** (Astra's flagship colours): Outdoor is the sunlight-first default, Contrast
+  (Menu › App › Bright-sun colours) is black and white with bright signal colours for glare, and Amber is dim warm colours
+  for dusk. Warnings and Stop stay readable in all three (danger text stays white on red); the red Night colours stay for
+  full dark. The flagship icon set (96 stroke icons) is in the app for the screens that move to the new design.
 
 | | |
 |---|---|
