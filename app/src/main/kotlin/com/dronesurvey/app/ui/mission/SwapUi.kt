@@ -190,7 +190,7 @@ private fun SwapPage(air: AirState, seen: PackSeen?, t: Telemetry?, progress: Mi
             .padding(12.dp).testTag("swap-pack"), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(FlightIcons.Battery, null, Modifier.size(40.dp), tint = p.caution)
             Gap(4.dp)
-            val serial = seen?.serial?.let { if (it.length <= 4) it else "…" + it.takeLast(4) }
+            val serial = seen?.serial?.let { SwapWalk.serialWords(it) }
             Text(listOfNotNull(serial?.let { "Pack $it" } ?: "Pack not reported", seen?.pct?.let { "$it%" }).joinToString(" / "),
                 color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("swap-pack-seen"))
             Text(air.words, color = if (air == AirState.LANDED) p.accent else p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

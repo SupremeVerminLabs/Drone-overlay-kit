@@ -226,7 +226,8 @@ object SwapWalk {
         "Saving never holds up a return.",
     )
 
-    private fun short(serial: String): String = if (serial.length <= 4) serial else "…" + serial.takeLast(4)
+    /** "ending 1234": the last four characters of a battery serial number (the whole number when it is that short). */
+    fun serialWords(serial: String): String = if (serial.length <= 4) serial else "ending " + serial.takeLast(4)
 
     /** The battery row: charge, and whether it is another pack than at landing. Low uses the app's own battery line. */
     fun packRow(seen: PackSeen?, t: Telemetry?): SwapRow {
@@ -236,9 +237,9 @@ object SwapWalk {
         if (pct <= FlightSafety.LOW_BATTERY || t.batteryLow || t.batteryCritical) return SwapRow("battery", "Battery", "$pct% · low", SwapTone.LOOK)
         val was = seen?.pct
         return when {
-            seen?.serial != null && now != null && seen.serial == now -> SwapRow("battery", "Battery", "$pct% · same pack as at landing (${short(now)})", SwapTone.LOOK)
-            seen?.serial != null && now != null -> SwapRow("battery", "New pack", "$pct% · pack ${short(now)}", SwapTone.OK)
-            now != null -> SwapRow("battery", "Battery", "$pct% · pack ${short(now)}", SwapTone.INFO)
+            seen?.serial != null && now != null && seen.serial == now -> SwapRow("battery", "Battery", "$pct% · same pack as at landing (${serialWords(now)})", SwapTone.LOOK)
+            seen?.serial != null && now != null -> SwapRow("battery", "New pack", "$pct% · pack ${serialWords(now)}", SwapTone.OK)
+            now != null -> SwapRow("battery", "Battery", "$pct% · pack ${serialWords(now)}", SwapTone.INFO)
             was != null && pct < was + FRESH_RISE_PCT -> SwapRow("battery", "Battery", "$pct% · not much higher than at landing ($was%)", SwapTone.LOOK)
             else -> SwapRow("battery", "Battery", "$pct% · the drone doesn't say which pack (not verified)", SwapTone.INFO)
         }

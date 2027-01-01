@@ -88,7 +88,7 @@ class MissionResumeSwapTest {
         val seen = PackSeen("ABC1234", 31)
         assertEquals(SwapTone.UNKNOWN, SwapWalk.packRow(seen, null).tone)
         assertEquals(SwapTone.UNKNOWN, SwapWalk.packRow(seen, landed.copy(connected = false)).tone)
-        SwapWalk.packRow(seen, landed.copy(batterySerial = "XYZ9999", batteryPct = 97)).let { assertEquals(SwapTone.OK, it.tone); assertEquals("97% · pack …9999", it.value) }
+        SwapWalk.packRow(seen, landed.copy(batterySerial = "XYZ9999", batteryPct = 97)).let { assertEquals(SwapTone.OK, it.tone); assertEquals("97% · pack ending 9999", it.value) }
         // a low pack (the app's own battery line): low wins, amber
         SwapWalk.packRow(seen, landed.copy(batteryPct = FlightSafety.LOW_BATTERY)).let { assertEquals(SwapTone.LOOK, it.tone); assertEquals("${FlightSafety.LOW_BATTERY}% · low", it.value) }
         assertEquals(SwapTone.LOOK, SwapWalk.packRow(seen, landed.copy(batteryPct = 90, batteryLow = true)).tone)

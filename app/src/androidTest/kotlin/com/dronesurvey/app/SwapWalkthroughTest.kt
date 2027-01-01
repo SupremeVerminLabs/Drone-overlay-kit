@@ -92,7 +92,7 @@ class SwapWalkthroughTest {
         // landed: the page moves on to the swap (forward only), and the landed pack is kept
         t = landed
         compose.waitForIdle()
-        compose.onNodeWithTag("swap-pack-seen").assertTextContains("Pack …0001 / 28%")
+        compose.onNodeWithTag("swap-pack-seen").assertTextContains("Pack ending 0001 / 28%")
         compose.onNodeWithTag("swap-pack-state").assertTextContains("Waiting for the new pack")
         // powered off: waiting for the drone, never "landed" from a lost link
         t = Telemetry()
@@ -101,7 +101,7 @@ class SwapWalkthroughTest {
         // the new pack connects: the check page, with the new pack by serial
         t = landed.copy(batteryPct = 97, batterySerial = "NEW0002")
         compose.waitForIdle()
-        compose.onNodeWithTag("swap-value-battery").assertTextContains("97% · pack …0002")
+        compose.onNodeWithTag("swap-value-battery").assertTextContains("97% · pack ending 0002")
         compose.onNodeWithTag("swap-value-takeoff").assertTextContains("Unknown", substring = true)
         compose.onNodeWithTag("swap-gaps").assertTextContains("spot 4", substring = true)
         Ds.shot("swap-check")
