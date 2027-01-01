@@ -180,6 +180,22 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 .block h2 .aside { margin-left: auto; font-size: 14px; color: var(--secondary); font-weight: 600; }
 .block h3 { margin: 14px 0 6px; font-size: 18px; font-weight: 700; }
 .block h4 { margin: 12px 0 4px; font-size: 13px; color: var(--secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+/* a block folded under its title (More settings): the title reads like the block's h3 and opens it */
+details.block.fold > summary { margin: 0 0 6px; font-size: 18px; font-weight: 700; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 32px; }
+details.block.fold > summary::-webkit-details-marker { display: none; }
+details.block.fold > summary::before { content: "▸"; color: var(--primary); font-size: 14px; }
+details.block.fold[open] > summary::before { content: "▾"; }
+details.block.fold:not([open]) { padding-bottom: 12px; }
+/* a laptop screen (768-820 px tall): a tighter summary, so the settings under it get the height */
+@media (max-height: 820px) {
+  .summary { padding: 10px 24px 8px; }
+  .summary-head { margin-bottom: 4px; }
+  .sum-grid { gap: 2px 10px; }
+  .sum-grid dt { font-size: 12.5px; }
+  .sum-grid dd { font-size: 17px; margin: 0; }
+  .sum-note { font-size: 12px; margin: 4px 0 0; }
+  .tabs button { padding: 10px 4px 9px; }
+}
 .card { padding: 18px 24px 8px; border-bottom: var(--bw) solid var(--divider); }
 .card.muted p { color: var(--secondary); margin: 4px 0; }
 .card h3, details.card > summary { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
