@@ -11,7 +11,8 @@ paths:
   - core/src/main/kotlin/com/dronesurvey/core/WarningQueue.kt (new), core/src/main/kotlin/com/dronesurvey/core/ReturnGauge.kt (new)
   - app/src/androidTest/**/Warning*Test.kt, core/src/test/**/Warning*Test.kt, ReturnGauge*Test.kt (new)
   - docs/WARNINGS.md (new)
+  - docs/images/phone-return-strip.jpg (new)
 started: 2027-01-01T06:13Z
-heartbeat: 2027-01-01T06:40Z
+heartbeat: 2027-01-01T07:20Z
 ttl: 6h
-pr:
+pr: 271
