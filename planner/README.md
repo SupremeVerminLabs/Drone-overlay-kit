@@ -51,9 +51,10 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
 - **Files:** saves `.dsmission` files for the drone app ([format](docs/MISSION_FORMAT.md)); imports and exports KML/KMZ.
 - Undo, autosave, and double-clicking a `.dsmission` file opens it.
 - **Send to phone** (File menu, Ctrl+Shift+P): after the same review as Save, the window picks how to send and says why:
-  - **One code** when the whole mission fits in one QR code. No Wi-Fi or internet needed.
-  - **Series of codes** for bigger missions (up to 120 codes): numbered codes shown in turn, 4 a second, looping, with
+  - **Series of small QR codes** (up to 120): simple 49 x 49 codes that a phone camera reads easily off an ordinary laptop
+    or phone screen, so no big monitor is needed. A typical mapping grid is 7 to 11 codes. Numbered codes shown in turn, 4 a second, looping, with
     "code n of N", **Pause** and **Slower** (2, then 1 a second). The phone collects the parts in any order. No network needed.
+  - **One code** only for a tiny mission that fits one small code.
   - **Same Wi-Fi link** for missions too big for codes: the code holds a one-time address and the phone downloads the file
     from the PC over your Wi-Fi (or the PC's hotspot) for the next 10 minutes. Windows may ask once whether the planner may
     use private networks: allow it. Only in the Windows app.
