@@ -9,7 +9,12 @@ import { destination, distanceM } from "../src/core/geo";
 import { APP_SECONDS_PER_WAYPOINT } from "../src/core/estimate";
 import { buildMissionFile, defaultPlan, newItem, parseMissionFile, serializeMission } from "../src/core/missionFile";
 import { computeMission } from "../src/ui/compute";
-import type { ElevationFn, LatLon, RouteWaypoint, WaypointsItem } from "../src/core/types";
+import { oneBatteryNote } from "../src/ui/missionExtras";
+import { surfaceSaveInfo } from "../src/ui/files";
+import { SurfaceModel, SURFACE_ZOOM, type HagTile } from "../src/core/surface";
+import { lonLatToTile, tileToLonLat } from "../src/core/elevation";
+import type { Obstacle } from "../src/core/obstacleTypes";
+import type { ElevationFn, LatLon, Plan, RouteWaypoint, WaypointsItem } from "../src/core/types";
 
 const C: LatLon = { lat: 40.0, lon: -105.0 };
 const flat: ElevationFn = () => 1600;
@@ -286,5 +291,109 @@ describe("parts in the file", () => {
     // A long split gives one row per kind of problem, not one per part.
     expect(c.warnings.filter((w) => /so far from the takeoff/.test(w.text)).length).toBeLessThanOrEqual(1);
     expect(c.warnings.filter((w) => /leg from the takeoff/.test(w.text))).toHaveLength(1);
+  });
+});
+
+describe("an overrun is never called one battery (Q-P2)", () => {
+  /** n spots from 30 m north of C going east, 20 m apart, split at budgetS. */
+  function plan(n: number, budgetS: number, edit: (it: WaypointsItem, p: Plan) => void = () => {}): Plan {
+    const p = defaultPlan();
+    p.takeoff = { ...C };
+    const it = newItem("waypoints", destination(C, 0, 30), p.drone) as WaypointsItem;
+    it.points = Array.from({ length: n }, (_, i) => destination(destination(C, 0, 30), 90, i * 20));
+    it.aglM = 40;
+    p.items.push(it);
+    p.settings.batterySplit = { flightTimeS: budgetS, climbEachPart: true };
+    edit(it, p);
+    return p;
+  }
+
+  it("one long hover that can't be split: flagged, shown with its round trip, and not said to fit", () => {
+    const r = [wp(destination(C, 0, 30), 0, 40, { actions: [{ type: "hover", seconds: 400 }] })];
+    const s = splitByBattery(r, C, { budgetS: 300, climbEachPart: true });
+    expect(s.parts).toEqual([]);
+    expect(s.overBudget).toEqual([1]);
+    expect(s.tooFar).toEqual([]); // it's the hover, not the way out
+    expect(s.whole.estimate.flightTimeS).toBe(Math.round(appLegTimeS(30, 40) + APP_SECONDS_PER_WAYPOINT + 400 + returnTimeS(r[0], C)));
+    expect(oneBatteryNote(s, C)).not.toMatch(/fits one battery/);
+    const c = computeMission(plan(1, 300, (it) => { it.points[0].actions = [{ type: "hover", seconds: 400 }]; }), flat, []);
+    expect(c.split!.overBudget).toEqual([1]);
+    expect(c.warnings.some((w) => w.level === "caution" && /The whole route takes longer than one battery/.test(w.text))).toBe(true);
+  });
+
+  it("one turn-and-shoot group too long for a battery keeps its flag", () => {
+    const r = Array.from({ length: 30 }, (_, i) => wp(destination(C, 0, 30), i, 40, { headingDeg: i * 12 }));
+    const s = splitByBattery(r, C, { budgetS: 200, climbEachPart: false });
+    expect(s.parts).toEqual([]);
+    expect(s.overBudget).toEqual([1]);
+  });
+
+  it("a route out of one battery's reach keeps its flag when it stays one part", () => {
+    const s = splitByBattery([wp(destination(C, 0, 900), 0)], C, { budgetS: 300, climbEachPart: false });
+    expect(s.parts).toEqual([]);
+    expect(s.tooFar).toEqual([1]);
+  });
+
+  it("says it fits only when out, route and back are within the budget, and not without a takeoff", () => {
+    const s = splitByBattery(line(3), C, { budgetS: 300, climbEachPart: true });
+    expect([...s.overBudget, ...s.tooFar]).toEqual([]);
+    expect(s.whole.estimate.flightTimeS).toBe(Math.round(partTime(s.route, 0, 2, C)));
+    expect(oneBatteryNote(s, C)).toMatch(/^The whole route fits one battery/);
+    expect(oneBatteryNote(splitByBattery(line(3), null, { budgetS: 300, climbEachPart: true }), null)).toMatch(/^Set a takeoff point/);
+  });
+
+  it("a part that ends at a spot flown through counts the stop it makes there", () => {
+    const r = line(60).map((w, i) => (i === 59 ? w : { ...w, actions: [] }));
+    const s = splitByBattery(r, C, { budgetS: 200, climbEachPart: false });
+    expect(s.parts.length).toBeGreaterThan(1);
+    const flagged = new Set([...s.overBudget, ...s.tooFar]);
+    for (const p of s.parts) expect(p.estimate.flightTimeS <= 200 || flagged.has(p.index + 1), p.name).toBe(true);
+    expect(s.overBudget).toEqual([]);
+  });
+
+  /** Lidar heights above ground from fn, in a box around C. */
+  function surface(fn: (p: LatLon) => number): SurfaceModel {
+    const m = new SurfaceModel();
+    m.addSource({ id: "lidar:A", kind: "lidar", label: "TEST_A", year: 2026 });
+    const nw = lonLatToTile(destination(C, 0, 300).lat, destination(C, 270, 300).lon, SURFACE_ZOOM);
+    const se = lonLatToTile(destination(C, 180, 300).lat, destination(C, 90, 1300).lon, SURFACE_ZOOM);
+    const W = 64;
+    for (let x = Math.floor(nw.x); x <= Math.floor(se.x); x++) for (let y = Math.floor(nw.y); y <= Math.floor(se.y); y++) {
+      m.markTried(x, y);
+      const values = new Float32Array(W * W);
+      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) values[j * W + i] = fn(tileToLonLat(x + (i + 0.5) / W, y + (j + 0.5) / W, SURFACE_ZOOM));
+      m.addTile({ z: SURFACE_ZOOM, x, y, width: W, height: W, values, sourceId: "lidar:A" } as HagTile);
+    }
+    return m;
+  }
+
+  /** What the panel lists is what the file holds, and every part after the first starts with its climb. */
+  function matchesFile(p: Plan, c: ReturnType<typeof computeMission>): void {
+    const json = JSON.parse(serializeMission(buildMissionFile(p, c.route, c.est, "t", "now", 1600, undefined, surfaceSaveInfo(c))));
+    expect(c.parts.length).toBeGreaterThan(1);
+    expect(c.parts).toEqual(json.parts);
+    expect(c.parts.at(-1)!.to).toBe(c.route.length - 1);
+    for (const part of c.parts.slice(1)) expect(c.route[part.from].added, part.name).toBe("climb");
+    for (const part of c.parts) if (part.estimate.flightTimeS > c.split!.budgetS + 1) expect([...c.split!.overBudget, ...c.split!.tooFar], part.name).toContain(part.index + 1);
+  }
+
+  it("spots added over treetops after the split are in the parts shown, as in the file", () => {
+    // Trees south of the line of spots, under the way back to the takeoff, and one between spots 60 m apart.
+    const at = (east: number, north: number) => destination(destination(C, 90, east), 0, north);
+    const tops = [at(90, 30), at(200, 10), at(300, 12)];
+    const trees = (q: LatLon) => (tops.some((t) => distanceM(t, q) < 4) ? 30 : 0);
+    const p = plan(16, 300, (it, q) => { q.settings.heightMode = "obstacles"; it.points.forEach((pt, i) => Object.assign(pt, at(i * 60, 30))); });
+    const c = computeMission(p, flat, [], [], [], undefined, { model: surface(trees), status: "ready", nowYear: 2026 });
+    expect(c.route.some((w) => w.added === "obstacle")).toBe(true);
+    matchesFile(p, c);
+  });
+
+  it("spots added either side of a power line after the split are in the parts shown, as in the file", () => {
+    const at = (east: number, north: number) => destination(destination(C, 90, east), 0, north);
+    const wire: Obstacle = { id: "osm:way/1", source: "osm", kind: "powerline", name: "Power line", heightM: 25, heightKnown: true, geometry: { type: "line", pts: [at(110, -300), at(110, 300)] } };
+    const p = plan(40, 300, (_it, q) => { q.settings.powerLinePlans = { "osm:way/1": { mode: "over" } }; });
+    const c = computeMission(p, flat, [], [], [wire]);
+    expect(c.powerLineSpots).toBeGreaterThan(0);
+    matchesFile(p, c);
   });
 });
