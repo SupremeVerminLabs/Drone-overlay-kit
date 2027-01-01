@@ -177,6 +177,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Sharp satellite map (US):** free, public-domain USGS NAIP aerial photos (about 0.3 to 1 m per pixel) down to zoom 19,
   drawn at 512 px per tile for phone screens. The quicker USGS satellite tiles (sharp only to zoom 16) show underneath while the sharp photos load, and stay as a
   second choice.
+- **Google satellite with your own key (optional):** Map layers › Satellite, Google: sharper and quicker than the free
+  maps, worldwide, zoom 22. Paste your own Google Maps Platform key (billing set up, Map Tiles API on; Google gives 100,000
+  map tiles free a month). Online only, never saved for offline. The free USGS map stays the default.
 - **Camera footprint on the map:** the patch of ground the camera sees, following the drone and gimbal.
 - **KML / KMZ pins** from Google Earth, My Maps or CalTopo on the map and as **AR pins over the live video**, at lidar
   ground height.
