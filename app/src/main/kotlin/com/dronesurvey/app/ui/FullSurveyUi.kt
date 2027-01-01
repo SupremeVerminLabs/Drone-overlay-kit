@@ -52,7 +52,7 @@ private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Revisit") }
 
 /**
- * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
+ * Full survey mode (Menu › Missions › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
  * (project, job number, surveyor, organisation, with photo numbers P-001 and on), sticky field tags for the next captures
  * and the way places are written (decimal, DMS, DDM, UTM, MGRS / USNG, Maidenhead). Everything here is the phone's own
  * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
@@ -135,7 +135,7 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, grabbing: Boolean, onOp
         Triple(SurveyTool.VOICE, "Voice notes", "Hold Note on the flying screen; play them in KML / KMZ files"),
         Triple(SurveyTool.BY_DISTANCE, "Photos by distance", "Fly a scan's lines by hand: the camera button on its route bar"),
     ).map { (tool, title, sub) -> ToolRow(null, title, sub, "fs-tool-${tool.name.lowercase()}") { onOpen(tool) } } + listOf(
-        // also in Menu › App, beside Bright-sun colours; turning it on turns Bright-sun off
+        // also in Menu › Settings, beside Bright-sun colours; turning it on turns Bright-sun off
         ToolRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", "fs-night", checked = night) { setNightColours(app, !night) },
         ToolRow(DsIcons.Checklist, "Flight tests", "Tick off FLIGHT_TESTS.md's checks, share the results", "fs-tool-tests") { onOpen(SurveyTool.TESTS) },
     )

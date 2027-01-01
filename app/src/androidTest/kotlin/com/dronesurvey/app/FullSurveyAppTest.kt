@@ -24,7 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Full survey mode in demo mode: Menu › Tools › Full survey mode, survey info typed in, two tags stuck on, MGRS chosen;
+ * Full survey mode in demo mode: Menu › Missions › Full survey mode, survey info typed in, two tags stuck on, MGRS chosen;
  * then two photos from the shutter get P-001 and P-002 with the job and tags, Survey records finds them by tag and shows
  * the place in MGRS. Evidence for the phone's bookkeeping only: nothing here reaches a drone.
  */
@@ -291,7 +291,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         button("Menu").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
-        // bright-sun and night are for opposite light: turning night on turns bright-sun off, and Menu › App lists both
+        // bright-sun and night are for opposite light: turning night on turns bright-sun off, and Menu › Settings lists both
         compose.runOnUiThread { app.settings.update { it.copy(brightSun = true) } }; compose.waitForIdle()
         compose.onNodeWithTag("fs-night").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("night colours on, bright-sun off") { app.surveyMode.night.value && !app.settings.settings.value.brightSun }

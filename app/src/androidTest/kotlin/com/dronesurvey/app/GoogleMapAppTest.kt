@@ -28,7 +28,7 @@ class GoogleMapAppTest : DemoAppTestBase() {
             Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420")
             Thread.sleep(2000)
             val s = launch()
-            openMenu(MenuCategory.MAP)
+            openMenu(MenuCategory.LAYERS)
             compose.onNodeWithText("Map layers").performClick(); walkSettle()
             compose.onNodeWithTag("google-base", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
             check(Ds.app().settings.settings.value.map.baseId == GoogleTiles.ID) { "tapping the Google row didn't pick it" }
