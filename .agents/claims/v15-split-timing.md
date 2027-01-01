@@ -11,6 +11,10 @@ paths:
   - planner/src/ui/compute.ts
   - planner/src/ui/summary.ts
   - planner/test/{split,estimate,simulate,legTiming,missionFile}.test.ts
+  - planner/test/fixtures/test-pattern-synthetic.dsmission
+  - planner/docs/fixtures/test-pattern-synthetic.dsmission
+  - planner/docs/INTERCHANGE.md#L20-L34
+  - planner/src/ui/playback.ts#L68-L78
   - core/src/main/kotlin/com/dronesurvey/core/LegTiming.kt
   - core/src/test/kotlin/com/dronesurvey/core/LegTimingTest.kt
 started: 2027-01-01T05:40Z
