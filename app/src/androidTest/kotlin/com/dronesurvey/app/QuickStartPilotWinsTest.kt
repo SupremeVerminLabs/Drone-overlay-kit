@@ -91,9 +91,9 @@ class QuickStartPilotWinsTest : DemoAppTestBase() {
         walkSettle()
     }
 
-    private fun ended(app: AppState, how: String, why: String) {
+    private fun ended(app: AppState, how: String, vararg why: String) {
         waitFor("$how to end the mission", 5_000) { app.quickStart.view.value.phase == QuickView.Phase.STOPPED }
-        check(app.quickStart.view.value.line.orEmpty().contains(why)) { "$how: the bar says '${app.quickStart.view.value.line}'" }
+        check(why.any { it in app.quickStart.view.value.line.orEmpty() }) { "$how: the bar says '${app.quickStart.view.value.line}'" }
         Thread.sleep(3_000); compose.waitForIdle()
         check(!app.sticks.quickRunning && !app.sticks.view.value.active) { "$how: it went on by itself: ${app.sticks.view.value.auth}" }
         check(app.sticks.runningLabel() == null) { "$how: the second phone still sees '${app.sticks.runningLabel()}'" }
@@ -156,7 +156,8 @@ class QuickStartPilotWinsTest : DemoAppTestBase() {
         start(app) { (app.source.value as DemoDrone).demoNudgeSticks() }
         ended(app, "a stick while getting ready", "You moved the sticks")
         start(app) { app.sticks.stop() }
-        ended(app, "STOP while getting ready", "Stopped")
+        // with the checks already passed the first leg's 5-second warning has begun, and that is what STOP cancels
+        ended(app, "STOP while getting ready", "Stopped", "Canceled. No motion submitted.")
         start(app) { app.sticks.appLeft(); app.sticks.appBack() }
         ended(app, "leaving the app while getting ready", "left the screen")
         toTheStop(app)
