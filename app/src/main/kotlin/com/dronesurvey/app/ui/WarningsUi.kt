@@ -1,14 +1,8 @@
 package com.dronesurvey.app.ui
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import com.dronesurvey.core.QueuedWarning
 import com.dronesurvey.core.Warning
 import com.dronesurvey.core.WarningQueue
@@ -20,14 +14,8 @@ import com.dronesurvey.core.WarningQueue
  * decided in core/WarningQueue.kt; nothing here adds, hides or softens a warning, and nothing touches the drone.
  */
 
-/** "Drone · For 3 min": the line under a warning in the list. */
+/** "Drone · For 3 min": after the level on a warning's row in the list ("CAUTION · Drone · For 3 min"). */
 fun warningMetaLine(q: QueuedWarning, nowMs: Long): String = q.source.label + " · " + WarningQueue.age(q.sinceMs, nowMs)
-
-@Composable
-fun WarningMeta(text: String, color: Color) {
-    Text(text, color = color.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        modifier = Modifier.testTag("warning-meta"))
-}
 
 /**
  * Reads [w] out through TalkBack once (the queue gives it only on the frame it appears or rises). No sound or flashing of its

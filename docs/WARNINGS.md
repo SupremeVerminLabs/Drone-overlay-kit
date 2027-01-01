@@ -18,7 +18,7 @@ hazard (below).
 |---|---|---|
 | Order | `WarningQueue.order` | Most serious first, the order within a level as the checks give it. A hazard that comes from two places at once (the same key, such as a wind warning kept from before a remote switch and the current one) keeps its most serious copy. Without duplicates this is exactly the old sort. |
 | Source line in the list | `WarningQueue.source` from the warning's key | Drone, DJI fly zones, Air traffic and airspace, Wind estimate, Sensor check, This app. |
-| "For 3 min" | `WarningQueue.step` | When the warning first showed. Gone for under 10 s counts as the same stretch. |
+| "For 3 min" after the level ("CAUTION · Drone · For 3 min") | `WarningQueue.step` | When the warning first showed. Gone for under 10 s counts as the same stretch. |
 | TalkBack read-out | `WarningQueue.step` `announce` | Once, when a warning appears at caution or danger or rises above the most serious level it has shown in that stretch. A drop and a rise back (battery 20 %/21 %) stays quiet. Info never reads out. No sound or flashing of its own. |
 
 Accept, Accept all, Show accepted and each warning's action (Close DJI Fly, Use remote here, Details) work as before
@@ -44,14 +44,17 @@ Turning "Battery to get home" off (Camera overlays › Flight gauges) hides the 
 Under the first flight button (Take off / Land / Stop landing) and the second (Return home / Stop return home), for the
 last command those buttons sent (`CommandFeedbacks`):
 
-| Line | Meaning | Shown |
+Each line names the command (Take-off, Landing, Return, Stop), because the button in that place changes with the flight:
+after a take-off the first button is Land, after a stop the second is Return home again.
+
+| Line (for a return) | Meaning | Shown |
 |---|---|---|
-| Sent · waiting | Sent, no answer yet | Until the answer |
-| Accepted · waiting | The drone accepted it; its state hasn't shown it yet | Up to 10 s |
-| Drone confirmed | The drone's own state shows it (flying, landing, going home, or not) | 4 s |
-| Refused | The drone or the app refused it; the reason is in the message, as before | 30 s |
-| No answer · check | No answer within the link's 10 s timeout (12 s at most) | 30 s |
-| Not seen · check | Accepted, but the drone's state never showed it | 30 s |
+| Return sent | Sent, no answer yet | Until the answer |
+| Return accepted | The drone accepted it; its state hasn't shown it yet | Up to 10 s |
+| Return confirmed | The drone's own state shows it (flying, landing, going home, or not) | 4 s |
+| Return refused | The drone or the app refused it; the reason is in the message, as before | 30 s |
+| Return: no answer | No answer within the link's 10 s timeout (12 s at most) | 30 s |
+| Return not seen | Accepted, but the drone's state never showed it | 30 s |
 
 Nothing is retried or queued, and a late answer is ignored. A state that already showed the result when the command went
 out confirms nothing. Confirm landing and the simulator commands have no line of their own.

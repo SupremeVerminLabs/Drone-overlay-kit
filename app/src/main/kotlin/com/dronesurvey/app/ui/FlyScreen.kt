@@ -1954,9 +1954,11 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
                     Column(Modifier.weight(1f)) {
-                        Text(w.severity.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        // with the Flight instruments on, the level line also says where it comes from and for how long (same height)
+                        val m = meta?.invoke(w)
+                        Text(if (m != null) "${w.severity.name} · $m" else w.severity.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (m != null) Modifier.testTag("warning-meta") else Modifier)
                         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        meta?.invoke(w)?.let { WarningMeta(it, fg) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

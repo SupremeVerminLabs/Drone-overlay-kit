@@ -86,17 +86,30 @@ object CommandFeedbacks {
         }
     }
 
-    /** The short line under a flight button in [slot], or null to keep its usual line ("Hold 1 s", "Tap to stop"). */
+    /**
+     * The short line under a flight button in [slot], or null to keep its usual line ("Hold 1 s", "Tap to stop"). It names
+     * the command, because the button in that place changes with the flight (after a take-off the first button is Land, after
+     * a stop the second is Return home again), so a bare "confirmed" could be read as the wrong command.
+     */
     fun line(fb: CommandFeedback?, slot: FeedbackSlot): String? {
         if (fb == null || slot(fb.action) != slot) return null
+        val name = shortName(fb.action)
         return when (fb.phase) {
-            FeedbackPhase.SENT -> "Sent · waiting"
-            FeedbackPhase.ACCEPTED -> "Accepted · waiting"
-            FeedbackPhase.CONFIRMED -> "Drone confirmed"
-            FeedbackPhase.REFUSED -> "Refused"
-            FeedbackPhase.NO_ANSWER -> "No answer · check"
-            FeedbackPhase.NOT_SEEN -> "Not seen · check"
+            FeedbackPhase.SENT -> "$name sent"
+            FeedbackPhase.ACCEPTED -> "$name accepted"
+            FeedbackPhase.CONFIRMED -> "$name confirmed"
+            FeedbackPhase.REFUSED -> "$name refused"
+            FeedbackPhase.NO_ANSWER -> "$name: no answer"
+            FeedbackPhase.NOT_SEEN -> "$name not seen"
         }
+    }
+
+    fun shortName(a: FlightAction): String = when (a) {
+        FlightAction.TAKEOFF -> "Take-off"
+        FlightAction.LAND, FlightAction.CONFIRM_LANDING -> "Landing"
+        FlightAction.CANCEL_LANDING, FlightAction.CANCEL_RETURN_HOME -> "Stop"
+        FlightAction.RETURN_HOME -> "Return"
+        FlightAction.START_SIMULATOR, FlightAction.STOP_SIMULATOR -> "Simulator"
     }
 
     /** The whole state for TalkBack and the flight log style: "Return home: refused, <reason>". */

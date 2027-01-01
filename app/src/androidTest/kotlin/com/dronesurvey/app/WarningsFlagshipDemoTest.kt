@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 /**
  * GUI 3 (Astra pack 13: warning queue, return strip, command feedback) on the demo drone, with the Flight instruments on:
  * the home battery card becomes the return strip; after holding Return home its button's second line says the drone's state
- * confirmed it (the demo drone really turns for home), and Stop return home is still one tap; the warning list shows where a
+ * confirmed the return (the demo drone really turns for home), and Stop return home is still one tap; the warning list shows where a
  * warning comes from and how long it has been showing. With the instruments off the screen is as before. Demo mode only.
  */
 @RunWith(AndroidJUnit4::class)
@@ -42,9 +42,9 @@ class WarningsFlagshipDemoTest : DemoAppTestBase() {
         compose.waitUntil(5_000) { has("Hold to return home", substring = true) }
         check(!Ds.simPhase().name.startsWith("RTH")) { "a tap on Return home started the return without the hold" }
         holdBar("Hold to return home")
-        val confirmed = runCatching { compose.waitUntil(10_000) { has("Drone confirmed") } }.isSuccess
+        val confirmed = runCatching { compose.waitUntil(10_000) { has("Return confirmed") } }.isSuccess
         check(Ds.simPhase().name.startsWith("RTH")) { "the hold didn't start the demo return (phase ${Ds.simPhase()})" }
-        check(confirmed) { "no 'Drone confirmed' under the flight button after the demo drone turned for home" }
+        check(confirmed) { "no 'Return confirmed' under the flight button after the demo drone turned for home" }
         compose.waitForIdle(); Ds.shot("gui3_2_return_confirmed")
 
         // stopping is still one tap
@@ -52,6 +52,8 @@ class WarningsFlagshipDemoTest : DemoAppTestBase() {
         button("Stop return home").performClick()
         runCatching { compose.waitUntil(8_000) { !Ds.simPhase().name.startsWith("RTH") } }
         check(!has("Hold to stop return home", substring = true)) { "Stop return home asked for a hold" }
+        // the line under the Return home button now names the stop, never a bare "confirmed" that reads as the return
+        check(runCatching { compose.waitUntil(8_000) { has("Stop confirmed") || has("Stop accepted") } }.isSuccess) { "no stop feedback under the second flight button" }
 
         // a low battery warning: the list says where it comes from and for how long
         Ds.withSim { s -> Ds.field(s, "battery").set(s, 29.0) }
