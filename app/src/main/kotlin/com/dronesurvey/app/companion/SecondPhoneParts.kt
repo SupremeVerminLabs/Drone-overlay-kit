@@ -387,6 +387,18 @@ internal fun frameAgeText(ageS: Double?): Pair<String, Boolean> = when {
     else -> String.format(Locale.US, "%.1f s old · Live view", ageS) to false
 }
 
+/**
+ * What the second phone says over its video when something is off, and whether it's a warning; null while the picture
+ * is fine (the top row already shows its age). [ageS] is how old the newest picture is.
+ */
+internal fun videoStatus(v: ClientView, ageS: Double?): Pair<String, Boolean>? = when {
+    v.picture == null -> null // the main phone's reason is shown in place of the picture
+    v.picture == com.dronesurvey.core.PictureMode.LIVE && !v.liveShowing -> "Starting the live video…" to false
+    ageS == null -> null
+    ageS > STALE_FRAME_S -> String.format(Locale.US, "No new picture for %.0f s: weak Wi-Fi or no drone video", ageS) to true
+    else -> null
+}
+
 /** Keeps a spacer helper here so the screen file reads top to bottom. */
 @Composable
 internal fun HGap(w: Dp) = Spacer(Modifier.width(w))

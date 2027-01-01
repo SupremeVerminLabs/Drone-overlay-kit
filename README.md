@@ -242,6 +242,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   phone's key). QR and typed code stay as fallbacks.
   ![Second phone asking to join: Allow or Decline on the main phone](docs/images/phone-second-phone-ask.jpg)
   ![Second phone's join screen: the main phone found on the same Wi-Fi, waiting for the pilot's Allow](docs/images/phone-second-phone-found.jpg)
+- **Second phone video that keeps going:** the second phone gets the drone's live video even when the drone sends no
+  keyframes, keeps the last picture up instead of a black view while the stream starts, drops to a lighter picture on weak
+  Wi-Fi and goes back to live by itself, and rejoins the main phone on its own after a Wi-Fi blip.
+  ![Second phone rejoining the main phone by itself after a Wi-Fi drop](docs/images/second-phone-video-rejoin.jpg)
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).

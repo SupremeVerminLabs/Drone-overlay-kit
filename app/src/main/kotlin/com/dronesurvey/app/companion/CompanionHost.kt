@@ -32,6 +32,7 @@ import com.dronesurvey.core.PictureMode
 import com.dronesurvey.core.RemoteSticks
 import com.dronesurvey.core.Authority
 import com.dronesurvey.core.KeyframeGate
+import com.dronesurvey.core.LiveRetry
 import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.core.PathCheck
 import com.dronesurvey.core.PathRequest
@@ -140,14 +141,23 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     private var asked: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
     private var ownJob: Job? = null
 
-    private class Link(val socket: Socket, val out: DataOutputStream, val name: String) {
+    private class Link(val socket: Socket, val out: DataOutputStream, val name: String, val id: String?) {
         @Volatile var lastRx = SystemClock.elapsedRealtime()
         /** The smallest (our clock - their clock) seen: their clock offset plus the quickest delivery. */
         @Volatile var minDelta: Long? = null
         /** The second phone's app can decode the live stream (its hello says so). */
         var canLive = false
-        /** The second phone said it couldn't decode the live stream: Light picture until the pilot picks Live again. */
-        @Volatile var liveFailed = false
+        /** The live stream failed or the link was too weak for it: Light picture until [liveOffUntil], then it tries again. */
+        @Volatile var liveOffUntil = 0L
+        @Volatile var liveOffWhy: String? = null
+        @Volatile var liveFails = 0
+        fun liveOff(why: String) {
+            liveFails++
+            liveOffWhy = why
+            liveOffUntil = SystemClock.elapsedRealtime() + LiveRetry.delayMs(liveFails)
+        }
+        fun liveBlocked(): String? = liveOffWhy?.takeIf { SystemClock.elapsedRealtime() < liveOffUntil }
+        fun retryInS(): Long = ((liveOffUntil - SystemClock.elapsedRealtime()) / 1000).coerceAtLeast(0)
         var sentPicture: String? = null
     }
 
@@ -249,12 +259,14 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         fun refuse(why: String) { runCatching { CompanionWire.write(out, CompanionWire.msg("refused", "why" to why)) }; s.close() }
         val pair = _view.value.pair
         if (hello?.type != "hello" || pair == null) return refuse("That isn't a DroneSurvey second phone.")
-        if (link != null) return refuse("This phone already has a second phone joined.")
         val name = (Msg.str(hello.msg, "name") ?: "Second phone").take(30).ifBlank { "Second phone" }
         // the second phone's own id; it gets a key once the pilot allows it (or it had the one-time code)
         val id = Msg.str(hello.msg, "id")?.take(40)?.takeIf { it.isNotBlank() }
         val code = Msg.str(hello.msg, "code").orEmpty()
         val known = id != null && Pairing.sameKey(allowed.getString(id, null), Msg.str(hello.msg, "key"))
+        // the joined phone coming back (its Wi-Fi blinked before this phone noticed): the new link replaces the old one
+        val rejoin = id != null && link?.id == id && (known || code == pair.code)
+        if (link != null && !rejoin) return refuse("This phone already has a second phone joined.")
         when {
             known -> {}
             code.isNotEmpty() -> if (code != pair.code) {
@@ -273,10 +285,11 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 if (link != null) return refuse("This phone already has a second phone joined.")
             }
         }
+        if (rejoin) withContext(Dispatchers.Main) { link?.takeIf { it.id == id }?.let { drop("$name is joining again. All control is back on this phone.", bye = false) } }
         val key = id?.let { allowed.getString(it, null) ?: Pairing.newKey().also { k -> allowed.edit().putString(id, k).apply() } }
         s.soTimeout = 0
         CompanionWire.write(out, CompanionWire.msg("welcome", "mode" to handoff.mode.wire, "main" to pair.name, "version" to BuildConfig.VERSION_NAME, "key" to key))
-        val l = Link(s, out, name).apply { canLive = Msg.int(hello.msg, "live") == 1 }
+        val l = Link(s, out, name, id).apply { canLive = Msg.int(hello.msg, "live") == 1 }
         synchronized(this) {
             if (link != null) return refuse("This phone already has a second phone joined.")
             link = l
@@ -319,21 +332,48 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         }
         // video: the live stream (DJI's own bytes, passed through) or the light picture (the newest JPEG, about 4 a
         // second); a busy link skips frames rather than queueing them
+        // The live stream watches itself: nothing sent for a few seconds, or the link dropping bytes again and again, falls
+        // back to the light picture and tries live again later (LiveRetry). The light picture gets smaller while the link is slow.
         scope.launch(Dispatchers.IO) {
             var count = 0; var since = SystemClock.elapsedRealtime()
             val live = LiveSender(l)
+            var liveFrom = 0L; var liveLastSent = 0L
+            val drops = java.util.ArrayDeque<Long>()
+            var light = 0; var quick = 0
             try {
                 while (isActive && link === l) {
                     val started = SystemClock.elapsedRealtime()
                     val (now, why) = pictureFor(l)
                     announce(l, now, why)
-                    if (now == PictureMode.LIVE) live.start() else live.stop()
+                    if (now == PictureMode.LIVE) { if (!live.running) { live.start(); liveFrom = started; liveLastSent = started; drops.clear() } } else live.stop()
                     when (now) {
                         PictureMode.LIGHT -> {
-                            val jpeg = runCatching { VideoTap.jpegFrame(app) }.getOrNull()
-                            if (jpeg != null && runCatching { CompanionWire.write(l.out, CompanionFrame.Video(jpeg)) }.isSuccess) count++
+                            val (w, q) = LIGHT_STEPS[light]
+                            val jpeg = runCatching { VideoTap.jpegFrame(app, w, q) }.getOrNull()
+                            val t0 = SystemClock.elapsedRealtime()
+                            if (jpeg != null && runCatching { CompanionWire.write(l.out, CompanionFrame.Video(jpeg)) }.isSuccess) {
+                                count++
+                                val took = SystemClock.elapsedRealtime() - t0
+                                if (took > SLOW_WRITE_MS && light < LIGHT_STEPS.lastIndex) { light++; quick = 0 }
+                                else if (took < QUICK_WRITE_MS && light > 0 && ++quick >= 20) { light--; quick = 0 }
+                            }
                         }
-                        PictureMode.LIVE -> count += live.takeSent()
+                        PictureMode.LIVE -> {
+                            val n = live.takeSent()
+                            count += n
+                            if (n > 0) liveLastSent = started
+                            repeat(live.takeDrops()) { drops.addLast(started) }
+                            while (drops.isNotEmpty() && started - drops.first() > 10_000) drops.removeFirst()
+                            val off = when {
+                                drops.size >= 3 -> "The Wi-Fi is too weak for the live stream, so the second phone gets the light picture for now."
+                                started - liveLastSent > LIVE_SILENT_MS -> "The drone's video had nothing to pass on yet, so the second phone gets the light picture for now."
+                                else -> null
+                            }
+                            if (off != null) {
+                                l.liveOff(off); live.stop()
+                                withContext(Dispatchers.Main) { note("${off.substringBefore(',')}. Live stream again in ${l.retryInS()} s.") }
+                            } else if (started - liveFrom > 30_000 && started - liveLastSent < 1_000) l.liveFails = 0 // steady: the next trouble waits only 15 s
+                        }
                         null -> {}
                     }
                     val t = SystemClock.elapsedRealtime()
@@ -354,8 +394,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         if (_view.value.picture == PictureMode.LIGHT) return PictureMode.LIGHT to null
         return when {
             !l.canLive -> PictureMode.LIGHT to "The second phone's app is too old for the live stream."
-            l.liveFailed -> PictureMode.LIGHT to "The second phone couldn't show the live stream."
             !LiveTap.present() -> PictureMode.LIGHT to "No live feed from the drone yet."
+            l.liveBlocked() != null -> PictureMode.LIGHT to l.liveBlocked()
             else -> PictureMode.LIVE to null
         }
     }
@@ -376,9 +416,12 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     private inner class LiveSender(private val l: Link) {
         private val queue = java.util.ArrayDeque<ByteArray>()
         private var queued = 0
-        private val gate = KeyframeGate()
+        // the tap keeps DJI's parameter sets, so the stream can start even when they came before this phone joined
+        private val gate = KeyframeGate(LiveTap.params)
         private var writer: Job? = null
         @Volatile private var sent = 0
+        @Volatile private var drops = 0
+        val running: Boolean get() = writer != null
 
         fun start() {
             if (writer != null) return
@@ -398,11 +441,12 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
             synchronized(queue) {
                 if (chunk.size > CompanionWire.MAX_PAYLOAD - 8) { queue.clear(); queued = 0; gate.skip(); return }
                 for (c in gate.feed(chunk)) { queue.addLast(c); queued += c.size }
-                if (queued > MAX_QUEUED) { queue.clear(); queued = 0; gate.skip() }
+                if (queued > MAX_QUEUED) { queue.clear(); queued = 0; gate.skip(); drops++ }
             }
         }
 
         fun takeSent(): Int = sent.also { sent = 0 }
+        fun takeDrops(): Int = drops.also { drops = 0 }
 
         fun stop() {
             if (LiveTap.sink != null && writer != null) LiveTap.sink = null
@@ -476,7 +520,7 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
     /** The pilot's picture choice. Picking Live stream again gives a second phone that failed one more try. */
     fun setPicture(m: PictureMode) {
         _view.update { it.copy(picture = m) }
-        if (m == PictureMode.LIVE) link?.liveFailed = false
+        if (m == PictureMode.LIVE) link?.let { it.liveOffUntil = 0L; it.liveOffWhy = null; it.liveFails = 0 }
     }
 
     /** The pilot tapped Give camera control: works once the camera is still; why not goes to the pilot as a note. */
@@ -556,8 +600,10 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
             "release" -> { handoff.release(); cameraChanged() }
             "bye" -> drop("${l.name} left. All control is back on this phone.", bye = false)
             "live_fail" -> {
-                if (!l.liveFailed) note("${l.name} couldn't show the live stream, so it gets the light picture.")
-                l.liveFailed = true
+                if (l.liveBlocked() == null) {
+                    l.liveOff("The second phone couldn't show the live stream, so it gets the light picture for now.")
+                    note("${l.name} couldn't show the live stream. It gets the light picture and tries live again in ${l.retryInS()} s.")
+                }
             }
             "tilt", "zoom", "shoot", "rec", "cammode" -> {
                 val ask = CameraAsk.of(type) ?: return
@@ -803,6 +849,12 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         const val ASK_TIMEOUT_MS = 60_000L
         /** Live stream bytes allowed to wait for the link before they are dropped (a few frames at most). */
         private const val MAX_QUEUED = 384 * 1024
+        /** Live stream on but nothing passed on this long: the light picture instead, for now. */
+        private const val LIVE_SILENT_MS = 4_000L
+        /** The light picture's width and JPEG quality, smaller while the link is slow. */
+        private val LIGHT_STEPS = listOf(VideoTap.WIDTH to VideoTap.QUALITY, 480 to 50, 320 to 40)
+        private const val SLOW_WRITE_MS = 300L
+        private const val QUICK_WRITE_MS = 60L
         /** The longest the path checks wait for ground heights. */
         const val CHECK_BUDGET_MS = 25_000L
     }

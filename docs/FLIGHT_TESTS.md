@@ -940,6 +940,13 @@ E6. **Fallbacks:** Bluetooth off on the second phone: the QR still joins (and wo
     Typed address and code still join on the same Wi-Fi.
 E7. **Range and drop:** walk the second phone away until the link drops: the main phone says it lost the second phone and
     keeps all control. Walk back and tap Reconnect: it joins without asking.
+E8. **Live video with the real Air 2 (drone on the ground, props off):** pair, then watch the second phone. Within about
+    5 s it should show the drone's live video (the first second may look smeared). Note the fps and delay on its top row.
+    If it shows the light picture instead, note the reason line on both phones.
+E9. **Live video after a blip:** turn the second phone's Wi-Fi off for 5 s, then on. It says "Joining again by itself",
+    rejoins without a tap and the video comes back. Repeat with the main phone's Wi-Fi.
+E10. **Weak link:** walk the second phone to the edge of Wi-Fi range. It should switch to the light picture with a note
+    rather than freeze, get smaller pictures while slow, and go back to the live stream by itself once close again.
 
 ## People spotting (on the ground first, then one hover; nothing is sent to the drone)
 
