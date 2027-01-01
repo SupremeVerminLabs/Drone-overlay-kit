@@ -235,8 +235,14 @@ S10. **Private export:** export CSV and JSON without location and open them: no 
 ## Missions (Open mission, New mission, Automated sticks; Mavic Air 2 first, then Mini 2)
 
 These came from the feature fork. Read docs/AUTO_STICKS.md first. Automated sticks are pre-alpha: they stay off at every
-start, need arming, and every move waits for your start and a 5-second warning. The remote's sticks, pause button and
-return-home button always win.
+start, need arming, and every move you start waits for your hold and a 5-second warning. **Start mission is different:** its one
+hold and one warning cover the whole mission, and each later leg follows by itself with no new hold and no new warning. The
+remote's sticks, pause button and return-home button always win.
+
+One hold can also fly through several waypoints. To really get one leg at a time: in the planner, tick **Take a photo** or
+**Stop here** on every point; on the phone, don't use Start mission; and before each hold read the leg's card. If it says "Flies
+through waypoint ...", that hold covers more than one leg (the in-between spots the planner adds to long stretches do this
+too): don't hold, and change the plan first.
 
 M1. **Open a planner mission (bench, props off):** Menu › Open mission › pick the .dsmission file saved from the planner.
     The review lists its warnings, legs and takeoff; nothing moves. Close it and open it again: same review.
@@ -366,7 +372,8 @@ O2. **First real flight: plan it.** Pick a spot with open sky around the takeoff
     or building you can see the whole time. Plan the first above-obstacles mission with a big clearance (65 ft / 20 m or
     more), short (3 or 4 spots), along a line you can walk under, and with no "Unknown" lines in the box.
 O3. **Start high.** Take off and climb by hand above the tallest thing near the route before starting any leg. Fly spot 1
-    by hand first (Lead me), then one leg at a time.
+    by hand first (Lead me), then one leg at a time: every point set to Take a photo or Stop here in the planner, no Start
+    mission, and no hold if the leg's card says "Flies through waypoint ..." (see the Missions section above).
 O4. **Watch the clearance over the tallest tree.** Have a spotter stand to the side (not under the route) where they can see
     the gap between the drone and the treetop. Use the camera tilted down as a second check. The gap should look like at
     least the planned clearance.

@@ -241,9 +241,9 @@ private fun StepHold(label: String, key: Any, enabled: Boolean, tag: String, onF
 }
 
 /**
- * Frames 37-40: one leg, reviewed before anything can move. On a real aircraft it is a read-only preview (MANUAL ONLY). In
- * demo mode the existing automated-sticks steps stay, each with its own 1-second hold: turn on, arm, then start this leg.
- * The controller's own checks decide; this sheet only shows them.
+ * Frames 37-40: one leg, reviewed before anything can move. The automated-sticks steps are the same on the demo drone, in
+ * DJI's simulator and on a real drone in the air (since Dec 31, untested in real flight), each with its own 1-second hold:
+ * turn on, arm, then start this leg. The last hold really flies it. The controller's own checks decide; this sheet only shows them.
  */
 @Composable
 fun LegSheet(

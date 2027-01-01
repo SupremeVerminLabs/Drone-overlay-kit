@@ -4,15 +4,24 @@ The app moves the drone with DJI Mobile SDK v4 **virtual sticks**. Built for the
 warning with a stick preview before anything is sent, a steady remote link required, and lockouts that only a person clears.
 Rebuilt to Astra pack 05 (project files `dronesurvey-astra-05/`): one supervisor with 15 states, the drone's own read-backs as
 the only proof of what it's doing, and one leg to a reviewed scan spot. Earlier rules from the pilot's research spec (Dec 23,
-`dronesurvey-spec/research-and-build-spec.md`, S1 to S19) still hold. **Never tried on a real drone or in DJI's simulator, and
-not flight-ready until the simulator stages below pass on the drone you fly.**
+`dronesurvey-spec/research-and-build-spec.md`, S1 to S19) still hold, except where this page says they changed. **Never tried
+on a real drone or in DJI's simulator ([FLIGHT_TESTS.md](FLIGHT_TESTS.md)), and not flight-ready until the simulator stages
+below pass on the drone you fly.** The app doesn't enforce those stages: since Dec 31 it lets every automated run below fly a
+real drone in the air.
 
 What runs where in this build:
 
 | | Demo drone | DJI simulator (real drone, motors off) | Real drone in the air |
 |---|---|---|---|
-| Axis checks (short timed moves) | Yes | Yes | Meant for the bench and the simulator |
-| Legs, fluid runs, one-tap missions | Yes | Only once switched on (off by default) | Yes since Dec 31 (Vermin: real drone allowed, no app speed cap below the drone's own) |
+| Axis checks (short timed moves) | Yes | Yes | Yes: meant for the simulator, but nothing refuses them |
+| Legs, fluid runs, one-tap missions | Yes | Yes | Yes, with known lidar ground under every spot |
+| Fly-through lines (own switch, off by default) | Yes | Yes, with known lidar ground | Yes, with known lidar ground |
+| On-screen sticks, Return along my path (own switches, off by default) | Yes | Yes | Yes |
+| Second phone moves and sticks ([COMPANION.md](COMPANION.md), off whenever sharing starts) | Yes | Yes | Yes |
+
+The real-drone column is since Dec 31 (Vermin: real drone allowed, no app speed cap below the drone's own). Automated sticks
+as a whole are off by default, and every run needs the pilot's holds and the 5-second warning (a one-tap mission: one hold and
+one warning for the whole mission).
 
 Code: `core/StickAuthority.kt` (the 15-state contract, checked against pack 05's 20 traces in `StickAuthorityTest`),
 `core/AutoSticks.kt` (`AutoStickGuard`, the one owner of every state change, `AutoSticksTest`), `core/LegSupervisor.kt` (one
@@ -26,8 +35,10 @@ leg: review, turn, fly, brake, settle), `app/drone/DjiSticks.kt` (the only DJI c
   only way an app can move these drones.
 - Virtual stick commands have to arrive **5 to 25 times a second**; if they stop, the drone hovers until the next one. The
   app sends 10 a second. DJI's limits: 15 m/s horizontal, 4 m/s vertical. Since Dec 31 the app's own cap is the pilot's
-  Top speed (default 5 m/s, 11 mph), up to the drone's Sport speed or DJI's 15 m/s; 3 m/s (6.7 mph) stays the cap for second
-  phone sticks and moves, and wherever no fresh obstacle reading covers the way; the test moves use 1 m/s or less.
+  Top speed (default 5 m/s, 11 mph), up to the drone's Sport speed or DJI's 15 m/s, second phone sticks included. Second phone
+  moves and the test moves use 1 m/s or less. Nothing slows the drone where its sensors can't see unless the pilot turns on
+  **Slow for obstacles ahead** (off by default): then 3 m/s (6.7 mph) is the cap wherever no fresh obstacle reading covers the way.
+  A drone the app has no figures for stays at 3 m/s.
 - The **signal-loss setting** (`ConnectionFailSafeBehavior`: hover, land, return home) can be read and set on Mini 2 and
   Mavic Air 2. The app can't act after the link is lost: the drone's own setting decides. DJI doesn't document how long a
   "hover" lasts before low battery takes over; check in DJI Fly or on the bench.
@@ -83,18 +94,19 @@ Neutral and Braking send zero; every other state sends nothing.
 8. Other stops: the pilot touching a stick (over 5 %), pause, return home or the mode switch (latched the moment the remote
    reports them, so a quick press counts), DJI starting return home or landing, battery at 35 %, GPS under 3, a fly-zone notice,
    the app leaving the screen or losing focus (revoked at once, not on the next tick), switching demo on or off, a USB change.
-9. Commands never push up past 400 ft, and never down without a height reading. No floor (Vermin, Dec 31): low flying is the pilot's call. Speeds go up to the pilot's top speed, at most DJI's virtual stick limits (15 m/s across, 4 m/s up and down, 100°/s turning).
+9. Commands never push up past 400 ft, and never down without a height reading. No floor (Vermin, Dec 31): low flying is the pilot's call. Speeds go up to the pilot's top speed (Fight wind may ask for more, up to the drone's most), at most DJI's virtual stick limits (15 m/s across, 4 m/s up and down, 100°/s turning).
 10. One guard per drone kind: landing the demo drone can't clear a real drone's lockout.
 
-## One leg (demo, and DJI's simulator once switched on)
+## One leg
 
 With a guided scan running, the panel's **One leg** card reviews the scan's current spot: spot n of N, pass, distance and climb.
 The straight path plus braking room is sampled every metre against the scan area (widened just enough to take in every spot);
-on a real drone the ground under the spot must be known from lidar. The leg turns to face the spot (20°/s), flies at up to
-2 m/s, slows so it can stop 1.5 m short, cancels if it drifts 5 m off the line, stops getting closer for 6 s or runs past its
-time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the leg is complete only when the photo at that
-spot is saved. The next spot needs its own review and hold. A changed plan (re-measured heights, moved corner) cancels a leg.
-Since Dec 31 a real drone flies legs too; on a real drone the ground under the spot must be known from lidar.
+on a real drone outside DJI's simulator the ground under the spot must be known from lidar. The leg flies at up to the pilot's
+Top speed, or the spot's planned speed if that's lower, brakes to stop at the spot, cancels if it drifts 5 m off the line, stops
+getting closer for 6 s or runs past its time budget, and arrives within 1.5 m. It releases virtual sticks and waits: the leg is
+complete only when the photo at that spot is saved. The next spot needs its own review and hold (a one-tap mission goes on by
+itself, below). A changed plan (re-measured heights, moved corner) cancels a leg. Since Dec 31 a real drone in the air flies
+legs too; untested in real flight.
 
 **Since Dec 31 a leg flies the fluid way** (Vermin: "it shouldnt pause anywhere its not told to"): it climbs or comes down
 while it moves across instead of climbing first and coming down last, turns while it starts moving unless it faces more than
@@ -114,38 +126,42 @@ headwind; the card warns when the wind at the drone is more than the most can ma
 against wind; whether Fight wind adds anything on a real drone is untested (FLIGHT_TESTS FW1). The time a mission shows uses
 the pilot's Top speed and feel, with about 8 s at each stop.
 
-### Legs in DJI's simulator (off by default)
+### Legs in DJI's simulator
 
-Added Dec 29 for close-up routes from the planner; it covers scan spots and planner missions alike. **Never tried in DJI's simulator.** Turn it on
-at the bottom of the Auto sticks panel ("Legs in DJI's simulator"). Every rule above holds: arming, the hold, the 5-second warning, STOP, the
-remote's sticks, pause, one leg per hold. Differences from the demo drone:
+Added Dec 29 for close-up routes from the planner; it covers scan spots and planner missions alike. **Never tried in DJI's
+simulator.** The "Legs in DJI's simulator" switch is gone since Dec 31: legs run there like anywhere else. Every rule above
+holds: arming, the hold, the 5-second warning, STOP, the remote's sticks, pause, one leg per hold. What to know:
 
-- Refused unless the drone itself reports its simulator is running. If the simulator stops during any automated run, the run ends and locks.
-- Lidar ground heights aren't required under a spot, because nothing leaves the table.
-- A real drone in the air still refuses every leg, whatever the switch says.
+- Lidar ground heights aren't required under a leg's spot while the drone reports its simulator running. Fly-through lines
+  still need them there.
+- **The app no longer checks that the simulator is still running.** If it stops during a run, the run isn't ended for that
+  reason, only by the usual stops (for example the drone reporting it isn't flying). With the simulator off and the drone in the
+  air, the same holds fly the real drone. Keep the props off for every simulator test, and check the simulator is on before each
+  hold.
 
 Simulator steps, props off, after the axis checks pass: a short mission with one leg across and one straight up and down, then a close-up route's first
 ring. Then every stop path mid-leg (stick touch, pause, STOP, cable pulled), and stop the simulator mid-leg.
 
-## Fly-through lines (demo only, off by default)
+## Fly-through lines (off by default)
 
-Added Dec 28 (`core/LineSupervisor.kt`, `LineSupervisorTest`). **Never tried in DJI's simulator.** Turn it on at the bottom of the
-Auto sticks panel ("Fly-through lines"); it stays off until you do.
+Added Dec 28 (`core/LineSupervisor.kt`, `LineSupervisorTest`). **Never tried in DJI's simulator or in real flight.** Turn it on at
+the bottom of the Auto sticks panel ("Fly-through lines"); it stays off until you do. Once on, it flies the demo drone, DJI's
+simulator or a real drone in the air.
 
 With a guided scan running and the drone over the start of a scan line (the guided spot, or the done spot just before it, within
 10 ft across and 5 ft up or down), the panel shows a **Line** card: spots a to b, how many photos, length and speed. Hold to start
 it. After the same 5-second warning the drone turns to face the line, speeds up, flies it at one steady speed, asks the camera for
 a photo as it passes each spot, and slows to stop at the last spot. Every leg rule above still holds: arming and starting holds,
-the warning and preview, stick touch, pause and mode switch stop it, the weak-link lockout, Land first, hover fallback, the floor
-and ceiling, the plan-change cancel.
+the warning and preview, stick touch, pause and mode switch stop it, the weak-link lockout, Land first, hover fallback, the
+400 ft ceiling, the plan-change cancel.
 
 - **What makes a line:** at least 3 spots not yet done, in plan order, on the same pass and line number, within 6 ft of a straight
   line, each spot's heading within 15° of the line. A done spot, a bend or the end of the scan line ends it. Planner missions
   never fly as lines (their waypoints can ask for actions on arrival); they stay one leg per waypoint.
-- **Caps (Dec 28, the pilot's call to raise them for lines):** a line is 1,312 ft (400 m) at most and flies at 13 mph (6 m/s) at
-  most. Legs keep 328 ft and 4.5 mph; vertical 2.2 mph and turning 30°/s are unchanged for both. Longer scan lines are flown in
-  pieces. DJI's own limit is 15 m/s.
-- **Speed:** the cap, or slower when photos are close together (at least 2 s between photos, the camera's shortest timed
+- **Caps:** a line is 1,312 ft (400 m) at most; longer scan lines are flown in pieces. It flies at up to the pilot's Top speed, which
+  goes to DJI's 34 mph (15 m/s) on a drone that fast: there is no lower cap for lines. Up or down 2.2 mph (1 m/s) and turning
+  20°/s at most. Lines don't use the Smooth, Normal or Sport feel or Fight wind: they speed up and brake at 1 m/s².
+- **Speed:** Top speed, or slower when photos are close together (at least 2 s between photos, the camera's shortest timed
   shot; unchecked for single shots on these drones) or the ground climbs (the height between spots is flown at 80 % of the
   vertical cap). Photos less than 3 ft apart refuse the line.
 - **Heights:** straight between neighbouring spots, so the drone follows the lidar ground smoothly instead of in steps.
@@ -154,21 +170,22 @@ and ceiling, the plan-change cancel.
   fly as an ordinary leg later. The line completes when the last spot's photo is saved.
 - **Review:** the camera must be in photo mode; the line plus 16 ft past its end must stay inside the flight boundary; drifting
   16 ft off the line, overshooting the end by 16 ft, not getting along it for 6 s or running past its time budget cancels it.
-- **Real drones:** refused in this build. DJI's send boundary (`DjiVirtualStick.of`) still caps 3 m/s; raise it to
-  `StickCommand.CEILING_MS` only after lines pass in the simulator.
+- **Real drones:** allowed since Dec 31, untested in real flight. The ground under every spot of the line must be known from
+  lidar, in DJI's simulator too.
 
 Demo test: turn on demo, start a scan (Map pattern is quickest), take off, Auto sticks › Hold to turn on › Fly-through lines on.
 Fly the first spot as One leg and take its photo; the Line card then reviews the rest of that line. Set the camera to photo mode,
 hold to start, and watch the run log for "photo asked" and "saved" lines.
 
-Simulator steps before any real line: the axis checks and fault list below first; then, in the simulator, one line at 2 m/s and
+Simulator steps to do before any real line (the app doesn't check that you did): the axis checks and fault list below first; then, in the simulator, one line at 2 m/s and
 one at 6 m/s on each drone. Check the photos land at the spots (survey log positions), the stop at the end, and every stop path
 mid-line (stick touch, pause, STOP, cable pulled).
 
-## On-screen sticks (demo and DJI simulator only, off by default)
+## On-screen sticks (off by default)
 
 Added Dec 29 (`core/ScreenSticks.kt`, `ScreenSticksTest`, app `fork/ScreenSticksUi.kt`). Started from Codex's
-VirtualJoystickView. **Never tried in DJI's simulator.** Turn it on at the bottom of the Auto sticks panel ("On-screen sticks").
+VirtualJoystickView. **Never tried in DJI's simulator or in real flight.** Turn it on at the bottom of the Auto sticks panel
+("On-screen sticks"). Once on, it flies the demo drone, DJI's simulator or a real drone in the air.
 
 Arm, pick **Screen sticks**, hold to start. The panel closes; the same 5-second warning runs with STOP on top, and two sticks
 appear at the bottom corners of the picture (Mode 2: left turns and climbs, right flies sideways and forward). They stay grey
@@ -180,45 +197,51 @@ and centred until virtual sticks are confirmed on and zero has been sent, so a f
 - **Steady sending:** the controller sends the sticks' current position every tick (10 a second), whether or not a finger moved,
   and zero after any gap.
 - **Feel:** each stick needs its grab to start on the thumb; 8 % dead zone in the middle; expo 0.6 (soft near the centre, full at
-  the edge). Full stick is the app's own slow limits: 6.7 mph across, 2.2 mph up or down, 30°/s turning; never pushes down below
-  16 ft.
+  the edge). Full stick is fast: the pilot's Top speed across (up to 34 mph), and DJI's own limits of 8.9 mph (4 m/s) up or down
+  and 100°/s turning. There is no floor: full down keeps going down. It won't climb past 400 ft.
 - **Ends by itself** after 20 seconds with both sticks centred: it brakes and gives the drone back to the remote.
-- **Real drones:** refused unless DJI's simulator is on.
+- **Real drones:** allowed since Dec 31, untested in real flight.
 
-Simulator steps before any real flight: each stick direction alone at half and full stick; let go mid-move (it should hold);
+Simulator steps to do before any real flight (the app doesn't check that you did): each stick direction alone at half and full stick; let go mid-move (it should hold);
 touch the remote's sticks mid-move (it should lock and hand back); STOP; pull the cable.
 
-## Return along my path (demo and DJI simulator only, off by default)
+<a id="return-along-my-path-demo-and-dji-simulator-only-off-by-default"></a>
+
+## Return along my path (off by default)
 
 A "return the way you came" option for tricky spots, where DJI's own Return home (climb to the return height, then a straight
 line) could hit branches or a building. Turn it on at the bottom of the Automated sticks panel; Return home's confirm then
 offers "Return along my path instead", which opens its own panel. **Stick emulation, so it can't be perfect, and untested in
-real flight.** A real drone in the air refuses it in this build, like every automated run.
+real flight.** Since Dec 31 a real drone in the air flies it like any other automated run: the hold really starts it.
 
 - **The trail** (core/RetracePath.kt, `TrailRecorder`): a point every 2 m across or 1 m up or down while flying with GPS level 4
   or better (weaker fixes leave a gap), kept in memory for this flight only. A new take-off starts a new trail. The return's own
   flight isn't added; when a return stops part way, the trail is cut at the point nearest the drone, so flying on by hand
   carries on from there.
 - **The way back:** the trail from its newest point within 10 m of the drone back to its start, simplified (Douglas-Peucker, 2 m
-  across or a height change counts as a corner). Each stretch flies no lower than the highest trail point on it plus 2 m (and
-  never under the usual 5 m floor); below that it climbs straight up first. 2 m/s, 1 m/s where the pilot flew slower than
-  1.5 m/s and into turns of more than 45°. Nose first, so a front sensor looks where it flies.
+  across or a height change counts as a corner). Each stretch is planned no lower than the highest trail point on it plus 2 m;
+  more than 1 m below that it climbs straight up first. There is no 16 ft floor any more, so a trail flown low is followed back
+  low. It flies at the pilot's Top speed (up to 15 m/s), 1 m/s where the pilot flew slower than 1.5 m/s and into turns of more
+  than 45°. Nose first, so a front sensor looks where it flies.
 - **Stops** (the drone then hovers; the guard releases virtual sticks as for any run): every automated-sticks stop (STOP, the
   pilot's sticks, pause, return home, mode switch, weak or lost link, the app leaving the screen, DJI's fly-zone notices), plus
-  GPS under level 4, drifting more than 5 m off the path, no progress for 6 s, a front obstacle reading under 5 m (Mavic Air 2,
-  Air 2S, Mavic 2; the Mini 2 and Mini SE have no front sensors), and the battery: the rest of the path at the flight's own
+  GPS under level 4, drifting more than 5 m off the path, no progress for 6 s, a front obstacle reading under 5 m or the room it
+  needs to stop from its speed, whichever is more (Mavic Air 2, Air 2S, Mavic 2; the Mini 2 and Mini SE have no front sensors,
+  so nothing stops them for an obstacle), and the battery: the rest of the path at the flight's own
   battery use per second (or 0.1 %/s early in a flight) plus a third must leave 15 %, and DJI's flight time left must cover the
   time back plus 60 s. Because it's meant for the end of a flight, it doesn't stop at the usual 35 % or need 50 % to arm; a
   critical battery (DJI's flag or 20 %) still ends it.
-- **Ends** hovering over the start of the trail, at least 5 m up. Land by hand or with Land.
+- **Ends** hovering over the start of the trail, at about the height the last stretch is planned at. That can be low. Land by
+  hand or with Land.
 - It never changes DJI's Return home, its return height, the signal-loss setting, fly zones or Remote ID.
 
-## Planner missions (demo, and DJI's simulator once switched on)
+## Planner missions
 
 A mission opened from the Windows planner (`.dsmission`, [MISSION_FORMAT.md](MISSION_FORMAT.md)) runs as a guided route, so
 the **One leg** card reviews its next waypoint exactly like a scan spot: spot n of N, distance and climb, plus what the plan
 asks for on arrival. Every rule above is unchanged: off by default, arming and starting holds, the 5-second warning and
-preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
+preview, stick-touch stop, the weak-link lockout, hover fallback, Land first. Since Dec 31 a real drone in the air flies them
+too, with known lidar ground under every spot of the leg or run; untested in real flight.
 
 - **Fluid runs (Dec 31, `core/RouteRun.kt`):** waypoints that ask for nothing (no photo, hover, video, panorama or "Stop here")
   are flown through without stopping. When the next waypoint is one of those, the card's one review and one hold cover a run
@@ -235,7 +258,7 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
 - A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned.
 - The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
   braking room must stay inside it, and the drone must start inside it. A leg longer than 3,300 ft is refused.
-- The next leg never starts by itself: a photo waypoint completes when its photo is saved; one without a photo completes once
+- The next leg never starts by itself, except in a one-tap mission (below): a photo waypoint completes when its photo is saved; one without a photo completes once
   the drone has held it for its hover time. Then arm and review again.
 - **Takeoff check** (FEATURE_FORK.md, "Takeoff check"): when the drone isn't where the mission expects to take off, legs are
   refused until the pilot either flies to the first spot by hand (the drone's read-backs within 16 ft across and 10 ft up or
@@ -273,7 +296,8 @@ the distance to the start. One tap opens one card; one hold starts it. 2 presses
 - **Stops:** the first leg has the usual 5-second warning. STOP on the bar, any stick, pause, return home, the mode switch, a
   weak link, battery at 35 %, a fault or a drift off the route end it; the drone hovers and control is back on the remote.
   Start mission again carries on from the saved progress.
-- Not flown on a real drone or in DJI's simulator yet (FLIGHT_TESTS QS1 to QS4).
+- Nothing limits it to the demo drone or the simulator: on a real drone the one hold takes off and flies the mission. Not flown
+  on a real drone or in DJI's simulator yet (FLIGHT_TESTS QS1 to QS4).
 
 ## Demo mode test (no drone)
 
@@ -293,12 +317,16 @@ Menu › Tools (test build) › Auto sticks. **Demo tests** row: Weak link, Lose
 
 ## Test stages before any real automated flight
 
+None of stages 2 to 4 has been done yet. The order is for the pilot to follow: the app doesn't enforce it, and since Dec 31 it
+allows every automated run on a real drone in the air whether or not these passed.
+
 1. **Fake drone:** `StickAuthorityTest`, `AutoSticksTest` and the demo test. Passing on every build.
 2. **Simulator, axis checks:** every direction correct 10 times in a row on each drone. If Mini 2 doesn't respond, it stays
    manual.
 3. **Simulator, faults:** stick touch, pause, STOP, cable pulled, app killed (must come back as Land first), mode switch, remote
    off, the link weak. Correct stop 10 times each; note how long the drone takes to hover and to start its fail-safe.
-4. Then a build that allows real axis checks, open field only. Legs on a real drone come after that, in a later build.
+4. **Real drone:** axis checks first, open field only; legs after that. This build already allows both, and everything else on
+   this page, so hold off until stages 2 and 3 pass on that drone.
 
 ## DJI simulator bench steps (props OFF)
 
