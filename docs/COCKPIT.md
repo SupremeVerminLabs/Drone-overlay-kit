@@ -37,8 +37,12 @@ and back only, and DJI turns its own braking off in Sport mode and under virtual
 The instruments take the right-hand gauge column's room (those gauges move under the left column where they fit). They sit
 between the left column (home battery gauge first) and the voice note button, under the demo label and histogram, and above
 the lower slot (route cards, survey strip, on-screen sticks), so they never cover the warning band, the flight buttons, the
-Stop controls or the rail. They show only when the centre is free (no panel or confirm open) and not in Clean view. With
-too little room they drop to one line of readings; without room for the ring its state goes on a line underneath.
+Stop controls or the rail. They show only when the centre is free (no panel or confirm open) and not in Clean view.
+
+The room decides the layout: the full tapes when it is wide (on the ground, or with the left gauges off); in flight on a
+phone-sized screen, where the left gauges take their column, a round attitude instrument with heading, speed and height
+readouts beside it and the ring underneath; with less room still, one or two lines of readings. Without room for the ring
+its state goes on a line underneath.
 
 ## Left for later
 

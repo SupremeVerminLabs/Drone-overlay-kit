@@ -80,6 +80,11 @@ object CockpitUi {
     val RING_MAX = 118.dp
     val GAP = 5.dp
     val CHIP_H = 22.dp
+    /** The middle layout (a round attitude beside three readouts) for the narrow room the flight screen leaves in flight. */
+    val MID_MIN_W = 150.dp
+    val MID_MIN_H = 84.dp
+    val DISC_MIN = 64.dp
+    val DISC_MAX = 112.dp
     /** The narrowest room the full instruments need; below it (or below [COMPACT_MIN_H] tall) one line of readings shows instead. */
     val FULL_MIN_W = TAPE_W * 2 + ATTITUDE_MIN_W + GAP * 2
     val COMPACT_MIN_H = HEADING_H + GAP + BODY_MIN_H
@@ -113,8 +118,10 @@ fun CockpitOverlay(t: Telemetry, ageMs: () -> Long?, modifier: Modifier = Modifi
                 CockpitChip("No flight data · instruments off", p.caution, Modifier.testTag("cockpit-no-data"))
                 if (h >= CockpitUi.RING_MIN && ringRoom) ProximityRing(prox, CockpitUi.RING_MIN) else ProximityChip(prox)
             }
+            (w < CockpitUi.FULL_MIN_W || h < CockpitUi.COMPACT_MIN_H + chipH) && w >= CockpitUi.MID_MIN_W && h >= CockpitUi.MID_MIN_H ->
+                MidInstruments(r, prox, w, h)
             w < CockpitUi.FULL_MIN_W || h < CockpitUi.COMPACT_MIN_H + chipH -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                CockpitChip(compactLine(r), p.text, Modifier.testTag("cockpit-compact"))
+                CockpitChip(compactLine(r), p.text, Modifier.testTag("cockpit-compact"), lines = 2)
                 ProximityChip(prox)
             }
             else -> Column {
@@ -155,6 +162,41 @@ fun CockpitOverlay(t: Telemetry, ageMs: () -> Long?, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * The narrow layout: the attitude in a round instrument with heading, speed and height readouts beside it, and the proximity
+ * ring (or its line) underneath. Each readout shows a dash when its value is missing; the attitude follows [AttitudeArea].
+ */
+@Composable
+private fun MidInstruments(r: CockpitReadings, prox: ProximityView, w: Dp, h: Dp) {
+    val p = LocalPalette.current
+    val disc = minOf(CockpitUi.DISC_MAX, h, w * 0.5f).coerceAtLeast(CockpitUi.DISC_MIN)
+    val ringH = h - disc - CockpitUi.GAP - 16.dp
+    Column(verticalArrangement = Arrangement.spacedBy(CockpitUi.GAP)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(CockpitUi.GAP), verticalAlignment = Alignment.CenterVertically) {
+            AttitudeArea(r, Modifier.size(disc).clip(CircleShape).background(p.base.copy(alpha = 0.55f)).border(1.dp, p.border.copy(alpha = 0.7f), CircleShape))
+            Column(Modifier.width(w - disc - CockpitUi.GAP), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Readout("HEADING", r.headingDeg?.let { Cockpit.headingText(it) }, "cockpit-heading")
+                Readout("SPEED", r.speedMs?.let { Cockpit.mphValue(it) + " mph" }, "cockpit-speed")
+                Readout("HEIGHT · H", r.heightM?.let { Cockpit.ftValue(it) + " ft" }, "cockpit-height")
+            }
+        }
+        if (ringH >= CockpitUi.RING_MIN) ProximityRing(prox, minOf(CockpitUi.RING_MAX, ringH, w))
+        else ProximityChip(prox)
+    }
+}
+
+/** One readout: a small label over the value; a dash (and no test tag) when the value is missing. */
+@Composable
+private fun Readout(label: String, value: String?, tag: String) {
+    val p = LocalPalette.current
+    val m = Modifier.clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.78f)).padding(horizontal = 7.dp, vertical = 2.dp)
+    Column(if (value != null) m.testTag(tag) else m) {
+        Text(label, color = p.secondary, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        CutText(value ?: "—", color = if (value != null) p.text else p.secondary, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 private fun describe(r: CockpitReadings, prox: ProximityView): String = buildString {
     append("Flight instruments: ")
     append(listOfNotNull(
@@ -174,11 +216,11 @@ private fun compactLine(r: CockpitReadings): String = listOf(
 ).joinToString(" · ")
 
 @Composable
-private fun CockpitChip(text: String, colour: Color, modifier: Modifier = Modifier, size: TextUnit = 12.sp) {
+private fun CockpitChip(text: String, colour: Color, modifier: Modifier = Modifier, size: TextUnit = 12.sp, lines: Int = 1) {
     val p = LocalPalette.current
     Box(modifier.clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.82f)).padding(horizontal = 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center) {
-        CutText(text, color = colour, fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CutText(text, color = colour, fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Bold, maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -253,7 +295,7 @@ private fun AttitudeArea(r: CockpitReadings, modifier: Modifier) {
     val pitch = r.pitchDeg; val roll = r.rollDeg
     if (pitch == null || roll == null) {
         Box(modifier.testTag("cockpit-no-attitude"), contentAlignment = Alignment.Center) {
-            CockpitChip("No attitude", p.caution, size = 11.sp)
+            CockpitChip("No attitude", p.caution, size = 11.sp, lines = 2)
         }
         return
     }
@@ -360,6 +402,6 @@ private fun ProximityRing(v: ProximityView, size: Dp) {
 private fun ProximityChip(v: ProximityView, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val colour = when (v.state) { ProximityState.UNSUPPORTED, ProximityState.NO_DATA, ProximityState.STALE -> p.caution; else -> p.text }
-    CockpitChip("${v.headline} · ${v.detail}", colour, modifier.testTag(if (v.showBands) "cockpit-proximity" else "cockpit-proximity-unsupported"), size = 11.sp)
+    CockpitChip("${v.headline} · ${v.detail}", colour, modifier.testTag(if (v.showBands) "cockpit-proximity" else "cockpit-proximity-unsupported"), size = 11.sp, lines = 2)
 }
 
