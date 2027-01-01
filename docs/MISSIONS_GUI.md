@@ -44,9 +44,8 @@ not overwritten when the new pack connects.
 - **Pack identity.** Only the battery's serial number identifies a pack. Without one, a charge at least 10 points higher
   than at landing reads as a fresh pack, marked "not verified".
 - **Repeated spots don't add to the count.** Flying counted spots again for overlap keeps the saved progress as it is.
-- **No live telemetry yet on the flight screen's call.** `MissionsSheet` takes a `telemetry` parameter. Until the flight
-  screen passes it (a one-line change in `FlyScreen.kt`, asked of its holder on the board), the pages show only what the
-  flight screen already passes (connected, on the ground, home point) and "unknown" for battery and GPS.
+- **Live rows need the drone's own reports.** The flight screen passes its telemetry to `MissionsSheet`. With no link or
+  no fresh state the rows read "unknown" (a pack without a serial reads "not verified"), never as fine.
 
 ## Not built yet (rest of Q9)
 
