@@ -13,8 +13,8 @@ export const APP_DEFAULT_TOP_MPS = 5;
 
 /** Legal height limit in the US (400 ft). */
 export const LEGAL_MAX_AGL_M = 120;
-/** The drone app refuses straight legs longer than this. */
-export const APP_MAX_LEG_M = 100;
+/** The drone app refuses straight legs longer than this (core/LegSupervisor.kt MAX_LEG_M). */
+export const APP_MAX_LEG_M = 1000;
 /** Legs passing closer than this to the ground get a caution. */
 export const MIN_CLEARANCE_M = 10;
 /** A grid sharper than this is fine for most maps. */
@@ -71,7 +71,7 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
 
   const low = route.filter((w) => w.altM < APP_MIN_ALT_M);
   listed(out, "danger",
-    low.map((w) => ({ waypoint: w.index, text: `${cap(spot(w.index))} is ${fmtHeight(w.altM)} above takeoff, below the drone app's ${fmtHeight(APP_MIN_ALT_M)} lower limit. The app will refuse that leg.` })),
+    low.map((w) => ({ waypoint: w.index, text: `${cap(spot(w.index))} is ${fmtHeight(w.altM)} above takeoff, below ${fmtHeight(APP_MIN_ALT_M)}. People, vehicles, bushes and rising ground can be in the way. The drone app has no lower limit and will fly it, so raise the spot unless you mean to fly this low.` })),
     (n) => `${n} more spots are below ${fmtHeight(APP_MIN_ALT_M)} above takeoff.`);
   const high = route.filter((w) => w.altM > APP_MAX_ALT_M);
   listed(out, "danger",
@@ -101,10 +101,10 @@ export function checkMission(plan: Plan, route: RouteWaypoint[], clearances: Leg
     if (i > 0 && route[i].added === "climb" && route[i].part !== undefined && route[i].part !== route[i - 1].part) continue;
     const d = distanceM(from, route[i]);
     if (d > APP_MAX_LEG_M) {
-      long.push({ waypoint: route[i].index, text: `${cap(legName({ fromIndex: i === 0 ? -1 : route[i - 1].index, toIndex: route[i].index }))} is ${Math.round(d)} m long. The drone app refuses legs over ${APP_MAX_LEG_M} m.` });
+      long.push({ waypoint: route[i].index, text: `${cap(legName({ fromIndex: i === 0 ? -1 : route[i - 1].index, toIndex: route[i].index }))} is ${fmtHeight(d)} long. The drone app refuses legs over ${fmtHeight(APP_MAX_LEG_M)}.` });
     }
   }
-  listed(out, "danger", long, (n) => `${n} more legs are over ${APP_MAX_LEG_M} m long.`);
+  listed(out, "danger", long, (n) => `${n} more legs are over ${fmtHeight(APP_MAX_LEG_M)} long.`);
 
   out.push(...speedWarnings(plan, route));
 
