@@ -74,8 +74,12 @@ class GoingOfflineTest {
         compose.waitUntil(20_000) { has("map pieces") }
         Mk.shot("offline_tab")
         assertTrue("estimate shown", has("free"))
+        // the size and Download sit under every tab; backgrounds and detail have tabs of their own
+        compose.onNode(androidx.compose.ui.test.hasTestTag("offline-tab-1"), useUnmergedTree = true).performClick(); compose.waitForIdle()
         assertTrue("OpenStreetMap is listed as not allowed", has("OpenStreetMap's tile rules"))
+        compose.onNode(androidx.compose.ui.test.hasTestTag("offline-tab-2"), useUnmergedTree = true).performClick(); compose.waitForIdle()
         assertTrue("full lidar detail is the default", has("full lidar"))
+        assertTrue("the size stays under the tabs", has("map pieces"))
         Mk.log("O01 passed")
     }
 

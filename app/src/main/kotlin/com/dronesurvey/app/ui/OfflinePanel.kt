@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -33,9 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -97,14 +103,20 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
     val totalNeeded = (est?.bytes ?: 0L) + heightBytes
     val noRoom = totalNeeded > free * 0.9
 
-    val pages = rememberPanelPages()
+    // four tabs, so each reads whole on a phone at large text; the size and the Download button stay under them
+    var tab by remember { mutableStateOf(0) }
+    val pages = rememberPanelPages(tab)
     Row(Modifier.fillMaxSize().background(p.base)) {
         // ---- the map with the area frame ----
-        Box(Modifier.weight(1.15f).fillMaxHeight()) {
+        // the map gives the choices room for two columns on a phone in landscape
+        Box(Modifier.weight(0.75f).fillMaxHeight()) {
             AreaMap(baseId, chosen.firstOrNull { it.startsWith("lidar:") }, start, mapAreas, heightAreas) { box = it }
             Box(Modifier.fillMaxSize().padding(FRAME_INSET).border(3.dp, p.accent, RoundedCornerShape(4.dp)))
             Text(b?.let { "Area: " + it.sizeText() } ?: "Move the map to the area", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = FRAME_INSET + 6.dp, top = FRAME_INSET + 6.dp)
+                    .clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp))
+            Text("Save an area before you lose signal: pan and zoom so the frame covers where you'll fly.", color = p.text, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = FRAME_INSET + 6.dp, end = FRAME_INSET + 6.dp, bottom = FRAME_INSET + 6.dp)
                     .clip(RoundedCornerShape(6.dp)).background(p.surface.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp))
         }
         // ---- choices, size and saved areas ----
@@ -117,39 +129,78 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                 }
             }
             pages.Body(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Text("Save an area at full detail before you lose signal. The frame on the map is the area; pan and zoom to fit where you'll fly.",
-                    color = p.secondary, fontSize = 12.sp)
-                Gap(8.dp)
-                Caption("Lidar (USGS 3DEP, US only)")
-                Gap(4.dp)
-                for (l in MapLayers.lidar) {
-                    ChoiceRow(l.label, chosen.contains(l.id), est?.perItem?.get(l.id)?.let { tilesText(it) }) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
+                Row(Modifier.panelTop(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Lidar", "Heights, maps", "Detail", "Saved").forEachIndexed { i, label ->
+                        val on = tab == i
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                                .selectable(selected = on, role = Role.Tab) { tab = i }.padding(horizontal = 4.dp, vertical = 4.dp).testTag("offline-tab-$i"),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+                    }
                 }
                 Gap(8.dp)
-                Caption("Heights")
-                Gap(4.dp)
-                ChoiceRow("Ground heights (1 m lidar where flown)", saveHeights,
-                    when { b == null -> null; cell == null -> "Area too big for saved heights"; else -> (if (cell > 1.0) "${cell.toInt()} m cells for an area this size, " else "") + "about ${mb(heightBytes)}" },
-                    sub = "For height above ground and AR pin heights with no signal") { saveHeights = !saveHeights }
-                ChoiceRow("Heights for KML/KMZ pins in the area", savePins, if (b == null) null else if (pins == 0) "None missing" else "$pins pins") { savePins = !savePins }
-                Gap(8.dp)
-                Caption("Backgrounds")
-                Gap(4.dp)
-                for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") }) {
-                    if (item.allowed) ChoiceRow(item.label, chosen.contains(item.id), est?.perItem?.get(item.id)?.let { tilesText(it) }) {
-                        chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
-                    } else ChoiceRow(item.label, false, null, sub = item.notAllowed, enabled = false) {}
+                when (tab) {
+                    0 -> {
+                        Caption("Lidar (USGS 3DEP, US only)")
+                        Gap(4.dp)
+                        val lidar = MapLayers.lidar
+                        Pairs(lidar.size) { i ->
+                            val l = lidar[i]
+                            ChoiceRow(l.label, chosen.contains(l.id), null, sub = est?.perItem?.get(l.id)?.takeIf { chosen.contains(l.id) }?.let { tilesText(it) },
+                                modifier = Modifier.weight(1f)) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
+                        }
+                    }
+                    1 -> {
+                        Caption("Heights")
+                        Gap(4.dp)
+                        ChoiceRow("Ground heights (1 m lidar where flown)", saveHeights,
+                            when { b == null -> null; cell == null -> "Area too big for saved heights"; else -> (if (cell > 1.0) "${cell.toInt()} m cells for an area this size, " else "") + "about ${mb(heightBytes)}" },
+                            sub = "For height above ground and AR pin heights with no signal") { saveHeights = !saveHeights }
+                        ChoiceRow("Heights for KML/KMZ pins in the area", savePins, if (b == null) null else if (pins == 0) "None missing" else "$pins pins") { savePins = !savePins }
+                        Gap(8.dp)
+                        Caption("Backgrounds")
+                        Gap(4.dp)
+                        val bases = OfflineCatalog.items.filter { it.id.startsWith("base:") && it.allowed }
+                        Pairs(bases.size) { i ->
+                            val item = bases[i]
+                            ChoiceRow(item.label, chosen.contains(item.id), null, sub = est?.perItem?.get(item.id)?.takeIf { chosen.contains(item.id) }?.let { tilesText(it) },
+                                modifier = Modifier.weight(1f)) {
+                                chosen = if (chosen.contains(item.id)) chosen - item.id else chosen + item.id
+                            }
+                        }
+                        // the ones that can't be saved, with each one's reason, as plain lines rather than switches that do nothing
+                        for (item in OfflineCatalog.items.filter { it.id.startsWith("base:") && !it.allowed })
+                            Text("${item.label}: ${item.notAllowed}", color = p.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    2 -> {
+                        Caption("Detail")
+                        Gap(4.dp)
+                        val lat = b?.centre?.lat ?: start?.lat ?: 39.0
+                        Stepper("Most detail", OfflineCatalog.zoomText(zMax, lat) + if (zMax == 17) ", full lidar" else "", zMax > zMin, zMax < 17,
+                            onMinus = { zMax-- }, onPlus = { zMax++ })
+                        Stepper("Least detail", OfflineCatalog.zoomText(zMin, lat), zMin > OfflineCatalog.MIN_ZOOM, zMin < zMax,
+                            onMinus = { zMin-- }, onPlus = { zMin++ })
+                        Gap(6.dp)
+                        Text("Lidar comes from USGS, which draws each piece on request, so big areas take a while.", color = p.secondary, fontSize = 11.sp)
+                    }
+                    else -> {
+                        // ---- saved areas ----
+                        Caption("Saved for offline · ${mb(offline.totalBytes)} on the phone")
+                        Gap(4.dp)
+                        if (mapAreas.isEmpty() && heightAreas.isEmpty()) Text("Nothing saved yet. Places you've looked at stay on the phone for a while too (up to 300 MB), but only saved areas are sure to be there.",
+                            color = p.secondary, fontSize = 12.sp)
+                        for (a in mapAreas.sortedByDescending { it.savedMs }) SavedMapRow(a, onPause = { offline.maps.pause(a.regionId) }, onResume = { offline.maps.resume(a.regionId) },
+                            onDelete = { offline.maps.delete(a.regionId) })
+                        for (h in heightAreas.sortedByDescending { it.savedMs }) SavedRow(
+                            "Ground heights · " + h.name, "${h.box.sizeText()}, ${if (h.cellM <= 1.0) "1 m" else "${h.cellM.toInt()} m"} cells · ${mb(h.bytes)}" +
+                                if (h.complete) "" else " · ${h.pieces.size} of ${h.expected} pieces (download the area again to finish)",
+                            actions = listOf("Delete" to { offline.heights.delete(h.id) }))
+                    }
                 }
-                Gap(8.dp)
-                Caption("Detail")
-                Gap(4.dp)
-                val lat = b?.centre?.lat ?: start?.lat ?: 39.0
-                Stepper("Most detail", OfflineCatalog.zoomText(zMax, lat) + if (zMax == 17) ", full lidar" else "", zMax > zMin, zMax < 17,
-                    onMinus = { zMax-- }, onPlus = { zMax++ })
-                Stepper("Least detail", OfflineCatalog.zoomText(zMin, lat), zMin > OfflineCatalog.MIN_ZOOM, zMin < zMax,
-                    onMinus = { zMin-- }, onPlus = { zMin++ })
-                Gap(10.dp)
-                // ---- the estimate ----
+            }
+            // ---- the estimate and the download, under every tab ----
+            Column(Modifier.padding(horizontal = 14.dp)) {
                 val estText = when {
                     b == null -> "Move the map to see the size."
                     else -> buildString {
@@ -158,31 +209,15 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         append(". The phone has ${mb(free)} free.")
                     }
                 }
-                Text(estText, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(estText, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 if (tooBig) Text("That's more than one download can take (${"%,d".format(Locale.US, OfflineCatalog.MAX_TILES)} pieces). Zoom the map in, or lower Most detail.",
                     color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 if (noRoom) Text("Not enough free space on the phone for this.", color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                message?.let { Gap(4.dp); Text(it, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                message?.let { Text(it, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 work?.let { w ->
-                    Gap(6.dp)
                     Text(w.text, color = if (w.running) p.text else p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     if (w.running && w.total > 0) LinearProgressIndicator({ w.done.toFloat() / w.total }, Modifier.fillMaxWidth().padding(top = 4.dp), color = p.accent, trackColor = p.raised)
                 }
-                Gap(12.dp)
-                // ---- saved areas ----
-                Caption("Saved for offline · ${mb(offline.totalBytes)} on the phone")
-                Gap(4.dp)
-                if (mapAreas.isEmpty() && heightAreas.isEmpty()) Text("Nothing saved yet. Places you've looked at stay on the phone for a while too (up to 300 MB), but only saved areas are sure to be there.",
-                    color = p.secondary, fontSize = 12.sp)
-                for (a in mapAreas.sortedByDescending { it.savedMs }) SavedMapRow(a, onPause = { offline.maps.pause(a.regionId) }, onResume = { offline.maps.resume(a.regionId) },
-                    onDelete = { offline.maps.delete(a.regionId) })
-                for (h in heightAreas.sortedByDescending { it.savedMs }) SavedRow(
-                    "Ground heights · " + h.name, "${h.box.sizeText()}, ${if (h.cellM <= 1.0) "1 m" else "${h.cellM.toInt()} m"} cells · ${mb(h.bytes)}" +
-                        if (h.complete) "" else " · ${h.pieces.size} of ${h.expected} pieces (download the area again to finish)",
-                    actions = listOf("Delete" to { offline.heights.delete(h.id) }))
-                Gap(6.dp)
-                Text("OpenStreetMap and OpenTopoMap can't be saved ahead: their rules ask apps not to bulk download. Lidar comes from USGS, which draws each piece on request, so big areas take a while.",
-                    color = p.secondary, fontSize = 11.sp)
             }
             Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp)) {
                 if (running) DsButton("Stop downloading", DsIcons.Stop, Modifier.fillMaxWidth(), style = BtnStyle.QUIET, width = null) { offline.stopAll() }
@@ -198,10 +233,19 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
     }
 }
 
+/** Two choices to a line, so a list of short switches takes half the height. */
 @Composable
-private fun ChoiceRow(text: String, on: Boolean, right: String?, sub: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Pairs(n: Int, cell: @Composable RowScope.(Int) -> Unit) {
+    for (i in 0 until n step 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        cell(i)
+        if (i + 1 < n) cell(i + 1) else Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ChoiceRow(text: String, on: Boolean, right: String?, sub: String? = null, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.5f))
+    Row(modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.5f))
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DsSwitch(on, enabled) { onClick() }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
