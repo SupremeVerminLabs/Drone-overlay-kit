@@ -219,21 +219,23 @@ fun SticksPanel(
     pace: PaceControls = PaceControls(),
 ) {
     val p = LocalPalette.current
-    CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution) {
+    // off: the hold to turn on sits under the page, always in view, beside what it turns on
+    val holdOn: (@Composable () -> Unit)? = if (!v.on && v.supported) { { LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null } } } else null
+    CenterPanel("Automated sticks", onClose, modifier.testTag("sticks-panel"), tag = "PRE-ALPHA", tagColor = p.caution, footer = holdOn) {
         if (!v.on) {
             Text("The app flies the drone with DJI's virtual sticks: short axis checks, one leg to the next scan or mission spot, lines, " +
                 "on-screen sticks and Return along my path. It works on your real drone and is untested in real flight: keep your thumbs near the sticks.",
                 color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Gap(6.dp)
-            Text("• It never arms or takes off, and moves only on your press while the drone is already flying.\n" +
-                "• Every run first shows the stick push for 5 s. STOP, your sticks, pause, return home or the mode switch stop it.\n" +
-                "• A weak link either way stops and locks it; weak for 5 s after a run means land before using it again.\n" +
-                "• If the signal is lost, the drone's own signal-loss setting (shown once on) decides.\n" +
-                "• Close DJI Fly fully first, so only this app is in charge.",
-                color = p.secondary, fontSize = 12.sp)
-            Gap(8.dp)
+            // one line each, so they flow into the panel's columns instead of one block taller than the panel
+            for (line in listOf(
+                "It never arms or takes off, and moves only on your press while the drone is already flying.",
+                "Every run first shows the stick push for 5 s. STOP, your sticks, pause, return home or the mode switch stop it.",
+                "A weak link either way stops and locks it; weak for 5 s after a run means land before using it again.",
+                "If the signal is lost, the drone's own signal-loss setting (shown once on) decides.",
+                "Close DJI Fly fully first, so only this app is in charge.",
+            )) { Text("• $line", color = p.secondary, fontSize = 12.sp); Gap(3.dp) }
             if (!v.supported) Text("This drone can't take virtual sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            else LocalHold("Hold to turn on · 1 s", "on") { onTurnOn(); null }
         } else SticksPanelOn(v, demo, demoControls, onTurnOff, onArm, onDisarm, onStartAxis, onStartLeg, onStop, onClearLock, onSetFailSafe,
             linesOn, onLinesOn, onStartLine, handOn, onHandOn, onStartHand, retraceOn, onRetraceOn, topSpeedMs, model, onTopSpeed, obstacleSlow, onObstacleSlow, pace)
     }

@@ -3,13 +3,15 @@
 import type { DroneKind, ElevationFn, GridItem, LatLon, Plan, RawWaypoint, RouteWaypoint, Warning } from "../core/types";
 import { generateItem, generateRoute } from "../core/generate";
 import { addTerrainSpots, applyHeights, legClearances, terrainGaps, type LegClearance, type TerrainGaps, type TerrainSpotResult } from "../core/heights";
-import { estimate, type MissionEstimate } from "../core/estimate";
+import { estimate, stopsAt, type MissionEstimate } from "../core/estimate";
+import { slowLegs, type SlowLeg } from "../core/legTiming";
+import { fmtEntry } from "./units";
 import { checkMission, fmtHeight } from "../core/warnings";
 import { checkRoute, type Zone } from "../core/airspace";
 import { addSafeStart, type SafeStartResult } from "../core/safeStart";
 import { checkObstacles, obstacleWarnings, DEFAULT_OBSTACLE_OPTIONS } from "../core/obstacles";
 import type { Obstacle, ObstacleConflict } from "../core/obstacleTypes";
-import { effectiveOverlap, footprintM, gsdCmPerPx, overlapAtPct, shutterForSharp, spacingM } from "../core/camera";
+import { cameraSpec, effectiveOverlap, footprintM, gsdCmPerPx, overlapAtPct, shutterForSharp, spacingM } from "../core/camera";
 import { areaM2, distanceM } from "../core/geo";
 import { checkBoundary, type BoundaryResult } from "../core/boundary";
 import { spotList } from "../core/missionFile";
@@ -274,6 +276,8 @@ export function computeMission(
   const longHover = route.filter((w) => w.actions.some((a) => a.type === "hover" && a.seconds > APP_MAX_HOVER_S));
   if (longHover.length) warnings.push({ level: "danger", waypoint: longHover[0].index, text: `${longHover.length === 1 ? `Spot ${longHover[0].index + 1} has` : `${longHover.length} spots have`} a hover longer than ${APP_MAX_HOVER_S / 60} minutes. The drone app skips such a hover (it tells the pilot), so split it or shorten it.` });
 
+  warnings.push(...slowLegWarnings(slowLegs(route, plan.takeoff, plan.drone, route.map((_, i) => stopsAt(route, i))), plan.drone));
+
   if (surfaceRes && surfaceRes.takeoffKnown && route.length) warnings.push(...surfaceWarnings(surfaceRes, plan.settings, nowYear));
   if (zones.length) warnings.push(...checkRoute(route, plan.takeoff, zones));
   let conflicts: ObstacleConflict[] = [];
@@ -386,6 +390,26 @@ export function computeMission(
   const hChecks = heightChecks(route, plan.takeoff, clearances, gaps, s.terrainFollow);
   const otherChecks = warningChecks(warnings, route, plan.takeoff);
   return { raw, route, clearances, est, warnings, error, elevKnown, takeoffGroundM, conflicts, heights, terrainSpots, boundary, overridesToReview, safeStart, heightChecks: hChecks, otherChecks, split, parts, zoneConflicts, outsideGroundModel, surface: surfaceRes, surfaceReport: sReport, powerLines, powerLineFile: powerLinesForFile(powerLines, obstacles), powerLineSpots: plRes?.added ?? 0 };
+}
+
+/** Legs that can't hold their planned speed: a row each for the steep and too-fast ones, one row in all for the short ones. */
+export function slowLegWarnings(legs: SlowLeg[], drone: DroneKind): Warning[] {
+  const name = cameraSpec(drone).label.replace(/^DJI /, "");
+  const mph = (v: number) => fmtEntry("speed", v);
+  const leg = (l: SlowLeg) => `The leg from ${spotName(l.toIndex - 1, Infinity)} to ${spotName(l.toIndex, Infinity)}`;
+  const slow = legs.filter((l) => l.why !== "short"), short = legs.filter((l) => l.why === "short");
+  const out: Warning[] = slow.slice(0, MAX_LISTED).map((l) => ({
+    level: "caution", waypoint: l.toIndex,
+    text: l.why === "speed"
+      ? `${leg(l)} is set to ${mph(l.setMps)}, but the drone app flies the ${name} at ${mph(l.realMps)} at most. It will take longer than planned.`
+      : `${leg(l)} can't hold its set ${mph(l.setMps)}: ${l.why === "climb" ? "climbing" : "coming down"} ${fmtEntry("len", Math.abs(l.upM))} over ${fmtEntry("len", l.acrossM)} at that speed needs ${mph(l.needMps!)} ${l.why === "climb" ? "up" : "down"}, and plans for the ${name} count on ${mph(l.rateMps!)}. Expect about ${mph(l.realMps)} across.`,
+  }));
+  if (slow.length > MAX_LISTED) out.push({ level: "caution", waypoint: slow[MAX_LISTED].toIndex, text: `${slow.length - MAX_LISTED} more leg${slow.length === MAX_LISTED + 1 ? "" : "s"} can't hold the set speed.` });
+  if (short.length) {
+    const l = short.reduce((a, b) => (b.realMps / b.setMps < a.realMps / a.setMps ? b : a));
+    out.push({ level: "info", waypoint: l.toIndex, text: `${short.length} leg${short.length === 1 ? " is" : "s are"} too short between stops to reach the set speed. ${leg(l)} gets to about ${mph(l.realMps)} of its ${mph(l.setMps)}. Flight times count this.` });
+  }
+  return out;
 }
 
 const ftOf = (m: number) => `${Math.round(m * 3.28084)} ft (${Math.round(m)} m)`;

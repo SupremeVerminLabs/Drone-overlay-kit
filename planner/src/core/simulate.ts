@@ -1,10 +1,11 @@
 // Playback of a route, for the preview bar under the map. Purely visual: it never talks to a drone.
 // buildTimeline turns the route into moving and waiting segments; stateAt says where the drone is at a given second.
-// "app" pace matches core/estimate.ts appTimeS exactly (the drone app's own pace: each leg at 5 m/s, or slower planned speed, across or 3 m/s up
-// and down, whichever is slower, then 8 s at each spot it stops at (core/estimate.ts stopsAt) plus any hover). "planned" pace flies each leg at its planned speed
+// "app" pace matches core/estimate.ts appTimeS exactly (the drone app's own pace: each leg as
+// core/legTiming.ts times it, then 8 s at each spot it stops at (core/estimate.ts stopsAt) plus any hover). "planned" pace flies each leg at its planned speed
 // (climbs at 3 m/s), 2 s per photo plus hovers, and stops at the last spot (no return or landing shown).
 import type { DroneKind, LatLon, RouteWaypoint } from "./types";
-import { APP_SECONDS_PER_WAYPOINT, appSpeed, APP_VERTICAL_MPS, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO, stopsAt } from "./estimate";
+import { APP_SECONDS_PER_WAYPOINT, BATTERY_BUDGET_SHARE, CLIMB_MPS, SECONDS_PER_PHOTO, stopsAt } from "./estimate";
+import { legTimesS } from "./legTiming";
 import { cameraSpec, halfFovTangents } from "./camera";
 import { bearingDeg, distanceM, lerp, rad, type XY } from "./geo";
 
@@ -53,6 +54,7 @@ export function buildTimeline(route: RouteWaypoint[], takeoff: LatLon | null, dr
   let prev: Node | null = takeoff && route.length
     ? { p: takeoff, altM: 0, headingDeg: nodes[0].headingDeg, gimbalPitchDeg: nodes[0].gimbalPitchDeg }
     : null;
+  const appLegs = pace === "app" ? legTimesS(route, takeoff, drone, route.map((_, i) => stopsAt(route, i))) : [];
   route.forEach((w, i) => {
     const to = nodes[i];
     if (prev) {
@@ -60,7 +62,7 @@ export function buildTimeline(route: RouteWaypoint[], takeoff: LatLon | null, dr
       const vM = Math.abs(to.altM - prev.altM);
       let d: number;
       // the app climbs or comes down while it moves across
-      if (pace === "app") d = Math.max(hM / appSpeed(w), vM / APP_VERTICAL_MPS);
+      if (pace === "app") d = appLegs[i];
       else {
         const v = w.speedMps > 0 ? w.speedMps : 3;
         d = i === 0 && takeoff ? vM / CLIMB_MPS + hM / v : Math.max(hM / v, vM / CLIMB_MPS);

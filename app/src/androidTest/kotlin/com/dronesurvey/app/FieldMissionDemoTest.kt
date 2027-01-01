@@ -143,7 +143,7 @@ class FieldMissionDemoTest {
         compose.onNodeWithTag("field-cell-height", useUnmergedTree = true).assertExists()
         shot("f3_builder_route")
         // a cell opens its value with the reference beside it
-        compose.onNodeWithTag("field-cell-height", useUnmergedTree = true).performClick(); idle(500)
+        compose.onNodeWithTag("field-cell-height", useUnmergedTree = true).performScrollTo().performClick(); idle(500)
         compose.onNodeWithTag("field-cell-value", useUnmergedTree = true).assertExists()
         assertTrue(has("above the ground") || has("above the takeoff"))
         shot("f3b_cell_editor")

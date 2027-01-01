@@ -9,7 +9,7 @@ paths:
   - planner/README.md#L17-L24
   - docs/images/planner-start-templates.jpg
 started: 2027-01-01T05:51Z
-heartbeat: 2027-01-01T05:51Z
+heartbeat: 2027-01-01T06:27Z
 ttl: 8h
-pr:
+pr: 268
 note: coordinated by v13 (msgs to v13)
