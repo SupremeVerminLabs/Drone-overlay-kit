@@ -4,6 +4,7 @@ package com.dronesurvey.app
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
