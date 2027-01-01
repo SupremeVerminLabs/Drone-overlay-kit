@@ -5,9 +5,8 @@ paths:
   - core/src/main/kotlin/com/dronesurvey/core/AutoSticks.kt#L85-L165
   - docs/AUTO_STICKS.md
   - docs/COMPANION.md
-  - docs/FLIGHT_TESTS.md#L270-L300    # corrections to existing rows only; appending rows stays shared
-  - docs/FLIGHT_TESTS.md#L700-L712
-  - docs/FLIGHT_TESTS.md#L895-L920
+  - docs/FLIGHT_TESTS.md#L235-L242    # correcting existing rows only
+  - docs/FLIGHT_TESTS.md#L364-L370
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/RouteUi.kt#L235-L247
 started: 2027-01-01T05:40Z
 heartbeat: 2027-01-01T05:40Z
