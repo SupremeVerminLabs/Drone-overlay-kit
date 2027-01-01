@@ -14,10 +14,11 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/QuickStartUi.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/MissionsSheet.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/mission/RouteUi.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/QuickStartDemoTest.kt
   - docs/AUTO_STICKS.md
   - docs/images/quick-start*.jpg
 started: 2027-01-01T02:05Z
-heartbeat: 2027-01-01T02:05Z
+heartbeat: 2027-01-01T03:10Z
 ttl: 6h
-pr:
+pr: 253
