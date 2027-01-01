@@ -42,7 +42,8 @@ class SensorCheckAppTest : DemoAppTestBase() {
         check(has("Compass: OK")) { "compass not read" }
         Ds.shot("sensor_1_panel"); checkNoTextCutVertically("sensor panel")
 
-        // a pretend compass calibration: the steps first, then DJI's stages as they come
+        // a pretend compass calibration on the Calibrate tab: the steps first, then DJI's stages as they come
+        tap("sensor-tab-calibrate")
         tap("calib-compass")
         waitFor("compass steps shown") { shown("calib-intro") }
         Ds.shot("sensor_2_compass_steps")
@@ -51,7 +52,8 @@ class SensorCheckAppTest : DemoAppTestBase() {
         Ds.shot("sensor_3_compass_turning")
         waitFor("compass calibration done", 20_000) { has("Compass calibrated.") }
 
-        // the gimbal check on a working gimbal: it moves and the picture follows
+        // the gimbal check on a working gimbal (Gimbal tab): it moves and the picture follows
+        tap("sensor-tab-gimbal")
         tap("gimbal-check")
         waitFor("gimbal check finished", 20_000) { shown("gimbal-verdict") }
         check(has("Moves normally")) { "a working demo gimbal wasn't judged normal" }

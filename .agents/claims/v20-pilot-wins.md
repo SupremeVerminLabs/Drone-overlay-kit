@@ -1,6 +1,6 @@
-agent: v16
-task: SAFETY, first in line: during a one-tap mission's photo stops, sticks or pause must end the mission, and STOP must show and work
-branch: v/pilot-wins
+agent: v20
+task: SAFETY, take over PR 278 (v16's claim went stale 2027-01-01T12:59Z): sticks or pause at a photo stop end a one-tap mission; STOP shows and works
+branch: v/pilot-wins-2
 paths:
   - core/src/main/kotlin/com/dronesurvey/core/AutoSticks.kt
   - core/src/main/kotlin/com/dronesurvey/core/MissionQuickStart.kt
@@ -8,11 +8,9 @@ paths:
   - core/src/test/kotlin/com/dronesurvey/core/AutoStick*Test.kt
   - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticks.kt
   - app/src/main/kotlin/com/dronesurvey/app/fork/QuickStart.kt
-  - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticksUi.kt#L176-L192
-  - app/src/main/kotlin/com/dronesurvey/app/ui/mission/QuickStartUi.kt
+  - app/src/main/kotlin/com/dronesurvey/app/fork/AutoSticksUi.kt#L170-L195
   - app/src/androidTest/kotlin/com/dronesurvey/app/QuickStart*Test.kt
-started: 2027-01-01T06:53Z
-heartbeat: 2027-01-01T06:59Z
+started: 2027-01-01T19:05Z
+heartbeat: 2027-01-01T19:05Z
 ttl: 6h
 pr:
-note: coordinated by v13 (msgs to v13)

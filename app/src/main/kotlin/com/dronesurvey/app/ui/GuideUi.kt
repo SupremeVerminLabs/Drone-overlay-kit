@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -35,12 +37,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.data.PhotoPreviews
+import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.core.CaptureKind
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.Guide
 import com.dronesurvey.core.GuideTarget
+import com.dronesurvey.core.Practice
 import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +126,31 @@ fun GuideTab(app: AppState) {
             app.surveyMode.guide.value = if (target?.position == s.position && target?.recordId == null) null else g
         }
         Gap(6.dp)
+    }
+    PracticeEntry(app)
+}
+
+/**
+ * Practice without a drone (PracticeUi.kt): offered only while no real aircraft is linked to this phone and it isn't a second
+ * phone, and closed at once if a drone links. The practice itself takes no drone source and sends nothing.
+ */
+@Composable
+private fun PracticeEntry(app: AppState) {
+    val real by DjiDrone.telemetry.collectAsState()
+    val second by app.companionClient.view.collectAsState()
+    val allowed = Practice.available(real.connected, second.active)
+    var open by remember { mutableStateOf(false) }
+    LaunchedEffect(allowed) { if (!allowed) open = false }
+    if (!allowed) return
+    val ctx = LocalContext.current
+    val last = remember(open) { practiceLastLine(ctx) }
+    Gap(4.dp)
+    Caption("Practice without a drone")
+    Gap(4.dp)
+    PanelRow(DsIcons.Play, "Practice: map edge, return home, STOP", last ?: "Three short exercises. Demo only: nothing is sent.",
+        Modifier.testTag("fs-practice")) { open = true }
+    if (open) Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        PracticeScreen(onClose = { open = false })
     }
 }
 

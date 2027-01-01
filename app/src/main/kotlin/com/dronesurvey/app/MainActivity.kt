@@ -49,7 +49,14 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 // a phone joined to another phone as its second phone shows that screen instead of the flying screen
                 val second by app.companionClient.view.collectAsState()
-                if (second.active) com.dronesurvey.app.ui.WithPalette(app) { com.dronesurvey.app.companion.CompanionScreen(app) } else FlyScreen(app)
+                // first run (docs/FIRST_RUN.md) on a new install only, and never over a real drone that's already flying
+                val firstRun by androidx.compose.runtime.remember { com.dronesurvey.app.ui.firstRunShown(app) }
+                    .collectAsState(initial = com.dronesurvey.core.FirstRun.show(app.settings.settings.value.firstRunDone, false))
+                when {
+                    second.active -> com.dronesurvey.app.ui.WithPalette(app) { com.dronesurvey.app.companion.CompanionScreen(app) }
+                    firstRun -> com.dronesurvey.app.ui.WithPalette(app) { com.dronesurvey.app.ui.FirstRunScreen(app) }
+                    else -> FlyScreen(app)
+                }
             }
         }
     }
