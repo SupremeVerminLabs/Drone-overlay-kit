@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -145,7 +146,7 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         Caption("Lidar (USGS 3DEP, US only)")
                         Gap(4.dp)
                         val lidar = MapLayers.lidar
-                        Pairs(lidar.size) { i ->
+                        PanelPairs(lidar.size) { i ->
                             val l = lidar[i]
                             ChoiceRow(l.label, chosen.contains(l.id), null, sub = est?.perItem?.get(l.id)?.takeIf { chosen.contains(l.id) }?.let { tilesText(it) },
                                 modifier = Modifier.weight(1f)) { chosen = if (chosen.contains(l.id)) chosen - l.id else chosen + l.id }
@@ -162,7 +163,7 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
                         Caption("Backgrounds")
                         Gap(4.dp)
                         val bases = OfflineCatalog.items.filter { it.id.startsWith("base:") && it.allowed }
-                        Pairs(bases.size) { i ->
+                        PanelPairs(bases.size) { i ->
                             val item = bases[i]
                             ChoiceRow(item.label, chosen.contains(item.id), null, sub = est?.perItem?.get(item.id)?.takeIf { chosen.contains(item.id) }?.let { tilesText(it) },
                                 modifier = Modifier.weight(1f)) {
@@ -233,12 +234,15 @@ fun OfflinePanel(offline: GoingOffline, baseId: String, start: LatLon?, onClose:
     }
 }
 
-/** Two choices to a line, so a list of short switches takes half the height. */
+/** Two rows to a line, so a list of short rows takes half the height; give each cell Modifier.weight(1f). */
 @Composable
-private fun Pairs(n: Int, cell: @Composable RowScope.(Int) -> Unit) {
-    for (i in 0 until n step 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        cell(i)
-        if (i + 1 < n) cell(i + 1) else Spacer(Modifier.weight(1f))
+internal fun PanelPairs(n: Int, gap: Dp = 0.dp, cell: @Composable RowScope.(Int) -> Unit) {
+    for (i in 0 until n step 2) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            cell(i)
+            if (i + 1 < n) cell(i + 1) else Spacer(Modifier.weight(1f))
+        }
+        if (gap > 0.dp) Gap(gap)
     }
 }
 
