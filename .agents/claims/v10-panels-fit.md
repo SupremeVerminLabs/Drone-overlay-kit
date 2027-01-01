@@ -12,7 +12,11 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/ScreenFitTest.kt
   - app/src/androidTest/kotlin/com/dronesurvey/app/Air2PhoneSweepTest.kt
   - docs/images/phone-panels-fit*.jpg
+  - planner/src/flight3d/studio.ts
+  - planner/src/ui/panel.ts
+  - planner/src/ui/styles.css
+  - planner/src/main.ts#L328-L334
 started: 2027-01-01T00:25Z
-heartbeat: 2027-01-01T00:31Z
+heartbeat: 2027-01-01T00:36Z
 ttl: 4h
 pr: 250
