@@ -261,7 +261,8 @@
 #flight3d #list3 {
   position: relative;
   overflow: auto;
-  height: clamp(96px, 18vh, 260px);
+  /* the pin list gives up its height first on a short laptop screen, so the Flight section fits without the panel scrolling */
+  height: clamp(48px, calc(100vh - 720px), 260px);
   color: #a0b7c7;
   background: #0a1621;
   border-radius: 8px;
@@ -347,6 +348,12 @@
   border-top: 1px solid var(--edge);
   margin-top: 12px;
   padding-top: 4px;
+}
+/* 820 px tall or less: tighter sections and panel padding, so an open section reads whole */
+@media (max-height: 820px) {
+  #flight3d aside { padding: 12px 18px; }
+  #flight3d .sec3 { margin-top: 6px; padding-top: 2px; }
+  #flight3d .sec3 > summary { padding: 3px 0; }
 }
 #flight3d .sec3.first3 {
   border-top: 0;

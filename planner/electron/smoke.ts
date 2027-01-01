@@ -791,6 +791,16 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
     const within = <T>(p: Promise<T>, what: string) =>
       Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(`timed out: ${what}`)), 30_000))]);
     try {
+      // A common laptop screen from here on (Vermin, Jan 1: no scrolling to see a single module): how far each side panel
+      // tab and each Flight studio section runs past the panel, in px (0 = it fits). Recorded and pictured, not failed:
+      // a long shape form still scrolls in the side panel.
+      win.setContentSize(1366, 768);
+      await wait(800);
+      result.sideFit1366 = await within(js<Record<string, number>>(`(() => { const out = {}; const sc = document.getElementById('side-scroll');
+        for (const t of ['tab-mission', 'tab-shape', 'tab-checks']) { document.getElementById(t)?.click(); out[t] = Math.max(0, sc.scrollHeight - sc.clientHeight); }
+        document.getElementById('tab-mission')?.click(); return out; })()`), "side fit");
+      console.log("side panel overflow at 1366x768", JSON.stringify(result.sideFit1366));
+      await shot("02f-side-1366x768.png");
       // a native confirm (no takeoff yet: "Use map centre … as takeoff?") would block the page, so answer it here
       await within(js("window.confirm = () => true; window.alert = (m) => console.log('alert: ' + m); document.getElementById('btn-flight3d')?.click(); true"), "studio open click");
       // How long the ground, its aerial picture, trees and buildings take to show from opening (the view's own marks).
@@ -804,6 +814,11 @@ export async function runSmoke(win: BrowserWindow, outDir: string): Promise<void
       result.studioOpen = await within(js<boolean>("!!document.querySelector('#flight3d aside')"), "studio open check");
       if (result.studioOpen) {
         await within(shot("50-studio-flight-top.png"), "50-studio-flight-top.png");
+        // each Flight tab section open on its own (they fold each other), and how far it runs past the panel
+        result.studioFit1366 = await within(js<Record<string, number>>(`(async () => { const out = {}; const a = document.querySelector('#flight3d aside');
+          for (const d of document.querySelectorAll('#flight3d details[name="fsec3"]')) { d.open = true; await new Promise((r) => setTimeout(r, 150)); out[d.dataset.sec] = Math.max(0, a.scrollHeight - a.clientHeight); }
+          document.querySelector('#flight3d details[data-sec="flight"]').open = true; return out; })()`), "studio fit");
+        console.log("studio section overflow at 1366x768", JSON.stringify(result.studioFit1366));
         await within(js("(() => { const a = document.querySelector('#flight3d aside'); a.scrollTop = a.scrollHeight; return true; })()"), "studio");
         await wait(400);
         await within(shot("51-studio-flight-bottom.png"), "51-studio-flight-bottom.png");

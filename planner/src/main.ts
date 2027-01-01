@@ -328,6 +328,8 @@ setTab(currentTab);
 summary.onBadgeClick = () => setTab("pane-checks");
 docTitle.addEventListener("click", () => {
   setTab("pane-mission");
+  const more = document.querySelector<HTMLDetailsElement>("#more-block");
+  if (more) more.open = true;
   document.querySelector<HTMLInputElement>("#more-block input[type=text]")?.focus();
 });
 

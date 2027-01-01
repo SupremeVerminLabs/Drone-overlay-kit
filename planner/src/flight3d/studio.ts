@@ -113,23 +113,23 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <div class="row3"><button id="flcompare3">Compare past flights</button><button id="fltune3" hidden>Tune to them</button><button id="flsave3" hidden>Save calibration…</button></div>
   <p id="flres3"></p><div id="flspots3"></div></details>
   <details class="more3"><summary>How the estimate works</summary><p class="hint3">An estimate, not a measurement. Free space is scaled so DJI's published range (unobstructed, no interference) is the edge, then it takes off what the ground, buildings and towers block (knife-edge diffraction), the trees (over or through the crowns, whichever loses less) and a rough guess at interference: buildings stand in for wifi, and radio towers and power lines are from the map. It doesn't know about other drones, your phone or local wifi, and a calibration from your flights makes it better.</p></details></div>
-  <div id="paneflight3" role="tabpanel"><details class="sec3 first3" data-sec="flight" open><summary>Virtual flight</summary><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
+  <div id="paneflight3" role="tabpanel"><details name="fsec3" class="sec3 first3" data-sec="flight" open><summary>Virtual flight</summary><div class="row3"><button class="primary3" id="pin3">＋ Drop pin</button><button id="rec3">● Record</button></div>
   <div id="adjust3"></div>
   <label><input type="checkbox" id="photo3"> Take photo at pin</label>
   <div class="row3"><b id="count3"></b><i></i><button id="undo3">Undo</button><button id="clear3">Clear</button></div>
   <div id="list3"></div>
   <div class="row3"><button id="update3">Update pin</button><button id="delete3">Delete</button></div>
-  </details><details class="sec3" data-sec="ground" open><summary>Route, area and ground</summary><div id="path3"></div>
+  </details><details name="fsec3" class="sec3" data-sec="ground" open><summary>Route, area and ground</summary><div id="path3"></div>
   <label id="arearow3">Area <select id="area3"><option value="0">Round the plan</option><option value="1000">1 × 1 km</option><option value="2000">2 × 2 km</option><option value="3000">3 × 3 km</option></select></label>
   <div class="row3" id="moverow3" hidden><button id="move3">Move area</button><button id="moveback3" hidden>Back round the plan</button></div>
   <label id="layerrow3">Ground picture <select id="layer3"><option value="">Plain</option></select></label>
   <div class="row3"><button id="refresh3">Refresh ground</button><label><input type="checkbox" checked id="trees3"> Trees</label><label><input type="checkbox" checked id="built3"> Buildings and lines</label></div></details>
-  <details class="sec3" id="treeinfo3" data-sec="heights" open><summary>Heights</summary><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><details class="more3"><summary>What the colours mean</summary><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></details></details>
+  <details name="fsec3" class="sec3" id="treeinfo3" data-sec="heights" open><summary>Heights</summary><p id="treestat3"></p><p id="builtstat3"></p><div id="treeconf3"></div><p class="hint3">Click a tree, building, power line or tower to see its height and how far above it the line passes, and to set its height by hand. Click open ground to add a tree.</p><details class="more3"><summary>What the colours mean</summary><p class="hint3">Brown trunks: measured, from lidar point clouds the survey classed as trees, always shown. Grey trunks: guessed from 3 m+ bumps in the lidar height map, which can also be bushes, poles, walls or wires. Tan trunks: measured lidar tops the survey doesn't name. The slider only changes what's drawn: line of sight, signal range and the clearance check count every tree, shown or not, and the route check always uses every lidar height.</p><p class="hint3">Pink see-through boxes are power line keep-out bubbles: public data can't tell how high the wires hang, so each reaches the ground and stretches past the wires for wind swing, GPS error and compass trouble.</p></details></details>
   <div id="tree3" hidden></div>
-  <details class="sec3" id="sight3" data-sec="sight" open><summary>Line of sight</summary><p id="sightstat3"></p><p id="spot3"></p>
+  <details name="fsec3" class="sec3" id="sight3" data-sec="sight" open><summary>Line of sight</summary><p id="sightstat3"></p><p id="spot3"></p>
   <div class="row3"><button id="spotgo3" hidden>Look from there</button><button id="spothome3" hidden>Back to launch</button></div>
   <details class="more3"><summary>What it counts</summary><p class="hint3">Counts the ground, trees (crowns as solid), buildings and towers drawn here, with your heights where you set them. Power line wires are too thin to hide the drone, so they aren't counted. Eyes ${EYE_M} m above the ground.</p></details></details>
-  <details class="sec3" id="measure3" data-sec="measure" open><summary>Measure</summary><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
+  <details name="fsec3" class="sec3" id="measure3" data-sec="measure" open><summary>Measure</summary><div class="row3"><button data-tool="distance">Distance</button><button data-tool="height">Height</button><button data-tool="area">Area</button><button data-tool="volume">Pile volume</button></div>
   <p class="hint3" id="mhint3"></p><div id="mresult3" role="status"></div>
   <div class="row3"><button id="mfinish3">Finish</button><button id="mundo3">Undo point</button><button id="mclear3">Clear</button></div></details>
   </div><div id="message3" role="status"></div>
@@ -142,12 +142,20 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   const disable = (id: string, off: boolean) => ((el(id) as HTMLButtonElement).disabled = off);
   const note = (s: string) => (el("message").textContent = s);
   el("context").textContent = o.label;
-  // folded side-panel sections stay folded the next time the studio opens
+  // The Flight tab shows one section at a time (Vermin, Jan 1: no scrolling to see a single module); opening another
+  // folds the last. The one open last time opens again. Other folded sections stay folded the next time.
+  const openSec = localStorage.getItem("flight3d.open") ?? "flight";
   for (const sec of d.querySelectorAll<HTMLDetailsElement>("details[data-sec]")) {
+    if (sec.getAttribute("name") === "fsec3") {
+      sec.open = sec.dataset.sec === openSec;
+      sec.addEventListener("toggle", () => { if (sec.open) localStorage.setItem("flight3d.open", sec.dataset.sec!); });
+      continue;
+    }
     const key = "flight3d.fold." + sec.dataset.sec;
     if (localStorage.getItem(key) === "1") sec.open = false;
     sec.addEventListener("toggle", () => localStorage.setItem(key, sec.open ? "0" : "1"));
   }
+  if (![...d.querySelectorAll<HTMLDetailsElement>('details[name="fsec3"]')].some((x) => x.open)) d.querySelector<HTMLDetailsElement>('details[name="fsec3"]')!.open = true;
   const stage = el("stage");
   stage.tabIndex = -1;
   let world: World;

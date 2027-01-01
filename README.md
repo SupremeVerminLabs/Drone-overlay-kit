@@ -321,6 +321,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   ([planner/docs/SIGNAL_MODEL.md](planner/docs/SIGNAL_MODEL.md)).
 - **Past flights:** open a phone flight track, colour it by link quality, compare it with the estimate and calibrate.
 - **Measure** distance, height, area and pile volume on the lidar terrain.
+- **One section at a time:** the side panel shows one section whole (route and ground, heights, line of sight, measure)
+  and folds the rest, so it fits a 1366 × 768 laptop screen without scrolling.
 
 | | |
 |---|---|
