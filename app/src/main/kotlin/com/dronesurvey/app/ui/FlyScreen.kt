@@ -1553,7 +1553,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.MISSION -> com.dronesurvey.app.ui.mission.MissionsSheet(panel, missionOpen, missionMessage, missionRecent, settings.demo,
                         home = t.home?.takeIf { t.homeSet && t.connected && it.valid }, connected = t.model.takeIf { t.connected },
                         running = missionRunning, session = scanSession, sticksActive = sticksView.active,
-                        shift = missionShift, takeoff = missionTakeoff,
+                        shift = missionShift, takeoff = missionTakeoff, telemetry = t,
                         // the system picker owns the file choice; a cancel or a file that doesn't read keeps the current route
                         onImport = { app.missions.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; missionPicker.launch(arrayOf("*/*")) },
                         onNew = { app.fieldMissions.clearMessage(); sheet = Sheet.BUILDER },
