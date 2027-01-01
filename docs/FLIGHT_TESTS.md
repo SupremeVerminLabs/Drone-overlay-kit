@@ -683,6 +683,15 @@ PH4. **Map:** Show on the map puts each mark where the drone was for that photo.
 PH5. **Report:** share an inspection report from the phone, add two ticked hints to it, and open the saved copy in a browser. The phone's
     problems are unchanged and the hints sit in their own section. Print to PDF too.
 
+## Check for missed photos in the planner (after a flight; nothing is sent to the drone)
+
+MP1. **All there:** fly a small grid mission, open it in the planner, File › Models › Check for missed photos, and pick all its photos. Every
+    spot should have a photo file. Note how far off it says half the photos sit, and any "Can't tell" spots.
+MP2. **A gap:** leave two photos in the middle of a line and one more out of the pick. Those three spots, and no others, should be listed as having none.
+MP3. **Two batteries:** do MP1 with a mission flown on two batteries, and one resumed from a later spot.
+MP4. **By distance:** try photos from a hand-flown Photos by distance grid. "Can't tell" is fine there; a wrong "No photo file found" isn't: note it.
+MP5. **The new mission:** make it, go through its checks, and look at the legs between the gaps before flying it. Its photos should line up with the old ones.
+
 ## Telemetry to a laptop (on the ground first, then one short flight)
 
 M1. **Ground station:** a laptop on the same Wi-Fi as the phone (or on the phone's hotspot) with QGroundControl open. Menu ›

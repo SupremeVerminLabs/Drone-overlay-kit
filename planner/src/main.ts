@@ -1034,11 +1034,24 @@ function addCloseup(name: string, r: Closeup): string | null {
   return null;
 }
 
+/** Models › Check for missed photos: the repair is a new, unsaved mission; the one that was open is left as it is on disk. */
+function openRepair(p: typeof store.plan): boolean {
+  if (!confirmDiscard()) return false;
+  store.replace(p, null, true);
+  openedOriginal = null;
+  chooser.hide();
+  view.fitPlan(store.plan);
+  toast("This is a new mission with only the photos to take again. Look at the Checks tab: the legs between them are new.", 9000);
+  return true;
+}
+
 // File › Models… (Woodlands phase 1): post-processing in its own window; the mission on the map is untouched.
 const models = new ModelsWorkspace({ missionName: () => ($("doc-title").textContent ?? "").trim().replace(/^Untitled$/, ""), version: appVersion(), downloadArea,
   drone: () => store.plan.drone,
   groundFor: async (points) => { await terrain.cache.prefetch(points); return elevFn() ?? (() => null); },
   addCloseup,
+  flown: () => { runCompute(); return { plan: store.plan, raw: computed.raw, route: computed.route }; },
+  openRepair,
   markerArea: () => { const b = bbox(computed.route); return b ? { area: b, label: "the open mission's route" } : null; },
   showHints: (tags) => { view.setHintTags(tags); if (tags.length) { chooser.hide(); view.fitPoints(tags.map((t) => t.at)); } } });
 (window as unknown as { __plannerModels: ModelsWorkspace }).__plannerModels = models;
