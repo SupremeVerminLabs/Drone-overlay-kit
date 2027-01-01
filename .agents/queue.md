@@ -29,7 +29,7 @@ task: Astra r2b/PNG/Missions 09-19 and r2d/Implementation.md "Missions" + "Swap 
   actions, live route + coverage, coverage review, swap 1-4, resume from photo, airborne confirmation, compare revisions.
   Only what the app can really do; resume stays a reviewed start.
 
-## Q10 GUI 5 records
+## Q10 GUI 5 records (battery book: v19, PR 264)
 for: w
 paths: claim once designed
 task: Astra r2b/PNG/Records 20-25: aircraft health, battery health (real cell count, unknown stays unknown), site
@@ -41,13 +41,13 @@ paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
   acceptance), pair controller, "how to read the cockpit" tour with synthetic data only. Tour never binds real commands.
 
-## Q12 GUI 7 planner
+## Q12 GUI 7 planner (start templates: v18; rest ask v13)
 for: w
 paths: planner/src/ui/* (styles.css and panel.ts are in v10's claim until it releases)
 task: Astra r2c/PNG/Planner 26-35, 45-52: template library and 8 configurators, multi-battery plan, 3D frustums, layers
   and attributes, measurements, processing/results, date compare, report builder, logbook. Use r2d/theme.css tokens.
 
-## Q13 Round 3 (practice part claimed: w8)
+## Q13 Round 3 (practice: w8; missed photos: v20, PR 266; planner rest ask v13)
 for: w
 paths: claim once designed
 task: Astra r3 (Design.md, 20 frames): field kit, offline coverage, conditions, airspace review, capabilities, template
@@ -66,7 +66,7 @@ paths: core/.../AutoSticks.kt L92/L157, docs/AUTO_STICKS.md, ui/FlyScreen.kt L16
   docs/COMPANION.md L257/L298-300, planner/src/ui/panel.ts L329 ("refuses legs over 100 m", on screen)
 task: make comments/docs/copy say what AutoStickGuard allows today (see PR 255 body). No behaviour change.
 
-## Q18 Planner limits that no longer match the app
+## Q18 Planner limits that no longer match the app (claimed: v15)
 for: any
 paths: planner/src/core/warnings.ts, planner/src/core/types.ts#L405-L415, planner/src/ui/compute.ts#L345-L360 ,
   planner/src/ui/panel.ts L329 (free), tests
