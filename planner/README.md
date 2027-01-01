@@ -15,8 +15,10 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
   the ground; a height profile shows where the route passes close to the ground.
 - **Estimates:** distance, photos, time as the drone app flies it today (one reviewed leg per spot) and as a smooth
   flight, batteries needed (keeping a 30% reserve).
-- **Mission modes:** start from Scan an area, Orbit a pin (constant height above the ground), Patrol an area (loops or
-  out-and-back, several laps) or Waypoint mission, then adjust.
+- **Mission modes:** New opens "Start a mission" with Scan an area, Double grid, Corridor, Orbit a pin (constant height
+  above the ground), Tower spiral, Wall (facade), Patrol an area (loops or out-and-back, several laps), Waypoint mission
+  and Test pattern; each starts a drawing tool with settings you can then adjust. Tower spiral asks for your tower's
+  radius and heights and a look for guy wires before it can be drawn, and its name says so until you rename it.
 - **Above obstacles (test builds):** Mission settings > Height measured from > Above obstacles (lidar) flies each spot a
   clearance above the highest treetop, roof or tower near the flight line, from USGS 3DEP lidar, and won't save while
   any part of the route has no lidar. Thin wires and dead snags can be missed. See [docs/OBSTACLE_HEIGHTS.md](docs/OBSTACLE_HEIGHTS.md).
