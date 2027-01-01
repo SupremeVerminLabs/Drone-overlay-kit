@@ -490,9 +490,8 @@ private fun MovePage(app: AppState, v: ClientView, done: () -> Unit) {
     fun ask(d: MoveDir) = client.requestMove(d, when { d.turn -> turn; d.vertical -> updown; else -> across })
     Column(Modifier.fillMaxSize()) {
         PageHeader("Ask for a short move", v.delayMs, v.fps, done)
-        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp).verticalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpLabel("Across, nose stays put")
                 StepRow(CoPilot.ACROSS_STEPS_M, across, { Units.ft(it) }) { across = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,17 +512,20 @@ private fun MovePage(app: AppState, v: ClientView, done: () -> Unit) {
                 }
             }
             Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // outside the scrolling parts, so it's always on screen
                 v.auto?.let { StopAutoButton(it, Modifier.fillMaxWidth()) { client.stopAuto() } }
-                val mv = v.move
-                when {
-                    !allowed -> SpCard("Moves are off", "The pilot turned off moves from this phone.", DsIcons.Lock, p.caution, Modifier.fillMaxWidth())
-                    mv == null -> {}
-                    mv.state == "flying" -> SpCard("The pilot is flying it", mv.request.label + ". Stop ends it.", DsIcons.Info, p.accent, Modifier.fillMaxWidth())
-                    mv.state == "declined" -> SpCard("Not flown", mv.request.label + (mv.why?.let { ": $it" } ?: "."), DsIcons.Warn, p.caution, Modifier.fillMaxWidth())
-                    else -> SpCard("Waiting for the pilot", mv.request.label + ". The pilot holds to fly it.", DsIcons.Info, SuggestPurple, Modifier.fillMaxWidth().testTag("companion-move-state"))
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val mv = v.move
+                    when {
+                        !allowed -> SpCard("Moves are off", "The pilot turned off moves from this phone.", DsIcons.Lock, p.caution, Modifier.fillMaxWidth())
+                        mv == null -> {}
+                        mv.state == "flying" -> SpCard("The pilot is flying it", mv.request.label + ". Stop ends it.", DsIcons.Info, p.accent, Modifier.fillMaxWidth())
+                        mv.state == "declined" -> SpCard("Not flown", mv.request.label + (mv.why?.let { ": $it" } ?: "."), DsIcons.Warn, p.caution, Modifier.fillMaxWidth())
+                        else -> SpCard("Waiting for the pilot", mv.request.label + ". The pilot holds to fly it.", DsIcons.Info, SuggestPurple, Modifier.fillMaxWidth().testTag("companion-move-state"))
+                    }
+                    Text("One move at a time, ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. It flies only after the pilot holds Fly on the main phone, " +
+                        "after a 5 second warning. The pilot's sticks or STOP end it at once.", color = p.secondary, fontSize = 11.sp)
                 }
-                Text("One move at a time, ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. It flies only after the pilot holds Fly on the main phone, " +
-                    "after a 5 second warning. The pilot's sticks or STOP end it at once.", color = p.secondary, fontSize = 11.sp)
             }
         }
     }

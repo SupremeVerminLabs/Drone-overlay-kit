@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.core.Authority
 import com.dronesurvey.core.PairInfo
@@ -95,5 +96,20 @@ class CompanionScreenStopTest : DemoAppTestBase() {
             tap("companion-back-to-watch")
         }
         leave(app, "stopOnThePinAndPathPages")
+    }
+
+    @Test fun stopStaysOnTheMovePageWhenItScrolls() {
+        val app = join()
+        compose.runOnUiThread { app.companion.setMovesAllowed(true) }
+        waitFor("the Move button") { tagged("companion-move").isNotEmpty() }
+        tap("companion-move")
+        waitFor("the Move page") { tagged("companion-move-fwd").isNotEmpty() }
+        startRun(app)
+        waitFor("Stop on the Move page") { tagged("companion-stop-auto").isNotEmpty() }
+        val before = bounds("companion-stop-auto")
+        node("companion-move-tr").performScrollTo(); compose.waitForIdle()
+        check(bounds("companion-stop-auto") == before) { "Stop moved with the page: $before to ${bounds("companion-stop-auto")}" }
+        stopWorks(app, "companion-move", listOf("companion-back-to-watch", "companion-move-tr"))
+        leave(app, "stopStaysOnTheMovePageWhenItScrolls")
     }
 }
