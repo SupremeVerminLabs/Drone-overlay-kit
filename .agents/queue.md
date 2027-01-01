@@ -15,14 +15,14 @@ task: PR 257 (branch w/gui-cockpit) has emulator-shard (3) red on ba78563. If w4
   root cause, fix, get all checks green, merge, confirm the app build publishes. Primary flight display, honest proximity
   "no sensing" state, Amber wiring. See .agents/HANDOFF-w1-20270101.md.
 
-## Q8 GUI 3 warnings, return gauge, E-STOP states
+## Q8 GUI 3 warnings, return gauge, E-STOP states (claimed: w5)
 for: w
 paths: claim once designed (FLIGHT paths: full emulator suite)
 task: Astra pack r1 (warning queue, return gauge, E-STOP placement) and r2a/PNG/Components/41 (action and feedback
   states: idle, pressing, submitted, acknowledged, rejected, unknown; 1,000 ms holds; E-STOP one tap). Display what core/
   decides; no second set of flight rules in Compose. Never move or shrink STOP.
 
-## Q9 GUI 4 missions, battery swap and resume
+## Q9 GUI 4 missions, battery swap and resume (claimed: w6)
 for: w
 paths: claim once designed (mission/* and fork/ files are FLIGHT paths)
 task: Astra r2b/PNG/Missions 09-19 and r2d/Implementation.md "Missions" + "Swap walkthrough": new mission, waypoint
@@ -35,7 +35,7 @@ paths: claim once designed
 task: Astra r2b/PNG/Records 20-25: aircraft health, battery health (real cell count, unknown stays unknown), site
   workspace, live share + spectator. A pilot flag is a record, not a safety diagnosis.
 
-## Q11 GUI 6 first run
+## Q11 GUI 6 first run (claimed: w7)
 for: w
 paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
@@ -47,7 +47,7 @@ paths: planner/src/ui/* (styles.css and panel.ts are in v10's claim until it rel
 task: Astra r2c/PNG/Planner 26-35, 45-52: template library and 8 configurators, multi-battery plan, 3D frustums, layers
   and attributes, measurements, processing/results, date compare, report builder, logbook. Use r2d/theme.css tokens.
 
-## Q13 Round 3
+## Q13 Round 3 (practice part claimed: w8)
 for: w
 paths: claim once designed
 task: Astra r3 (Design.md, 20 frames): field kit, offline coverage, conditions, airspace review, capabilities, template
