@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -184,8 +185,8 @@ private fun LandPage(air: AirState) {
 private fun SwapPage(air: AirState, seen: PackSeen?, t: Telemetry?, progress: MissionProgress?) {
     val p = LocalPalette.current
     val changed = SwapWalk.packChanged(seen, t)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(p.raised.copy(alpha = 0.55f)).border(1.dp, p.border, RoundedCornerShape(9.dp))
+    TwoCols(1f, 1.3f, a = { md ->
+        Column(md.clip(RoundedCornerShape(9.dp)).background(p.raised.copy(alpha = 0.55f)).border(1.dp, p.border, RoundedCornerShape(9.dp))
             .padding(12.dp).testTag("swap-pack"), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(FlightIcons.Battery, null, Modifier.size(40.dp), tint = p.caution)
             Gap(4.dp)
@@ -200,10 +201,23 @@ private fun SwapPage(air: AirState, seen: PackSeen?, t: Telemetry?, progress: Mi
                 else -> "Waiting for the new pack"
             }, color = if (changed == true) p.accent else p.caution, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("swap-pack-state"))
         }
-        Column(Modifier.weight(1.3f)) {
+    }, b = { md ->
+        Column(md) {
             SwapStepLine(1, SwapWalk.checkpointWords(progress)?.let { "Progress saved: $it" } ?: "Nothing counted yet on this mission", "swap-list-1")
             SwapStepLine(2, "Power off before swapping", "swap-list-2")
             SwapStepLine(3, "Power on, reconnect and check the new pack", "swap-list-3")
+        }
+    })
+}
+
+/** Two columns side by side on a wide sheet; stacked when the sheet is narrow (a large font or a small screen). */
+@Composable
+private fun TwoCols(aWeight: Float, bWeight: Float, a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 520.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            a(Modifier.weight(aWeight)); b(Modifier.weight(bWeight))
+        } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            a(Modifier.fillMaxWidth()); b(Modifier.fillMaxWidth())
         }
     }
 }
@@ -234,18 +248,21 @@ private fun rowIcon(key: String): ImageVector = when (key) {
 @Composable
 private fun CheckPage(rows: List<SwapRow>, m: Mission, progress: MissionProgress?) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (r in rows) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
+    TwoCols(1.3f, 1f, a = { md ->
+        Column(md, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (r in rows) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.55f))
                 .padding(horizontal = 10.dp, vertical = 4.dp).testTag("swap-row-${r.key}"), verticalAlignment = Alignment.CenterVertically) {
                 Icon(rowIcon(r.key), null, Modifier.size(20.dp), tint = p.accent)
                 Spacer(Modifier.width(10.dp))
-                Text(r.label, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(110.dp))
-                Text(if (r.tone == SwapTone.UNKNOWN && !r.value.startsWith("Unknown")) "Unknown · ${r.value}" else r.value,
-                    color = toneColor(p, r.tone), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("swap-value-${r.key}"))
+                Column(Modifier.weight(1f)) {
+                    Text(r.label, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (r.tone == SwapTone.UNKNOWN && !r.value.startsWith("Unknown")) "Unknown · ${r.value}" else r.value,
+                        color = toneColor(p, r.tone), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("swap-value-${r.key}"))
+                }
             }
         }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(p.raised.copy(alpha = 0.55f)).border(1.dp, p.border, RoundedCornerShape(9.dp))
+    }, b = { md ->
+        Column(md.clip(RoundedCornerShape(9.dp)).background(p.raised.copy(alpha = 0.55f)).border(1.dp, p.border, RoundedCornerShape(9.dp))
             .padding(12.dp).testTag("swap-review")) {
             Text("Pre-flight review", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Gap(4.dp)
@@ -257,7 +274,7 @@ private fun CheckPage(rows: List<SwapRow>, m: Mission, progress: MissionProgress
                     if (gaps.size > 3) " and ${gaps.size - 3} more." else ".", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("swap-gaps"))
             }
         }
-    }
+    })
 }
 
 /** Step 5 (frame 17): where the run would start, with up to three counted spots flown again for overlap. */
