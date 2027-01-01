@@ -544,7 +544,7 @@ export function applyPowerLinePlans(
     } else if (sp.ceiling != null && sp.floor != null) {
       if (sp.floor > sp.ceiling) {
         const room = sp.ceiling - sp.floor;
-        failAll(`There isn't room to fly under ${label}: your margin below the lowest wire and the least height above the ground (and the drone app's 16 ft above the takeoff) leave ${ft(room)}. Fly over it, or check the measurements and margins.`);
+        failAll(`There isn't room to fly under ${label}: your margin below the lowest wire and the least height above the ground (and the planner's 16 ft above the takeoff) leave ${ft(room)}. Fly over it, or check the measurements and margins.`);
         continue;
       }
       const c = sp.ceiling;

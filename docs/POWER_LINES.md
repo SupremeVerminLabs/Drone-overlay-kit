@@ -33,7 +33,7 @@ over the **highest** of: the ground at the crossing and the ground at the two li
   line's top + the obstacle clearance (default 15 m / 49 ft) above sea level, never lower than the route already was.
 - **Fly under**: two plain spots each side, at the lowest wire − the under margin (default 5 m / 16 ft), and at least
   the under floor (default 5 m / 16 ft) above the highest ground along the stretch, and at least 16 ft above the takeoff
-  (the drone app's minimum). If the floor is above the ceiling, or the path crosses the line at less than 25°, the plan
+  (the planner's minimum). If the floor is above the ceiling, or the path crosses the line at less than 25°, the plan
   can't be made and the crossing stays a warning with the reason.
 - Both spots are saved with `"stop": true`, so the drone app stops at each one. Spots with nothing to do are otherwise
   flown straight through: the app blends height along the stretch and rounds the corner (core/RouteRun.kt), which

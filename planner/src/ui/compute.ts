@@ -364,7 +364,7 @@ export function computeMission(
       if (far.length) {
         const ns = far.map((pt) => pt.index + 1);
         const d = distanceM(plan.takeoff, route[far[0].from]);
-        warnings.push({ level: "caution", waypoint: far[0].from, text: `${names(ns)} ${verb(ns, "starts", "start")} more than one ${APP_MAX_LEG_M} m leg from the takeoff (Part ${ns[0]}: ${Math.round(d)} m, ${Math.round(d * 3.28084)} ft). Turn on "Climb over takeoff at each part" to add a way out, or fly there by hand.` });
+        warnings.push({ level: "caution", waypoint: far[0].from, text: `${names(ns)} ${verb(ns, "starts", "start")} more than one ${fmtHeight(APP_MAX_LEG_M)} leg from the takeoff (Part ${ns[0]}: ${Math.round(d)} m, ${Math.round(d * 3.28084)} ft). Turn on "Climb over takeoff at each part" to add a way out, or fly there by hand.` });
       }
     }
   }
