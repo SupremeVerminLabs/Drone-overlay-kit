@@ -9,12 +9,17 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Fly-through photo line (default off, demo drone only): from the spot the drone is over, straight along one grid or corridor
- * line at a steady speed, asking for a photo as it passes each spot, then braking to stop at the line's last spot. Same
- * supervisor, holds, 5-second warning, stops and lockouts as a leg ([AutoStickGuard]); only the motion differs. Pure maths, it
- * only proposes a command and a photo for the current tick.
+ * Fly-through photo line (default off: the pilot's Fly-through lines setting, guided scans only, not planner missions): from
+ * the spot the drone is over, straight along one grid or corridor line at a steady speed, asking for a photo as it passes each
+ * spot, then braking to stop at the line's last spot. Same supervisor, holds, 5-second warning, stops and lockouts as a leg
+ * ([AutoStickGuard]); only the motion differs. Pure maths, it only proposes a command and a photo for the current tick.
  *
- * Never tried in DJI's simulator. Real drones refuse lines in this build.
+ * Where it runs: wherever the guard runs automated sticks, which since Dec 31 (8798975b) is the demo drone, DJI's simulator
+ * and a real drone in the air. [AutoStickGuard]'s motion check for a line looks only at the route's own refusal, the plan
+ * revision and [review]; nothing there asks for the demo drone or the simulator. On any real aircraft (simulator included)
+ * [review] needs known lidar ground under every spot. Speed: up to [MAX_SPEED_MS] (DJI's 15 m/s virtual stick limit), lowered
+ * by the pilot's top speed, the photo spacing and the climb rate; lines don't use the Smooth / Normal / Sport feel that legs
+ * do. Untested in DJI's simulator and in real flight (docs/FLIGHT_TESTS.md).
  */
 data class LineSpec(
     /** Spot indices to photograph, in flying order. */
@@ -59,7 +64,7 @@ data class LineSpec(
 object LineSupervisor {
     /** The most a line may ask for; the pilot's top speed (core/AutoSpeed.kt) and the photo spacing usually set it lower. */
     const val MAX_SPEED_MS = StickCommand.CEILING_MS
-    /** About 1,300 ft: longer lines are flown in pieces. Legs keep 100 m. */
+    /** About 1,300 ft: longer lines are flown in pieces. A leg may be up to [LegSupervisor.MAX_LEG_M] (1,000 m). */
     const val MAX_LINE_M = 400.0
     /** A line needs at least this many photo spots; shorter runs are ordinary legs. */
     const val MIN_SPOTS = 3

@@ -192,7 +192,7 @@ export interface MissionSettings {
   /** Obstacle check distances, metres. */
   obstacleBufferM?: number;
   obstacleClearanceM?: number;
-  /** Longest straight leg; longer ones get plain spots in between. The drone app refuses legs over 100 m. */
+  /** Longest straight leg; longer ones get plain spots in between. The drone app refuses automated legs over 1,000 m (LegSupervisor.MAX_LEG_M). */
   maxLegM: number;
   /**
    * Terrain spots (planner only): with terrain follow on, add plain spots inside a straight leg where the ground departs

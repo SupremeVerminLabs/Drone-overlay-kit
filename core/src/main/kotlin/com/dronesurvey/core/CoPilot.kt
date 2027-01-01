@@ -28,8 +28,9 @@ data class MoveRequest(val id: String, val dir: MoveDir, val amount: Double, val
 /**
  * Second phone co-pilot moves. Pure rules: what a request may be, the one leg it becomes, and the checks before it flies.
  * The main phone runs the leg through [AutoStickGuard] as [Motion.Nudge], so every lock a leg has applies: automated sticks on,
- * the pilot's hold, the 5 second warning, the remote's sticks and STOP win, the 400 ft ceiling, and real
- * flight stays off in this build (demo drone and DJI's simulator only).
+ * the pilot's hold, the 5 second warning, the remote's sticks and STOP win, and the 400 ft ceiling. The guard's motion check
+ * for [Motion.Nudge] is [review] alone, with no demo-or-simulator condition, so since Dec 31 (8798975b) a move can fly a real
+ * drone in the air as well as the demo drone and DJI's simulator. Untested in real flight.
  */
 object CoPilot {
     /** Tight caps while nothing has flown in DJI's simulator. */

@@ -10,12 +10,16 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Return along my path (default off, demo drone and DJI's simulator only, like every automated run in this build): the app
- * keeps a light breadcrumb trail of where the drone flew, and on the pilot's hold flies it back the same way with virtual
- * sticks, nose first, never lower than the trail was (plus a margin), slower where the pilot flew slowly or the trail turns
- * sharply. It's stick emulation, so it can't be perfect: GPS drift, wind and DJI's own braking all move the drone a little off
- * the line. Anything that looks wrong stops it, and the drone then hovers (the guard releases virtual sticks); DJI's own Return
- * home and its signal-loss setting are untouched. Pure maths: [AutoStickGuard] still decides whether anything is sent.
+ * Return along my path (default off, the pilot's setting): the app keeps a light breadcrumb trail of where the drone flew,
+ * and on the pilot's hold flies it back the same way with virtual sticks, nose first, never lower than the trail was (plus a
+ * margin), slower where the pilot flew slowly or the trail turns sharply. It's stick emulation, so it can't be perfect: GPS
+ * drift, wind and DJI's own braking all move the drone a little off the line. Anything that looks wrong stops it, and the
+ * drone then hovers (the guard releases virtual sticks); DJI's own Return home and its signal-loss setting are untouched.
+ * Pure maths: [AutoStickGuard] still decides whether anything is sent.
+ *
+ * Where it runs: the demo drone, DJI's simulator and a real drone in the air (since Dec 31, 8798975b). [review] checks the
+ * path, position, heading, height ceiling, battery and obstacle sensors; it doesn't ask for the demo drone or the simulator,
+ * and neither does the guard's motion check for [Motion.Retrace]. Untested in real flight (docs/FLIGHT_TESTS.md).
  */
 data class TrailPoint(val pos: LatLon, val heightM: Double, val speedMs: Double)
 
