@@ -167,5 +167,5 @@ fun trafficLine(contacts: List<com.dronesurvey.core.AirContact>, remoteIdOn: Boo
     val now = if (contacts.isEmpty()) "None in range now" else listOfNotNull(
         planes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "plane" else "planes"}" },
         drones.takeIf { it > 0 }?.let { "$it ${if (it == 1) "drone" else "drones"}" }).joinToString(" and ") + " in range"
-    return now + if (remoteIdOn) " · warnings show either way" else " · drones need Remote ID on (Menu › Flight)"
+    return now + if (remoteIdOn) " · warnings show either way" else " · drones need Remote ID on (Menu › Safety › Other drones)"
 }

@@ -26,7 +26,7 @@ class AirWarningsAppTest : DemoAppTestBase() {
     private fun waitFor(tag: String) { compose.waitUntil(10_000) { shown(tag) }; compose.waitForIdle() }
     private fun menu(item: String) {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-safety").performClick(); compose.waitForIdle()
         compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
     }
 

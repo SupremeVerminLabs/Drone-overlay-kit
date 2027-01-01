@@ -63,7 +63,7 @@ to a drone.
 ## Deviations (phone)
 
 - **Centre sheet, not a full screen.** A01-A07 are drawn full screen in the design. On the phone Models is a centre sheet like
-  every other (Menu › Tools › Models, and a Models tile on the Missions home), so Return home, Stop, Land, Confirm landing,
+  every other (Menu › Records › Models, and a Models tile on the Missions home), so Return home, Stop, Land, Confirm landing,
   the warnings and the battery are never covered. It opens on the ground only (the scanner's stricter gate: not flying, motors
   off, not landing or going home, no landing to confirm, fresh state from a connected drone), refuses a file picked after
   take-off, and closes the moment the drone isn't on the ground. The design's "On ground / Offline" header is the sheet's

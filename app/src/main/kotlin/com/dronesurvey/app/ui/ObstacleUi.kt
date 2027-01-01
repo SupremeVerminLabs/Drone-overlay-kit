@@ -220,7 +220,7 @@ fun ObstacleCard(t: Telemetry, modifier: Modifier = Modifier, onOpen: () -> Unit
     } }
 }
 
-/** Menu > Flight > Obstacle sensors: the 3D drone large enough to turn, a line per sensor, and the flight screen switch. */
+/** Menu > Aircraft > Obstacle sensors: the 3D drone large enough to turn, a line per sensor, and the flight screen switch. */
 @Composable
 fun ObstaclePanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     val p = LocalPalette.current

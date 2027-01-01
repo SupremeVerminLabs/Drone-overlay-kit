@@ -87,6 +87,7 @@ class MapLayersAppTest {
         checkMap("app start", map)
 
         compose.onNodeWithText("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Map layers").performClick(); compose.waitForIdle()
         // backgrounds, six changes through the panel
         val order = listOf("base:osm", "base:imagery", "base:opentopo", "base:topo", "base:osm", "base:imagery")

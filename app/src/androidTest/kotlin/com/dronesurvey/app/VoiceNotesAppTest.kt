@@ -117,7 +117,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
 
         // KML / KMZ files lists it with a play button
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-map").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         button("KML / KMZ files").performClick(); compose.waitForIdle()
         waitFor("voice note listed") { tagShown("voice-note-play-0") }
         tag("voice-note-play-0").performScrollTo(); compose.waitForIdle()

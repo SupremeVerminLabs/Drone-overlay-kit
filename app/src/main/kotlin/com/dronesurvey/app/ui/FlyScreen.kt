@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -677,7 +678,7 @@ private fun FlyScreenBody(app: AppState) {
         if (v == com.dronesurvey.core.VideoView.CLEAN) mapMain = false
         app.settings.update { it.copy(videoView = v.name) }
     }
-    // Missions in the top bar opens the Missions sheet (pack 07 frame 17; also Menu > Tools > Open mission); a second tap, or a
+    // Missions in the top bar opens the Missions sheet (pack 07 frame 17; also Menu > Missions > Open mission); a second tap, or a
     // tap while the builder or a leg review is open, closes it
     val missionSheets = setOf(Sheet.MISSION, Sheet.BUILDER, Sheet.LEG)
     val onMissions: () -> Unit = { if (confirm == null) { app.missions.clearMessage(); sheet = if (sheet in missionSheets) Sheet.NONE else Sheet.MISSION } }
@@ -826,6 +827,7 @@ private fun FlyScreenBody(app: AppState) {
                         if (confirm == null) locateAndPin(app, scope, t, groundPose, shown.stateFresh, fov, zoomNow != null, x, y, homeGround,
                             settings.map.takeoffAboveGroundM, settings.demo, toast)
                     })
+                PhotoFlash(Modifier.matchParentSize(), flash)
                 if (mapMain && !clean) PreviewTap("pip-video", "Show the video full screen", "Video") { mapMain = false }
             }
         }
@@ -1170,7 +1172,7 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
-            // ---- flight gauges (Menu > Map & AR > Camera overlays): two small columns at the sides of the centre, under the
+            // ---- flight gauges (Menu > Camera > Camera overlays): two small columns at the sides of the centre, under the
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
             if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
                 val lowerBusy = stripShown || routeSlotBusy || quickChip || t.goingHome || t.landing
@@ -1183,7 +1185,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
                 val noteShown = (t.connected && !sticksUp) || voiceRec.recording
                 val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
-                // the 3D obstacle sensor card (Menu > Flight > Obstacle sensors, off by default) takes the top of the left column
+                // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
                 if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
@@ -1393,6 +1395,9 @@ private fun FlyScreenBody(app: AppState) {
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onMavlink = { sheet = Sheet.MAVLINK }, mavlinkOn = mavlinkState.sending,
                         onInspect = { sheet = Sheet.INSPECT }, inspectCount = inspectNotes.size,
+                        onCamera = { cameraTab = 0; sheet = Sheet.CAMERA }, onExposure = { cameraTab = 2; sheet = Sheet.CAMERA }, onFlightStatus = { sheet = Sheet.FLIGHT_DETAILS },
+                        onMeasure = { sheet = Sheet.NONE
+                            if (canGrab && !grabbing) freezeNow { f -> freezeState.value = f; sheet = Sheet.MEASURE } else toast("There's no live picture to measure on.") },
                         onFullSurvey = { sheet = Sheet.FULL_SURVEY },
                         fullSurveyNote = surveyModeState.let { com.dronesurvey.core.SurveyMode.menuNote(it.job, it.stickyTags, surveyRecords) },
                         crashReports = settings.crashReports, onToggleCrashReports = { app.setCrashReports(!settings.crashReports) },
@@ -1622,7 +1627,7 @@ private fun FlyScreenBody(app: AppState) {
                             val air = airNotes(app)
                             val weather = weatherCall(app, model)
                             val blockers = listOfNotNull(
-                                "Read the safety notes first (Menu › Safety notes).".takeIf { !settings.safetyAcknowledged },
+                                "Read the safety notes first (Menu › Safety › Safety notes).".takeIf { !settings.safetyAcknowledged },
                                 "This route passes under a power line. Accept that in Review first.".takeIf {
                                     !missionRunning && com.dronesurvey.core.PowerLineReview.needsAcceptance(o.mission) && !wiresAccepted },
                                 check.reason.takeIf { !t.flying && !check.allowed },
@@ -1722,14 +1727,26 @@ private fun FlyScreenBody(app: AppState) {
             onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
-        // Going offline covers the whole screen: its own map to pick the area, and the choices beside it
-        if (sheet == Sheet.OFFLINE) Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) {
-            OfflinePanel(app.offline, settings.map.baseId, t.position ?: t.home ?: lastPos ?: app.phoneLocation(), onClose = { sheet = Sheet.NONE })
-        }
-
-        // a quick white flash when a photo is taken
-        if (flash.value > 0f) Box(Modifier.fillMaxSize().zIndex(8f).background(Color.White.copy(alpha = flash.value)))
+        if (sheet == Sheet.OFFLINE) OfflineSheet(app, settings.map.baseId, t.position ?: t.home ?: lastPos ?: app.phoneLocation(),
+            blocked = notGrounded(real) || switching || sticksView.active || sticksView.stopShown || confirm != null, toast) { sheet = Sheet.NONE }
     }
+}
+
+/** A soft flash when a photo is taken, on the video only: never over the flight buttons, warnings or STOP. */
+@Composable
+private fun PhotoFlash(modifier: Modifier, flash: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>) {
+    Box(modifier.testTag("photo-flash").drawBehind { if (flash.value > 0f) drawRect(Color.White.copy(alpha = flash.value * 0.25f)) })
+}
+
+/**
+ * Going offline covers the whole screen, flight buttons and STOP included: its own map to pick the area, and the choices beside
+ * it. So it is for the ground: [blocked] (the real drone isn't known to be down, or something needs the flight buttons) closes
+ * it, and the same rule holds from the menu, Map layers and the checklist. Downloads already started carry on.
+ */
+@Composable
+private fun OfflineSheet(app: AppState, baseId: String, at: LatLon?, blocked: Boolean, toast: (String?) -> Unit, onClose: () -> Unit) {
+    if (blocked) LaunchedEffect(Unit) { onClose(); toast("Going offline covers the flight buttons, so it opens once the drone is on the ground.") }
+    else Box(Modifier.fillMaxSize().zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout)) { OfflinePanel(app.offline, baseId, at, onClose = onClose) }
 }
 
 /**
@@ -1773,9 +1790,9 @@ private fun PictureSheets(panel: Modifier, app: AppState, scope: CoroutineScope,
         }, onClose = { sheet.value = Sheet.NONE })
         Sheet.MEASURE -> {
             val f = freeze.value
-            if (f == null) LaunchedEffect(Unit) { sheet.value = Sheet.FULL_SURVEY }
+            if (f == null) LaunchedEffect(Unit) { onCloseHub() }
             else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze.value = n } }, toast = toast,
-                onClose = { freeze.value = null; sheet.value = Sheet.FULL_SURVEY })
+                onClose = { freeze.value = null; onCloseHub() })
         }
         else -> {}
     }
@@ -1880,7 +1897,7 @@ private fun VideoArea(
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             else -> Placeholder(status.ifEmpty { "Plug the remote into the phone and turn on the drone." } +
-                "\n\nNo drone? Menu › Demo mode shows a pretend flight with the map, camera footprint and AR pins.")
+                "\n\nNo drone? Menu › Settings › Demo mode shows a pretend flight with the map, camera footprint and AR pins.")
         }
     }
 }

@@ -309,7 +309,7 @@ object DjiDrone : DroneSource {
         when {
             !DjiSupport.cpuSupported -> { _status.value = "This phone's processor can't run DJI's SDK. Demo mode still works."; return }
             !DjiSupport.loaded -> { _status.value = "DJI's SDK didn't load (${DjiSupport.loadError ?: "unknown reason"}). Demo mode still works."; return }
-            !BuildConfig.DJI_KEY_SET -> { _status.value = "No DJI app key in this build, so it can't talk to the drone yet. See Menu › About."; return }
+            !BuildConfig.DJI_KEY_SET -> { _status.value = "No DJI app key in this build, so it can't talk to the drone yet. See Menu › Settings › About."; return }
         }
         started = true
         appContext = context.applicationContext

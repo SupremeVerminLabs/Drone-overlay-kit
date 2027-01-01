@@ -53,7 +53,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * Menu › Flight › Sensor check (core/SensorHealth.kt): what the compass, IMU, GPS, downward sensor and gimbal report, the
+ * Menu › Aircraft › Sensor check (core/SensorHealth.kt): what the compass, IMU, GPS, downward sensor and gimbal report, the
  * hover check in the air, DJI's calibrations, and the gimbal check that tilts the camera and watches the picture. Advice
  * only: nothing here blocks anything. Calibrations go only through DJI's own calls, on the ground, after the pilot taps Start.
  */

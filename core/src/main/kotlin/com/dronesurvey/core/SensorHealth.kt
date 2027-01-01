@@ -210,12 +210,12 @@ object SensorCheck {
         val w = ArrayList<Warning>()
         val c = compassRow(s)
         if (c.health == Health.PROBLEM) w += if (t.flying) Warning("sensor-compass", Severity.DANGER, "Compass problem: it may drift off its heading. Fly it home carefully.", setOf(c.text))
-            else Warning("sensor-compass", Severity.CAUTION, "Compass problem. See Menu › Flight › Sensor check before take-off.", setOf(c.text))
+            else Warning("sensor-compass", Severity.CAUTION, "Compass problem. See Menu › Aircraft › Sensor check before take-off.", setOf(c.text))
         val i = imuRow(s, t)
         if (i.health == Health.PROBLEM) w += if (t.flying) Warning("sensor-imu", Severity.DANGER, "Motion sensor (IMU) problem: it may drift. Land soon, carefully.", setOf(i.text))
-            else Warning("sensor-imu", Severity.CAUTION, "Motion sensor (IMU) problem. See Menu › Flight › Sensor check.", setOf(i.text))
+            else Warning("sensor-imu", Severity.CAUTION, "Motion sensor (IMU) problem. See Menu › Aircraft › Sensor check.", setOf(i.text))
         val g = gimbalRow(s, t)
-        if (g.health == Health.PROBLEM) w += Warning("sensor-gimbal", Severity.CAUTION, "Menu › Flight › Sensor check: the gimbal may be blocked.", setOf(g.text))
+        if (g.health == Health.PROBLEM) w += Warning("sensor-gimbal", Severity.CAUTION, "Menu › Aircraft › Sensor check: the gimbal may be blocked.", setOf(g.text))
         if (s.ultrasonicError == true) w += Warning("sensor-downward", Severity.CAUTION, "Downward sensor error: low flying may be less steady.")
         // DJI's own messages for the parts this check covers; battery and the rest have their own warnings
         for (d in s.diagnostics.distinct()) if (d.component in BANNER_PARTS) {

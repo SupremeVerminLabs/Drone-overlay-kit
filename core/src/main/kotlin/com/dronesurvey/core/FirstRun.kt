@@ -62,7 +62,7 @@ object FirstRun {
     fun show(done: Boolean, realDroneFlying: Boolean): Boolean = !done && !realDroneFlying
 
     /**
-     * The safety review, one box each. These restate the app's safety notes (Menu › Safety notes) and its flight rules;
+     * The safety review, one box each. These restate the app's safety notes (Menu › Safety › Safety notes) and its flight rules;
      * none of them is weaker than what the app does.
      */
     val SAFETY_ITEMS = listOf(

@@ -59,7 +59,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("saved records read") { app.survey.loaded }
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("Full survey mode opens on its tools") { tagShown("full-survey") && tagShown("fs-tool-records") }
         checkNoTextCutVertically("full survey tools")
@@ -115,7 +115,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
 
         // Survey records, opened from Full survey mode, finds them by tag and shows the place in MGRS
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tool-records").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("search shows") { tagShown("survey-search") }
@@ -164,7 +164,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
             android.graphics.Bitmap.createBitmap(240, 135, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 140, 90)) })
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tab-guide").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-repeat-${photo.id}").performScrollTo().performClick(); compose.waitForIdle()
@@ -189,7 +189,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         val s = launch()
         val app = Ds.app()
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tool-gcp").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("control points page") { tagShown("fs-page-gcp") }
@@ -253,7 +253,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         }
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tool-sites").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("site-new-name").performTextInput("Lucky Strike adit")
@@ -289,7 +289,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         val app = Ds.app()
         check(app.flightTests.sections.size >= 10) { "flight tests in the app: ${app.flightTests.sections.size} sections" }
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         // bright-sun and night are for opposite light: turning night on turns bright-sun off, and Menu › App lists both
         compose.runOnUiThread { app.settings.update { it.copy(brightSun = true) } }; compose.waitForIdle()
@@ -329,7 +329,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
         waitFor("camera tilted down") { (app.telemetry.value.gimbalPitchDeg ?: 0.0) < -30 }
         compose.waitForIdle()
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("fs-tool-measure").performScrollTo().performClick()
         waitFor("the picture is frozen") { tagShown("measure-view") }

@@ -43,7 +43,7 @@ class PreflightAppTest : DemoAppTestBase() {
         check(has("Propellers: Done")) { "ticking the propellers didn't show Done" }
         check(!has("Airspace: OK")) { "airspace showed as OK" }
         desc("Close").performClick(); compose.waitForIdle()
-        menu("app", "menu-crash-reports")
+        menu("settings", "menu-crash-reports")
         check(!crashReports) { "the menu switch didn't turn crash reports off" }
         assertNoProblems("first run")
     }
@@ -52,21 +52,21 @@ class PreflightAppTest : DemoAppTestBase() {
         launch()
         check(!shown("guide-panel")) { "someone who already accepted the safety notes got the guide" }
         for ((item, panel) in listOf("menu-checklist" to "checklist-panel", "menu-weather" to "weather-panel", "menu-airspace" to "airspace-panel")) {
-            menu("flight", item); waitFor(panel)
+            menu("safety", item); waitFor(panel)
             // live answers are only logged and pictured: a test must not fail because a service or the network is down
             runCatching { compose.waitUntil(15_000) { Ds.app().weather.saved.value != null && Ds.app().airspace.saved.value != null } }
             Ds.log("$panel weather=${Ds.app().weather.saved.value?.value} ${Ds.app().weather.problem.value} airspace=${Ds.app().airspace.saved.value?.value} ${Ds.app().airspace.problem.value}")
             compose.waitForIdle(); Ds.shot("pf_$panel"); checkNoTextCutVertically(panel)
             desc("Close").performClick(); compose.waitForIdle()
         }
-        menu("app", "menu-guide"); waitFor("guide-panel")
+        menu("settings", "menu-guide"); waitFor("guide-panel")
         assertNoProblems("panels")
     }
 
     @Test fun demoFlightIsLoggedAndKeptOutOfTheBatteryBook() {
         launch()
         compose.waitUntil(10_000) { Ds.app().flightLog.flights.value.any { it.demo } }
-        menu("flight", "menu-flight-log"); waitFor("flight-row"); Ds.shot("pf_4_log")
+        menu("records", "menu-flight-log"); waitFor("flight-row"); Ds.shot("pf_4_log")
         button("Show batteries").performClick(); compose.waitForIdle()
         check(has("Demo flights don't count", substring = true)) { "a demo flight is in the battery book" }
         button("Show flights").performClick(); compose.waitForIdle()
@@ -99,7 +99,7 @@ class PreflightAppTest : DemoAppTestBase() {
         check(has("close to the drone's", substring = true)) { "7 m/s on the demo drone didn't warn as close to its limit" }
         Ds.shot("wind_2_warning_list")
         if (shown("warning-list")) { desc("Close").performClick(); compose.waitForIdle() }
-        menu("flight", "menu-weather"); waitFor("weather-panel")
+        menu("safety", "menu-weather"); waitFor("weather-panel")
         compose.onNodeWithTag("weather-wind-aloft", useUnmergedTree = true).performScrollTo(); compose.waitForIdle()
         check(has("lean", substring = true)) { "the weather panel doesn't show the wind at the drone" }
         Ds.shot("wind_3_weather_panel"); checkNoTextCutVertically("weather panel with wind")
@@ -107,7 +107,7 @@ class PreflightAppTest : DemoAppTestBase() {
         check(has("Sun for mapping", substring = true)) { "the weather panel doesn't show the sun" }
         Ds.shot("wind_4_sun")
         desc("Close").performClick(); compose.waitForIdle()
-        menu("flight", "menu-checklist"); waitFor("checklist-panel")
+        menu("safety", "menu-checklist"); waitFor("checklist-panel")
         compose.onNodeWithTag("check-sun", useUnmergedTree = true).performScrollTo(); compose.waitForIdle()
         Ds.shot("wind_5_checklist")
         assertNoProblems("wind and sun")
