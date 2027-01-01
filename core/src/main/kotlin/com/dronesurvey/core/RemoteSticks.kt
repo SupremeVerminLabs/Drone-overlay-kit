@@ -17,7 +17,8 @@ import kotlin.math.sqrt
  * straight back to the remote, and [limit] keeps the drone off fresh obstacle readings, out past the home fence and out of
  * mapped power line bubbles.
  *
- * Pure rules, no Android. Real flight is off unless the pilot turns on the setting; it is untested in real flight.
+ * Pure rules, no Android. Since Dec 31 (8798975b) there is no separate real-flight setting: once the pilot lets the second
+ * phone ask and holds to hand over, these sticks fly a real drone in the air too. Untested in real flight.
  */
 object RemoteSticks {
     /** The second phone sends a stick frame this often, centred or not, from its ask until the session ends. */
