@@ -17,7 +17,7 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/OfflinePanel.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/SensorCheckUi.kt
 started: 2027-01-01T10:20Z
-heartbeat: 2027-01-01T10:20Z
+heartbeat: 2027-01-01T10:45Z
 ttl: 6h
-pr:
+pr: 279
 note: Full survey page count waits on v19's PR 276 (holds FullSurveyUi.kt, Components.kt)
