@@ -2,11 +2,13 @@ package com.dronesurvey.app
 
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -74,11 +76,13 @@ class FullSurveyAppTest : DemoAppTestBase() {
         Ds.shot("fs_2_job")
 
         compose.onNodeWithTag("fs-tab-tags").performScrollTo().performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("fs-tag-roof").performClick(); compose.waitForIdle()
+        // a press by the node's own action, not a tap at its position: the panel moves while the keyboard comes and goes, and a
+        // tap at an old position could land on another chip
+        compose.onNodeWithTag("fs-tag-roof").performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle()
         compose.onNodeWithTag("fs-tag-new").performTextInput("North wall")
         // the panel moves up over the keyboard, so close it and bring Add into view before pressing it
         hideKeyboard(s); compose.waitForIdle()
-        compose.onNodeWithTag("fs-tag-add").performScrollTo().performClick()
+        compose.onNodeWithTag("fs-tag-add").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor("two tags stuck on") { app.surveyMode.state.value.stickyTags == listOf("roof", "north-wall") }
         checkNoTextCutVertically("full survey tags")
         Ds.shot("fs_3_tags")
@@ -127,7 +131,7 @@ class FullSurveyAppTest : DemoAppTestBase() {
                 compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text }
             }, rows ${compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) }.filter { it.startsWith("survey-row") }}"
         }
-        runCatching { tag("survey-row-photo-2").performScrollTo().performClick() }.onFailure { e ->
+        runCatching { tag("survey-row-photo-2").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) }.onFailure { e ->
             throw AssertionError("P-002 row gone after it showed: records ${app.survey.records.value.map { "${it.kind}/${it.photoNumber}/${it.tags}/${it.id.take(6)}" }}, rows ${
                 compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes()
                     .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.filter { it.startsWith("survey") }}", e)
