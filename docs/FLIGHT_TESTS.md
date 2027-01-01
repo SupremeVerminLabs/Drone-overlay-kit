@@ -1032,3 +1032,11 @@ QS3. **Simulator:** during the climb, the crossing, a photo and the gap between 
      STOP on the bar. Each one ends it, the drone hovers and control is back on the remote at once.
 QS4. **Real drone (open field, nothing within 300 ft, start 300 ft away, route at 100 ft):** one run, thumbs on the sticks.
      Note that the photo at each stop saves before it moves on, and the time and battery against the card's.
+QS5. **Simulator, props off: take over at a photo stop.** While the drone waits at a photo stop (a spot with a long hover is
+     easiest), push a stick and let go. The mission ends at once with "You moved the sticks. You're flying.", and a minute later
+     the drone still hasn't moved by itself. Again with the remote's pause button, its return-home button and the mode switch.
+QS6. **Simulator, props off: STOP at a photo stop.** STOP is on screen the whole time the drone waits. Press it with no panel
+     open, with the menu open, and in the Automated sticks panel. Each one ends the mission and the next leg never starts.
+QS7. **Simulator, props off: before the first leg.** Start from the ground and touch a stick during take-off, then (again) while
+     the bar says Getting ready. The mission ends. Note what the drone does: DJI's take-off should finish and hover.
+QS8. **Simulator, props off: leaving.** At a photo stop switch to another app and straight back. The mission has ended.

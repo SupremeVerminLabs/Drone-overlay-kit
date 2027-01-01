@@ -40,7 +40,10 @@ class QuickStartRunner(
     private var job: Job? = null
 
     init {
-        sticks.onQuickEnd = { done, why -> if (_view.value.phase == QuickView.Phase.FLYING) _view.value = QuickView(if (done) QuickView.Phase.DONE else QuickView.Phase.STOPPED, why) }
+        // also while taking off or getting ready: the pilot's touch, STOP, leaving the app or a new link ends it there too
+        sticks.onQuickEnd = { done, why ->
+            if (_view.value.active) { job?.cancel(); job = null; _view.value = QuickView(if (done) QuickView.Phase.DONE else QuickView.Phase.STOPPED, why) }
+        }
     }
 
     /** The card's hold. Returns why it can't start, or null once it has. */
@@ -49,11 +52,12 @@ class QuickStartRunner(
         val o = missions.open.value ?: return "Open a mission first."
         // the last run was stopped (STOP, a stick, a fault): the pilot's hold here clears that lockout, as Auto sticks' own hold does
         if (sticks.view.value.auth == Authority.LOCKED) sticks.clearLock()?.let { return it }
+        sticks.prepareQuick()?.let { return it }
         // the drone isn't where the plan expects to take off: heights follow the ground difference where it's known, and the
         // start spot is reached by the approach instead of by hand (the takeoff check's option A, flown for you)
         val shift = missions.shift.value
         if (shift != null && shift.needsDecision && missions.takeoff.value.choice == TakeoffChoice.NONE) missions.chooseFlyToFirst()
-        if (!missions.running() && !missions.start()) return missions.message.value ?: "Couldn't start the mission's route."
+        if (!missions.running() && !missions.start()) return (missions.message.value ?: "Couldn't start the mission's route.").also { sticks.endQuick(it) }
         missions.clearMessage()
         sticks.turnOn()
         val flying = telemetry.value.flying
@@ -72,11 +76,11 @@ class QuickStartRunner(
                 if (!telemetry.value.flying) { stop("The drone didn't take off."); return@launch }
                 _view.value = QuickView(QuickView.Phase.GETTING_READY)
             }
-            // the arming checks: a home point, the signal-loss setting, fresh read-backs, a steady link, hands off the sticks
+            // the arming checks: a home point, the signal-loss setting, fresh read-backs, a steady link (the controller watches
+            // the remote meanwhile: a touch ends this)
             var waited = 0L
             while (true) {
                 val v = sticks.view.value
-                if ((v.pilot.sticks?.maxAbs ?: 0.0) > PILOT_DEADBAND) { stop("You moved the sticks. You're flying."); return@launch }
                 if (v.armBlock == null && hovering(telemetry.value)) break
                 if (waited >= READY_MS) { stop(v.armBlock ?: "The drone didn't settle into a hover."); return@launch }
                 holdStill(); delay(TICK_MS); waited += TICK_MS
@@ -91,7 +95,7 @@ class QuickStartRunner(
         return null
     }
 
-    /** Stop on the bar: STOP for the automated sticks, then the run ends. The drone hovers. */
+    /** Stop on the bar: STOP for the automated sticks, then the run ends. The drone hovers; a DJI take-off under way finishes first. */
     fun stop(why: String = "Stopped. You're flying.") {
         job?.cancel(); job = null
         if (sticks.view.value.active) sticks.stop()
@@ -114,6 +118,5 @@ class QuickStartRunner(
         const val ANSWER_MS = 5_000L
         const val TAKEOFF_MS = 20_000L
         const val READY_MS = 20_000L
-        const val PILOT_DEADBAND = 0.05
     }
 }
