@@ -89,6 +89,7 @@ import com.dronesurvey.core.CamKey
 import com.dronesurvey.core.zoomed
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.DroneModel
+import com.dronesurvey.core.FeedbackSlot
 import com.dronesurvey.core.FlightAction
 import com.dronesurvey.core.FlightSafety
 import com.dronesurvey.core.FlyZone
@@ -520,6 +521,10 @@ private fun FlyScreenBody(app: AppState) {
                 cam.values[CamKey.INTERVAL_SEC]?.toDoubleOrNull(), airNow),
             range = centreRange,
         )
+    }.let { v ->
+        // Flight instruments on: the flagship return strip takes the home battery card's place, and stays (empty, with the
+        // reason) when there is no estimate in the air or the flight data has stopped (core/ReturnGauge.kt; drawing only)
+        if (settings.cockpit) v.copy(ret = com.dronesurvey.core.ReturnGaugeModel.of(shown, v.home)) else v
     }
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
@@ -543,13 +548,20 @@ private fun FlyScreenBody(app: AppState) {
         if (settings.demo && real.connected) Warning("realdrone", Severity.CAUTION, "A real drone is connected. Demo mode sends nothing to it; turn demo off to fly it.") else null,
         surveyStorageWarning(storageProblem),
     ) + staleWarnings + liveWarnings
-    // most serious first; the order within a level stays as FlightSafety gives it
-    val allWarnings = warnings.sortedBy { when (it.severity) { Severity.DANGER -> 0; Severity.CAUTION -> 1; Severity.INFO -> 2 } }
+    // most serious first; the order within a level stays as FlightSafety gives it; one row per hazard (core/WarningQueue.kt)
+    val allWarnings = com.dronesurvey.core.WarningQueue.order(warnings)
     // the pilot can accept any warning: it hides until it gets more serious or something new appears (a new TFR, plane, wind step)
     val acks by app.warningAcks.collectAsState()
     SideEffect { WarningAcks.refresh(acks, allWarnings, airNow).let { if (it !== acks) app.warningAcks.value = it } }
     val sorted = WarningAcks.visible(allWarnings, acks)
     val acceptedCount = allWarnings.size - sorted.size
+    // the queue (Astra pack 13): when each warning first showed, its source, and one announcement when one appears or gets
+    // worse. Labels only: it adds, drops or softens no warning. Its look shows while the Flight instruments are on.
+    var warningQueue by remember { mutableStateOf(com.dronesurvey.core.WarningQueueState()) }
+    val queueStep = if (settings.cockpit) com.dronesurvey.core.WarningQueue.step(warningQueue, sorted, airNow) else null
+    SideEffect { if (queueStep != null && queueStep.state !== warningQueue) warningQueue = queueStep.state }
+    if (queueStep != null) WarningAnnouncer(queueStep.announce)
+    val warningMeta: ((Warning) -> String?)? = if (queueStep == null) null else ({ w -> queueStep.items.firstOrNull { it.warning.key == w.key }?.let { warningMetaLine(it, airNow) } })
 
     fun openDjiFly() {
         val i = ctx.packageManager.getLaunchIntentForPackage(DJI_FLY_PACKAGE)
@@ -671,14 +683,25 @@ private fun FlyScreenBody(app: AppState) {
     // Stop return home and Stop landing are immediate taps (pack 07 frames 08, 09): they only stop a movement, and a hold
     // would delay that. Everything that starts a movement still needs its one-second hold.
     var stopSending by remember { mutableStateOf(false) }
+    // what became of the last flight command (core/CommandFeedback.kt): words under its button while the Flight instruments
+    // are on. It only watches commands these buttons already send; it sends, retries and delays nothing
+    var cmdFeedback by remember { mutableStateOf<com.dronesurvey.core.CommandFeedback?>(null) }
+    LaunchedEffect(cmdFeedback != null) {
+        while (cmdFeedback != null) {
+            cmdFeedback = com.dronesurvey.core.CommandFeedbacks.update(cmdFeedback, app.telemetry.value, android.os.SystemClock.elapsedRealtime())
+            delay(250)
+        }
+    }
     fun stopNow(action: FlightAction) {
         val c = FlightSafety.check(action, t)
         if (!c.allowed) { toast(c.reason); return }
         if (stopSending) return
         stopSending = true
         app.companion.mainActed()
+        cmdFeedback = com.dronesurvey.core.CommandFeedbacks.sent(action, t, android.os.SystemClock.elapsedRealtime())
         source.perform(action) { e ->
             scope.launch {
+                cmdFeedback = com.dronesurvey.core.CommandFeedbacks.result(cmdFeedback, action, e, android.os.SystemClock.elapsedRealtime())
                 stopSending = false
                 toast(e?.let { "${action.label} failed: $it" } ?: "${action.label}: sent" + if (settings.demo) " to the demo drone" else "")
             }
@@ -865,6 +888,10 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----
+            // with the Flight instruments on, a button's second line says what became of its last command (sent, confirmed,
+            // refused, no answer) for a few seconds; the buttons, their holds and their places are unchanged
+            fun fbLine(slot: FeedbackSlot, usual: String): String =
+                if (settings.cockpit) com.dronesurvey.core.CommandFeedbacks.line(cmdFeedback, slot) ?: usual else usual
             Column(Modifier.padding(start = Pack07.EDGE, top = centreTop), verticalArrangement = Arrangement.spacedBy(actionGap)) {
                 val noData = switching || !t.connected || !t.stateFresh
                 when {
@@ -874,14 +901,14 @@ private fun FlyScreenBody(app: AppState) {
                         ActionButton("Return home", "Unavailable", DsIcons.Home, actionH, enabled = false) {}
                     }
                     !t.flying -> {
-                        ActionButton("Take off", if (t.connected) "Hold 1 s" else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
+                        ActionButton("Take off", if (t.connected) fbLine(FeedbackSlot.FIRST, "Hold 1 s") else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
                         ActionButton("Return home", "Unavailable", DsIcons.Home, actionH, enabled = false) {}
                     }
                     else -> {
-                        if (t.landing) ActionButton("Stop landing", "Tap to stop", DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
-                        else ActionButton("Land", "Hold 1 s", DsIcons.Land, actionH) { ask(FlightAction.LAND) }
-                        if (t.goingHome) ActionButton("Stop return home", "Tap to stop", DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
-                        else ActionButton("Return home", "Hold 1 s", DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
+                        if (t.landing) ActionButton("Stop landing", fbLine(FeedbackSlot.FIRST, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
+                        else ActionButton("Land", fbLine(FeedbackSlot.FIRST, "Hold 1 s"), DsIcons.Land, actionH) { ask(FlightAction.LAND) }
+                        if (t.goingHome) ActionButton("Stop return home", fbLine(FeedbackSlot.SECOND, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+                        else ActionButton("Return home", fbLine(FeedbackSlot.SECOND, "Hold 1 s"), DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
                         if (t.landingConfirmationNeeded) ActionButton("Confirm landing", "Hold 1 s", DsIcons.Check, actionH, style = ActionStyle.CONFIRM) { ask(FlightAction.CONFIRM_LANDING) }
                     }
                 }
@@ -1258,7 +1285,7 @@ private fun FlyScreenBody(app: AppState) {
                         },
                         onCancel = { unlockZone = null; unlockError = null; unlockBusy = false })
                 }
-                else if (showAllWarnings && sorted.isNotEmpty() && confirm == null) WarningList(sorted, acceptedCount, panel, warningAction,
+                else if (showAllWarnings && sorted.isNotEmpty() && confirm == null) WarningList(sorted, acceptedCount, panel, warningAction, warningMeta,
                     onAccept = { app.acceptWarning(it) }, onAcceptAll = { sorted.forEach(app::acceptWarning); showAllWarnings = false },
                     onShowAccepted = { app.warningAcks.value = emptyMap() }) { showAllWarnings = false }
                 else if (confirm != null) {
@@ -1280,8 +1307,10 @@ private fun FlyScreenBody(app: AppState) {
                         takeoffWarnings(live, holdWeather, holdAir).forEach { app.noteAccepted("Take-off, $it") }
                         cmd = CommandState.Sending
                         app.companion.mainActed()
+                        cmdFeedback = com.dronesurvey.core.CommandFeedbacks.sent(c.action, t, android.os.SystemClock.elapsedRealtime())
                         source.perform(c.action) { e ->
                             scope.launch {
+                                cmdFeedback = com.dronesurvey.core.CommandFeedbacks.result(cmdFeedback, c.action, e, android.os.SystemClock.elapsedRealtime())
                                 gate.result(e)
                                 val label = c.action.label
                                 // a refusal gets DJI's fly-zone reason with it when there is one
@@ -1903,7 +1932,7 @@ private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionNam
  */
 @Composable
 private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, actionFor: (Warning) -> Pair<String, () -> Unit>?,
-                        onAccept: (Warning) -> Unit, onAcceptAll: () -> Unit, onShowAccepted: () -> Unit, onClose: () -> Unit) {
+                        meta: ((Warning) -> String?)?, onAccept: (Warning) -> Unit, onAcceptAll: () -> Unit, onShowAccepted: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size,
         footer = {
@@ -1927,6 +1956,7 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
                     Column(Modifier.weight(1f)) {
                         Text(w.severity.name, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        meta?.invoke(w)?.let { WarningMeta(it, fg) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
