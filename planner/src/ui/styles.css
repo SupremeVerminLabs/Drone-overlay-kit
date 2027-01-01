@@ -146,8 +146,17 @@ hr { border: 0; border-top: var(--bw) solid var(--divider); margin: 6px 0; }
 /* ---------- layout ---------- */
 #main { flex: 1; display: flex; min-height: 0; }
 #side { width: var(--side-w); flex: none; display: flex; flex-direction: column; background: var(--surface); border-right: var(--bw) solid var(--divider); min-height: 0; }
-#side-scroll { flex: 1; overflow-y: auto; padding: 0 0 18px; }
+#side-scroll { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+/* Pages, not scrolling (sidePages.ts): each pane is one fixed-height column and what doesn't fit flows into further
+   columns to the right, shown one at a time. Sections, fields and rows keep off a page edge when they fit. */
+.pane { position: absolute; inset: 0; column-count: 1; column-gap: 0; column-fill: auto; overflow: hidden; padding-bottom: 12px; box-sizing: border-box; }
+.pane .block, .pane .card, .pane .subcard, .pane .field, .pane ul.items li, .pane tr, .pane .field-row, .pane .row { break-inside: avoid; }
+.pane h2, .pane h3, .pane h4, .pane summary { break-after: avoid; }
 .pane[hidden] { display: none; }
+.side-pages { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 14px; border-top: var(--bw) solid var(--divider); background: var(--soft); }
+.side-pages[hidden] { display: none; }
+.side-pages .sp-count { font-weight: 700; font-size: 14px; color: var(--primary); }
+.side-pages button { min-width: 44px; height: 32px; justify-content: center; font-size: 22px; line-height: 1; padding: 0 10px; }
 #map-wrap { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #map-area { position: relative; flex: 1; min-height: 0; }
 #map { position: absolute; inset: 0; }
@@ -630,3 +639,17 @@ dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 
 .stick-view .sv-art svg { display: block; width: 100%; height: auto; }
 .stick-view .sv-words, .stick-view .sv-gimbal { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .stick-view .sv-note { font-size: 12px; margin-top: 4px; }
+
+/* a laptop screen (768-820 px tall): tighter side panel sections, so fewer pages (kept last so it wins) */
+@media (max-height: 820px) {
+  #side .block { padding: 10px 20px 4px; }
+  #side .block h2 { font-size: 19px; }
+  #side .block h3 { margin: 8px 0 4px; font-size: 16px; }
+  #side .card { padding: 10px 20px 4px; }
+  #side .field { margin: 5px 0; }
+  #side .field > label { margin-bottom: 3px; }
+  #side .field.switch { margin: 6px 0; }
+  #side .field select, #side .box input { height: 36px; }
+  #side .field-note, #side .note { font-size: 12.5px; margin: 3px 0; }
+  #side .form { gap: 2px 14px; }
+}
