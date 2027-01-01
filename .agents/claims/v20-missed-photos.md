@@ -9,8 +9,6 @@ paths:
   - planner/src/ui/models/workspace.ts#L30-L212
   - planner/src/main.ts#L1020-L1045
   - planner/README.md#L44-L52
-  - docs/FLIGHT_TESTS.md (added rows only)
-  - README.md (one feature line)
 started: 2027-01-01T05:52Z
 heartbeat: 2027-01-01T06:09Z
 ttl: 8h
