@@ -60,7 +60,3 @@ for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
 
-## Q19 Last stale comments about the guard (claimed: v16)
-for: any
-paths: core/.../RemoteSticks.kt L20, AutoSticks.kt L30/L55/L614/L819, ui/FlyScreen.kt L1562/L1658 (w5 holds parts of it: leave for later)
-task: comments only. A removed setting, the 3 m/s cap and the 16 ft floor are still described. Details in PR 261's hand-back.
