@@ -64,9 +64,9 @@ class GoingOfflineTest {
     @Test fun o01_tabOpensFromTheMenuWithEstimateAndRules() {
         launch()
         compose.onNodeWithText("Menu", useUnmergedTree = true).performClick()
-        // pack 07 menu: Going offline is under App
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("menu-cat-app")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(androidx.compose.ui.test.hasTestTag("menu-cat-app")).performClick(); compose.waitForIdle()
+        // Going offline is in the Layers group
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("menu-cat-layers")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(androidx.compose.ui.test.hasTestTag("menu-cat-layers")).performClick(); compose.waitForIdle()
         compose.waitUntil(5_000) { has("Going offline") }
         compose.onNodeWithText("Going offline", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitUntil(10_000) { has("Download this area") }

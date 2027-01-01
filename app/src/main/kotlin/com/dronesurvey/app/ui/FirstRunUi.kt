@@ -157,7 +157,7 @@ private fun ModeStep(onReal: () -> Unit, onDemo: () -> Unit, onNotNow: () -> Uni
     TwoPane(left = { Illustration(FlightIcons.Aircraft, null) }, right = {
         Text("Choose a starting mode", color = p.text, style = DsType.title)
         Gap(8.dp)
-        Text("Explore with a pretend drone, or connect your remote for a real flight. You can switch any time in Menu › Flight › Demo mode.", color = p.secondary, style = DsType.body)
+        Text("Explore with a pretend drone, or connect your remote for a real flight. You can switch any time in Menu › Settings › Demo mode.", color = p.secondary, style = DsType.body)
         Gap(16.dp)
         DsButton("Set up my drone", FlightIcons.Aircraft, Modifier.fillMaxWidth().testTag("first-run-real"), style = BtnStyle.ACCENT, width = null, onClick = onReal)
         Gap(10.dp)
@@ -202,7 +202,7 @@ private fun SafetyStep(onAccept: () -> Unit) {
                     Text(line, color = p.text, style = DsType.status, modifier = Modifier.weight(1f))
                 }
             }
-            Text("All the notes stay in Menu › Safety notes.", color = p.secondary, style = DsType.caption)
+            Text("All the notes stay in Menu › Safety › Safety notes.", color = p.secondary, style = DsType.caption)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(FirstRun.acceptHint(ticked), color = if (ok) p.goingHome else p.caution, style = DsType.status, modifier = Modifier.weight(1f).testTag("safety-hint"))
@@ -303,7 +303,7 @@ private fun TourStep(crashReports: Boolean, onCrashReports: (Boolean) -> Unit, o
                 Text(card.text, color = p.text, style = DsType.body)
                 if (last) {
                     Gap(10.dp)
-                    PanelRow(null, "Send crash reports?", "If the app crashes, tell the developer what broke. No location, names or files. Change it any time in Menu › App.",
+                    PanelRow(null, "Send crash reports?", "If the app crashes, tell the developer what broke. No location, names or files. Change it any time in Menu › Settings.",
                         Modifier.testTag("first-run-crash-reports"), checked = crashReports) { onCrashReports(!crashReports) }
                 }
                 Gap(10.dp)

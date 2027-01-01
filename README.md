@@ -61,7 +61,7 @@ Mavic 3 / 4 Pro, Mini 4 Pro and Mini 5 Pro, the planner can export a DJI Fly way
    and download `DroneSurvey.apk` (no GitHub sign-in needed). The same build is also on this repo's
    [latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`.
 2. Open the file and allow the install.
-3. After that, **Menu › About › Check for updates** fetches and installs new builds. Apps such as Obtainium can follow the
+3. After that, **Menu › Settings › About › Check for updates** fetches and installs new builds. Apps such as Obtainium can follow the
    releases page too.
 
 Published builds already include the DJI app key the drone needs. Building it yourself needs your own free key: see
@@ -77,7 +77,7 @@ so share or save anything you want to keep first. Updates install over each othe
 Windows SmartScreen may warn because the installer isn't signed: More info, then Run anyway. The planner can check for
 and install its own updates.
 
-**Try it without a drone:** Menu › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
+**Try it without a drone:** Menu › Settings › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
 whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal tilt, battery time, AirSense). It sends nothing.
 
 ## Features
@@ -87,6 +87,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
+- **Menu in nine groups:** Missions, Layers, Camera, Safety, Inspect, Share, Aircraft, Records and Settings, all on one page;
+  the group you opened last is outlined ([picture](docs/images/phone-menu-groups.jpg)).
 - **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
   and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
@@ -101,9 +103,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **Practice without a drone:** three short exercises on a made-up site (where the saved ground heights end, when to
   head back with the real one-second Return home hold, and one-tap STOP on an automated move), then a review. Offered
-  only while no drone is linked; nothing is sent anywhere. Menu › Full survey mode › Revisit ([docs/PRACTICE.md](docs/PRACTICE.md)).
+  only while no drone is linked; nothing is sent anywhere. Menu › Missions › Full survey mode › Revisit ([docs/PRACTICE.md](docs/PRACTICE.md)).
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
-- **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
+- **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Aircraft › Obstacle
   sensors).
 - **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per mile.
 - **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
@@ -269,7 +271,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   motors and arms, gimbal and camera, and a general check were last marked serviced, with a gentle "check due" (Matrice-style,
   in the flight log; the intervals are rules of thumb, as DJI publishes none for these drones).
 - **Appearance: Outdoor, Contrast, Amber** (Astra's flagship colours): Outdoor is the sunlight-first default, Contrast
-  (Menu › App › Bright-sun colours) is black and white with bright signal colours for glare, and Amber is dim warm colours
+  (Menu › Settings › Bright-sun colours) is black and white with bright signal colours for glare, and Amber is dim warm colours
   for dusk. Warnings and Stop stay readable in all three (danger text stays white on red); the red Night colours stay for
   full dark. The flagship icon set (96 stroke icons) is in the app for the screens that move to the new design.
 
@@ -302,7 +304,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
-- **Local data mode (off by default):** one switch in Menu › App, like DJI Pilot 2's on the Matrice 30, for client sites
+- **Local data mode (off by default):** one switch in Menu › Settings, like DJI Pilot 2's on the Matrice 30, for client sites
   that must stay private. It stops the app's own internet use: weather, FAA airspace and TFRs, nearby planes, map tiles,
   lidar heights, updates, crash reports and the live stream. Maps and heights already saved on the phone keep working,
   and each feature says it's off because of Local data mode. DJI's SDK still talks to DJI.

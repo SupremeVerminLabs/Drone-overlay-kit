@@ -28,7 +28,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * Feature fork, field missions, in demo mode: Menu › New mission › Waypoint mission, three points on the map (given to the
+ * Feature fork, field missions, in demo mode: Menu › Missions › New mission › Waypoint mission, three points on the map (given to the
  * builder as map taps), Done, then Review now opens the mission in the same review as a planner file. A mission whose takeoff
  * is far from the drone shows the takeoff decision, and "Fly to the first spot by hand first" puts the live readout up.
  * Nothing flies.

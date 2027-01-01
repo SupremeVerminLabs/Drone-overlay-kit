@@ -34,7 +34,7 @@ class MaintenanceAppTest : DemoAppTestBase() {
         log.value = (log.value + real).sortedByDescending { it.startMs }
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-flight-log").performScrollTo().performClick(); compose.waitForIdle()
         compose.waitUntil(10_000) { shown("aircraft") }; compose.waitForIdle()
         check(has("24 flights, 12.0 h in the air", substring = true)) { "the aircraft totals aren't shown" }

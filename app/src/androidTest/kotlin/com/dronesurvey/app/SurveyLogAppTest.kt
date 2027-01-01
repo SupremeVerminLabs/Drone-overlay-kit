@@ -85,7 +85,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
 
         // the panel lists the photo and the clip, newest first; the photo opens its saved reading with the drone's file name
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
+        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
         compose.onNodeWithTag("menu-survey").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("Survey records panel opens") { tagShown("survey-panel") }
         val photoNo = records().count { it.kind == CaptureKind.PHOTO }
@@ -140,9 +140,9 @@ class SurveyLogAppTest : DemoAppTestBase() {
         val app = Ds.app()
         waitFor("saved clips read") { app.survey.clips.loaded }
 
-        // Menu > Survey logging: show the strip (saving is on by default)
+        // Menu > Records > Survey logging: show the strip (saving is on by default)
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
+        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
         compose.onNodeWithTag("menu-survey-logging").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("Survey logging panel opens") { tagShown("survey-logging-panel") }
         check(app.settings.settings.value.surveySave && !app.settings.settings.value.surveyStrip) { "defaults aren't saving on, strip off: ${app.settings.settings.value}" }
@@ -222,7 +222,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
         // the clip in the records panel: timeline, then Export: map formats off without location; location asks first;
         // Keep private leaves it off; Cancel writes nothing
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
+        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
         compose.onNodeWithTag("menu-survey").performScrollTo().performClick(); compose.waitForIdle()
         compose.onNodeWithTag("survey-row-clip-${clips().size}").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("clip timeline opens") { tagShown("clip-timeline") }

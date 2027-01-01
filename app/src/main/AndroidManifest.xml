@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Other drones (Menu > Flight): hears their Remote ID over Bluetooth while the pilot has it on. The broadcasts carry
+    <!-- Other drones (Menu > Safety): hears their Remote ID over Bluetooth while the pilot has it on. The broadcasts carry
          positions, so this is not marked neverForLocation (Android would hide them). -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
     <!-- Second phone (docs/COMPANION.md): the main phone shows itself to second phones over Bluetooth LE and opens a Wi-Fi of

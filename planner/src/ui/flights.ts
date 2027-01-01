@@ -82,10 +82,10 @@ export class FlightsPanel {
   private render(): void {
     const kids: HTMLElement[] = [];
     kids.push(h("div", { class: "fl-row" },
-      btn("Add flight…", () => void this.pick(), "outline", "Open a track saved on the phone: Menu › Flight log › a flight › Save track (a _v2.csv file)"),
+      btn("Add flight…", () => void this.pick(), "outline", "Open a track saved on the phone: Menu › Records › Flight log › a flight › Save track (a _v2.csv file)"),
       this.flights.length ? btn("Remove all", () => { this.flights = []; this.ss = []; this.spots = []; this.render(); this.draw(); this.onChange(); }, "quiet") : null));
     if (!this.flights.length) {
-      kids.push(h("p", { class: "note" }, "On the phone: Menu › Flight log › a flight › Save track. Copy the _v2.csv file to this PC and add it here. Each flight is drawn on the map, coloured by how strong the radio link really was, and set against the signal estimate."));
+      kids.push(h("p", { class: "note" }, "On the phone: Menu › Records › Flight log › a flight › Save track. Copy the _v2.csv file to this PC and add it here. Each flight is drawn on the map, coloured by how strong the radio link really was, and set against the signal estimate."));
       this.body.replaceChildren(...kids);
       return;
     }

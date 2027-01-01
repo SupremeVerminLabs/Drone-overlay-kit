@@ -9,7 +9,7 @@ underneath; how much the drawing covers it is the pilot's choice.
 
 ## Turning it on
 
-- Menu › Camera overlays › **Synthetic ground (fog view)**. The bottom row's Survey segment then reads **Fog**; Fly,
+- Menu › Camera › Camera overlays › **Synthetic ground (fog view)**. The bottom row's Survey segment then reads **Fog**; Fly,
   Survey or Clean there leave it.
 - **Cover the video: 40%, 70% or Full**: in Camera overlays, or tap the "SYNTHETIC · drawn from map data" label at the
   top of the picture. Full hides the video completely behind the drawing (for thick fog). Default 70%.

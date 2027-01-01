@@ -70,9 +70,14 @@ class QuickStartRunner(
                 var waited = 0L
                 while (!answered && waited < ANSWER_MS) { delay(TICK_MS); waited += TICK_MS }
                 if (err != null) { stop("Take-off refused: $err"); return@launch }
-                // DJI's take-off climbs to about 4 ft and hovers: wait for that hover
+                // DJI's take-off climbs to about 4 ft and hovers: wait until that hover has lasted a moment. At the instant of
+                // lift-off the speeds still read zero, which looked like a hover and started the first leg's warning too early.
                 waited = 0L
-                while (!hovering(telemetry.value) && waited < TAKEOFF_MS) { holdStill(); delay(TICK_MS); waited += TICK_MS }
+                var steady = 0L
+                while (steady < STEADY_MS && waited < TAKEOFF_MS) {
+                    holdStill(); delay(TICK_MS); waited += TICK_MS
+                    steady = if (hovering(telemetry.value)) steady + TICK_MS else 0L
+                }
                 if (!telemetry.value.flying) { stop("The drone didn't take off."); return@launch }
                 _view.value = QuickView(QuickView.Phase.GETTING_READY)
             }
@@ -117,6 +122,8 @@ class QuickStartRunner(
         const val TICK_MS = 200L
         const val ANSWER_MS = 5_000L
         const val TAKEOFF_MS = 20_000L
+        /** How long the hover after take-off must last before the mission gets ready. */
+        const val STEADY_MS = 1_000L
         const val READY_MS = 20_000L
     }
 }

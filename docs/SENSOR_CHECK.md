@@ -1,6 +1,6 @@
 # Sensor check: what the drone's sensors say, calibration, and the gimbal check
 
-Menu › Flight › Sensor check, the pre-flight checklist's Sensors row, and banner warnings (each with Accept, like every warning).
+Menu › Aircraft › Sensor check, the pre-flight checklist's Sensors row, and banner warnings (each with Accept, like every warning).
 Advice only: nothing here blocks take-off or any button, and DJI's own checks and limits still apply. The rules are in
 `core/SensorHealth.kt` with unit tests; the DJI calls are in `DjiDrone.kt` (`bindSensors`, `startCalibration`).
 

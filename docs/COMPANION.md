@@ -43,7 +43,7 @@ These are enforced on the main phone, never trusted to the second phone:
    asks go straight to the drone, except while the pilot is moving the camera (tilt, zoom, photo, video, camera mode or
    setting, take off, land, return home, an automated leg starting, or the remote's gimbal wheel): those asks are dropped
    and the second phone sees "The pilot is moving the camera" at most every 3 s. It keeps the camera, and its asks work
-   again 2 seconds after the pilot stops. The pilot can take the camera back at any time (the chip or Menu › Tools ›
+   again 2 seconds after the pilot stops. The pilot can take the camera back at any time (the chip or Menu › Share ›
    Second phone), and View only takes it back too. The second phone has no big card over its video: one small button.
 3. **Link loss returns all control at once.** No message from the second phone for 3 seconds, a closed socket, the pilot
    tapping Stop sharing, or the main app leaving the screen: the second phone's camera control ends on the main phone
@@ -63,7 +63,7 @@ These are enforced on the main phone, never trusted to the second phone:
 
 ### Joining by itself (no typing, no QR)
 
-1. Main phone: Menu > Tools > **Second phone** > Start sharing. The first time it asks for Bluetooth and Nearby devices.
+1. Main phone: Menu > Share > **Second phone** > Start sharing. The first time it asks for Bluetooth and Nearby devices.
    It then shows itself to phones nearby in two ways at once:
    - **Same network:** an mDNS service `_dscompanion._tcp` (Android's NSD), with its key fingerprint in the TXT record.
      Works on a shared Wi-Fi, and on the main phone's own hotspot when the router or phone passes mDNS.
@@ -73,7 +73,7 @@ These are enforced on the main phone, never trusted to the second phone:
 2. **No Wi-Fi at all:** when the main phone has no private address at Start sharing (no Wi-Fi, no hotspot), it opens its
    own Wi-Fi with Android's local-only hotspot (no internet is shared, the name and password are random each time). The name
    and password go out over Bluetooth and in the QR, and show under the QR for typing into Settings as a last resort.
-3. Second phone: Menu > Tools > **Second phone** > Join a phone. It looks over mDNS and Bluetooth while that screen is
+3. Second phone: Menu > Share > **Second phone** > Join a phone. It looks over mDNS and Bluetooth while that screen is
    open and lists each main phone it finds with a **Join** button. If it finds exactly one that it has joined before, it
    joins straight away.
    - Same network: it connects at once.
@@ -159,7 +159,7 @@ Unknown messages are ignored. A command that the current mode doesn't allow is a
 
 ## Picture options
 
-The pilot picks what the second phone gets in Menu › Tools › Second phone (before sharing, or with **Picture** while a
+The pilot picks what the second phone gets in Menu › Share › Second phone (before sharing, or with **Picture** while a
 second phone is connected). The second phone follows that choice and shows which one it has next to the frame age.
 Neither option adds load to the drone link or changes what the pilot sees.
 
@@ -264,7 +264,7 @@ warning, the second phone shows a red **STOP** with the move's name. It sends `s
 the pilot has. It works in every mode, and it is never dropped as late, since ending automated motion only hands the drone
 back to the remote. With nothing automated running it does nothing.
 
-**Asking for a move.** The pilot turns on Menu › Tools › Second phone › **Second phone can ask for short moves**. It is off
+**Asking for a move.** The pilot turns on Menu › Share › Second phone › **Second phone can ask for short moves**. It is off
 whenever sharing starts. The second phone then gets a **Move** button: forward, back, left or right (1, 2 or 5 m, the nose stays
 where it is), up or down (1 or 3 m), or turn in place (15° or 45°). One request waits at a time; a newer one replaces it.
 
@@ -293,7 +293,7 @@ Status: built Dec 30. Tested in the core unit tests (`RemoteSticksTest`) and on 
 (`SecondPhoneSticksDemoTest`). Not run in DJI's simulator, with two real phones on Wi-Fi, or in real flight yet
 (FLIGHT_TESTS.md, "Second phone sticks").
 
-**Turning it on.** On the main phone: Menu › Tools › Second phone › **Second phone can ask for the sticks** (off whenever
+**Turning it on.** On the main phone: Menu › Share › Second phone › **Second phone can ask for the sticks** (off whenever
 sharing starts), and automated sticks switched on. The second phone then gets a **Sticks** button. Pressing it asks the pilot
 and starts sending the sticks' positions, centred, 10 times a second. The main phone's chip says "2nd phone asks for the
 sticks"; its card shows the link quality and has **Keep them** and **Hold to hand over**. The hold arms automated sticks if

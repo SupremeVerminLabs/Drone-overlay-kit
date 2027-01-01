@@ -19,6 +19,7 @@ class FlyZonesAppTest : DemoAppTestBase() {
         launch()
         // zones panel from the menu
         button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-flyzones").performScrollTo().performClick(); compose.waitForIdle()
         check(has("Demo airfield (pretend)")) { "zones panel doesn't list the demo authorization zone" }
         check(has("Demo prison (pretend)")) { "zones panel doesn't list the demo restricted zone" }

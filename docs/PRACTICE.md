@@ -3,7 +3,7 @@
 Astra pack 13, round 3, frames 09 to 12. Three short exercises on a made-up site, then a review, so a pilot can rehearse
 before connecting a drone (for example after an update).
 
-Open it from **Menu › Full survey mode › Revisit › Practice without a drone**. The row only shows while no real drone is
+Open it from **Menu › Missions › Full survey mode › Revisit › Practice without a drone**. The row only shows while no real drone is
 linked to the phone and the phone isn't a second phone; if a drone links while practice is open, practice closes at once.
 Demo mode on or off doesn't matter.
 

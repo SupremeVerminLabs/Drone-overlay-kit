@@ -41,18 +41,13 @@ class Pack07FlightTest : DemoAppTestBase() {
         compose.onNodeWithTag("top-missions").performClick(); compose.waitForIdle()
         check(tagged("mission-panel").isEmpty()) { "a second tap on Missions didn't close the panel" }
 
-        // Menu: categories on the left, a grid on the right
+        // Menu: nine groups, each opening its tools; Back or All returns to the nine (MenuGroupsTest walks them all)
         button("Menu").performClick(); compose.waitForIdle()
-        check(tagged("menu-cat-map").isNotEmpty() && tagged("menu-ar-layers").isNotEmpty()) { "the menu doesn't open on Map & AR" }
-        Ds.shot("p07_3_menu_map_ar")
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
-        check(tagged("menu-survey").isNotEmpty() && tagged("menu-mission").isNotEmpty()) { "Tools doesn't list survey records and missions" }
-        Ds.shot("p07_4_menu_tools")
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
-        check(tagged("menu-sticks").isNotEmpty()) { "Flight doesn't list automated sticks" }
-        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
-        check(has("Bright-sun colours")) { "App doesn't list bright-sun colours" }
-        Ds.shot("p07_5_menu_app")
+        for (c in com.dronesurvey.app.ui.MenuCategory.entries) check(tagged(c.tag).isNotEmpty()) { "the menu doesn't show ${c.label}" }
+        Ds.shot("p07_3_menu")
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
+        check(tagged("menu-sticks").isNotEmpty() && tagged("menu-mission").isNotEmpty()) { "Missions doesn't list automated sticks and missions" }
+        Ds.shot("p07_4_menu_missions")
         checkNoTextCutVertically("P07 menu")
         desc("Close").performClick(); compose.waitForIdle()
 

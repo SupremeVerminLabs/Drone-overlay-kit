@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -141,16 +143,23 @@ fun pageParts(text: String): List<String> = text.split("\n\n").map { it.trim() }
     else Regex("""(?<=[.!?])\s+(?=[A-Z0-9"(])""").split(para).map { it.trim() }.filter { it.isNotEmpty() }
 }
 
-/** The menu's four categories (pack 07 frames 14 and 15). */
-enum class MenuCategory(val label: String, val tag: String) {
-    MAP("Map & AR", "menu-cat-map"), TOOLS("Tools", "menu-cat-tools"), FLIGHT("Flight", "menu-cat-flight"), APP("App", "menu-cat-app"),
+/** The menu's nine groups (Astra's flight redesign, 2027-01): what a pilot is doing, not where the code lives. */
+enum class MenuCategory(val label: String, val tag: String, val icon: ImageVector) {
+    MISSIONS("Missions", "menu-cat-missions", FlightIcons.Route), LAYERS("Layers", "menu-cat-layers", FlightIcons.Layers),
+    CAMERA("Camera", "menu-cat-camera", FlightIcons.Camera), SAFETY("Safety", "menu-cat-safety", FlightIcons.Checklist),
+    INSPECT("Inspect", "menu-cat-inspect", FlightIcons.Mark), SHARE("Share", "menu-cat-share", FlightIcons.Share),
+    AIRCRAFT("Aircraft", "menu-cat-aircraft", FlightIcons.Aircraft), RECORDS("Records", "menu-cat-records", FlightIcons.Log),
+    SETTINGS("Settings", "menu-cat-settings", FlightIcons.Settings),
 }
+
+/** The group opened last, outlined the next time the menu opens so the pilot finds it again. */
+private object MenuPlace { var last by mutableStateOf<MenuCategory?>(null) }
 
 private class MenuItem(val icon: ImageVector, val label: String, val sub: String? = null, val checked: Boolean? = null, val tag: String? = null, val onClick: () -> Unit)
 
 /**
- * Menu (pack 07 frames 14 and 15): the categories on the left (Map & AR, Tools, Flight, App), big rows two to a line on the
- * right, paged at whole rows when they don't fit. It always opens on Map & AR. Missions also open from the top bar.
+ * Menu: nine groups, three to a row, all in reach with no scrolling; a group opens its tools as full-width rows, with "All" on
+ * the left (or Back) to return to the nine. Opening a group or the menu sends nothing. Missions also open from the top bar.
  */
 @Composable
 fun MenuPanel(
@@ -193,84 +202,115 @@ fun MenuPanel(
     powerOn: Boolean = false, onPower: () -> Unit = {},
     /** Full survey mode: every survey tool in one place, with job info, field tags and coordinate formats (FullSurveyUi.kt). */
     onFullSurvey: () -> Unit = {}, fullSurveyNote: String? = null,
+    /** The camera panel's modes and its exposure tab; a still from the video to measure on; the link and flight readings. */
+    onCamera: () -> Unit = {}, onExposure: () -> Unit = {}, onMeasure: () -> Unit = {}, onFlightStatus: () -> Unit = {},
 ) {
     val p = LocalPalette.current
-    var cat by remember { mutableStateOf(MenuCategory.MAP) }
-    val items = when (cat) {
-        MenuCategory.MAP -> listOf(
-            MenuItem(DsIcons.Layers, "Map layers", "Choose the background map", onClick = onLayers),
-            MenuItem(DsIcons.File, "KML / KMZ files", "Show your own map files", onClick = onKml),
-            MenuItem(DsIcons.Pin, "AR pins", "Pins on the video", checked = arOn, onClick = onToggleAr),
-            // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
-            MenuItem(DsIcons.Survey, "Camera overlays", "Airports, zones", tag = "menu-ar-layers", onClick = onArLayers),
-            MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
-            MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
-        )
-        MenuCategory.TOOLS -> listOf(
-            MenuItem(DsIcons.Survey, "Full survey mode", fullSurveyNote ?: "Every survey tool, job info, tags", tag = "menu-full-survey", onClick = onFullSurvey),
-            MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
-            MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
-            MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),
+    var cat by remember { mutableStateOf<MenuCategory?>(null) }
+    androidx.activity.compose.BackHandler(enabled = cat != null) { cat = null }
+    val group = cat
+    if (group == null) {
+        PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = "groups") {
+            for (row in MenuCategory.entries.chunked(3)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (c in row) GroupTile(c, MenuPlace.last == c, Modifier.weight(1f)) { MenuPlace.last = c; cat = c }
+            }
+        }
+        return
+    }
+    val items = when (group) {
+        MenuCategory.MISSIONS -> listOfNotNull(
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
             MenuItem(DsIcons.Pin, "New mission", "Make one here", tag = "menu-new-mission", onClick = onNewMission),
-            // Woodlands phase 1: a model review copy (.dsreview) from the planner's Models; on the ground only, flies nothing
-            MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
-            // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
-            MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
-            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
-            MenuItem(DsIcons.Link, "Telemetry to a laptop", if (mavlinkOn) "Sending now" else "QGroundControl over Wi-Fi", tag = "menu-mavlink", onClick = onMavlink),
-            MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
-        )
-        MenuCategory.FLIGHT -> listOfNotNull(
+            MenuItem(DsIcons.Survey, "Full survey mode", fullSurveyNote ?: "Every survey tool, job info, tags", tag = "menu-full-survey", onClick = onFullSurvey),
             MenuItem(DsIcons.Drone, "Automated sticks", if (sticksOn) "On · each move waits for you" else "Off", tag = "menu-sticks", onClick = onSticks),
-            MenuItem(DsIcons.Video, "Demo mode", "A pretend flight", checked = demo, onClick = onToggleDemo),
-            if (demo && onDemoLowBattery != null) MenuItem(DsIcons.Battery, "Try low battery", "Demo drone, while flying", tag = "menu-demo-low-battery", onClick = onDemoLowBattery) else null,
-            MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
-            if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
+        )
+        MenuCategory.LAYERS -> listOfNotNull(
+            MenuItem(DsIcons.Layers, "Map layers", "Choose the background map", onClick = onLayers),
+            MenuItem(DsIcons.File, "KML / KMZ files", "Show your own map files", onClick = onKml),
+            MenuItem(DsIcons.Pin, "AR pins", "Pins on the video", checked = arOn, onClick = onToggleAr),
+            MenuItem(DsIcons.Airport, "Airports", "Nearby airports", tag = "menu-airports", onClick = onAirports),
+            MenuItem(DsIcons.Shield, "Fly zones", zoneNote ?: "Read-only", tag = "menu-flyzones", onClick = onFlyZones),
+            MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
+        )
+        MenuCategory.CAMERA -> listOfNotNull(
+            MenuItem(DsIcons.Camera, "Camera settings", "Photo and video modes, grid", tag = "menu-camera", onClick = onCamera),
+            MenuItem(FlightIcons.Ev, "Exposure", "ISO, shutter, EV", tag = "menu-exposure", onClick = onExposure),
+            // airports and DJI zone lines over the video, each with its own switch (pack 06 frame 08)
+            MenuItem(DsIcons.Survey, "Camera overlays", "Airports, zones", tag = "menu-ar-layers", onClick = onArLayers),
+        )
+        MenuCategory.SAFETY -> listOfNotNull(
             MenuItem(DsIcons.Checklist, "Pre-flight checklist", "Battery, GPS, weather", tag = "menu-checklist", onClick = onChecklist),
-            MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
             MenuItem(DsIcons.Sun, "Flight weather", "Wind, rain, go or no-go", tag = "menu-weather", onClick = onWeather),
             MenuItem(DsIcons.Shield, "Airspace", "FAA grid and ceiling", tag = "menu-airspace", onClick = onAirspace),
             MenuItem(DsIcons.Warn, "Temporary restrictions", "FAA TFRs: fires, stadiums, VIPs", tag = "menu-tfr", onClick = onTfr),
             MenuItem(DsIcons.Airport, "Nearby planes", "Manned aircraft round you", tag = "menu-traffic", onClick = onTraffic),
-            MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.Drone, "Other drones", if (remoteIdOn) "Listening for Remote ID" else "Remote ID round you · off", tag = "menu-remote-id", onClick = onRemoteId),
-            MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
-            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             if (acceptedWarnings > 0) MenuItem(DsIcons.Warn, "Show accepted warnings", "$acceptedWarnings hidden now", tag = "menu-show-accepted", onClick = onShowAccepted) else null,
+            MenuItem(DsIcons.Checklist, "Safety notes", "Checklist before flying", onClick = onSafety),
         )
-        MenuCategory.APP -> listOf(
+        MenuCategory.INSPECT -> listOfNotNull(
+            MenuItem(DsIcons.Warn, "Inspection notes", if (inspectCount == 0) "Box problems, share a report" else "$inspectCount marked · report", tag = "menu-inspect", onClick = onInspect),
+            MenuItem(FlightIcons.Distance, "Measure on a picture", "Freezes the video, then sizes", tag = "menu-measure", onClick = onMeasure),
+        )
+        MenuCategory.SHARE -> listOfNotNull(
+            // a second phone watches over Wi-Fi, borrows the camera when allowed, drops pins, suggests paths (docs/COMPANION.md)
+            MenuItem(DsIcons.Link, "Second phone", companionNote ?: "Watch, camera, pins", tag = "menu-companion", onClick = onCompanion),
+            MenuItem(DsIcons.Video, "Live stream", if (liveOn) "Streaming now" else "Video to YouTube or a server", tag = "menu-live", onClick = onLiveStream),
+            MenuItem(DsIcons.Link, "Telemetry to a laptop", if (mavlinkOn) "Sending now" else "QGroundControl over Wi-Fi", tag = "menu-mavlink", onClick = onMavlink),
+        )
+        MenuCategory.AIRCRAFT -> listOfNotNull(
+            MenuItem(FlightIcons.Signal, "Flight status", "Link, GPS, battery, home", tag = "menu-flight-status", onClick = onFlightStatus),
+            MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
+            MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
+            MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
+            MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),
+        )
+        MenuCategory.RECORDS -> listOfNotNull(
+            MenuItem(DsIcons.Camera, "Survey records", if (surveyCount == 0) "Where each photo was taken" else "$surveyCount logged · export", tag = "menu-survey", onClick = onSurvey),
+            MenuItem(DsIcons.File, "Survey logging", surveyLoggingNote, tag = "menu-survey-logging", onClick = onSurveyLogging),
+            MenuItem(DsIcons.File, "Flight log", "Flights, batteries, export", tag = "menu-flight-log", onClick = onFlightLog),
+            // Woodlands phase 1: a model review copy (.dsreview) from the planner's Models; on the ground only, flies nothing
+            MenuItem(com.dronesurvey.app.ui.mission.MIcons.Cube, "Models", "Review copies from the PC", tag = "menu-models", onClick = onModels),
+        )
+        MenuCategory.SETTINGS -> listOfNotNull(
             MenuItem(DsIcons.Sun, "Bright-sun colours", "Black panels, white text", checked = brightSun, onClick = onToggleSun),
             MenuItem(DsIcons.Sun, "Night colours", "Red on black for the dark", checked = night, tag = "menu-night", onClick = onToggleNight),
-            // what is already saved (or downloading) sits right next to Going offline
-            MenuItem(DsIcons.Download, "Going offline", offlineStatus ?: "Save maps for no signal", tag = "menu-offline", onClick = onOffline),
+            MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
             MenuItem(DsIcons.Info, "About", "Version and updates", onClick = onAbout),
+            MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
+            MenuItem(DsIcons.Video, "Demo mode", "A pretend flight", checked = demo, onClick = onToggleDemo),
+            if (demo && onDemoLowBattery != null) MenuItem(DsIcons.Battery, "Try low battery", "Demo drone, while flying", tag = "menu-demo-low-battery", onClick = onDemoLowBattery) else null,
+            if (connected && !demo) MenuItem(DsIcons.Drone, if (simulatorActive) "Stop DJI simulator" else "DJI simulator", "Bench test, props off", onClick = onSimulator) else null,
             MenuItem(DsIcons.Shield, com.dronesurvey.core.LocalDataMode.TITLE, com.dronesurvey.core.LocalDataMode.CAPTION, checked = localData, tag = "menu-local-data", onClick = onToggleLocalData),
             MenuItem(DsIcons.Warn, "Send crash reports", if (localData) "Not sent in Local data mode" else "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
-            MenuItem(DsIcons.Info, "Quick guide", "How the app works", tag = "menu-guide", onClick = onGuide),
-            MenuItem(DsIcons.Camera, "Game controller", "Camera buttons on a Bluetooth pad", tag = "menu-gamepad", onClick = onGamepad),
         )
     }
-    PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = cat,
+    PagedSheet(group.label, onClose, modifier.testTag("menu-panel"), icon = group.icon, pageKey = group,
         side = {
-            Row(Modifier.padding(end = 10.dp)) {
-                Column(Modifier.width(112.dp)) {
-                    for (c in MenuCategory.entries) {
-                        val on = c == cat
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.selected else androidx.compose.ui.graphics.Color.Transparent)
-                            .selectable(selected = on, role = Role.Tab) { cat = c }.testTag(c.tag), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(3.dp).height(30.dp).background(if (on) p.accent else androidx.compose.ui.graphics.Color.Transparent))
-                            // no chevron: the bar, fill and colour already mark the open one, and the chevron cut "Map & AR" at 1.3x
-                            FitText(c.label, if (on) p.accent else p.text, 15f, Modifier.weight(1f).padding(start = 9.dp, end = 4.dp), wrap = true)
-                        }
-                    }
-                }
-                Box(Modifier.padding(start = 8.dp).width(1.dp).height(186.dp).background(p.divider))
+            Column(Modifier.padding(end = 8.dp).width(52.dp).heightIn(min = 54.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.8f))
+                .clickable(role = Role.Button) { cat = null }.testTag("menu-back").semantics(mergeDescendants = true) { contentDescription = "All groups" },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(FlightIcons.Back, null, Modifier.size(20.dp), tint = p.accent)
+                FitText("All", p.text, 12f)
             }
         }) {
-        // one full-width row each, the name shrinks a little at a large font and then wraps, the note wraps; the list scrolls
+        // one full-width row each, the name shrinks a little at a large font and then wraps, the note wraps
         for (m in items) MenuTile(m, Modifier.fillMaxWidth())
+    }
+}
+
+/** One of the nine groups: its icon over its name; the one opened last has an outline. */
+@Composable
+private fun GroupTile(c: MenuCategory, last: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    Column(modifier.heightIn(min = 54.dp).clip(shape).background(p.raised.copy(alpha = 0.8f))
+        .then(if (last) Modifier.border(1.5.dp, p.accent, shape) else Modifier)
+        .clickable(role = Role.Button, onClick = onClick).testTag(c.tag).padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(c.icon, null, Modifier.size(22.dp), tint = p.accent)
+        FitText(c.label, p.text, 14f)
     }
 }
 
@@ -362,7 +402,7 @@ fun LayersPanel(
                     }
                     PanelRow(DsIcons.MapIcon, "Open phone map", "A .dsmap from the planner's Models › Export › Phone map", modifier = Modifier.testTag("pmap-open"), onClick = onOpenMap)
                     // downloads sit beside the import (docs/AREA_DOWNLOADS.md): Going offline saves map tiles and USGS lidar heights
-                    // Going offline is on the Lidar tab (and Menu › App): one row, not the same row on two tabs
+                    // Going offline is on the Lidar tab (and Menu › Layers): one row, not the same row on two tabs
                 }
             }
             1 -> {

@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Menu › Flight › Sensor check on the demo drone: readings and readiness, a pretend compass calibration, the gimbal check on
+ * Menu › Aircraft › Sensor check on the demo drone: readings and readiness, a pretend compass calibration, the gimbal check on
  * a working gimbal and on the demo's pretend stuck one, and the gimbal warning in the banner. Evidence for the app's side
  * only, NOT for what a real Mini 2 or Mavic Air 2 reports through DJI's SDK (FLIGHT_TESTS.md C1-C8).
  */
@@ -26,7 +26,7 @@ class SensorCheckAppTest : DemoAppTestBase() {
     private fun scrollTo(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo(); compose.waitForIdle() }
     private fun openPanel() {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-aircraft").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-sensors").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("panel open") { shown("sensor-panel") }
     }

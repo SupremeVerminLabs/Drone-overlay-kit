@@ -8,7 +8,7 @@ Land and Return home keep their 1-second hold. STOP and the flight buttons don't
 
 ## Turning it on
 
-It shows with **Flight instruments** (Menu › Map & AR › Camera overlays, off by default; see [COCKPIT.md](COCKPIT.md)).
+It shows with **Flight instruments** (Menu › Camera › Camera overlays, off by default; see [COCKPIT.md](COCKPIT.md)).
 With them off the flying screen is as before. One change applies either way: a warning kept from before a remote switch
 gives way to the current one with the same key when that is at least as serious (below).
 

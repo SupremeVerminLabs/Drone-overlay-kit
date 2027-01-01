@@ -284,7 +284,7 @@ object FlyZones {
             Warning("zone:" + n.key, severity(n), "Fly zone: " + headline(n) + (dji?.let { ". DJI: $it" } ?: "") + ".")
         }
         if (w.isNotEmpty()) return w
-        return v.stateText?.let { listOf(Warning("zone:state", Severity.INFO, "Fly zone: $it. Open Menu › Fly zones for details.")) } ?: emptyList()
+        return v.stateText?.let { listOf(Warning("zone:state", Severity.INFO, "Fly zone: $it. Open Menu › Layers › Fly zones for details.")) } ?: emptyList()
     }
 
     /** Text for FlyZoneState values, DJI's own running summary of where the drone stands. */
