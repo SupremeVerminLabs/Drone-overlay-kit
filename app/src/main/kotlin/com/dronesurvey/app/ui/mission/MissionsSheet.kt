@@ -91,6 +91,8 @@ fun MissionsSheet(
     extras: MissionExtrasUi = MissionExtrasUi(),
     /** On the ground (no motors, not landing or going home, fresh state): the scanner and the library open only then (pack 08). */
     grounded: Boolean = true,
+    /** The one-tap Start mission card (core/MissionQuickStart.kt): take off if needed, fly to the start and fly it all. */
+    onQuick: (() -> Unit)? = null,
 ) {
     val m = open?.mission
     // the library list replaces the Missions home until Back; opening a mission from it shows the review
@@ -120,7 +122,7 @@ fun MissionsSheet(
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
     else PlanReview(modifier, open, message, home, connected, running, session, sticksActive, shift, takeoff,
         onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose, x = extras,
-        onStartFromPage = { startPage = true })
+        onStartFromPage = { startPage = true }, onQuick = onQuick)
 }
 
 /** Received missions already past their first step this session (Open once or Save), so reopening Missions goes to the review. */
@@ -238,6 +240,7 @@ private fun PlanReview(
     sticksActive: Boolean, shift: TakeoffShift?, takeoff: TakeoffState,
     onUse: () -> Unit, onCloseMission: () -> Unit, onShowRoute: () -> Unit, onEndRoute: () -> Unit, onReviewLeg: () -> Unit,
     onTakeoff: () -> Unit, onClose: () -> Unit, x: MissionExtrasUi = MissionExtrasUi(), onStartFromPage: () -> Unit = {},
+    onQuick: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val m = open.mission
@@ -253,10 +256,14 @@ private fun PlanReview(
                 MButton("Review leg", Modifier.weight(1f).testTag("mission-leg"), kind = MKind.OUTLINE, icon = MIcons.Profile, onClick = onReviewLeg)
                 MButton("Show route", Modifier.weight(1f).testTag("mission-show"), kind = MKind.PRIMARY, icon = MIcons.Route, onClick = onShowRoute)
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MButton("Close mission", Modifier.weight(1f).testTag("mission-close"), onClick = onCloseMission)
-                // with saved progress the main button carries on from it; Start from spot and the parts are in the review
-                MButton(resume ?: "Use as guided route", Modifier.weight(1.6f).testTag("mission-start"), kind = MKind.PRIMARY, icon = MIcons.Route,
+                MButton(if (onQuick != null) "Close" else "Close mission", Modifier.weight(if (onQuick != null) 0.8f else 1f).testTag("mission-close"), onClick = onCloseMission)
+                // with saved progress the guided route carries on from it; Start from spot and the parts are in the review
+                MButton(resume ?: (if (onQuick != null) "Guided route" else "Use as guided route"), Modifier.weight(if (onQuick != null) 1.3f else 1.6f).testTag("mission-start"),
+                    kind = if (onQuick != null) MKind.OUTLINE else MKind.PRIMARY, icon = MIcons.Route,
                     enabled = session == null && (x.wiresAccepted || !com.dronesurvey.core.PowerLineReview.needsAcceptance(m)), onClick = onUse)
+                // one tap to the Start mission card: it takes off if needed, flies to the start and flies it all
+                if (onQuick != null) MButton("Start mission", Modifier.weight(1.4f).testTag("mission-quick"), kind = MKind.PRIMARY, icon = MIcons.Play,
+                    enabled = session == null, onClick = onQuick)
             }
         }) {
         // the seven estimates in one row; "Unknown" where the file doesn't say (never zero)

@@ -242,6 +242,38 @@ preview, stick-touch stop, the weak-link lockout, hover fallback, Land first.
   refusal, at review and again at the end of the warning; the override lifts that one refusal and nothing else. Missions made
   in the field (New mission) go through exactly the same review.
 
+## One-tap mission start (Jan 1)
+
+Vermin: "hitting start from a safe altitude should just make it start heading to the start of the mission from wherever it
+is ... as simple to start as a quickshot in the dji fly app". Before this, starting a mission took about 12 presses before the
+drone first moved (Missions, library, the mission, accept warnings, the takeoff choice, Use as guided route, take off, climb by
+hand, open the leg, turn on, arm, start) and 2 or 3 more at every stop, with the shutter pressed by hand at each photo spot.
+
+Now: with a mission open, **Start mission** sits on the flight screen (and in the mission's review, and on the route bar), with
+the distance to the start. One tap opens one card; one hold starts it. 2 presses with a mission open, 5 from the library.
+
+- **Reach:** the start spot must be within 3,300 ft (1,000 m), the longest single run the app already flies.
+- **The card:** the mission's name, distance to the start, the height it climbs to, the speed (feel and Top speed), the time
+  (take-off, the approach and the mission at your pace) and the battery it needs (from the drone's usable minutes per battery).
+  Anything that stops the start (safety notes unread, battery at 50 % or less, the power-line under-pass not accepted, a
+  lockout, DJI's take-off checks) keeps the hold off; warnings (the mission's own, weather, restrictions, planes, a battery that
+  won't last the whole route) are listed and holding accepts them, noted in the flight log.
+- **The approach** (`core/MissionQuickStart.kt`): DJI's own take-off if the drone is on the ground, then straight up to the
+  transit height, across at that height to above the start, and down onto it. The transit height is the highest of where the
+  drone is, the plan's safe start climb and every waypoint of the route (the plan's own clearance over what it knows), never
+  above 400 ft. It flies at your Top speed. It may start outside the mission's boundary: its review takes in its own path.
+- **The takeoff check:** when the drone isn't where the plan expects to take off, the approach flies option A for you
+  (heights follow a known ground difference; spot 1 is reached by the approach instead of by hand, held 2 s).
+- **Then the whole mission:** the app takes the photo at each photo waypoint on arrival (asked again after 8 s, three times at
+  most), and the next leg or fluid run starts as soon as the last is captured, with no second hold or 5-second warning
+  (`AutoStickGuard.continueLeg`, only from Captured, every start check again). Below 50 % the mission carries on; automation
+  still stops at 35 %. Waypoints that ask for video or a panorama are hovered for their time; the app doesn't record or shoot
+  panoramas there. At the end the drone hovers over the last spot.
+- **Stops:** the first leg has the usual 5-second warning. STOP on the bar, any stick, pause, return home, the mode switch, a
+  weak link, battery at 35 %, a fault or a drift off the route end it; the drone hovers and control is back on the remote.
+  Start mission again carries on from the saved progress.
+- Not flown on a real drone or in DJI's simulator yet (FLIGHT_TESTS QS1 to QS4).
+
 ## Demo mode test (no drone)
 
 Menu › Tools (test build) › Auto sticks. **Demo tests** row: Weak link, Lose link (the demo drone stops reporting, then after

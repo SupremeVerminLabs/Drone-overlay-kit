@@ -261,6 +261,8 @@ class AutoStickGuard(
 
     private var stateSince = 0L
     private var armedSince = 0L
+    /** How long the current warning lasts: [countdownMs], or none for a one-tap mission's next leg ([continueLeg]). */
+    private var warnForMs = countdownMs
     private var neutralAcks = 0
     private var settleSince = 0L
     private var weakSince = 0L
@@ -327,10 +329,32 @@ class AutoStickGuard(
     /** The pilot's start hold, bound to this exact motion: begins the 5-second warning. Nothing is sent during it. */
     fun start(m: Motion, nowMs: Long, i: StickInput): String? {
         startBlock(m, i)?.let { return it }
+        begin(m, nowMs, countdownMs)
+        return null
+    }
+
+    /**
+     * A one-tap mission's next leg (core/MissionQuickStart.kt), straight after the last one was captured: the pilot's one hold
+     * and 5-second warning covered the whole mission, so it arms and starts with no second warning. Only from [Authority.CAPTURED],
+     * only for a leg, and only when every start check passes now (the arming battery level aside: automation still stops at
+     * [STOP_BATTERY]). The checks run again as the warning ends, as for any start.
+     */
+    fun continueLeg(m: Motion.Leg, nowMs: Long, i: StickInput): String? {
+        if (!enabled) return "Automated sticks are off."
+        if (auth != Authority.CAPTURED) return if (auth.latched) "Locked." else "The last leg hasn't finished."
+        (readiness(i, forStart = true, m = m) ?: motionBlock(m, i))?.let { return it }
+        armedFor = null
+        event(AuthEvent.armHoldReady, nowMs)
+        armedSince = nowMs; note = null
+        begin(m, nowMs, 0L)
+        return null
+    }
+
+    private fun begin(m: Motion, nowMs: Long, warnMs: Long) {
         motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null
+        warnForMs = warnMs
         epoch++
         event(AuthEvent.startHoldValid, nowMs)
-        return null
     }
 
     /** STOP: revokes every pending authorisation at once. From the warning nothing was sent; from a move, release is tracked. */
@@ -436,7 +460,7 @@ class AutoStickGuard(
         // 3. qualified confirmations and the run itself
         when (auth) {
             Authority.ARMED -> if (nowMs - armedSince > ARM_TIMEOUT_MS) { event(AuthEvent.stop, nowMs); note = "Disarmed after ${ARM_TIMEOUT_MS / 60_000} minutes without a move." }
-            Authority.WARN -> if (nowMs - stateSince >= countdownMs) {
+            Authority.WARN -> if (nowMs - stateSince >= warnForMs) {
                 val m = motion
                 val again = readiness(i, forStart = true, m = m) ?: m?.let { motionBlock(it, i) }
                 if (again != null) { event(AuthEvent.stop, nowMs); note = "Canceled at the end of the warning: $again" }
@@ -684,9 +708,13 @@ class AutoStickGuard(
     private fun motionBlock(m: Motion, i: StickInput): String? = when (m) {
         is Motion.AxisCheck -> null
         is Motion.Leg -> when {
-            i.routeBlock != null -> i.routeBlock
+            i.routeBlock != null && !m.spec.approach -> i.routeBlock
             i.planRevision != m.spec.planRevision -> "The scan plan changed since the review."
-            else -> LegSupervisor.review(m.spec, i.spot, i.envelope, i.t, requireTerrain = i.real && !i.t.simulatorActive).firstOrNull()
+            else -> {
+                val run = m.spec.route
+                val env = if (m.spec.approach && run != null) i.envelope?.let { MissionQuickStart.envelope(it, run) } else i.envelope
+                LegSupervisor.review(m.spec, i.spot, env, i.t, requireTerrain = i.real && !i.t.simulatorActive).firstOrNull()
+            }
         }
         is Motion.Line -> when {
             i.routeBlock != null -> i.routeBlock
@@ -701,7 +729,7 @@ class AutoStickGuard(
 
     /** Seconds left in the warning, rounded up, or null outside it. */
     fun countdownLeftSec(nowMs: Long): Int? =
-        if (auth == Authority.WARN) (((countdownMs - (nowMs - stateSince)).coerceAtLeast(0L) + 999) / 1000).toInt() else null
+        if (auth == Authority.WARN) (((warnForMs - (nowMs - stateSince)).coerceAtLeast(0L) + 999) / 1000).toInt() else null
 
     /** Seconds the link has been weak, or null. */
     fun weakForSec(nowMs: Long): Int? = if (weakSince == 0L) null else ((nowMs - weakSince) / 1000).toInt()

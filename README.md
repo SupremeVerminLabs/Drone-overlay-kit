@@ -168,6 +168,17 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **Missions from the planner** by QR code (no network needed for most missions), a series of codes, the same Wi-Fi, or a
   file, each checked against the planner's copy before it opens ([docs/MISSION_TRANSFER.md](docs/MISSION_TRANSFER.md)).
+- **One-tap mission start, like a QuickShot:** with a mission open and its start within 3,300 ft, tap **Start mission** on
+  the flight screen, check one card (distance to the start, the height it climbs to, speed, time and battery, with every
+  warning folded in) and hold once. The drone takes off if it's on the ground, climbs straight up to the route's highest
+  planned height, flies across to above the start, comes down onto it and flies the whole mission, taking each planned photo,
+  with no more presses. STOP, a touch of the sticks, pause or return home ends it and the drone hovers. Not flown on a real
+  drone yet ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#one-tap-mission-start-jan-1)).
+
+![Start mission card on a OnePlus Nord sized screen: Quick start demo, 492 ft to the start, climbs to 131 ft, Normal speed, the time and battery it needs, the warnings it accepts and a Hold to take off and start bar](docs/images/quick-start-card.jpg)
+
+![Demo drone flying a mission after one hold: the bar says Mission, spot 2 of 5, with a Stop button](docs/images/quick-start-flying.jpg)
+
 - **New mission on the phone** and a review of every mission before flying: heights, parts per battery, power line
   crossings ([docs/POWER_LINES.md](docs/POWER_LINES.md)), zones and planning exceptions, and a progress record so a
   mission can pick up where it stopped.
