@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import com.dronesurvey.app.fork.AutoSticksView
 import com.dronesurvey.app.fork.QuickView
+import com.dronesurvey.core.Authority
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.StopKind
 
@@ -64,6 +65,9 @@ fun androidx.compose.foundation.layout.BoxScope.CockpitBands(modifier: Modifier)
     Box(modifier.align(Alignment.BottomStart).fillMaxWidth().height(Cockpit.TELEMETRY_H).background(p.base).swallowTaps())
 }
 
+/** A stop is under way or the release hasn't been read back: the slot stays red, can be pressed again, and never says stopped. */
+private fun unconfirmed(v: AutoSticksView) = v.stopShown && (v.auth == Authority.UNKNOWN || v.auth == Authority.CANCELING || v.auth.latched)
+
 /** What the Stop slot says for [kind]; null while nothing automated is running (the slot then has no tap at all). */
 fun stopSlotState(kind: StopKind?, v: AutoSticksView, quick: QuickView, sending: Boolean): StopSlotState? = when (kind) {
     null -> null
@@ -72,7 +76,6 @@ fun stopSlotState(kind: StopKind?, v: AutoSticksView, quick: QuickView, sending:
     StopKind.AUTOMATION -> StopSlotState(
         when {
             quick.active -> "Stop mission"
-            // the release hasn't been read back yet: it stays red and can be pressed again, and never says stopped
             !v.active -> "Stop sticks"
             else -> when (v.motion) {
                 is Motion.Leg -> "Stop leg"
@@ -82,5 +85,5 @@ fun stopSlotState(kind: StopKind?, v: AutoSticksView, quick: QuickView, sending:
                 else -> "Stop move"
             }
         },
-        if (!quick.active && !v.active) "Not confirmed yet" else "Tap to stop", true, "stop-automation")
+        if (unconfirmed(v)) "Not confirmed yet" else "Tap to stop", true, "stop-automation")
 }

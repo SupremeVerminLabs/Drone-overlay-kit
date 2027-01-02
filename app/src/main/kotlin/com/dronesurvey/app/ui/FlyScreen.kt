@@ -792,7 +792,8 @@ private fun FlyScreenBody(app: AppState) {
             val paneW = (maxWidth - edges.cutLeft - edges.cutRight) * Cockpit.SURVEY_PANEL
             // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
             val previewMod = (if (surveyPane) Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).size(paneW - edges.right - 8.dp, surveyVideoH(maxHeight))
+                    // the zoom and shutter stand beside the picture, never on its own tap area
+                    .padding(end = edges.right + Cockpit.KEYS_W + 6.dp, top = Cockpit.STATUS_H + 6.dp).size((paneW - edges.right - Cockpit.KEYS_W - 14.dp).coerceAtLeast(Cockpit.HIT), surveyVideoH(maxHeight))
                 else Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left, bottom = Cockpit.TELEMETRY_H + Cockpit.GAP)
                     .size(Cockpit.INSET_W, col.insetH))
                 .graphicsLayer { alpha = if (clean) 0f else 1f }.clip(RoundedCornerShape(8.dp))
@@ -957,9 +958,9 @@ private fun FlyScreenBody(app: AppState) {
                     onMode = { app.companion.mainActed(); source.setCameraMode(if (t.cameraMode == CameraMode.PHOTO) CameraMode.VIDEO else CameraMode.PHOTO, toast) },
                     onShutter = { pressShutter() },
                     onExposure = { if (confirm == null) { cameraTab = 2; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } })
-                // on the map too, the zoom in use and the shutter stay on screen: on the live picture beside the map, the same keys
+                // on the map too, the zoom in use and the shutter stay on screen, beside the live picture: the same keys
                 if (surveyPane && sheet == Sheet.NONE && !viewOpen) CockpitText {
-                    Column(Modifier.align(Alignment.TopEnd).padding(end = edges.right + 4.dp, top = Cockpit.STATUS_H + 8.dp).width(Cockpit.KEYS_W)
+                    Column(Modifier.align(Alignment.TopEnd).padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).width(Cockpit.KEYS_W)
                         .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).testTag("survey-camera-keys")) {
                         val photo = t.cameraMode == CameraMode.PHOTO
                         ZoomNow(cam, on && cam.linked, adjustOpen, Modifier.height(Cockpit.HIT)) { if (confirm == null) adjustOpen = !adjustOpen }
