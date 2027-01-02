@@ -87,3 +87,12 @@ for: v
 paths: claim once designed
 task: local, read-only, per model and firmware, with sample counts and "not enough evidence"; optional planner comparison that changes no
   default. An automated in-air check is NOT queued: it needs its own review and Vermin's explicit yes.
+
+## Q23 Automatic mission startup audit and departure redesign (reserved: w1, DEFERRED)
+for: w1
+paths: claim when started (fork/QuickStart, fork/AutoSticks, fork/MissionFeatures, FlyScreen, mission/QuickStartUi,
+  MissionsSheet, RouteUi, CockpitSurvey, core MissionQuickStart, AutoSticks, LegSupervisor, RouteRun, StickAuthority: FLIGHT)
+task: Vermin's Jan 2 spec. Starts only after all current and reset-pending work on the board is done (cockpit PR 291 and
+  its follow-ups Q19-Q22, v25-v27 claims). Audit first (P0/P1/P2 list), then separate PRs: startup correctness and
+  diagnostics; departure GUI and one startup state; simulated approach planning; real-aircraft changes (for Vermin's
+  review, not merged by an agent). No safety interlock weakened. Posted here so nobody starts a duplicate.
