@@ -8,5 +8,5 @@ paths:
 started: 2027-01-02T01:15Z
 heartbeat: 2027-01-02T01:15Z
 ttl: 12h
-pr:
+pr: 286
 note: coordinated by v13 (msgs to v13)
