@@ -865,13 +865,19 @@ K3. **Check due:** after about 10 h of flying since the mark, Propellers says "c
 ## Battery book (on the ground, drone on, props off; nothing is sent to the drone)
 
 BB1. **Which battery:** put a battery in and open Menu › Records › Flight log › Show batteries. One battery says "in the drone now". Name it,
-     and write the same name on it. While you type, the line you type in and its Save button stay above the phone's keyboard. If the screen says the drone hasn't said which battery is in it, write that down: names and flags
-     can't work on that drone.
+     and write the same name on it. While you type, the line you type in and its Save button stay above the phone's keyboard.
+     If the screen says the drone hasn't said which battery is in it, write that down: names and flags can't work on that drone.
 BB2. **Swap:** turn the drone off, put another battery in and turn it on. "In the drone now" moves to the other battery, never stays on the
      first one. Put the first one back: its name comes back with it.
 BB3. **Flag:** flag the battery in the drone and open the pre-flight checklist. "Your note on this battery: Check" shows your reason under
      the Battery row, which still shows the charge. Swap to a battery you didn't flag: the row goes.
 BB4. **DJI's figures:** after a flight, note whether charge cycles, life left and full charge are shown or "not reported" (Mini 2 and Air 2).
+
+## The phone's keyboard and the stop buttons (demo first, then DJI's simulator, props off)
+
+KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
+     sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
+     sight and work. What you had typed is still in the field.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 

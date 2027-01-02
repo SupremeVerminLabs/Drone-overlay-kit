@@ -237,13 +237,20 @@ two buttons: **Decline** and **Review as mission**. Review as mission builds a w
 home point, the second phone's height above the lidar ground at each point, photos off, safe start on) and opens it in the
 mission review. Nothing moves until the pilot starts a leg there the usual way.
 
+The failed checks go along. Every Problem and Caution line, and an Unknown ground clearance, shows among the mission review's
+warnings (and on the Start mission card) as "Second phone's path, checked when it was suggested · ...". So does a missing ground
+height at the takeoff or under a spot, first, because those heights are then above the takeoff and not above the ground. They are
+kept in the mission's file (`pathChecks`, [MISSION_FORMAT.md](MISSION_FORMAT.md)), so they're still there when it's opened again
+from the phone. They only warn: nothing is refused because of them, and the app has no lowest height, so a path the checks say
+goes into the ground can still be started. They aren't worked out again when the mission is opened or edited.
+
 ### Path checks
 
 Each line names its source. None of them is a guarantee.
 
 | Check | What it says | Source | When it says unknown |
 |---|---|---|---|
-| Ground clearance | Lowest height above the ground along the path, sampled about every 20 m between points (wider on long paths, 60 samples at most) | USGS 3DEP lidar ground heights (bare earth), the same lookups as the map's terrain | A sample's ground height couldn't be looked up (no signal, outside the US, no offline heights) |
+| Ground clearance | Lowest height above the ground along the path (or how far below it), straight between the points, sampled about every 20 m between points (wider on long paths, 60 samples at most) | USGS 3DEP lidar ground heights (bare earth), the same lookups as the map's terrain | A sample's ground height couldn't be looked up (no signal, outside the US, no offline heights) |
 | Trees and buildings | Always unknown in this build | The app has no tree or building heights; lidar ground is bare earth | Always |
 | Obstacles on the path | Not estimated | No obstacle data | Always |
 | Wind | DJI's wind warning at the drone now: none, strong, very strong | DJI flight controller | No drone, or the drone hasn't reported it |

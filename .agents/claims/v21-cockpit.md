@@ -7,7 +7,17 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/Theme.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlightGaugesUi.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitHost.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/Panels.kt#L128-L330
+  - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitDrawer.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitSurvey.kt
+  - app/src/main/kotlin/com/dronesurvey/app/fork/ScanMap.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/MapPanel.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/mission/MissionKit.kt    # MColors only
+  - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitChrome.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitRail.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/FlightShell.kt
+  - app/src/main/kotlin/com/dronesurvey/app/ui/ReturnGaugeUi.kt
 started: 2027-01-02T00:56Z
-heartbeat: 2027-01-02T00:56Z
+heartbeat: 2027-01-02T02:06Z
 ttl: 12h
-pr:
+pr: 291
