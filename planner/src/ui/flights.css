@@ -24,5 +24,5 @@
 .fl-knobs { margin: 6px 0; padding-left: 18px; font-size: 13.5px; }
 .fl-cal { border-top: var(--bw) solid var(--divider); margin-top: 8px; padding-top: 6px; }
 .fl-legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--secondary); }
-.fl-legend i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ff3b3b 0%, #ff3b3b 40%, #ffae49 60%, #ffda47 80%, #70f2df 95%); }
-.fl-legend.diff i { background: linear-gradient(90deg, #ff3b3b 0%, #ffae49 50%, #70f2df 88%, #70f2df 100%); }
+.fl-legend i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #FF6460 0%, #FF6460 40%, #FFC15C 60%, #B9C1BD 80%, #86A29D 95%); }
+.fl-legend.diff i { background: linear-gradient(90deg, #FF6460 0%, #FFC15C 50%, #86A29D 88%, #86A29D 100%); }

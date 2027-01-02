@@ -189,12 +189,12 @@ export class FlightsPanel {
     const go = () => {
       set(SRC, features); set(SPOTS, spots); set(PILOTS, pilots);
       const colour = this.colourBy === "diff"
-        ? ["case", ["==", ["get", "v"], -999], "#6a879d", ["interpolate", ["linear"], ["get", "v"], -40, "#ff3b3b", -20, "#ffae49", -5, "#70f2df", 0, "#70f2df"]]
-        : ["case", ["==", ["get", "v"], -999], "#6a879d", ["interpolate", ["linear"], ["get", "v"], 0, "#ff3b3b", 40, "#ff3b3b", 60, "#ffae49", 80, "#ffda47", 95, "#70f2df"]];
+        ? ["case", ["==", ["get", "v"], -999], "#7A8183", ["interpolate", ["linear"], ["get", "v"], -40, "#FF6460", -20, "#FFC15C", -5, "#86A29D", 0, "#86A29D"]]
+        : ["case", ["==", ["get", "v"], -999], "#7A8183", ["interpolate", ["linear"], ["get", "v"], 0, "#FF6460", 40, "#FF6460", 60, "#FFC15C", 80, "#B9C1BD", 95, "#86A29D"]];
       if (!map.getLayer(SRC)) {
         map.addLayer({ id: SRC + "-casing", type: "line", source: SRC, paint: { "line-color": "#06141d", "line-width": 7 }, layout: { "line-cap": "round", "line-join": "round" } });
         map.addLayer({ id: SRC, type: "line", source: SRC, paint: { "line-width": 4 }, layout: { "line-cap": "round", "line-join": "round" } });
-        map.addLayer({ id: SPOTS, type: "circle", source: SPOTS, paint: { "circle-radius": 9, "circle-color": "rgba(255,59,59,0.25)", "circle-stroke-color": "#ff3b3b", "circle-stroke-width": 2.5 } });
+        map.addLayer({ id: SPOTS, type: "circle", source: SPOTS, paint: { "circle-radius": 9, "circle-color": "rgba(255,59,59,0.25)", "circle-stroke-color": "#FF6460", "circle-stroke-width": 2.5 } });
         map.addLayer({ id: PILOTS, type: "circle", source: PILOTS, paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": "#06141d", "circle-stroke-width": 2 } });
       }
       map.setPaintProperty(SRC, "line-color", colour as never);

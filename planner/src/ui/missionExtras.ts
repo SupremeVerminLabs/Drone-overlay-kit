@@ -25,7 +25,7 @@ export interface GroundModelInfo {
 }
 
 /** Part colours, the same as the map's route line and the profile. */
-const PART_SWATCH = ["#ffda47", "#80d8ff", "#ff80ab", "#ccff90"];
+const PART_SWATCH = ["#F4F5F5", "#9BC3D5", "#D4AE94", "#A9CDB8"];
 
 /** What the panel says when the split made one part: that it fits only when out, route and back are within the budget. */
 export function oneBatteryNote(split: SplitResult, takeoff: LatLon | null): string {

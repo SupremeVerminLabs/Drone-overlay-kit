@@ -242,6 +242,8 @@ let autosaveTimer: number | undefined;
 function updateTitle(): void {
   const name = store.plan.name || "Untitled";
   docTitle.textContent = name;
+  docTitle.title = `${name}\nRename in the Mission tab`;
+  docTitle.classList.toggle("long", name.length > 24);
   docState.textContent = store.dirty ? "Unsaved changes" : store.fileName ? `Saved as ${store.fileName}` : "";
   docState.title = store.dirty ? "Unsaved changes are also kept automatically until you save" : "";
   document.title = `${store.dirty ? "● " : ""}${name} — DroneSurvey Planner`;
@@ -318,9 +320,11 @@ function setTab(pane: string): void {
 for (const t of document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")) {
   t.addEventListener("click", () => setTab(t.dataset.pane as string));
   t.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; // up and down too: on a wide window the tabs are a column
+    if (!step) return;
+    e.preventDefault();
     const tabs = [...document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]")];
-    const i = tabs.indexOf(t) + (e.key === "ArrowRight" ? 1 : -1);
+    const i = tabs.indexOf(t) + step;
     const n = tabs[(i + tabs.length) % tabs.length];
     setTab(n.dataset.pane as string);
     n.focus();
@@ -840,6 +844,8 @@ $("btn-import").addEventListener("click", () => void importFile());
 $("btn-save").addEventListener("click", () => void save("mission"));
 $("btn-saveas").addEventListener("click", () => void save("mission"));
 $("btn-send").addEventListener("click", sendToPhone);
+// the rail and the header repeat a few menu items on wide screens
+for (const b of document.querySelectorAll<HTMLElement>("[data-click]")) b.addEventListener("click", () => $(b.dataset.click!).click());
 $("btn-kml").addEventListener("click", () => void save("kml"));
 $("btn-kmz").addEventListener("click", () => void save("kmz"));
 const exportDeps = {
