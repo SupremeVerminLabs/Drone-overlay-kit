@@ -153,12 +153,13 @@ class CockpitShellTest : DemoAppTestBase() {
     private val flyingOn = setOf(DemoSim.Phase.HOVER, DemoSim.Phase.CLIMB_OUT, DemoSim.Phase.CIRCLE)
 
     /** One tap, and the landing is really over. */
-    private fun stopsTheLanding(where: String) {
+    private fun stopsTheLanding(where: String, clean: Boolean = false) {
         compose.onNodeWithTag("stop-landing", useUnmergedTree = true).performClick()
         runCatching { compose.waitUntil(5_000) { !Ds.app().telemetry.value.landing && !tagUp("stop-landing") } }
         check(Ds.simPhase() in flyingOn) { "$where: one tap on the stop slot left the drone ${Ds.simPhase()}" }
         compose.waitForIdle()
-        slotIdle("$where, after")
+        // Clean shows the slot only while there is something to stop
+        if (clean) check(nodes("stop-slot").isEmpty()) { "$where, after: an idle stop slot is on the clean picture" } else slotIdle("$where, after")
     }
 
     @Test fun stopSlotKeepsItsPlaceWhateverIsOpen() {
@@ -194,7 +195,7 @@ class CockpitShellTest : DemoAppTestBase() {
         compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = "CLEAN", cleanExplained = true) } }
         compose.waitUntil(5_000) { tagUp("clean-status") }
         startLanding(); slotActive("stop-landing", at, "Clean")
-        stopsTheLanding("Clean")
+        stopsTheLanding("Clean", clean = true)
         compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = "STANDARD") } }
         assertNoProblems("stop slot")
     }

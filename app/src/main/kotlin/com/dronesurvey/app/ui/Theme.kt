@@ -43,6 +43,8 @@ data class Palette(
     val preview: Color = Color(0xFFFFDA47),
     /** Immediate Stop buttons (stop return, stop landing): always a red fill with [onDanger] text. */
     val stop: Color = Color(0xFFBF162D),
+    /** Words on a Stop button: white in every colour set, so a stop never dims at night. */
+    val onStop: Color = Color.White,
     /** Camera footprint and area outlines. */
     val area: Color = Color(0xFF19DFFF),
     /** Pack: hold (the fill of a press-and-hold button). */

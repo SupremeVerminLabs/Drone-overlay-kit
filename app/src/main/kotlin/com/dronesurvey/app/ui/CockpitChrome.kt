@@ -120,7 +120,7 @@ fun CockpitStatus(
         if (live) LiveBadge(Modifier.layoutId(StripItem.LIVE))
         Row(Modifier.layoutId(StripItem.MENU).widthIn(min = 96.dp).height(Cockpit.STATUS_H).clip(RoundedCornerShape(8.dp)).background(if (menuOpen) p.selected else Color.Transparent)
             .drawBehind { if (!menuOpen) drawLine(p.divider, Offset(0f, size.height * 0.23f), Offset(0f, size.height * 0.77f), 1.dp.toPx()) }
-            .clickable(role = Role.Button, onClick = onMenu).testTag("top-menu").semantics { contentDescription = if (menuOpen) "Close menu" else "Menu" }
+            .clickable(role = Role.Button, onClick = onMenu).testTag("top-menu").semantics { contentDescription = if (menuOpen) "Close" else "Menu" }
             .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Icon(if (menuOpen) DsIcons.Close else DsIcons.Menu, null, Modifier.size(20.dp), tint = p.accent)
             Text(if (menuOpen) "Close" else "Menu", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
@@ -162,7 +162,7 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
 private fun Identity(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, modifier: Modifier, onDetails: () -> Unit) {
     val p = LocalPalette.current
     val (name, sub, nameColor) = statusWords(p, t, status, demo, handoff)
-    Row(modifier.widthIn(min = Cockpit.HIT, max = 156.dp).fillMaxHeight().clickable(onClickLabel = "Open flight details", onClick = onDetails).testTag("flight-details"),
+    Row(modifier.widthIn(min = Cockpit.HIT, max = 190.dp).fillMaxHeight().clickable(onClickLabel = "Open flight details", onClick = onDetails).testTag("flight-details"),
         verticalAlignment = Alignment.CenterVertically) {
         if (demo) {
             Box(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
@@ -245,7 +245,7 @@ class StopSlotState(val label: String, val sub: String, val enabled: Boolean, va
 fun StopSlot(s: StopSlotState?, modifier: Modifier, onStop: () -> Unit) = CockpitText {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(8.dp)
-    val fg = if (s != null) p.onDanger else p.disabledText
+    val fg = if (s != null) p.onStop else p.disabledText
     Box(modifier.width(Cockpit.STOP_W).height(Cockpit.HIT).testTag("stop-slot")) {
         Row(Modifier.fillMaxSize().clip(shape).then(
             if (s != null) Modifier.background(p.stop.copy(alpha = if (s.enabled) 1f else 0.7f)).border(p.emphasisedBorder, fg.copy(alpha = 0.6f), shape)
@@ -316,7 +316,7 @@ fun ViewChoices(items: List<ViewChoice>, modifier: Modifier, onClose: () -> Unit
     val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.width(230.dp).clip(shape).background(p.surface.copy(alpha = 0.97f)).border(p.controlBorder, p.border, shape).swallowTaps().testTag("view-choices")
-        .verticalScroll(rememberScrollState()).padding(4.dp)) {
+        .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 1.dp)) {
         for (v in items) {
             val fg = if (v.on) p.accent else p.text
             Row(Modifier.fillMaxWidth().heightIn(min = Cockpit.HIT).clip(RoundedCornerShape(8.dp)).background(if (v.on) p.selected else Color.Transparent)

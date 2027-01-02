@@ -775,18 +775,19 @@ private fun FlyScreenBody(app: AppState) {
             null -> Unit
         }
     }
+    BackHandler(enabled = viewOpen || adjustOpen) { if (viewOpen) viewOpen = false else adjustOpen = false }
     Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val col = cockpitColumn(maxHeight, flightActionCount(t, switching))
-            val paneW = (maxWidth * Cockpit.SURVEY_PANEL)
+            val paneW = (maxWidth - edges.cutLeft - edges.cutRight) * Cockpit.SURVEY_PANEL
             // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
             val previewMod = (if (surveyPane) Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout)
                     .padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).size(paneW - edges.right - 8.dp, surveyVideoH(maxHeight))
                 else Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left, bottom = Cockpit.TELEMETRY_H + Cockpit.GAP)
                     .size(Cockpit.INSET_W, col.insetH))
                 .graphicsLayer { alpha = if (clean) 0f else 1f }.clip(RoundedCornerShape(8.dp))
-            if (surveyPane) Box(Modifier.align(Alignment.CenterEnd).zIndex(1f).fillMaxHeight().width(paneW).background(p.base).swallowTaps())
+            if (surveyPane) Box(Modifier.align(Alignment.CenterEnd).zIndex(1f).fillMaxHeight().width(paneW + edges.cutRight).background(p.base).swallowTaps())
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
@@ -1066,9 +1067,9 @@ private fun FlyScreenBody(app: AppState) {
                 }
             }
 
-            // demo label (pack 01 frame 8), at the top right of the centre so the toast lane stays free; kept in Clean
-            if (settings.demo && (centreFree || clean)) {
-                Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) edges.right else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
+            // Clean has no top strip with its DEMO tag, so the label stands in for it
+            if (settings.demo && clean) {
+                Box(Modifier.align(Alignment.TopEnd).padding(end = edges.right, top = centreTop)
                     .arKeepOut(arKeep).coverAlways().clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     ChromeFont { Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
@@ -1159,7 +1160,7 @@ private fun FlyScreenBody(app: AppState) {
             // ---- the histogram over the video (DJI Fly keeps it on screen), top right of the centre ----
             if (!mapMain && !clean && t.connected && centreFree && !scopeVisible) {
                 histogram?.let { h ->
-                    CoveredHistogram(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift + if (settings.demo) 34.dp else 0.dp).size(110.dp, 54.dp).arKeepOut(arKeep))
+                    CoveredHistogram(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift).size(110.dp, 54.dp).arKeepOut(arKeep))
                 }
             }
 
@@ -1171,26 +1172,29 @@ private fun FlyScreenBody(app: AppState) {
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
                 val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) centreBottom - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
                 val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
-                val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
+                val rightTop = centreTop + tapeShift +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
                 val noteShown = (t.connected && !sticksUp) || voiceRec.recording
                 val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
                 // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
-                val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
+                // beside the flight buttons and above the map inset, so neither column reaches the reticle
+                val gaugeLeft = edges.left + Cockpit.ACTION_W + 8.dp
+                val leftBottom = if (mapMain) gaugeBottom else minOf(gaugeBottom, maxHeight - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - col.insetH)
+                val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && leftBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
-                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = centreLeft, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
+                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = gaugeLeft, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
                 // the flight instruments (Camera overlays › Flight instruments, off by default) take the right column's room: its
                 // gauges move under the left column's where they fit, and the left column (home battery first) keeps its place
                 val cockpitOn = settings.cockpit
-                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, if (cockpitOn) 0.dp else rightBottom - rightTop)
-                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = centreLeft, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
+                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, leftBottom - gaugesTop, if (cockpitOn || surveyPane) 0.dp else rightBottom - rightTop)
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = gaugeLeft, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"), rank = 1)
                 if (cockpitOn) {
                     // between the left column and the voice note button, under the demo label and histogram, above the lower slot
                     // (route cards, survey strip, on-screen sticks): clear of the warning band, the flight buttons and the rail
                     val leftShown = leftGauges.isNotEmpty() || obstacleCard
-                    val cockpitStart = centreLeft + if (leftShown) maxOf(FlightGaugesUi.W, ObstacleUi.CARD_W) + Pack07.ROW_GAP else 0.dp
+                    val cockpitStart = gaugeLeft + if (leftShown) maxOf(FlightGaugesUi.W, ObstacleUi.CARD_W) + Pack07.ROW_GAP else 0.dp
                     val cockpitEnd = centreEnd + if (noteShown) 65.dp + Pack07.ROW_GAP else 0.dp
                     val cockpitW = maxWidth - cockpitStart - cockpitEnd
                     val cockpitH = gaugeBottom - rightTop
@@ -1231,7 +1235,7 @@ private fun FlyScreenBody(app: AppState) {
             shownNotice?.let { msg ->
                 // beside the demo label, never under it
                 if (laneFree) ToastLane(msg, Modifier.padding(start = centreLeft, top = centreTop + tapeShift).arKeepOut(arKeep)
-                    .widthIn(max = if (settings.demo) (centreW - 200.dp).coerceAtLeast(Pack07.TOAST_W) else minOf(456.dp, centreW)))
+                    .widthIn(max = minOf(456.dp, centreW)))
             }
 
             // ---- the middle: the open panel, between the flight column and the rail, above the bottom row ----
@@ -1848,7 +1852,7 @@ private fun VideoArea(
                     hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM, keepOut = keepOut, labelArea = labelArea)
                 if (!small && !clean) GridOverlay(grid, Modifier.fillMaxSize())
                 if (!small && !clean) SpotsOverlay(Modifier.fillMaxSize(), spots)
-                if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
+                if (synthHere) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
             }
             // while the remote is with DJI Fly there is no video here (pack 01 frame 12)
             switching -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
@@ -1874,7 +1878,7 @@ private fun VideoArea(
                     view = view, hudTop = hudTop, tiltDeg = tiltDeg, tiltReported = tiltReported, aglM = aglM, keepOut = keepOut, labelArea = labelArea)
                 if (!small && videoSeen && !clean) GridOverlay(grid, Modifier.fillMaxSize())
                 if (!small && videoSeen && !clean) SpotsOverlay(Modifier.fillMaxSize(), spots, viewCrop.toFloat())
-                if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, if (demo) hudTop + 32.dp else hudTop, tiltKnown, onSynthOpacity)
+                if (synthOn && !small) SyntheticBadge(Modifier.fillMaxSize(), synth, synthOpacity, hudTop, tiltKnown, onSynthOpacity)
             }
             small -> Box(Modifier.fillMaxSize().background(p.base), contentAlignment = Alignment.Center) {
                 Text(if (t.connected) "Waiting for video" else "No video", color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1913,11 +1917,11 @@ private fun viewChoices(view: com.dronesurvey.core.VideoView, map: Boolean, scop
     val cam = !map && !scope
     val v = com.dronesurvey.core.VideoView.STANDARD; val survey = com.dronesurvey.core.VideoView.SURVEY; val clean = com.dronesurvey.core.VideoView.CLEAN
     return listOf(
-        ViewChoice("Camera", "Picture first, map in the corner", DsIcons.Camera, cam && view == v, "video-view-STANDARD") { onPick(v) },
-        ViewChoice("Survey", "Map first, camera and mission beside it", FlightIcons.Map, map, "view-map", onMap),
-        ViewChoice("Survey aids", "Heading and tilt lines on the picture", DsIcons.Survey, cam && view == survey, "video-view-SURVEY") { onPick(survey) },
-        ViewChoice("Clean", "Only flight buttons, battery and warnings", DsIcons.Video, cam && view == clean, "video-view-CLEAN") { onPick(clean) },
-        ViewChoice("SVS", "Synthetic terrain and aircraft attitude", DsIcons.Terrain, scope, "video-view-SVS", onScope),
+        ViewChoice("Camera", "Picture first", DsIcons.Camera, cam && view == v, "video-view-STANDARD") { onPick(v) },
+        ViewChoice("Survey", "Map and mission", FlightIcons.Map, map, "view-map", onMap),
+        ViewChoice("Survey aids", "Heading and tilt lines", DsIcons.Survey, cam && view == survey, "video-view-SURVEY") { onPick(survey) },
+        ViewChoice("Clean", "Flight buttons only", DsIcons.Video, cam && view == clean, "video-view-CLEAN") { onPick(clean) },
+        ViewChoice("SVS", "Synthetic terrain", DsIcons.Terrain, scope, "video-view-SVS", onScope),
     )
 }
 
