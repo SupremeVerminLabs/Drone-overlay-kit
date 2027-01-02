@@ -20,9 +20,9 @@ import org.junit.runner.RunWith
 class AcceptWarningsAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun waitFor(tag: String) { compose.waitUntil(10_000) { shown(tag) }; compose.waitForIdle() }
-    private fun menu(item: String) {
+    private fun menu(item: String, group: String = "safety") {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-$group").performClick(); compose.waitForIdle()
         compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
     }
 
@@ -69,7 +69,7 @@ class AcceptWarningsAppTest : DemoAppTestBase() {
         val notes = Ds.app().flightLog.flights.value.firstOrNull()?.notes ?: emptyList()
         Ds.log("accepted notes: $notes")
         check(notes.any { "Battery 15%" in it }) { "the flight log doesn't note the low-battery take-off: $notes" }
-        menu("menu-flight-log"); waitFor("flight-row")
+        menu("menu-flight-log", "records"); waitFor("flight-row")
         compose.onAllNodesWithTag("flight-row").onFirst().performClick(); waitFor("flight-accepted")
         compose.onNodeWithTag("flight-accepted").performScrollTo(); compose.waitForIdle()
         Ds.shot("accept_6_flight_log")

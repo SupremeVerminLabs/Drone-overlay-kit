@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Menu › Flight › Sensor check on the demo drone: readings and readiness, a pretend compass calibration, the gimbal check on
+ * Menu › Aircraft › Sensor check on the demo drone: readings and readiness, a pretend compass calibration, the gimbal check on
  * a working gimbal and on the demo's pretend stuck one, and the gimbal warning in the banner. Evidence for the app's side
  * only, NOT for what a real Mini 2 or Mavic Air 2 reports through DJI's SDK (FLIGHT_TESTS.md C1-C8).
  */
@@ -26,7 +26,7 @@ class SensorCheckAppTest : DemoAppTestBase() {
     private fun scrollTo(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo(); compose.waitForIdle() }
     private fun openPanel() {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-aircraft").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-sensors").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("panel open") { shown("sensor-panel") }
     }
@@ -42,7 +42,8 @@ class SensorCheckAppTest : DemoAppTestBase() {
         check(has("Compass: OK")) { "compass not read" }
         Ds.shot("sensor_1_panel"); checkNoTextCutVertically("sensor panel")
 
-        // a pretend compass calibration: the steps first, then DJI's stages as they come
+        // a pretend compass calibration on the Calibrate tab: the steps first, then DJI's stages as they come
+        tap("sensor-tab-calibrate")
         tap("calib-compass")
         waitFor("compass steps shown") { shown("calib-intro") }
         Ds.shot("sensor_2_compass_steps")
@@ -51,7 +52,8 @@ class SensorCheckAppTest : DemoAppTestBase() {
         Ds.shot("sensor_3_compass_turning")
         waitFor("compass calibration done", 20_000) { has("Compass calibrated.") }
 
-        // the gimbal check on a working gimbal: it moves and the picture follows
+        // the gimbal check on a working gimbal (Gimbal tab): it moves and the picture follows
+        tap("sensor-tab-gimbal")
         tap("gimbal-check")
         waitFor("gimbal check finished", 20_000) { shown("gimbal-verdict") }
         check(has("Moves normally")) { "a working demo gimbal wasn't judged normal" }

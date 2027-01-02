@@ -109,6 +109,7 @@ class PhoneMapAppTest {
         currentMap()
 
         compose.onNodeWithText("Menu").performClick(); idle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Map layers").performClick(); idle()
         compose.onNodeWithTag("pmap-open", useUnmergedTree = true).performScrollTo()
         idle()
@@ -144,6 +145,7 @@ class PhoneMapAppTest {
 
         // switched off: gone from the map; Remove: gone from the list and the phone
         compose.onNodeWithText("Menu").performClick(); idle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Map layers").performClick(); idle()
         compose.onNodeWithTag("pmap-row", useUnmergedTree = true).performScrollTo().performClick(); idle()
         assertEquals(false, Mk.app().phoneMaps.maps.value[0].visible)

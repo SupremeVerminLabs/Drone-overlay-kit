@@ -28,7 +28,7 @@ private fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
 private fun f2(v: Double) = String.format(Locale.US, "%.2f", v)
 
 /**
- * Menu > Flight > Battery power (opt-in, off by default): live watts from the battery's own voltage and current, a graph over
+ * Menu > Aircraft > Battery power (opt-in, off by default): live watts from the battery's own voltage and current, a graph over
  * the flight, and energy per minute and per km. Read only: it never changes how the drone flies.
  */
 @Composable

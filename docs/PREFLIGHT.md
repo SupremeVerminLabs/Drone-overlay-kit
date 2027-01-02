@@ -53,7 +53,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   Public and keyless, but not a documented API, so an answer the app can't read shows as Unknown, never as "none".
 - **What it sends:** nothing about you. The FAA sends the whole country's shapes; the phone keeps those within about 30 miles.
 - **Shows:** orange dashed shapes on the map; a banner inside (danger) or within a mile (caution) of one; a line in the take-off
-  hold; a checklist row; Menu › Flight › Temporary restrictions with each TFR's description and a button to the FAA page.
+  hold; a checklist row; Menu › Safety › Temporary restrictions with each TFR's description and a button to the FAA page.
 - **Limits:** the shapes have no times and include TFRs that start later, so the app says "published here", never "active now".
   Checked every 15 minutes, in the air too. Older than 2 hours, or for a place over 25 miles away, is Unknown.
 
@@ -67,7 +67,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   Planes are yellow dots on the map with their callsign and height.
 - **AirSense (Mavic Air 2):** DJI's SDK has `FlightController.setASBInformationCallback`. The app listens for it and shows
   DJI's levels 3 to 4 as danger and 1 to 2 as caution. Whether the Air 2 passes AirSense to apps through SDK 4.18 is
-  **unconfirmed**: Menu › Flight › Nearby planes says when no report has come. The Mini 2 has no AirSense.
+  **unconfirmed**: Menu › Safety › Nearby planes says when no report has come. The Mini 2 has no AirSense.
 - **Limits:** planes without ADS-B (many small planes, some helicopters) never show, and feed coverage near the ground can be
   thin, so "none seen" is never "clear". It never touches the controls, DJI's fly zones, Remote ID or limits.
 
@@ -80,7 +80,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
   flagged or retired the battery in the drone, Unknown when you marked one and the drone hasn't said which one it has (or your notes
   couldn't be read). It is never OK, and accepting it doesn't accept the Battery row, or the other way round. The demo drone has no row.
 - The guide opens once, after the safety notes are accepted for the first time. People who had already accepted them don't see it.
-  Menu › App › Quick guide opens it again.
+  Menu › Settings › Quick guide opens it again.
 
 ## Flight log (`FlightLog.kt`)
 
@@ -104,7 +104,7 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 
 ## Crash reports (`CrashReports.kt`)
 
-- **Off until the pilot says yes**, in the guide or in Menu › App. The switch works straight away, and turning it off deletes unsent reports.
+- **Off until the pilot says yes**, in the guide or in Menu › Settings. The switch works straight away, and turning it off deletes unsent reports.
 - Uses Sentry's `sentry-android-core` module: crashes and freezes in the app's own code. No tracing, session replay, screenshots,
   automatic breadcrumbs or usage sessions. Crashes inside DJI's or the map's native code are not reported.
 - Before sending, the app removes the user, phone name, ids, time zone and language, and cleans coordinates, paths, links, email
@@ -122,7 +122,7 @@ limits are the drone's, not the app's, and stay as they are.
   has **Accept** on each row and **Accept all**. An accepted warning stays hidden until it gets more serious (caution to
   danger), or something new appears: another TFR, another plane, AirSense a level higher, or the wind another 2 m/s
   (about 4.5 mph) stronger. Once it has been gone for a minute it is forgotten, so it shows again next time. **Show
-  accepted** in the list, or Menu › Flight › Show accepted warnings, brings them all back.
+  accepted** in the list, or Menu › Safety › Show accepted warnings, brings them all back.
 - **Take-off**: a battery under 20% (or not read yet) no longer refuses take-off. The panel names it, and the bar reads
   **Hold to take off anyway** whenever the battery, weather (Caution or No-go), a TFR or planes are worth a warning.
 - **Checklist**: a Check or Unknown row has **Accept**. It reads Accepted until its answer changes (a new weather call, a

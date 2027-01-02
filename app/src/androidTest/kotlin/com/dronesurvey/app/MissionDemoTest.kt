@@ -24,7 +24,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * Planner missions, in demo mode: Menu › Open mission › Try the sample opens the bundled sample mission
+ * Planner missions, in demo mode: Menu › Missions › Open mission › Try the sample opens the bundled sample mission
  * around the demo drone's home; the review shows its waypoints and its two warnings (a waypoint above 394 ft and an action
  * the app doesn't know; its 11 mph is under the automated-flight ceiling now). Using it as a guided route puts the lead-to-spot card up. Nothing flies.
  */
@@ -138,7 +138,7 @@ class MissionDemoTest {
             Ds.field(sim, "height").set(sim, 0.0)
         }
         compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
-        // pack 07: Missions on the top bar (Menu › Tools › Open mission leads to the same sheet)
+        // pack 07: Missions on the top bar (Menu › Missions › Open mission leads to the same sheet)
         compose.onNodeWithTag("top-missions").performClick(); idle()
         compose.onNodeWithTag("mission-panel").assertExists()
         // pack 07 frame 17: the Windows plan import comes first

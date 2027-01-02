@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import com.dronesurvey.core.TakeoffCheck
 import com.dronesurvey.core.TakeoffChoice
 import com.dronesurvey.core.TakeoffShift
 import com.dronesurvey.core.TakeoffState
+import com.dronesurvey.core.Telemetry
 import com.dronesurvey.core.Units
 import com.dronesurvey.core.partLabel
 import java.util.Locale
@@ -93,8 +95,15 @@ fun MissionsSheet(
     grounded: Boolean = true,
     /** The one-tap Start mission card (core/MissionQuickStart.kt): take off if needed, fly to the start and fly it all. */
     onQuick: (() -> Unit)? = null,
+    /**
+     * Live telemetry for the battery swap walkthrough (pack 13 r2b 13-18). Null where the flight screen doesn't pass it: the
+     * walkthrough then shows "unknown" rows from [connected], [grounded] and [home].
+     */
+    telemetry: Telemetry? = null,
 ) {
     val m = open?.mission
+    // the landed pack for the swap walkthrough, kept while the app runs (cleared in flight, kept through the swap)
+    LaunchedEffect(telemetry, open?.progressKey) { open?.let { SwapMemo.update(it.progressKey, telemetry) } }
     // the library list replaces the Missions home until Back; opening a mission from it shows the review
     var showLibrary by remember(m == null) { mutableStateOf(false) }
     // the library is a ground-only screen too: it closes back to the Missions home if the drone takes off
@@ -112,6 +121,21 @@ fun MissionsSheet(
             onBack = { startPage = false }, onClose = { startPage = false; onClose() })
         return
     }
+    // pack 13 r2b frames 12-18: the battery swap walkthrough and the coverage review are their own pages, back to the review
+    var swapPage by remember(open) { mutableStateOf(false) }
+    var coveragePage by remember(open) { mutableStateOf(false) }
+    if (swapPage) {
+        SwapSheet(modifier, m, open.progressKey, extras.progress, telemetry, connected = connected != null, grounded = grounded, home = home,
+            shift = shift, takeoff = takeoff, running = running, session = session,
+            onStartFrom = { i -> swapPage = false; extras.onStartFrom(i) }, onShowRoute = { swapPage = false; onShowRoute() },
+            onBack = { swapPage = false }, onClose = { swapPage = false; onClose() })
+        return
+    }
+    if (coveragePage) {
+        CoverageSheet(modifier, m, extras.progress, canStart = session == null && grounded,
+            onStartFrom = { i -> coveragePage = false; extras.onStartFrom(i) }, onBack = { coveragePage = false }, onClose = { coveragePage = false; onClose() })
+        return
+    }
     // pack 08 frame 15: a mission that just arrived from the planner (checked) and isn't saved yet asks first: open once, or save
     val entry = extras.library.firstOrNull { it.id == open.libraryId }
     if (open.checked && entry?.saved != true && !running && open.progressKey !in ReceivedSeen.keys) {
@@ -122,7 +146,7 @@ fun MissionsSheet(
     if (needsChoice && !showPlan) TakeoffMovedSheet(modifier, shift!!, onFlyByHand, onOverride, onPlan = { showPlan = true }, onClose = onClose)
     else PlanReview(modifier, open, message, home, connected, running, session, sticksActive, shift, takeoff,
         onUse, onCloseMission, onShowRoute, onEndRoute, onReviewLeg, onTakeoff = { showPlan = false }, onClose = onClose, x = extras,
-        onStartFromPage = { startPage = true }, onQuick = onQuick)
+        onStartFromPage = { startPage = true }, onQuick = onQuick, onSwapPage = { swapPage = true }, onCoveragePage = { coveragePage = true })
 }
 
 /** Received missions already past their first step this session (Open once or Save), so reopening Missions goes to the review. */
@@ -240,7 +264,7 @@ private fun PlanReview(
     sticksActive: Boolean, shift: TakeoffShift?, takeoff: TakeoffState,
     onUse: () -> Unit, onCloseMission: () -> Unit, onShowRoute: () -> Unit, onEndRoute: () -> Unit, onReviewLeg: () -> Unit,
     onTakeoff: () -> Unit, onClose: () -> Unit, x: MissionExtrasUi = MissionExtrasUi(), onStartFromPage: () -> Unit = {},
-    onQuick: (() -> Unit)? = null,
+    onQuick: (() -> Unit)? = null, onSwapPage: () -> Unit = {}, onCoveragePage: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val m = open.mission
@@ -293,6 +317,16 @@ private fun PlanReview(
         if (wiresNeedOk && !running) { Gap(6.dp); androidx.compose.runtime.key(m) { WireAcceptance(x.wiresAccepted, x.onAcceptWires) } }
         Gap(6.dp)
         TakeoffStatus(shift, takeoff, onTakeoff)
+        // pack 13 r2b: battery swap walkthrough and coverage review, once something is counted (or the route runs)
+        if (running || (x.progress?.doneCount ?: 0) > 0) {
+            Gap(6.dp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MButton("Battery swap", Modifier.weight(1f).testTag("mission-swap"), kind = MKind.OUTLINE, icon = com.dronesurvey.app.ui.FlightIcons.Swap,
+                    sub = "Land, swap, check, resume", onClick = onSwapPage)
+                MButton("Coverage review", Modifier.weight(1f).testTag("mission-coverage"), kind = MKind.OUTLINE, icon = com.dronesurvey.app.ui.FlightIcons.Coverage,
+                    sub = com.dronesurvey.core.SwapWalk.coverage(m.route.size, x.progress).headline, onClick = onCoveragePage)
+            }
+        }
         // under the warnings and the takeoff check: saved progress, parts, start from a spot, then where the file came from
         if (!running) { Gap(6.dp); RunChoices(m, x, canStart = session == null, onStartFromPage = onStartFromPage) }
         Gap(4.dp)

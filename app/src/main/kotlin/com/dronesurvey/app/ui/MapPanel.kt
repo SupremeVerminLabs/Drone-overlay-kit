@@ -24,6 +24,7 @@ import com.dronesurvey.core.FlyZone
 import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.Footprint
 import com.dronesurvey.core.KmlGeometry
+import com.dronesurvey.core.GoogleTiles
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.MapLayers
 import com.dronesurvey.core.Telemetry
@@ -44,8 +45,24 @@ import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.geometry.LatLngQuad
 import android.graphics.BitmapFactory
 import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.data.LocalData
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.maplibre.android.style.sources.RasterSource
+import org.maplibre.android.style.sources.TileSet
 
 private const val PMAP_TAG = "DroneSurvey/PhoneMap"
 private const val GLYPHS = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
@@ -199,6 +216,57 @@ fun MapPanel(
         runCatching { st.getLayer(UNDER_IMAGERY)?.setProperties(PropertyFactory.visibility(if (settings.baseId == "base:imagery") Property.VISIBLE else Property.NONE)) }
     }
 
+    // Google's satellite map with the pilot's own key: a session first (Map Tiles API), then one picture source and layer,
+    // under the lidar layers like the other backgrounds. The line under the map is Google's copyright, or what went wrong.
+    var google by remember { mutableStateOf<Pair<String, String>?>(null) }   // key to session
+    var googleLine by remember { mutableStateOf<String?>(null) }
+    var googleAdded by remember { mutableStateOf("") }
+    var idle by remember { mutableStateOf(0) }
+    val googleOn = settings.baseId == GoogleTiles.ID
+    LaunchedEffect(style, googleOn, settings.googleKey) {
+        val st = style ?: return@LaunchedEffect
+        val key = settings.googleKey
+        if (googleOn && key.isBlank()) googleLine = "Google map: add your key in Map layers"
+        if (googleOn && key.isNotBlank() && google?.first != key) {
+            val r = withContext(Dispatchers.IO) { runCatching { googleSession(key) } }
+            r.onSuccess { google = key to it }.onFailure { googleLine = it.message ?: "Google map: no signal" }
+        }
+        withContext(Dispatchers.Main) {
+            val g = google
+            if (g != null && (st.getLayer(GoogleTiles.ID) == null || googleAdded != g.first)) {
+                // a new key: the old session's source goes first
+                st.getLayer(GoogleTiles.ID)?.let { st.removeLayer(it) }
+                st.getSource(GoogleTiles.ID)?.let { st.removeSource(it) }
+                googleAdded = g.first
+                runCatching {
+                    st.addSource(RasterSource(GoogleTiles.ID, TileSet("2.2.0", GoogleTiles.tiles(g.second, g.first)).apply {
+                        maxZoom = GoogleTiles.MAX_ZOOM.toFloat(); attribution = GoogleTiles.ATTRIBUTION
+                    }, 256))
+                    val below = MapLayers.lidar.firstOrNull { st.getLayer(it.id) != null }?.id
+                    if (below != null) st.addLayerBelow(RasterLayer(GoogleTiles.ID, GoogleTiles.ID), below) else st.addLayer(RasterLayer(GoogleTiles.ID, GoogleTiles.ID))
+                }.onFailure { Log.w("DroneSurvey/Map", "Google map not added", it) }
+            }
+            runCatching { st.getLayer(GoogleTiles.ID)?.setProperties(PropertyFactory.visibility(if (googleOn && g?.first == key) Property.VISIBLE else Property.NONE)) }
+        }
+    }
+    LaunchedEffect(map) { map?.addOnCameraIdleListener { idle++ } }
+    LaunchedEffect(idle, google, googleOn) {
+        val m = map ?: return@LaunchedEffect
+        val g = google ?: return@LaunchedEffect
+        if (!googleOn) return@LaunchedEffect
+        delay(300)   // one look-up once the map stops, not one per frame
+        val b = m.projection.visibleRegion.latLngBounds
+        val z = m.cameraPosition.zoom.toInt()
+        val line = withContext(Dispatchers.IO) {
+            runCatching {
+                LocalData.check("Google map")
+                val c = URL(GoogleTiles.viewportUrl(g.second, g.first, z, b.latitudeNorth, b.latitudeSouth, b.longitudeEast, b.longitudeWest)).openConnection() as HttpURLConnection
+                try { c.connectTimeout = 10_000; c.readTimeout = 10_000; GoogleTiles.parseCopyright(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
+            }.getOrNull()
+        }
+        googleLine = "Google" + (line?.let { " · $it" } ?: "")
+    }
+
     LaunchedEffect(style, zones, settings.showZones) {
         val st = style ?: return@LaunchedEffect
         setData(st, "zones", if (settings.showZones) zonesGeoJson(zones) else empty())
@@ -326,7 +394,29 @@ fun MapPanel(
         map?.uiSettings?.let { it.isScrollGesturesEnabled = interactive; it.isZoomGesturesEnabled = interactive; it.isRotateGesturesEnabled = interactive; it.isTiltGesturesEnabled = interactive }
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
+    Box(modifier) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        if (googleOn) googleLine?.let {
+            // top left, clear of the corner map's expand button (top right) and its label (bottom); the line wraps, never cut
+            Text(it, color = Color(0xFF222222), fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp, end = 56.dp).background(Color(0xC8FFFFFF)).padding(horizontal = 5.dp, vertical = 1.dp).testTag("google-credit"))
+        }
+    }
+}
+
+/** A Map Tiles API session for Google's satellite map (needs signal; honours Local data mode). Throws with plain words. */
+private fun googleSession(key: String): String {
+    LocalData.check("Google map")
+    val c = URL(GoogleTiles.sessionUrl(key)).openConnection() as HttpURLConnection
+    try {
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15_000; c.readTimeout = 15_000
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(GoogleTiles.SESSION_BODY.toByteArray()) }
+        if (c.responseCode != 200) throw java.io.IOException(GoogleTiles.problem(c.responseCode))
+        return GoogleTiles.parseSession(c.inputStream.bufferedReader().readText()) ?: throw java.io.IOException("Google map didn't start")
+    } catch (e: java.net.UnknownHostException) {
+        throw java.io.IOException("Google map: no signal")
+    } finally { c.disconnect() }
 }
 
 private const val TFR_COLOR = "#FF8A00"

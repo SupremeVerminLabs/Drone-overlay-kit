@@ -333,7 +333,7 @@ fun RemoteIdPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     }
 }
 
-/** Menu › App › Game controller: which button does what. A paired controller just works; there is nothing to switch on. */
+/** Menu › Settings › Game controller: which button does what. A paired controller just works; there is nothing to switch on. */
 @Composable
 fun GamepadPanel(modifier: Modifier, onClose: () -> Unit) {
     val p = LocalPalette.current
@@ -356,7 +356,7 @@ private val GUIDE = listOf(
     "Before each flight" to listOf("The pre-flight checklist shows battery, GPS, home point, weather and airspace in one place. It is in Menu, Flight."),
 )
 
-/** The first-run guide. Crash reports stay off unless the pilot turns them on here or in Menu > App. */
+/** The first-run guide. Crash reports stay off unless the pilot turns them on here or in Menu > Settings. */
 @Composable
 fun GuidePanel(modifier: Modifier, crashReports: Boolean, onCrashReports: (Boolean) -> Unit, onChecklist: () -> Unit, onClose: () -> Unit) {
     var page by remember { mutableStateOf(0) }

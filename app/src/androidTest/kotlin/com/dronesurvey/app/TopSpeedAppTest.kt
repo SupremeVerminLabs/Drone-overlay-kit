@@ -27,7 +27,7 @@ class TopSpeedAppTest : DemoAppTestBase() {
             Thread.sleep(2000)
             launch()
             compose.onNodeWithTag("top-menu").performClick(); walkSettle()
-            compose.onNodeWithTag("menu-cat-flight").performClick(); walkSettle()
+            compose.onNodeWithTag("menu-cat-missions").performClick(); walkSettle()
             compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
             holdBar("Hold to turn on"); walkSettle()
             compose.waitUntil(10_000) { has("Top speed for automated flight") }
