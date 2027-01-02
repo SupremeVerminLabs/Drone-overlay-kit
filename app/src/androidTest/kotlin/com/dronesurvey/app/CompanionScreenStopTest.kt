@@ -127,10 +127,13 @@ class CompanionScreenStopTest : DemoAppTestBase() {
         waitFor("the Assist page") { tagged("companion-tab-assist").isNotEmpty() }
         tap("companion-tab-assist")
         waitFor("the directions") { tagged("companion-move-fwd").isNotEmpty() }
+        // the other set of directions is picked first: while a move runs the guest can't ask, so the switch isn't offered
+        tap("companion-move-more")
+        waitFor("the turns") { tagged("companion-move-tr").isNotEmpty() }
         startRun(app)
         waitFor("Stop on Assist") { tagged("companion-stop-auto").isNotEmpty() }
         val before = bounds("companion-stop-auto")
-        for (to in listOf("companion-tab-watch", "companion-tab-camera", "companion-tab-assist", "companion-move-more")) {
+        for (to in listOf("companion-tab-watch", "companion-tab-camera", "companion-tab-assist")) {
             tap(to); compose.waitForIdle()
             check(tagged("companion-stop-auto").isNotEmpty() && bounds("companion-stop-auto") == before) { "Stop moved or went away after $to" }
         }
