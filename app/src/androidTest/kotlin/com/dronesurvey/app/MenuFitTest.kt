@@ -48,7 +48,7 @@ class MenuFitTest : DemoAppTestBase() {
                 val app = Ds.app()
 
                 // every category's rows
-                button("Menu").performClick(); settle()
+                openMenuGroups()
                 checkNoTextCutVertically("$where, menu"); Ds.shot("menufit_${scale.replace('.', '_')}_groups")
                 for (cat in MenuCategory.entries) {
                     openMenu(cat)

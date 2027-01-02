@@ -79,7 +79,7 @@ class FieldMissionDemoTest {
         compose.runOnUiThread { Ds.app().fieldMissions.reset(); runCatching { Ds.app().scan.end() }; Ds.app().missions.close() }
         idle(400)
         // pack 07: Missions on the top bar, then New field mission (frame 17 to 21)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.onNodeWithTag("mission-new", useUnmergedTree = true).performClick(); idle()
         compose.onNodeWithTag("field-panel").assertExists()
     }

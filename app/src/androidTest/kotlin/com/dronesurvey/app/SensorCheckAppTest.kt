@@ -1,10 +1,13 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,9 +28,7 @@ class SensorCheckAppTest : DemoAppTestBase() {
     private fun tap(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().performClick(); compose.waitForIdle() }
     private fun scrollTo(tag: String) { compose.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo(); compose.waitForIdle() }
     private fun openPanel() {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-aircraft").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-sensors").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.AIRCRAFT, "menu-sensors")
         waitFor("panel open") { shown("sensor-panel") }
     }
 
@@ -70,13 +71,13 @@ class SensorCheckAppTest : DemoAppTestBase() {
         scrollTo("gimbal-next")
         Ds.shot("sensor_5_gimbal_stuck")
         desc("Close").performClick(); compose.waitForIdle()
-        waitFor("gimbal warning in the banner") { has("the gimbal may be blocked", substring = true) || has("overloaded", substring = true) }
+        check(waitWarning("the gimbal may be blocked", 15_000) || warningSays("overloaded")) { "the gimbal fault isn't in the warnings" }
         Ds.shot("sensor_6_banner")
         compose.runOnUiThread { Ds.demoDrone().demoGimbalFault(false) }
         assertNoProblems("sensor check")
     }
 
-    /** The banner lines are read in full at the real font scale 1.3 (pack 02 U03): the flying compass warning keeps "Fly it home carefully". */
+    /** The warning lines are read in full at the real font scale 1.3 (pack 02 U03): the flying compass warning keeps "Fly it home carefully". */
     @Test fun sensorWarningsFitAtLargeFont() {
         Ds.shell("settings put system font_scale 1.3")
         try {
@@ -87,10 +88,16 @@ class SensorCheckAppTest : DemoAppTestBase() {
             check(kotlin.math.abs(scale - 1.3f) < 0.01f) { "the activity runs at font scale $scale, not 1.3" }
             waitFor("demo drone flying") { Ds.app().telemetry.value.flying }
             compose.runOnUiThread { Ds.demoDrone().demoCompassFault(true) }
-            waitFor("compass warning in the banner") { has("Fly it home carefully", substring = true) }
+            check(waitWarning("Compass problem", 15_000)) { "no compass warning" }
             Ds.shot("sensor_7_compass_large_font")
-            checkReadable("compass warning", text("Compass problem", substring = true), "large font")
-            checkNoTextCutVertically("large font compass warning")
+            checkNoTextCutVertically("large font compass warning on the pill")
+            // the whole line, with what to do about it, is in the list
+            openWarnings()
+            check(has("Fly it home carefully", substring = true)) { "the compass warning lost what to do about it" }
+            val line = compose.onNode(hasText("Compass problem", substring = true) and hasAnyAncestor(hasTestTag("warning-list")), useUnmergedTree = true)
+            checkReadable("compass warning", line, "large font")
+            checkNoTextCutVertically("large font compass warning in the list")
+            closeWarnings()
             compose.runOnUiThread { Ds.demoDrone().demoCompassFault(false) }
         } finally {
             runCatching { scenario?.close() }; scenario = null

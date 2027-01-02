@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -94,11 +95,8 @@ class AutoSticksDemoTest {
 
     @Test fun warningRunStopWeakLockoutAndLandFirst() {
         Thread.sleep(8000)
-        compose.onNodeWithText("Menu").performClick()
-        compose.waitForIdle(); Thread.sleep(500)
         // Automated sticks is in the Missions group
-        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
+        compose.openMenuTool(MenuCategory.MISSIONS, "menu-sticks")
         compose.waitForIdle(); Thread.sleep(800)
         compose.onNodeWithTag("sticks-panel").assertExists()
         shot("s1_sticks_off")

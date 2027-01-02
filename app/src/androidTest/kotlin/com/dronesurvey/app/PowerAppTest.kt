@@ -5,8 +5,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import com.dronesurvey.core.PowerSummary
 import org.junit.Test
@@ -21,9 +21,7 @@ class PowerAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun waitFor(tag: String, ms: Long = 10_000) { compose.waitUntil(ms) { shown(tag) }; compose.waitForIdle() }
     private fun menu(item: String, group: String = "aircraft") {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-$group").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.valueOf(group.uppercase()), item)
     }
 
     @Test fun powerTabIsOffUntilTurnedOnThenShowsWattsAndTheGraph() {

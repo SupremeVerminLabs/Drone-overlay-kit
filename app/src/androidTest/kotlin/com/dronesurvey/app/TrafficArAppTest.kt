@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.AirTraffic
 import com.dronesurvey.core.ArPins
 import org.junit.Test
@@ -34,8 +35,10 @@ class TrafficArAppTest : DemoAppTestBase() {
             launch()
             val app = Ds.app()
             app.settings.update { it.copy(remoteIdListen = true, arTraffic = true) }
+            openAdjust()
             compose.onNodeWithContentDescription("Level the camera").performClick()
             compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: -1.0) == 0.0 }
+            closeAdjust()
             compose.waitUntil(15_000) { app.remoteId.drones.value.any { it.id == "PRETEND-DEMO" } }
             Thread.sleep(1500); compose.waitForIdle()
 
@@ -57,9 +60,7 @@ class TrafficArAppTest : DemoAppTestBase() {
             Ds.shot("traffic_1_video_pins")
 
             // Camera overlays: the switch hides the pins only
-            button("Menu").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
+            openMenuTool(MenuCategory.CAMERA, "menu-ar-layers")
             compose.waitUntil(5_000) { tagged("ar-layers") }
             compose.onNodeWithTag("ar-traffic").performScrollTo(); compose.waitForIdle()
             Ds.shot("traffic_2_overlays_row")

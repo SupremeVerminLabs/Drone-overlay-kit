@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.data.Appearance
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,9 +23,7 @@ class CockpitDemoTest : DemoAppTestBase() {
     private fun waitTag(tag: String, ms: Long = 15_000) = runCatching { compose.waitUntil(ms) { tagged(tag).isNotEmpty() } }.isSuccess
 
     private fun openOverlays() {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
+        openMenuTool(MenuCategory.CAMERA, "menu-ar-layers")
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
     }
 
@@ -65,7 +64,7 @@ class CockpitDemoTest : DemoAppTestBase() {
         val win = window(s)
         val cockpit = listOfNotNull(target("flight instruments", compose.onNodeWithTag("cockpit", useUnmergedTree = true)))
         val others = listOfNotNull(target("Land button", button("Land")), target("Return home button", button("Return home")),
-            target("battery", battery()), target("Tilt up key", desc("Tilt camera up")), target("Level key", desc("Level the camera"))) +
+            target("battery", battery()), target("tilt reading", compose.onNodeWithTag("tilt-scale")), target("zoom cell", compose.onNodeWithTag("zoom-now"))) +
             (if (tagged("hud-left").isNotEmpty()) listOfNotNull(target("left gauges", compose.onNodeWithTag("hud-left", useUnmergedTree = true))) else emptyList()) +
             (if (tagged("voice-note").isNotEmpty()) listOfNotNull(target("Voice note button", compose.onNodeWithTag("voice-note", useUnmergedTree = true))) else emptyList())
         checkInsideAndUnclipped(cockpit, win, "flight instruments")

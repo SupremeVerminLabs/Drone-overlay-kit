@@ -2,6 +2,7 @@ package com.dronesurvey.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.drone.DemoDrone
@@ -13,8 +14,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Digital zoom in demo mode (Astra pack 06 frames 01-07 and 37, and Vermin's build 145 test): the 1x / 2x / 4x buttons are on
- * screen without opening anything; on the demo Air 2, which has no zoom of its own through DJI's SDK 4, every factor is a crop
+ * Digital zoom in demo mode (Astra pack 06 frames 01-07 and 37, and Vermin's build 145 test): the zoom in use is on
+ * screen without opening anything and one tap on it opens the 1x / 2x / 4x buttons; on the demo Air 2, which has no zoom of its own through DJI's SDK 4, every factor is a crop
  * of the view, at once, with the map view and AR following it; on the demo Mini 2, 2x in 4K is the drone's own zoom (one
  * request, confirmed by the read-back) and 4x is a crop on top. Screenshots are saved as ds_zoom_*.png. Evidence for the screen
  * and the zoom rules, NOT for what a real drone's camera does.
@@ -35,24 +36,30 @@ class ZoomAppTest : DemoAppTestBase() {
         launch()
         compose.runOnUiThread { demo().setCameraMode(CameraMode.VIDEO) {} }
         waitFor("1x on the demo Air 2") { ZoomFlow.factor(cam()) == 1.0 }
-        // on screen without opening anything
-        waitFor("zoom buttons on screen") { exists("zoom-bar") && exists("zoom-4") }
-        // and still there in every place Vermin found it hidden: each video view, the big map, and with a panel open
-        // (pack 07: Clean is the fully clean option and hides the zoom with the rest of the controls on purpose, see
+        // the zoom in use is on screen without opening anything, and one tap on it opens the buttons
+        waitFor("the zoom cell on screen") { exists("zoom-now") }
+        tap("zoom-now")
+        waitFor("one tap on the zoom cell opens the buttons") { exists("rail-adjust") && exists("zoom-bar") && exists("zoom-4") }
+        closeAdjust()
+        // and still there in every place Vermin found it hidden: each video view, and with a panel open
+        // (Clean is the fully clean option and hides the zoom with the rest of the controls on purpose, see
         // ArOverlaysAppTest; it must come back as soon as Clean is left)
         for (v in listOf("SURVEY", "CLEAN", "STANDARD")) {
             compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = v) } }
-            if (v == "CLEAN") waitFor("zoom buttons hidden in the fully clean view") { !exists("zoom-bar") }
-            else waitFor("zoom buttons in the $v video view") { exists("zoom-bar") && exists("zoom-2") }
+            if (v == "CLEAN") waitFor("the zoom hidden in the fully clean view") { !exists("zoom-now") && !exists("zoom-bar") }
+            else waitFor("the zoom cell in the $v video view") { exists("zoom-now") }
         }
+        // the Survey map gives the camera a small picture beside it: one tap on that is the camera view with its zoom
         tap("pip-map")
-        waitFor("zoom buttons with the map full screen") { exists("zoom-bar") && exists("zoom-4") }
+        waitFor("the live picture beside the map") { exists("pip-video") }
         Ds.shot("zoom_0_map")
         tap("pip-video")
-        tap("camera-settings")
-        waitFor("zoom buttons with the camera panel open") { exists("camera-panel") && exists("zoom-bar") }
-        tap("camera-settings")
+        waitFor("the zoom cell one tap from the map") { exists("zoom-now") }
+        openAdjust(); tap("camera-settings")
+        waitFor("the zoom cell with the camera panel open") { exists("camera-panel") && exists("zoom-now") }
+        desc("Close").performClick(); compose.waitForIdle()
         waitFor("camera panel closed") { !exists("camera-panel") }
+        openAdjust()
 
         // Air 2: 4x is a view crop, at once, with no request to the drone
         val before = cam().zoom.request

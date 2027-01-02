@@ -125,6 +125,14 @@ class QuickStartPilotWinsTest : DemoAppTestBase() {
         tap("sticks-stop")
         ended(app, "STOP at a stop", "Stopped")
 
+        // between legs nothing moves, but the fixed stop slot still belongs to the mission, and it ends it
+        toTheStop(app)
+        check(hasTag("stop-automation") && !hasTag("stop-landing") && !hasTag("stop-return")) { "the stop slot doesn't offer to stop the mission between its legs" }
+        target("the stop slot", compose.onNodeWithTag("stop-automation", useUnmergedTree = true))?.let { checkInsideAndUnclipped(listOf(it), window(scenario!!), "at a stop") }
+        tap("stop-automation")
+        ended(app, "the stop slot at a stop", "Stopped")
+        check(!hasTag("stop-automation")) { "the stop slot still offers a stop after the mission ended" }
+
         // with the menu open, and in the Automated sticks panel's own STOP
         toTheStop(app)
         openMenu(MenuCategory.MISSIONS)

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dronesurvey.app.spot.PeopleSpotter
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.SpotKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -33,9 +34,7 @@ class SpottingAppTest : DemoAppTestBase() {
 
         launch()
         val app = Ds.app()
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
+        openMenuTool(MenuCategory.CAMERA, "menu-ar-layers")
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
         compose.onNodeWithTag("ar-spotting").performScrollTo().performClick(); compose.waitForIdle()
         check(app.settings.settings.value.spotting) { "the Spot people and vehicles switch didn't turn spotting on" }

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.data.LocalData
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -17,15 +18,10 @@ import org.junit.runner.RunWith
 class LocalDataAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    private fun openMenu(cat: String) {
-        compose.onNodeWithTag("top-menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag(cat).performClick(); compose.waitForIdle()
-    }
-
     @Test fun switchStopsLookupsAndSaysWhy() {
         launch()
         check(!LocalData.on.value) { "Local data mode was on before the switch" }
-        openMenu("menu-cat-settings")
+        openMenu(MenuCategory.SETTINGS)
         check(has(com.dronesurvey.core.LocalDataMode.CAPTION)) { "the switch's caption doesn't say DJI's SDK still talks to DJI" }
         compose.onNodeWithTag("menu-local-data").performScrollTo()
         checkReadable("Local data mode caption", text(com.dronesurvey.core.LocalDataMode.CAPTION), "Menu › Settings")
@@ -33,12 +29,12 @@ class LocalDataAppTest : DemoAppTestBase() {
         check(Ds.app().settings.settings.value.localData && LocalData.on.value) { "the switch didn't turn Local data mode on" }
         Ds.shot("localdata_1_switch")
         try {
-            compose.onNodeWithTag("top-menu").performClick(); compose.waitForIdle()   // closes the menu
+            closeMenu()
             // the top bar's marker shows only when it fits beside the other pills
             Ds.log("LOCAL DATA marker in the top bar: " + runCatching { compose.onNodeWithTag("status-local-data", useUnmergedTree = true).assertIsDisplayed() }.isSuccess)
             Ds.shot("localdata_2_topbar")
 
-            openMenu("menu-cat-safety")
+            openMenu(MenuCategory.SAFETY)
             compose.onNodeWithTag("menu-weather").performScrollTo().performClick()
             compose.waitUntil(10_000) { shown("weather-panel") }
             button("Check again").performClick()
@@ -46,7 +42,7 @@ class LocalDataAppTest : DemoAppTestBase() {
             check(!has("Is there internet?", substring = true)) { "the weather panel blames the internet" }
             Ds.shot("localdata_3_weather")
 
-            openMenu("menu-cat-share")
+            openMenu(MenuCategory.SHARE)
             compose.onNodeWithTag("menu-live").performScrollTo().performClick()
             compose.waitUntil(10_000) { shown("live-panel") }
             check(shown("live-local-data")) { "the live stream panel doesn't say it's off because of Local data mode" }

@@ -3,10 +3,9 @@ package com.dronesurvey.app
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.Flight
 import com.dronesurvey.core.ServicePart
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,9 +32,7 @@ class MaintenanceAppTest : DemoAppTestBase() {
         val real = List(24) { i -> Flight(t0 + i * hour, t0 + i * hour + 30 * 60_000L, false, "Test Air 2", null, landed = true, flownM = 2000.0) }
         log.value = (log.value + real).sortedByDescending { it.startMs }
 
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-flight-log").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.RECORDS, "menu-flight-log")
         compose.waitUntil(10_000) { shown("aircraft") }; compose.waitForIdle()
         check(has("24 flights, 12.0 h in the air", substring = true)) { "the aircraft totals aren't shown" }
         check(has("Propellers: 12.0 h since the first flight (not marked yet) · check due")) { "propellers past 10 h aren't marked check due" }

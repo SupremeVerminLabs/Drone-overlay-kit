@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +45,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -235,7 +238,8 @@ class StopSlotState(val label: String, val sub: String, val enabled: Boolean, va
 
 /**
  * The fixed place for stopping whatever the app is flying: one tap, no hold. With nothing automated running ([s] null) it keeps
- * its size and place but is only a quiet outline that can't be tapped, so it never sends an unrelated command.
+ * its size and place but is only a quiet outline that can't be tapped, so it never sends an unrelated command. Its words never
+ * use [CutText] or [FitText]: their "…" chip takes taps and holds for itself, and every touch here has to stop.
  */
 @Composable
 fun StopSlot(s: StopSlotState?, modifier: Modifier, onStop: () -> Unit) = CockpitText {
@@ -246,12 +250,23 @@ fun StopSlot(s: StopSlotState?, modifier: Modifier, onStop: () -> Unit) = Cockpi
         Row(Modifier.fillMaxSize().clip(shape).then(
             if (s != null) Modifier.background(p.stop.copy(alpha = if (s.enabled) 1f else 0.7f)).border(p.emphasisedBorder, fg.copy(alpha = 0.6f), shape)
                 .clickable(enabled = s.enabled, role = Role.Button, onClick = onStop).testTag(s.tag)
+                .semantics { contentDescription = "${s.label}, ${s.sub}" }
             else Modifier.border(p.controlBorder, p.border.copy(alpha = 0.6f), shape).semantics(mergeDescendants = true) { contentDescription = "Nothing automated is running" })
             .padding(start = 8.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(DsIcons.StopSign, null, Modifier.size(if (s != null) 24.dp else 20.dp), tint = fg)
-            Column(Modifier.padding(start = 7.dp).weight(1f)) {
-                FitText(s?.label ?: "Stop", fg, 15f, minSp = 10f)
-                FitText(s?.sub ?: "Nothing running", fg, 11f, minSp = 9f)
+            if (s != null) Icon(DsIcons.StopSign, null, Modifier.padding(end = 7.dp).size(24.dp), tint = fg)
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val measurer = rememberTextMeasurer()
+                val base = LocalTextStyle.current.merge(TextStyle(fontWeight = FontWeight.Bold))
+                val label = s?.label ?: "Stop"; val sub = s?.sub ?: "Nothing running"
+                fun lines(text: String, sp: Float) = measurer.measure(text, base.merge(TextStyle(fontSize = sp.sp)), constraints = Constraints(maxWidth = constraints.maxWidth)).lineCount
+                val one = listOf(15f, 14f, 13f, 12f, 11f).firstOrNull { lines(label, it) == 1 }
+                // a longer name ("Stop return home" at a large font) wraps and takes the second line's room; TalkBack still has both
+                val labelSp = one ?: listOf(13f, 12f, 11f, 10f).firstOrNull { lines(label, it) <= 2 } ?: 9f
+                val subSp = if (one == null) null else listOf(11f, 10f, 9f).firstOrNull { lines(sub, it) == 1 }
+                Column {
+                    Text(label, color = fg, fontSize = labelSp.sp, style = base)
+                    if (subSp != null) Text(sub, color = fg, fontSize = subSp.sp, style = base)
+                }
             }
         }
     }

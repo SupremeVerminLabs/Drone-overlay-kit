@@ -48,8 +48,8 @@ private val RAIL_MAX_H = 240.dp
 
 /**
  * The tilt reading (42 dp drawn, 48 dp to tap) and the camera keys (60 dp): photo or video, shutter, zoom, exposure. Cells share
- * [maxH] but never go under 48 dp: with too little height the exposure key goes first, then photo or video (both are also in
- * Camera settings, one tap further in the flyout). The shutter and the zoom always stay.
+ * [maxH] but never go under 48 dp: under 195 dp the exposure key gives way (it is also in Camera settings, one tap further in
+ * the flyout). Photo or video, the shutter and the zoom always stay (146 dp).
  */
 @Composable
 fun CameraRail(
@@ -60,7 +60,7 @@ fun CameraRail(
     val on = t.connected
     val room = minOf(maxH, RAIL_MAX_H)
     // n cells and the 1 dp lines between them
-    val cells = ((room + 1.dp) / (Cockpit.HIT + 1.dp)).toInt().coerceIn(2, 4)
+    val cells = ((room + 1.dp) / (Cockpit.HIT + 1.dp)).toInt().coerceIn(3, 4)
     val cell = maxOf(Cockpit.HIT, (room - 1.dp * (cells - 1)) / cells)
     val height = cell * cells + 1.dp * (cells - 1)
     val shape = RoundedCornerShape(12.dp)
@@ -76,11 +76,9 @@ fun CameraRail(
         Column(Modifier.width(Cockpit.KEYS_W).height(height).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder, line, shape),
             horizontalAlignment = Alignment.CenterHorizontally) {
             val photo = t.cameraMode == CameraMode.PHOTO
-            if (cells >= 3) {
-                RailCell(if (photo) DsIcons.Camera else DsIcons.Video, if (!on) "—" else if (photo) "Photo" else "Video",
-                    if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Cockpit.KEYS_W, Modifier.height(cell), enabled = on && !t.recording && !t.shootingTimed, onClick = onMode)
-                RailDivider()
-            }
+            RailCell(if (photo) DsIcons.Camera else DsIcons.Video, if (!on) "—" else if (photo) "Photo" else "Video",
+                if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Cockpit.KEYS_W, Modifier.height(cell), enabled = on && !t.recording && !t.shootingTimed, onClick = onMode)
+            RailDivider()
             Box(Modifier.height(cell), propagateMinConstraints = true) { RailShutter(photo, t.recording || (photo && t.shootingTimed), on, onShutter) }
             RailDivider()
             ZoomNow(cam, on && cam.linked, adjustOpen, Modifier.height(cell), onAdjust)

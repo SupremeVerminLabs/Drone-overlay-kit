@@ -8,7 +8,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -88,7 +87,7 @@ class SurfaceMissionDemoTest {
         Thread.sleep(6000)
         val home = demoHome()
         Ds.app().missions.openText(obstacleMission(home), "Above the trees.dsmission")
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.waitUntil(10_000) { hasTag("plan-surface") }
         idle(800)
         compose.onNodeWithTag("plan-surface", useUnmergedTree = true).performScrollTo(); idle(400)
