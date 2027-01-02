@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.core.AirportDataset
 import com.dronesurvey.core.NearbyAirport
+import com.dronesurvey.core.OverlaySwitch
 import com.dronesurvey.core.Units
 import java.util.Locale
 
@@ -47,10 +48,13 @@ fun ArLayersPanel(
     spotOn: Boolean = false, spotLine: String? = null, onToggleSpot: () -> Unit = {},
     trafficOn: Boolean = true, trafficLine: String? = null, onToggleTraffic: () -> Unit = {},
     cockpitOn: Boolean = false, onToggleCockpit: () -> Unit = {}, amberOn: Boolean = false, onToggleAmber: () -> Unit = {},
+    /** Declutter, and the switches that are this view's own (ui/OverlaysUi.kt); the map's are in Map layers › Map options. */
+    overlays: OverlayControls? = null,
 ) {
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
-        Caption("Drawn on the phone only · nothing is sent to the drone")
+        Caption("On the camera picture only · nothing is sent to the drone")
         Gap(6.dp)
+        if (overlays != null) DeclutterRow(overlays)
         // the view itself (Standard / Survey / Clean) is switched from the view selector at the bottom right
         Text("Video view: ${view.label} · switch it at the bottom right",
             color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -75,19 +79,30 @@ fun ArLayersPanel(
         PanelRow(DsIcons.Pin, "AR on the video", "KML and My spots pins and the home point; off hides every overlay below too",
             modifier = Modifier.testTag("ar-kml"), checked = kmlOn, onClick = onToggleKml)
         Gap(6.dp)
+        if (overlays != null) {
+            PanelRow(DsIcons.Pin, "My pins", "KML and My spots pins on their own", modifier = Modifier.testTag("ar-pins"),
+                checked = overlays.on(OverlaySwitch.CAM_PINS)) { overlays.toggle(OverlaySwitch.CAM_PINS) }
+            Gap(6.dp)
+        }
         PanelRow(DsIcons.Airport, "Airports", when {
-            dataset == null -> "Loading the airport list…"
+            dataset == null -> "Loading the airport list"
             dataset.total == 0 -> "The airport list couldn't be read"
-            else -> "Reference points, not zones · list from ${dataset.date}"
+            // the bundled list has no runway ends, so no runway is ever drawn
+            else -> "Points, not zones · the list has no runway ends · from ${dataset.date}"
         }, modifier = Modifier.testTag("ar-airports"), checked = airportsOn, onClick = onToggleAirports)
         Gap(6.dp)
         PanelRow(DsIcons.Warn, "DJI fly zones", "Approximate boundary lines · DJI's warnings show either way",
             modifier = Modifier.testTag("ar-zones"), checked = zonesOn, onClick = onToggleZones)
         Gap(6.dp)
         // planes and other drones as pins; their banner warnings show whether this is on or off
-        PanelRow(DsIcons.Airport, "Planes and drones", trafficLine ?: "Online plane feed, AirSense and Remote ID · warnings show either way",
+        PanelRow(DsIcons.Airport, if (overlays == null) "Planes and drones" else "Aircraft reports", trafficLine ?: "Online plane feed, AirSense and Remote ID · warnings show either way",
             modifier = Modifier.testTag("ar-traffic"), checked = trafficOn, onClick = onToggleTraffic)
         Gap(6.dp)
+        if (overlays != null) {
+            PanelRow(FlightIcons.Aircraft, "Drone reports", DRONES_NOTE, modifier = Modifier.testTag("ar-drones"),
+                checked = overlays.on(OverlaySwitch.CAM_DRONES)) { overlays.toggle(OverlaySwitch.CAM_DRONES) }
+            Gap(6.dp)
+        }
         PanelRow(DsIcons.Airport, "Nearby airports", if (nearbyCount == 0) "None in range" else "$nearbyCount in range",
             modifier = Modifier.testTag("ar-airport-list"), onClick = onAirportList)
         Gap(6.dp)
@@ -161,11 +176,17 @@ fun AirportDetailPanel(
     }
 }
 
-/** The Planes and drones row's second line: what is in the air now, and that Remote ID needs switching on to hear drones. */
+/** Beside every switch that only shows or hides other drones: the listening has its own. */
+const val DRONES_NOTE = "Shows or hides only · listening for Remote ID is its own switch in Menu › Safety › Other drones"
+
+/** The Planes and drones row's second line: what is reported now, and that Remote ID needs switching on to hear drones. */
 fun trafficLine(contacts: List<com.dronesurvey.core.AirContact>, remoteIdOn: Boolean): String {
-    val planes = contacts.count { !it.drone }; val drones = contacts.count { it.drone }
-    val now = if (contacts.isEmpty()) "None in range now" else listOfNotNull(
-        planes.takeIf { it > 0 }?.let { "$it ${if (it == 1) "plane" else "planes"}" },
-        drones.takeIf { it > 0 }?.let { "$it ${if (it == 1) "drone" else "drones"}" }).joinToString(" and ") + " in range"
+    val placed = contacts.filter { it.opacity > 0f }
+    val planes = placed.count { !it.drone }; val drones = placed.count { it.drone }
+    val old = contacts.size - placed.size
+    val now = (if (placed.isEmpty()) "None reported now, which isn't an empty sky" else listOfNotNull(
+        planes.takeIf { it > 0 }?.let { "$it aircraft" },
+        drones.takeIf { it > 0 }?.let { "$it ${if (it == 1) "drone" else "drones"}" }).joinToString(" and ") + " reported") +
+        if (old > 0) " · $old too old to place" else ""
     return now + if (remoteIdOn) " · warnings show either way" else " · drones need Remote ID on (Menu › Safety › Other drones)"
 }

@@ -55,8 +55,41 @@ object AirspaceCheck {
                 "Get FAA approval before you fly here.",
                 "Airport: ${a.airport ?: "not reported"}. Class: ${a.airspaceClass ?: "not reported"}.")
             Airspace.NoGrid -> listOf("Not in an FAA grid. Likely uncontrolled near the ground.",
-                "Confirm with B4UFLY: this check doesn't show parks or military areas. Temporary restrictions have their own check in Menu, Flight.")
+                "Confirm with B4UFLY: this check doesn't show parks or military areas. Temporary restrictions have their own check in Menu › Safety.")
             Airspace.OutsideUs -> listOf("Unknown. This check covers the US only.", "Look up the local rules for where you are.")
         }
     }
+}
+
+/**
+ * The kinds of airspace limit the app knows apart, and who says so. They are never added up into one answer: each has its own
+ * provider and its own age, and the first isn't checked here at all.
+ */
+data class AirspaceKind(val title: String, val says: String, val from: String)
+
+object AirspaceKinds {
+    val REGULATORY = AirspaceKind("Regulatory restrictions", "Not checked by this app: prohibited, restricted and military areas, parks and local rules.", "Look them up in B4UFLY")
+
+    /** FAA airspace round airports, from the facility map. */
+    fun controlled(s: Saved<Airspace>?, here: LatLon?, nowMs: Long) =
+        AirspaceKind("Controlled airspace", AirspaceCheck.lines(s, here, nowMs)[0], "FAA facility map" + checked(s, here, nowMs, AirspaceCheck.MAX_MOVE_M))
+
+    fun temporary(s: Saved<List<Tfr>>?, here: LatLon?, nowMs: Long) =
+        AirspaceKind("Temporary notices", TfrCheck.lines(s, here, nowMs)[0], "FAA TFR map" + checked(s, here, nowMs, TfrCheck.MAX_MOVE_M))
+
+    /** DJI's own list, which the drone enforces. It is not the law, and an empty one is not permission. */
+    fun dji(v: FlyZoneView, here: LatLon?, nowMs: Long): AirspaceKind {
+        val inside = here?.let { h -> v.zones.filter { it.contains(h) } }.orEmpty()
+        val min = (nowMs - v.loadedMs) / 60_000
+        return AirspaceKind("DJI's own limits", when {
+            !v.supported -> "Unknown. DJI's zone list isn't available."
+            v.loadedMs <= 0 -> "Unknown. DJI's zone list hasn't been read yet."
+            inside.isNotEmpty() -> "Inside a DJI zone: ${inside.minBy { it.category.ordinal }.let { "${it.name} (${it.category.label.lowercase()})" }}."
+            v.zones.isNotEmpty() -> "${v.zones.size} DJI ${if (v.zones.size == 1) "zone" else "zones"} listed near here."
+            else -> "DJI lists no zones near here. That isn't permission to fly."
+        }, (if (v.demo) "Pretend zones for the demo" else "DJI fly-zone database" + (v.database?.let { " (${it.lowercase()})" } ?: "")) +
+            if (v.loadedMs <= 0 || nowMs < v.loadedMs) "" else if (min < 1) ", read just now" else if (min < 60) ", read $min min ago" else ", read ${min / 60} h ago")
+    }
+
+    private fun checked(s: Saved<*>?, here: LatLon?, nowMs: Long, moveM: Double) = if (s == null) ", not checked yet" else ", checked ${s.ageText(here, nowMs, moveM)}"
 }

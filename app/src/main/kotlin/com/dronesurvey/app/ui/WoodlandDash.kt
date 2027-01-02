@@ -32,7 +32,7 @@ internal fun capacity(cam: CameraState, photo: Boolean): String {
 
 @Composable
 internal fun FlightDetails(modifier: Modifier, t: Telemetry, cam: CameraState, onCamera: () -> Unit,
-                           onLayers: () -> Unit, onSpots: () -> Unit, onClose: () -> Unit) {
+                           onLayers: () -> Unit, onSpots: () -> Unit, onClose: () -> Unit, overlays: OverlayControls? = null) {
     val p = LocalPalette.current
     val live = t.connected && t.stateFresh
     fun pct(n: Int?) = n?.takeIf { it in 0..100 }?.let { "$it%" } ?: "—"
@@ -54,6 +54,7 @@ internal fun FlightDetails(modifier: Modifier, t: Telemetry, cam: CameraState, o
             Text("DJI return estimate $eta   ·   Battery needed ${pct(t.rthBatteryNeededPct)}", color = p.secondary, fontSize = 13.sp)
             Text("GPS ${t.gpsLevel ?: "—"}/5   ·   ${t.satellites ?: "—"} satellites   ·   Up ${pct(t.uplinkPct)}   Down ${pct(t.downlinkPct)}", color = p.text, fontSize = 13.sp)
         }
+        overlays?.radio?.let { Gap(6.dp); RadioLines(it, overlays.on(OverlaySwitch.MAP_WEAK_LINK)) }
         Gap()
         if (live && cam.linked) {
             val ae = when(cam[CamKey.AE_LOCK]) { CamKey.ON -> "AE locked"; CamKey.OFF -> "AE unlocked"; else -> "AE —" }

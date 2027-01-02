@@ -2,12 +2,24 @@ package com.dronesurvey.core
 
 import java.util.Locale
 
+/**
+ * What a reported height is measured from. Only [GPS] can be set against our own height (through the home ground's height above
+ * sea level): a pressure height is out by about 1,000 ft per inch of weather, and [TAKEOFF] is from the other drone's own start.
+ */
+enum class HeightRef { GPS, PRESSURE, TAKEOFF, /** Its GPS and pressure heights are further apart than weather explains. */ CONFLICT, NONE }
+
 /** One manned aircraft from an online ADS-B feed. [altFt]: GPS height when sent (within ~100 ft of sea level height), else pressure height; [ageSec]: how old its position is. */
 data class Plane(
     val hex: String, val callsign: String?, val pos: LatLon, val altFt: Int?, val onGround: Boolean,
     val speedKt: Double?, val trackDeg: Double?, val ageSec: Double,
     /** True for a plane placed only from AirSense's rough direction and distance (no position of its own). */
     val approx: Boolean = false,
+    /** The feed's ADS-B emitter category ("A1", "A7"), null when the aircraft doesn't send one. */
+    val category: String? = null,
+    /** What [altFt] is measured from. */
+    val heightRef: HeightRef = HeightRef.GPS,
+    /** When this position was true, wall-clock ms; null when that isn't known. */
+    val atMs: Long? = null,
 )
 
 /** A plane seen from the drone: how far, which way, how high above the drone, and whether it is heading closer. */
@@ -47,19 +59,31 @@ object Traffic {
             val lat = (m["lat"] as? Number)?.toDouble() ?: return@mapNotNull null
             val lon = (m["lon"] as? Number)?.toDouble() ?: return@mapNotNull null
             val baro = m["alt_baro"]
+            val geomFt = (m["alt_geom"] as? Number)?.toInt(); val baroFt = (baro as? Number)?.toInt()
             Plane(
                 hex = (m["hex"] as? String) ?: "?",
                 callsign = (m["flight"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: (m["r"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
                 pos = LatLon(lat, lon),
                 // GPS height first: pressure height is set to 29.92 inHg and reads ~1,000 ft off per inch of weather, which can hide a low plane
-                altFt = (m["alt_geom"] as? Number)?.toInt() ?: (baro as? Number)?.toInt(),
+                altFt = geomFt ?: baroFt,
                 onGround = baro == "ground",
                 speedKt = (m["gs"] as? Number)?.toDouble(),
                 trackDeg = (m["track"] as? Number)?.toDouble(),
                 ageSec = ((m["seen_pos"] ?: m["seen"]) as? Number)?.toDouble() ?: 0.0,
+                category = m["category"] as? String,
+                heightRef = when {
+                    geomFt == null && baroFt == null -> HeightRef.NONE
+                    geomFt == null -> HeightRef.PRESSURE
+                    baroFt != null && kotlin.math.abs(geomFt - baroFt) > maxOf(1_500, geomFt / 10) -> HeightRef.CONFLICT
+                    else -> HeightRef.GPS
+                },
             )
         }
     }.getOrNull()
+
+    /** The feed's planes while its answer is current, each with the time its position was true (the answer's age counts too). */
+    fun online(saved: Saved<List<Plane>>?, nowMs: Long): List<Plane> = saved?.takeIf { nowMs - it.fetchedMs in 0..MAX_AGE_MS }
+        ?.let { s -> s.value.map { it.copy(atMs = s.fetchedMs - (it.ageSec * 1000).toLong()) } }.orEmpty()
 
     /**
      * Planes in the air round [drone], closest first. [droneAltFt]: the drone's height above sea level (home ground plus
