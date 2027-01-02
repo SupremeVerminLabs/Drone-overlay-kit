@@ -1040,3 +1040,9 @@ QS6. **Simulator, props off: STOP at a photo stop.** STOP is on screen the whole
 QS7. **Simulator, props off: before the first leg.** Start from the ground and touch a stick during take-off, then (again) while
      the bar says Getting ready. The mission ends. Note what the drone does: DJI's take-off should finish and hover.
 QS8. **Simulator, props off: leaving.** At a photo stop switch to another app and straight back. The mission has ended.
+QS9. **Does the remote keep reporting with hands off? (bench first, props off; each remote)** Do this before any automated run on
+     a real drone: the app stops a run when the remote's stick reports are over 2 seconds old, and DJI doesn't say how often they
+     come. Drone on, Automated sticks turned on, hands off both sticks. Watch "Remote sticks reported, centred" in the control checks
+     for two minutes and note the oldest age it shows; it should stay at "under 1 s ago". Then the same in DJI's simulator with virtual sticks on: an
+     on-screen sticks session, sticks untouched, until it ends by itself after 20 seconds. If it ends sooner with "The remote's stick
+     reports stopped", the remote only reports on change or too slowly: note the remote and the drone, and fly nothing automated on it.
