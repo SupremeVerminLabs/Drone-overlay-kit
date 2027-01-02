@@ -13,9 +13,10 @@ object Preflight {
      * mark changes (a new weather call, a new TFR, more planes); battery, home point and GPS until they turn OK.
      */
     /** [sensors]: the sensor check's one line ([SensorCheck.summary]), or null to leave the row out. */
+    /** [pack]: the pilot's own mark on the battery in the drone ([BatteryBook.check]), a row of its own under Battery so neither hides the other. */
     fun items(t: Telemetry, ticked: Set<String>, weather: WeatherCall, airspace: String, sun: SunCall? = null, tfr: String? = null, traffic: String? = null,
-              accepted: Map<String, String> = emptyMap(), sensors: String? = null): List<CheckItem> =
-        (rows(t, ticked, weather, airspace, sun, tfr, traffic) + listOfNotNull(sensors?.let {
+              accepted: Map<String, String> = emptyMap(), sensors: String? = null, pack: CheckItem? = null): List<CheckItem> =
+        (rows(t, ticked, weather, airspace, sun, tfr, traffic).flatMap { if (it.key == "battery") listOfNotNull(it, pack) else listOf(it) } + listOfNotNull(sensors?.let {
             CheckItem("sensors", "Sensors", when { it.startsWith("All") -> CheckState.OK; it.startsWith("Unknown") -> CheckState.UNKNOWN; else -> CheckState.LOOK }, it)
         })).map { i ->
             if (i.state in ACCEPTABLE && accepted[i.key] == ackMark(i)) i.copy(state = CheckState.ACCEPTED) else i
