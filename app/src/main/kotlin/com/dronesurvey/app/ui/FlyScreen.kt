@@ -317,6 +317,7 @@ private fun FlyScreenBody(app: AppState) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) post() else mainHandler.post(post)
         }
     }
+    NoKeyboardWhile(sticksView.stopShown || (t.flying && (t.goingHome || t.landing))) { toast("No typing while the drone moves by itself: the keyboard would cover its stop button.") }
     // spoken field notes: one recorder for the screen, so a note keeps recording if the screen redraws under the finger
     val voiceRec = remember { VoiceNoteRecorder(app, scope, toast) }
     // the screen closing mid-note (for example the activity is rebuilt) must not leave the microphone recording forever

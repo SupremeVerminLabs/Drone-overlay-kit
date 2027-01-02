@@ -555,6 +555,12 @@ export interface CameraCheckPlan {
   spots: LatLon[];
   /** Distance between photos, metres (the stereo baseline). */
   spacingM: number;
+  /** Height left between the circle and the highest thing around it, metres (40 m things assumed where nothing is known). */
+  roomM: number;
+  /** The 120 m limit cut the planned room. */
+  short: boolean;
+  /** Ground or obstacle heights are missing for part of the circle. */
+  gaps: boolean;
 }
 
 /**
@@ -577,9 +583,15 @@ export function planCameraCheck(points: LatLon[], takeoff: LatLon | null, elev: 
     const a = (2 * Math.PI * i) / n0;
     return fromLocal(c0, { x: radiusM * Math.sin(a), y: radiusM * Math.cos(a) });
   });
-  let top = -Infinity;
-  if (tg != null) for (const q of ring) { const s = surfaceAround(model, elev, q, p.bufferM, o); if (s.topM != null) top = Math.max(top, s.topM - tg); }
-  const altM = Math.min(120, Math.max(60, (Number.isFinite(top) ? top : 40) + p.clearanceM + 30));
+  let top = -Infinity, gaps = tg == null;
+  if (tg != null) for (const q of ring) {
+    const s = surfaceAround(model, elev, q, p.bufferM, o), g = elev!(q);
+    if (s.topM == null || s.unknown > 0) gaps = true;
+    if (s.topM != null) top = Math.max(top, s.topM - tg);
+    else if (g != null && Number.isFinite(g)) top = Math.max(top, g - tg + 40);
+  }
+  if (!Number.isFinite(top)) top = 40;
+  const want = Math.max(60, top + p.clearanceM + 30), altM = Math.min(120, want);
   const hfov = ((o.hfovDeg ?? 84) * Math.PI) / 180 / 1.25; // photo width is the long side; use a little under the diagonal FOV
   const footprintW = 2 * altM * Math.tan(hfov / 2);
   const spacingM = Math.max(5, Math.min(20, footprintW / 8));
@@ -588,7 +600,7 @@ export function planCameraCheck(points: LatLon[], takeoff: LatLon | null, elev: 
     const a = (2 * Math.PI * i) / n;
     return fromLocal(c0, { x: radiusM * Math.sin(a), y: radiusM * Math.cos(a) });
   });
-  return { center: c0, radiusM, altM, spots, spacingM: (2 * Math.PI * radiusM) / n };
+  return { center: c0, radiusM, altM, spots, spacingM: (2 * Math.PI * radiusM) / n, roomM: altM - top, short: want > altM, gaps };
 }
 
 /** Local metres east/north of a point from a centre (re-exported for the camera check matcher). */

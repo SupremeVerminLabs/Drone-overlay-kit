@@ -49,6 +49,8 @@ export function cameraCheckMission(base: Plan, check: CameraCheckPlan): Plan {
       obstacleClearanceM: base.settings.obstacleClearanceM ?? s.obstacleClearanceM,
     },
     items: [item],
+    // the pilot's own no-fly zones, trees and measured heights count for this flight too
+    ...structuredClone({ zones: base.zones, trees: base.trees, measured: base.measured }),
   };
 }
 
@@ -59,6 +61,8 @@ export function cameraCheckText(check: CameraCheckPlan, o: { minutes: number; pr
   return [
     `A circle ${ft(check.radiusM * 2)} across around the middle of your plan, ${check.spots.length} photos straight down, ${ft(check.spacingM)} apart, at a fixed ${ft(check.altM)} above the takeoff, facing north at every spot, at ${Math.round(CAMERA_CHECK_SPEED_MPS * 2.237 * 10) / 10} mph. About ${Math.max(1, Math.round(o.minutes))} minutes.`,
     `Make sure ${ft(check.altM)} is well above every tree, tower and wire around the circle before you fly it. It was planned from the same lidar, which can miss things.`,
+    check.short ? `At the planner's height limit the circle is only ${ft(check.roomM)} above the highest thing found around it, less than planned.` : "",
+    check.gaps ? "Ground or obstacle heights are missing for part of the circle, so its height there is a guess." : "",
     o.problems.length ? `The checks found ${o.problems.length} problem${o.problems.length === 1 ? "" : "s"} with this flight: ${o.problems.slice(0, 3).join(" ")}${o.problems.length > 3 ? " (and more)" : ""}` : "",
     "Afterwards: copy all of its photos (with their GPS and time stamps) to this PC and keep them together in one folder. A later planner step reads them and raises the obstacle heights wherever they show something taller than the lidar. Photos never lower a height.",
     "The camera check is a separate mission file. It doesn't change this plan.",
