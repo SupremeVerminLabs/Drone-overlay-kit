@@ -12,7 +12,7 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/data/FlightCheckStore.kt
   - app/src/main/kotlin/com/dronesurvey/app/AppState.kt    # two fields, two one-line notes
   - app/src/main/kotlin/com/dronesurvey/app/video/DjiVideoView.kt    # frame times only
-  - app/src/main/kotlin/com/dronesurvey/app/ui/PreflightPanels.kt#L155-L215    # a link row
+  - app/src/main/kotlin/com/dronesurvey/app/ui/PreflightPanels.kt#L159-L215    # a link row
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlightLogPanel.kt    # a link button
   - app/src/androidTest/kotlin/com/dronesurvey/app/FlightCheckAppTest.kt
   - docs/FLIGHT_CHECK.md
