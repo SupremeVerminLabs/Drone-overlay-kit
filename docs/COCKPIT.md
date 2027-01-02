@@ -28,7 +28,8 @@ Both views share the edges:
 - **Menu:** a drawer at the right with nine groups. It opens where you left it, and the stop slot, flight buttons and battery
   stay clear of it.
 
-**Clean** is the camera view with only the flight buttons, stop slot, warnings, battery and REC on the picture.
+**Clean** is the camera view with only the flight buttons, warnings, battery and REC on the picture. The stop slot shows in its
+usual place while there is something to stop.
 
 ### Which stop the slot shows
 
@@ -173,6 +174,13 @@ The design came with a list of menu callbacks and one of panels. Checked against
   and its tap with the drawer, flyout, list, map, Clean and photo flash; landing and return started by hold and ended by one
   tap; short, full and interrupted holds; ten view swaps; touch targets and overlaps at font 1.0, 1.3 and 2.0; battery and
   return threshold in every view; the warning pill; the pictures.
+- `CockpitSafetyTest` (emulator, demo drone): a reviewed leg stopped from the slot against the same leg stopped from its own
+  bar, and a one-tap mission stopped between its legs, both in Camera and Survey; a second finger and a lost link during a
+  hold; a battery warning that turns to danger with the drawer open and in Clean.
+- `CockpitPartsTest` (no screen): drawer width, edges beside a cutout, the left column, the stop slot's words, the photo counts,
+  photo cover, passes, next turn and the Pause button.
+- `ZzCutoutRotationTest`: camera, drawer and Survey in both landscape rotations with a simulated cutout: nothing to tap under it,
+  48 dp targets, the same order from left to right.
 - `QuickStartPilotWinsTest`: the stop slot between a one-tap mission's legs.
 
 They show what the screen does and what reaches the demo drone. They say nothing about a real drone.

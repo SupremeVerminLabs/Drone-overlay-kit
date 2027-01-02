@@ -480,6 +480,42 @@ abstract class DemoAppTestBase {
         return false
     }
 
+    protected fun boxOf(n: SemanticsNode) = Rect(n.positionInWindow, n.size.toSize())
+    protected fun inDp(px: Float) = px / compose.density.density
+    protected fun onPage(n: SemanticsNode) = generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }
+    protected fun tagOrText(n: SemanticsNode) = (n.config.getOrNull(SemanticsProperties.TestTag) ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+        ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "unnamed")
+
+    protected fun tagBox(tag: String): Rect? = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { boxOf(it) }
+    protected fun sameBox(a: Rect?, b: Rect?) = a != null && b != null &&
+        abs(a.left - b.left) <= 1f && abs(a.top - b.top) <= 1f && abs(a.right - b.right) <= 1f && abs(a.bottom - b.bottom) <= 1f
+
+    /** What takes a tap now, without layers as big as the picture (Clean's way back, the picture itself). */
+    protected fun touchTargets(): List<SemanticsNode> {
+        val win = window(scenario!!)
+        return compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { onPage(it) && !it.boundsInWindow.isEmpty && it.size.width * it.size.height < win.width * win.height * 0.35f }
+    }
+
+    /**
+     * Everything that takes a tap is at least 48 x 48 dp and lies over nothing else that does. Left out: layers as big as the
+     * picture, and rows a scrolling list has cut at its edge.
+     */
+    protected fun checkTargets(where: String) {
+        val all = touchTargets()
+        check(all.size >= 6) { "$where: only ${all.size} touch targets found" }
+        for (n in all) {
+            val r = boxOf(n); val vis = n.boundsInWindow
+            if (insideScroller(n) && (vis.height < r.height - 1.5f || vis.width < r.width - 1.5f)) continue
+            check(inDp(r.width) >= 47.5f && inDp(r.height) >= 47.5f) { "$where: '${tagOrText(n)}' is ${"%.1f".format(inDp(r.width))} x ${"%.1f".format(inDp(r.height))} dp, under 48 x 48" }
+        }
+        fun related(a: SemanticsNode, b: SemanticsNode) = generateSequence(a.parent) { it.parent }.any { it.id == b.id } || generateSequence(b.parent) { it.parent }.any { it.id == a.id }
+        for (i in all.indices) for (j in i + 1 until all.size) {
+            val a = all[i].boundsInWindow; val b = all[j].boundsInWindow
+            val x = a.intersect(b)
+            if (x.width > 1.5f && x.height > 1.5f && !related(all[i], all[j])) check(false) { "$where: '${tagOrText(all[i])}' $a and '${tagOrText(all[j])}' $b overlap" }
+        }
+    }
+
     /** The flight targets that must stay visible: battery, landing action, Land, Return home. */
     protected fun railTargets(): List<Target> = listOfNotNull(
         target("battery", battery()),
