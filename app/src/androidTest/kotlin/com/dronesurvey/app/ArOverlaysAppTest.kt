@@ -120,7 +120,8 @@ class ArOverlaysAppTest : DemoAppTestBase() {
             compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
             runCatching { compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() } }.onFailure {
                 Ds.shot("ar8_failed")
-                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, map shown ${tagUp("pip-video")}, overlays panel open ${tagged("ar-layers").isNotEmpty()}", it)
+                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, map shown ${tagUp("pip-video")}, overlays panel open ${tagged("ar-layers").isNotEmpty()}, store ${System.identityHashCode(app.settings)} now ${System.identityHashCode(Ds.app().settings)}, changes " +
+                    com.dronesurvey.app.data.SettingsStore.viewChanges.takeLast(3).joinToString(" || "), it)
             }
             check(compose.onAllNodes(hasContentDescription("drawn from map data, not the camera", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && has("Map data, no trees", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
             check(has("Fog")) { "the view selector doesn't say the synthetic view is on" }
