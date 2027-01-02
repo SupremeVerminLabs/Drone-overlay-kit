@@ -26,6 +26,17 @@ class MissionTest {
         catch (e: MissionException) { assertTrue("message was: ${e.message}", e.message!!.contains(contains, ignoreCase = true)) }
     }
 
+    /** The guided route's plan leaves out only the home point line, which the takeoff check covers; every other warning stays. */
+    @Test fun routePlanKeepsEveryPlanningException() {
+        val st = """"settings":{"speedMps":2.0,"ignoredObstacles":["osm:way/1","osm:way/2"],"obstacleOverrideNotes":{"osm:way/1":"Path 1, 12 m away"}}"""
+        val m = MissionFormat.parse(mission().replace(""""settings":{"speedMps":2.0}""", st))
+        assertEquals(2, m.planningExceptions.size)
+        val w = MissionRoute.plan(m).warnings
+        assertEquals(w.toString(), 2, w.count { it.startsWith("Planning exception") })
+        assertTrue(w.toString(), w.none { it.contains("home point") })
+        assertEquals(MissionCheck.warnings(m, null, null).size - 1, w.size)
+    }
+
     // ---------------- reading ----------------
 
     @Test fun readsTheContractSample() {
