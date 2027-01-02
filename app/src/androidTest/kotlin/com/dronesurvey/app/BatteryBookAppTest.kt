@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.ui.ChecklistPanel
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.app.ui.WithPalette
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.Flight
@@ -73,11 +74,7 @@ class BatteryBookAppTest : DemoAppTestBase() {
         Thread.sleep(300); compose.waitForIdle()
     }
     private fun tap(tag: String) { compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
-    private fun menu(item: String) {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
-        tap(item)
-    }
+    private fun menu(group: MenuCategory, item: String) { openMenu(group); tap(item) }
     private fun note() = Ds.app().flightLog.batteryNotes.value?.packs?.get(SERIAL)
 
     @Test fun nameFlagAndRetireABatteryAndSeeItOnTheChecklist() {
@@ -90,7 +87,7 @@ class BatteryBookAppTest : DemoAppTestBase() {
             batterySerial = SERIAL, batteryCycles = (40 + i).takeIf { i < 2 }) }
         log.value = (log.value + real).sortedByDescending { it.startMs }
 
-        menu("menu-flight-log"); waitFor("flight-log-panel")
+        menu(MenuCategory.RECORDS, "menu-flight-log"); waitFor("flight-log-panel")
         button("Show batteries").performClick(); waitFor("battery-row")
         check(has("Battery $SERIAL")) { "a battery with no name doesn't show its number" }
         tap("battery-row"); waitFor("battery-page")
@@ -115,7 +112,7 @@ class BatteryBookAppTest : DemoAppTestBase() {
         desc("Close").performClick(); compose.waitForIdle()
         waitFor("the marks in the file") { File(Ds.ctx.filesDir, "batteries.json").let { it.exists() && it.readText().contains("\"retired\":1") } }
 
-        menu("menu-checklist"); waitFor("checklist-panel")
+        menu(MenuCategory.SAFETY, "menu-checklist"); waitFor("checklist-panel")
         check(!shown("check-pack")) { "the demo drone got a row about a real battery" }
         // the same panel with a made-up real drone's readings: the demo drone never has a battery number
         val t = Telemetry(connected = true, stateFresh = true, model = DroneModel.MINI_2, batteryPct = 90, batterySerial = SERIAL, homeSet = true, gpsLevel = 5, satellites = 15)
@@ -132,7 +129,7 @@ class BatteryBookAppTest : DemoAppTestBase() {
         val bad = """{"$SERIAL":{"name":"B02","flag"""
         File(Ds.ctx.filesDir, "batteries.json").writeText(bad)
         launch()
-        menu("menu-flight-log"); waitFor("flight-log-panel")
+        menu(MenuCategory.RECORDS, "menu-flight-log"); waitFor("flight-log-panel")
         button("Show batteries").performClick(); waitFor("battery-lost")
         checkNoTextCutVertically("lost battery notes"); Ds.shot("battery_4_lost")
         check(files().any { it.name.startsWith("batteries-damaged-") && it.readText() == bad }) { "the damaged file wasn't kept: ${files().map { it.name }}" }
