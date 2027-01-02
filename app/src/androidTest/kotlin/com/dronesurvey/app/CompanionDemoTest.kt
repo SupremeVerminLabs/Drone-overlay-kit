@@ -150,8 +150,7 @@ class CompanionDemoTest : DemoAppTestBase() {
         // the card's failed checks are in the mission, and still there after closing it and opening it from the library
         val opened = app.missions.open.value!!
         check(opened.mission.pathChecks == PathCheck.forReview(checks, opened.mission)) { "the review lost the path checks: ${opened.mission.pathChecks}" }
-        val libraryId = opened.libraryId
-        check(libraryId != null) { "the suggested path's mission isn't in the library" }
+        val libraryId = opened.libraryId ?: throw AssertionError("the suggested path's mission isn't in the library")
         compose.runOnUiThread { app.missions.close() }
         waitFor("mission closed") { app.missions.open.value == null }
         compose.runOnUiThread { app.missions.openLibrary(libraryId) }
