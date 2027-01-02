@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -167,36 +168,38 @@ fun SyntheticOverlay(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int
 }
 
 /**
- * What the synthetic view is, how much it covers the video (tap to change), the look-ahead notes and the height above the
- * ground. Drawn above the AR layer, whose tap handling would otherwise take the tap.
+ * What the fog view is, how much it covers the video (tap to change) and the height above the ground, in one line; under it only
+ * the most serious look-ahead note, with how many more there are. Drawn above the AR layer, whose tap handling would otherwise
+ * take the tap.
  */
 @Composable
 fun SyntheticBadge(modifier: Modifier, frame: SyntheticFrame?, opacityPct: Int, hudTop: Dp, tiltKnown: Boolean, onOpacity: () -> Unit) {
-    val full = opacityPct >= 100
     Box(modifier) {
         val p = LocalPalette.current
-        Column(Modifier.align(Alignment.TopCenter).padding(top = hudTop + 40.dp).widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val strength = if (full) "Full" else "$opacityPct%"
-            Text("SYNTHETIC · drawn from map data, not the camera · $strength",
-                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xD9081522)).border(1.dp, UNKNOWN, RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpacity).padding(horizontal = 10.dp, vertical = 5.dp).testTag("synthetic-label")
-                    .semantics { contentDescription = "Synthetic view, drawn from map data, $strength. Tap to change how much it covers the video." })
+        Column(Modifier.align(Alignment.TopCenter).padding(top = hudTop).widthIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val strength = if (opacityPct >= 100) "Full" else "$opacityPct%"
+            val agl = frame?.takeIf { it.terrainPlaced }?.aglM?.let { " · ${Units.ft(it)} above ground" } ?: ""
+            Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onOpacity).testTag("synthetic-label")
+                .semantics(mergeDescendants = true) { contentDescription = "Fog view, drawn from map data, not the camera; trees not included, $strength$agl. Tap to change how much it covers the video." },
+                contentAlignment = Alignment.TopCenter) {
+                Text("Map data, no trees · $strength$agl", color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 5.dp))
+            }
             val notes = buildList {
-                // dangers first, then "no terrain data" cautions (never pushed off by a clearance note), then the rest; three at most
+                // dangers first, then "no terrain data" cautions (never pushed off by a clearance note), then the rest
                 if (frame != null) addAll(frame.notes.filter { it.level != SynthLevel.INFO }
-                    .sortedBy { if (it.level == SynthLevel.DANGER) 0 else if (it.text.startsWith("No terrain data") || it.text.contains("height unknown")) 1 else 2 }.take(3))
+                    .sortedBy { if (it.level == SynthLevel.DANGER) 0 else if (it.text.startsWith("No terrain data") || it.text.contains("height unknown")) 1 else 2 })
                 if (!tiltKnown) add(com.dronesurvey.core.SynthNote(SynthLevel.CAUTION, "The camera tilt isn't reported, so the drawing may sit too high or low."))
             }
-            for (n in notes) {
-                Text(n.text, color = if (n.level == SynthLevel.DANGER) Color.White else p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp))
-                        .background(if (n.level == SynthLevel.DANGER) Color(0xE6B71C1C) else Color(0xD9081522)).padding(horizontal = 10.dp, vertical = 4.dp)
+            // every danger stays in words; cautions past the first are counted
+            val shown = notes.filter { it.level == SynthLevel.DANGER }.ifEmpty { notes.take(1) }
+            shown.forEachIndexed { i, n ->
+                val more = if (i == shown.lastIndex && notes.size > shown.size) "  +${notes.size - shown.size} more" else ""
+                Text(n.text + more, color = if (n.level == SynthLevel.DANGER) p.onStop else p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(6.dp))
+                        .background(if (n.level == SynthLevel.DANGER) p.stop.copy(alpha = 0.92f) else p.base.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp)
                         .testTag("synthetic-note"))
             }
-            frame?.aglM?.let { a -> if (frame.terrainPlaced) Text("${Units.ft(a)} above bare ground (terrain data; trees not included)", color = Color.White, fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3081522))
-                    .padding(horizontal = 8.dp, vertical = 3.dp).testTag("synthetic-agl")) }
         }
     }
 }

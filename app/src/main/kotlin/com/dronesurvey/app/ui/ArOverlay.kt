@@ -62,6 +62,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
               keepOut: Collection<androidx.compose.ui.geometry.Rect> = emptyList(),
               /** Labels stay inside this (root px): the centre between the flight column and the rail. Null: the whole picture. */
               labelArea: androidx.compose.ui.geometry.Rect? = null) {
+    val details = view == VideoView.DETAILS || view == VideoView.SURVEY
     val all: List<PlacedPin> = if (pose == null) emptyList()
         else (ArPins.place(pose, fov, pins, maxRangeM) + ArPins.place(pose, fov, extraPins, Double.MAX_VALUE)).sortedByDescending { it.screen.distanceM }
     // tap targets found while drawing (label boxes), newest last; a tap picks the topmost one it lands on
@@ -71,7 +72,9 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         detectTapGestures { pos -> hits.lastOrNull { it.first.contains(pos.x, pos.y) }?.second?.invoke() }
     } else Modifier
     // every pin in the picture, plus edge arrows for the 6 nearest just outside it (more would hide the picture)
-    val edge = ArDeclutter.order(all.filter { !it.screen.inView }, target).take(6).toSet()
+    // the plain camera view points only at a close aircraft and the pin the pilot picked
+    val edge = ArDeclutter.order(all.filter { !it.screen.inView && (details || it.pin.urgency != com.dronesurvey.core.Urgency.CALM ||
+        target != null && com.dronesurvey.core.Geo.distanceM(target, it.pin.position) < 1.0) }, target).take(if (details) 6 else 2).toSet()
     val behind = pose?.let { c -> ArPins.behind(c, fov, extraPins.filter { it.kind != null }) } ?: 0
     val placed = all.filter { it.screen.inView || it in edge }
     // pin labels per Astra pack 01: dark rounded label with a thin border, white stem, coloured dot with a white ring
@@ -105,14 +108,15 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             drawRect(Brush.verticalGradient(listOf(Color(0xFF34452C), Color(0xFF2A3824)), startY = hy, endY = h), topLeft = Offset(0f, hy.coerceAtLeast(0f)))
             drawLine(Color.White.copy(alpha = 0.5f), Offset(0f, hy), Offset(w, hy), 2f)
             // below the centre cross, clear of the buttons at the top; left out where a gauge card or the strip would cover part of it
-            if (!compact) small.measureText("Demo view: no camera, pretend horizon").let { tw ->
+            if (!compact && details) small.measureText("Demo view: no camera, pretend horizon").let { tw ->
                 val y = h * 0.62f
                 if (free(RectF((w - tw) / 2, y - small.textSize, (w + tw) / 2, y + small.descent()))) drawContext.canvas.nativeCanvas.drawText("Demo view: no camera, pretend horizon", (w - tw) / 2, y, small)
             }
         }
         // a clean view draws nothing over the picture (the demo's pretend sky and ground above is the picture itself)
         if (view == VideoView.CLEAN) return@Canvas
-        if (view.survey && pose != null && !compact) drawSurveyViewport(pose, fov, hudTop.toPx(), density, label, small, box, edgeLine, tiltDeg, tiltReported, aglM)
+        // the fog view has its own horizon and ground; the tape and ladder on top of them only hid its warnings
+        if (view == VideoView.SURVEY && pose != null && !compact) drawSurveyViewport(pose, fov, hudTop.toPx(), density, label, small, box, edgeLine, tiltDeg, tiltReported, aglM)
         // centre cross with a gap in the middle (pack 01)
         val c = 10f * density; val g = 4f * density; val cs = 2f * density
         drawLine(Color.White, Offset(w / 2 - c - g, h / 2), Offset(w / 2 - g, h / 2), cs); drawLine(Color.White, Offset(w / 2 + g, h / 2), Offset(w / 2 + c + g, h / 2), cs)
@@ -237,7 +241,7 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             }
         }
         // nothing can point at what is behind the camera, so it is said: a picture with no marks isn't an empty sky
-        if (behind > 0 && !compact) {
+        if (behind > 0 && !compact && details) {
             val t = "$behind aircraft behind the camera"
             val tw = small.measureText(t) + 20f * d0
             for (i in 0..3) {

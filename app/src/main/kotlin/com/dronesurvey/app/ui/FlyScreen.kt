@@ -662,6 +662,8 @@ private fun FlyScreenBody(app: AppState) {
     // ---- pack 07: which view is shown, the clean view's first-time explanation, and the Missions entry ----
     val view = com.dronesurvey.core.VideoView.of(settings.videoView)
     val clean = view == com.dronesurvey.core.VideoView.CLEAN
+    // the overlay cards, the Note button and the histogram belong to the Details view; the plain camera view is the picture
+    val details = view == com.dronesurvey.core.VideoView.DETAILS
     var cleanExplainOpen by remember { mutableStateOf(false) }
     // switching views is drawing only: nothing is written to the drone or its camera
     fun pickView(v: com.dronesurvey.core.VideoView) {
@@ -896,7 +898,7 @@ private fun FlyScreenBody(app: AppState) {
                 onSurvey = { pickView(com.dronesurvey.core.VideoView.SURVEY) })
 
             if (!clean) CockpitStatus(shown, status, settings.demo, handoff, returnGauge,
-                if (shown.stateFresh && cam.linked) capacity(cam, t.cameraMode == CameraMode.PHOTO) else null, sheet == Sheet.MENU, edges.left, edges.right,
+                if (details && shown.stateFresh && cam.linked) capacity(cam, t.cameraMode == CameraMode.PHOTO) else null, sheet == Sheet.MENU, edges.left, edges.right,
                 onDetails = {
                     if (sheet == Sheet.FLIGHT_DETAILS) sheet = Sheet.NONE
                     else if (centreFree && lowBattery == null && !legStopShown && !scanGuiding) sheet = Sheet.FLIGHT_DETAILS
@@ -979,7 +981,7 @@ private fun FlyScreenBody(app: AppState) {
 
                 // ---- bottom strip: Stop, the five readings, which view ----
                 TelemetryStrip(shown, { StopSlot(stopSlotState(stopKind, sticksView, quick, stopSending), Modifier, onStopSlot) },
-                    { ViewSelector(if (mapMain) "Survey" else if (scopeOn) "SVS" else if (view == com.dronesurvey.core.VideoView.SYNTHETIC) "Fog" else "Camera",
+                    { ViewSelector(if (mapMain) "Survey" else if (scopeOn) "SVS" else if (view == com.dronesurvey.core.VideoView.SYNTHETIC) "Fog" else if (details) "Details" else "Camera",
                         if (mapMain) FlightIcons.Map else DsIcons.Camera, mapMain, viewOpen, Modifier) { if (confirm == null) viewOpen = !viewOpen } },
                     edges.left, edges.right, Modifier.align(Alignment.BottomStart))
                 if (viewOpen) ViewChoices(viewChoices(view, mapMain, scopeOn,
@@ -1182,7 +1184,7 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             // ---- the histogram over the video (DJI Fly keeps it on screen), top right of the centre ----
-            if (!mapMain && !clean && t.connected && centreFree && !scopeVisible) {
+            if (!mapMain && details && t.connected && centreFree && !scopeVisible) {
                 histogram?.let { h ->
                     CoveredHistogram(h, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = centreTop + tapeShift).size(110.dp, 54.dp).arKeepOut(arKeep))
                 }
@@ -1190,8 +1192,10 @@ private fun FlyScreenBody(app: AppState) {
 
             // ---- flight gauges (Menu > Camera > Camera overlays): two small columns at the sides of the centre, under the
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
-            // not in the synthetic (fog) view: its ground warnings are read across the middle and must not be covered
-            if (!clean && !(synthOn && !mapMain) && centreFree && !scopeVisible && lb == null && !tapping) {
+            // the cards in Details; what the pilot switched on by name (flight instruments, obstacle card) in the camera view too. Never in
+            // the fog view: its ground warnings are read across the middle
+            val namedCards = settings.cockpit || obstacleCardShown(settings.obstacles3d, t)
+            if (!clean && !(synthOn && !mapMain) && (details || namedCards) && centreFree && !scopeVisible && lb == null && !tapping) {
                 val lowerBusy = stripShown || routeSlotBusy || quickChip || t.goingHome || t.landing
                 // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
@@ -1200,7 +1204,7 @@ private fun FlyScreenBody(app: AppState) {
                 val rightTop = centreTop + tapeShift +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
-                val noteShown = (t.connected && !sticksUp) || voiceRec.recording
+                val noteShown = (details && t.connected && !sticksUp) || voiceRec.recording
                 val rightBottom = if (noteShown) minOf(gaugeBottom, maxHeight / 2 - 24.dp - 6.dp) else gaugeBottom
                 // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
                 // beside the flight buttons and above the map inset, so neither column reaches the reticle
@@ -1212,7 +1216,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the flight instruments (Camera overlays › Flight instruments, off by default) take the right column's room: its
                 // gauges move under the left column's where they fit, and the left column (home battery first) keeps its place
                 val cockpitOn = settings.cockpit
-                val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, leftBottom - gaugesTop, if (cockpitOn || surveyPane) 0.dp else rightBottom - rightTop)
+                val (leftGauges, rightGauges) = splitGauges(if (details || settings.cockpit) settings.hudOff else com.dronesurvey.core.HudGauge.entries.map { it.name }.toSet(), gaugeValues, leftBottom - gaugesTop, if (cockpitOn || surveyPane) 0.dp else rightBottom - rightTop)
                 GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = gaugeLeft, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"), rank = 1)
                 if (cockpitOn) {
@@ -1231,7 +1235,7 @@ private fun FlyScreenBody(app: AppState) {
             // ---- spoken field notes: the centre's right edge, halfway down, across the screen from Land and Return home and clear
             // of the bottom slot (route cards, survey strip, progress chip); it gives way to every centre panel and to the on-screen
             // sticks (their right stick sits just below it) unless recording; after the gauges, so its recording line is drawn over them ----
-            if ((!clean && centreFree && !scopeVisible && lb == null && t.connected && !com.dronesurvey.app.fork.screenSticksShown(sticksView)) || voiceRec.recording)
+            if ((details && centreFree && !scopeVisible && lb == null && t.connected && !com.dronesurvey.app.fork.screenSticksShown(sticksView)) || voiceRec.recording)
                 VoiceNoteButton(voiceRec, app, enabled = shown.stateFresh && t.position?.valid == true,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = centreEnd).arKeepOut(arKeep).coverAlways(),
                     toast = toast) {
@@ -1940,10 +1944,11 @@ private const val ADJUST_MS = 12_000L
 private fun viewChoices(view: com.dronesurvey.core.VideoView, map: Boolean, scope: Boolean, onMap: () -> Unit, onPick: (com.dronesurvey.core.VideoView) -> Unit,
                         onScope: () -> Unit): List<ViewChoice> {
     val cam = !map && !scope
-    val v = com.dronesurvey.core.VideoView.STANDARD; val survey = com.dronesurvey.core.VideoView.SURVEY; val clean = com.dronesurvey.core.VideoView.CLEAN
+    val v = com.dronesurvey.core.VideoView.STANDARD; val more = com.dronesurvey.core.VideoView.DETAILS; val survey = com.dronesurvey.core.VideoView.SURVEY; val clean = com.dronesurvey.core.VideoView.CLEAN
     return listOf(
         ViewChoice("Camera", "Picture first", DsIcons.Camera, cam && view == v, "video-view-STANDARD") { onPick(v) },
         ViewChoice("Survey", "Map and mission", FlightIcons.Map, map, "view-map", onMap),
+        ViewChoice("Details", "Cards and voice note", FlightIcons.Info, cam && view == more, "video-view-DETAILS") { onPick(more) },
         ViewChoice("Survey aids", "Heading and tilt lines", DsIcons.Survey, cam && view == survey, "video-view-SURVEY") { onPick(survey) },
         ViewChoice("Clean", "Flight buttons only", DsIcons.Video, cam && view == clean, "video-view-CLEAN") { onPick(clean) },
         ViewChoice("SVS", "Synthetic terrain", DsIcons.Terrain, scope, "video-view-SVS", onScope),

@@ -69,7 +69,7 @@ fun ArLayersPanel(
         // the synthetic view: Survey plus the ground drawn from map data, for when the video shows nothing (fog)
         val synth = view == VideoView.SYNTHETIC
         PanelRow(DsIcons.Terrain, "Synthetic ground (fog view)", "Ground, power lines, route and home drawn from map data over the video",
-            modifier = Modifier.testTag("ar-synthetic"), checked = synth, onClick = { onView(if (synth) VideoView.SURVEY else VideoView.SYNTHETIC) })
+            modifier = Modifier.testTag("ar-synthetic"), checked = synth, onClick = { onView(if (synth) VideoView.STANDARD else VideoView.SYNTHETIC) })
         if (synth) {
             Gap(6.dp)
             PanelRow(null, "Cover the video: ${if (synthOpacity >= 100) "Full" else "$synthOpacity%"}", "Tap for 40%, 70% or Full (for thick fog)",

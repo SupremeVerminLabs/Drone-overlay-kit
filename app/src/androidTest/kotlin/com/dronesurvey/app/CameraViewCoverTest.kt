@@ -36,7 +36,7 @@ class CameraViewCoverTest : DemoAppTestBase() {
     }
 
     private fun busyScreen(font: String) {
-        launch()
+        launch(); showDetails()
         val app = Ds.app()
         // a pretend 5 m/s wind (no wind banner on the demo Air 2) and a still hover, so every flight gauge has a reading (as HudGaugesAppTest)
         Ds.withSim { it.windMs = 5.0; it.windFromDeg = 270.0; it.holdHere() }

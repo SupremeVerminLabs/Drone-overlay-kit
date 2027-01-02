@@ -1,5 +1,6 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -121,7 +122,7 @@ class ArOverlaysAppTest : DemoAppTestBase() {
                 Ds.shot("ar8_failed")
                 throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, map shown ${tagUp("pip-video")}, overlays panel open ${tagged("ar-layers").isNotEmpty()}", it)
             }
-            check(has("drawn from map data, not the camera", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
+            check(compose.onAllNodes(hasContentDescription("drawn from map data, not the camera", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && has("Map data, no trees", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
             check(has("Fog")) { "the view selector doesn't say the synthetic view is on" }
             Ds.shot("ar8_synthetic_view")
             compose.onNodeWithTag("synthetic-label").performClick(); compose.waitForIdle()

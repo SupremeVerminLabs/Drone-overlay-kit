@@ -317,19 +317,21 @@ class ViewChoice(val label: String, val note: String, val icon: ImageVector, val
 fun ViewChoices(items: List<ViewChoice>, modifier: Modifier, onClose: () -> Unit) = CockpitText {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
-    Column(modifier.width(230.dp).clip(shape).background(p.surface.copy(alpha = 0.97f)).border(p.controlBorder, p.border, shape).swallowTaps().testTag("view-choices")
-        .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 1.dp)) {
-        for (v in items) {
-            val fg = if (v.on) p.accent else p.text
-            Row(Modifier.fillMaxWidth().heightIn(min = Cockpit.HIT).clip(RoundedCornerShape(8.dp)).background(if (v.on) p.selected else Color.Transparent)
-                .clickable { v.onPick(); onClose() }.testTag(v.tag).semantics { role = Role.RadioButton; selected = v.on }
-                .padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(v.icon, null, Modifier.size(20.dp), tint = fg)
-                Column(Modifier.padding(horizontal = 9.dp).weight(1f)) {
-                    Text(v.label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (v.note.isNotEmpty()) Text(v.note, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.width(344.dp).clip(shape).background(p.surface.copy(alpha = 0.97f)).border(p.controlBorder, p.border, shape).swallowTaps().testTag("view-choices")
+        .padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in items.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (v in row) {
+                val fg = if (v.on) p.accent else p.text
+                Row(Modifier.weight(1f).heightIn(min = Cockpit.HIT).clip(RoundedCornerShape(8.dp)).background(if (v.on) p.selected else Color.Transparent)
+                    .clickable { v.onPick(); onClose() }.testTag(v.tag).semantics { role = Role.RadioButton; selected = v.on }
+                    .padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(v.icon, null, Modifier.size(20.dp), tint = fg)
+                    Column(Modifier.padding(start = 9.dp).weight(1f)) {
+                        Text(v.label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        if (v.note.isNotEmpty()) Text(v.note, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (v.on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = fg)
                 }
-                if (v.on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = fg) else Spacer(Modifier.width(16.dp))
             }
         }
     }

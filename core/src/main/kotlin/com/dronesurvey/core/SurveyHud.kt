@@ -5,8 +5,10 @@ import kotlin.math.tan
 
 /** How much is drawn over the video. */
 enum class VideoView(val label: String) {
-    /** AR pins, airports, zone lines, the centre cross and the grid, as before. */
+    /** The picture first: what is in it (AR pins, zone lines), the centre cross and the grid; only a close aircraft or the picked pin points in from outside. */
     STANDARD("Fly"),
+    /** Standard plus every reading the pilot has on: the overlay cards, the Note button and arrows to all that is outside the picture. */
+    DETAILS("Details"),
     /** Standard plus a survey viewport like the Field Survey Camera app: compass tape, horizon with a pitch ladder, readout. */
     SURVEY("Survey"),
     /** Nothing over the picture: no AR, no cross, no grid. The flight buttons and warnings stay. */

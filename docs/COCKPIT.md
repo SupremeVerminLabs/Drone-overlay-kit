@@ -6,7 +6,9 @@ each button sends, its hold, and every flight rule are as they were.
 
 ## The two views
 
-**Camera** is where you start. The live picture fills the screen, with the map as a small picture at the lower left.
+**Camera** is where you start. The live picture fills the screen, with the map as a small picture at the lower left and nothing else over
+the middle: only a close aircraft or the pin you picked points in from outside. The reading cards, the Note button and the other arrows are
+in **Details**, one pick away in the same list. The fog view shows its ground, one line and its ground warnings.
 
 **Survey** puts the map over about two thirds of the screen. The rest has the live picture, how far the mission has got, and
 Pause or Resume.
