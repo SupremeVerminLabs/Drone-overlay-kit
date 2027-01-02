@@ -1,6 +1,6 @@
 # Flight import: real link signal against the planner's estimate
 
-The phone records a detailed track of every flight (files/tracks/ on the phone, five points a second). Menu › Flight log ›
+The phone records a detailed track of every flight (files/tracks/ on the phone, five points a second). Menu › Records › Flight log ›
 a flight › **Save track** saves it as `DroneSurvey-<date>_<time>_v2.csv`. Airdata takes the same file. Copy it to the PC (USB,
 cloud drive, mail) and open it in the planner's flight import.
 

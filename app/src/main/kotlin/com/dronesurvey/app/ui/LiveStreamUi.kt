@@ -35,7 +35,7 @@ import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.core.LiveStream
 
 /**
- * Live stream (Menu › Tools): the drone's video out to an RTMP server, for a client or a team watching on YouTube or their
+ * Live stream (Menu › Share): the drone's video out to an RTMP server, for a client or a team watching on YouTube or their
  * own server. The address holds a private stream key, so it is shown dotted and kept on this phone only.
  */
 @Composable
@@ -83,7 +83,7 @@ fun LiveStreamPanel(modifier: Modifier, app: AppState, onClose: () -> Unit) {
     }
 }
 
-/** In the top bar the whole time video is going out, in every view and over every panel (Menu › Tools › Live stream stops it). */
+/** In the top bar the whole time video is going out, in every view and over every panel (Menu › Share › Live stream stops it). */
 @Composable
 fun LiveBadge(modifier: Modifier = Modifier) {
     val p = LocalPalette.current

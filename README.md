@@ -61,7 +61,7 @@ Mavic 3 / 4 Pro, Mini 4 Pro and Mini 5 Pro, the planner can export a DJI Fly way
    and download `DroneSurvey.apk` (no GitHub sign-in needed). The same build is also on this repo's
    [latest release](https://github.com/SupremeVerminLabs/Drone-overlay-kit/releases/tag/latest) as `DroneSurvey-latest.apk`.
 2. Open the file and allow the install.
-3. After that, **Menu › About › Check for updates** fetches and installs new builds. Apps such as Obtainium can follow the
+3. After that, **Menu › Settings › About › Check for updates** fetches and installs new builds. Apps such as Obtainium can follow the
    releases page too.
 
 Published builds already include the DJI app key the drone needs. Building it yourself needs your own free key: see
@@ -77,7 +77,7 @@ so share or save anything you want to keep first. Updates install over each othe
 Windows SmartScreen may warn because the installer isn't signed: More info, then Run anyway. The planner can check for
 and install its own updates.
 
-**Try it without a drone:** Menu › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
+**Try it without a drone:** Menu › Settings › Demo mode flies a pretend drone so you can try the map, missions, AR pins and the
 whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal tilt, battery time, AirSense). It sends nothing.
 
 ## Features
@@ -87,6 +87,10 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
+- **Menu in nine groups:** Missions, Layers, Camera, Safety, Inspect, Share, Aircraft, Records and Settings, all on one page;
+  the group you opened last is outlined ([picture](docs/images/phone-menu-groups.jpg)).
+- **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
+  and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,
   wind from the drone's lean and front photo overlap while mapping, each switched on or off.
 - **Clear camera view:** outside a menu, messages, cards and gauges never cover more than half of the open picture
@@ -97,8 +101,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 ![Range card beside the centre cross: 386 ft to the ground in the middle of the picture, 807 ft above sea level, from USGS heights](docs/images/phone-rangefinder.jpg)
 
+- **Practice without a drone:** three short exercises on a made-up site (where the saved ground heights end, when to
+  head back with the real one-second Return home hold, and one-tap STOP on an automated move), then a review. Offered
+  only while no drone is linked; nothing is sent anywhere. Menu › Missions › Full survey mode › Revisit ([docs/PRACTICE.md](docs/PRACTICE.md)).
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
-- **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Flight › Obstacle
+- **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Aircraft › Obstacle
   sensors).
 - **Battery power:** live watts from the battery, a graph of the flight, and battery used per minute and per mile.
 - **Large text and bright light:** the flight screen fits at Android's 200% font size, menu rows stay on one line (a
@@ -156,6 +163,14 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   that shows only what the drone's sensors report (the Mavic Air 2's front and back; "No sensing" on the Mini 2). A reading
   that is missing or stale is removed, never drawn as level flight or zero. Camera overlays › Amber colours turns on the
   dusk colours. Drawing only ([docs/COCKPIT.md](docs/COCKPIT.md)).
+- **Return strip, warning sources and command feedback** (with Flight instruments on): the home battery card becomes a
+  strip from 0 to 100 % with the battery needed to get home plus spare in amber, the spare in green and RETURN NOW in red;
+  with no estimate it stays, empty, with the reason. Each warning in the list says where it comes from and how long it has
+  shown, and TalkBack reads a warning once when it appears or gets worse. While a flight button still sends the same command,
+  its second line says what became of it (Sent, Accepted, Refused, No answer, Not seen). Display only; STOP and the holds are unchanged
+  ([docs/WARNINGS.md](docs/WARNINGS.md)).
+
+![Return strip on the demo drone with Flight instruments on: the home card shows the battery needed to get home in amber, 65 % spare in green and a white mark at the charge](docs/images/phone-return-strip.jpg)
 
 ### Phone app: maps and AR
 
@@ -164,6 +179,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Sharp satellite map (US):** free, public-domain USGS NAIP aerial photos (about 0.3 to 1 m per pixel) down to zoom 19,
   drawn at 512 px per tile for phone screens. The quicker USGS satellite tiles (sharp only to zoom 16) show underneath while the sharp photos load, and stay as a
   second choice.
+- **Google satellite with your own key (optional):** Map layers › Satellite, Google: sharper and quicker than the free
+  maps, worldwide, zoom 22. Paste your own Google Maps Platform key (billing set up, Map Tiles API on; Google gives 100,000
+  map tiles free a month). Online only, never saved for offline. The free USGS map stays the default.
 - **Camera footprint on the map:** the patch of ground the camera sees, following the drone and gimbal.
 - **KML / KMZ pins** from Google Earth, My Maps or CalTopo on the map and as **AR pins over the live video**, at lidar
   ground height.
@@ -195,6 +213,15 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **New mission on the phone** and a review of every mission before flying: heights, parts per battery, power line
   crossings ([docs/POWER_LINES.md](docs/POWER_LINES.md)), zones and planning exceptions, and a progress record so a
   mission can pick up where it stopped.
+- **Battery swap walkthrough and coverage review:** in a mission's review, **Battery swap** walks through return, landing,
+  the swap, a check of the new pack (by the battery's serial number where the drone reports it, otherwise marked not
+  verified), link, GPS, home point and the takeoff check, then shows where the run would restart, with up to three counted
+  spots flown again for overlap. **Coverage review** shows counted spots, gaps and spots still to fly. It flies nothing: the
+  last page uses the same Start from spot as the review ([docs/MISSIONS_GUI.md](docs/MISSIONS_GUI.md)).
+
+![Battery swap walkthrough, page 5 of 5 on a made-up test mission: spot chips 7 to 11, restart at spot 8 with one counted spot flown again for overlap, new spots from 9, spot 4 stays incomplete, and a Guided route from spot 8 button](docs/images/phone-swap-resume.jpg)
+
+![Coverage review on a made-up test mission: 7 of 12 spots counted, one gap at spot 4 with a Start from spot 4 button, and a note that counted spots are not checked against the photo files](docs/images/phone-coverage-review.jpg)
 - **Photos by distance (hand-flown mapping):** fly a grid's lines yourself while the app takes a photo every few feet and
   shows the line, the steering and the speed. The app only triggers the camera; it never moves the drone.
 - **Guide to a spot or repeat a photo:** turn, climb and tilt cues to get back to a pin or match an old photo.
@@ -244,7 +271,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   motors and arms, gimbal and camera, and a general check were last marked serviced, with a gentle "check due" (Matrice-style,
   in the flight log; the intervals are rules of thumb, as DJI publishes none for these drones).
 - **Appearance: Outdoor, Contrast, Amber** (Astra's flagship colours): Outdoor is the sunlight-first default, Contrast
-  (Menu › App › Bright-sun colours) is black and white with bright signal colours for glare, and Amber is dim warm colours
+  (Menu › Settings › Bright-sun colours) is black and white with bright signal colours for glare, and Amber is dim warm colours
   for dusk. Warnings and Stop stay readable in all three (danger text stays white on red); the red Night colours stay for
   full dark. The flagship icon set (96 stroke icons) is in the app for the screens that move to the new design.
 
@@ -277,7 +304,7 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Live stream** to YouTube or your own server.
 - **Telemetry to a laptop:** MAVLink to QGroundControl over Wi-Fi, watch-only.
 - **Crash reports** you can switch on (no location or names).
-- **Local data mode (off by default):** one switch in Menu › App, like DJI Pilot 2's on the Matrice 30, for client sites
+- **Local data mode (off by default):** one switch in Menu › Settings, like DJI Pilot 2's on the Matrice 30, for client sites
   that must stay private. It stops the app's own internet use: weather, FAA airspace and TFRs, nearby planes, map tiles,
   lidar heights, updates, crash reports and the live stream. Maps and heights already saved on the phone keep working,
   and each feature says it's off because of Local data mode. DJI's SDK still talks to DJI.
@@ -314,6 +341,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Stick view beside plan playback:** the plan's drone's remote with both sticks and the gimbal as the plan would use
   them, Mode 2 by default (Mode 1 and 3 too). Approximate and preview only: nothing is sent to a drone
   ([picture](docs/images/planner-sticks-air2.jpg)).
+- **Side panel pages, no scrolling:** the Mission, Shape and Checks tabs show one page at a time, turned by "Page 1 of 3"
+  under the panel or the mouse wheel, and each section keeps to one page when it fits. Checked at 1366 × 768 on every build.
 
 ![Send to phone: the whole mission in one QR code, no network needed](docs/images/planner-send-to-phone.jpg)
 

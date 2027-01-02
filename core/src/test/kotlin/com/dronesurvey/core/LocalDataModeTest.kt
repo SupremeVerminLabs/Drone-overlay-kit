@@ -8,7 +8,7 @@ import org.junit.Test
 class LocalDataModeTest {
     @Test fun offNamesTheModeNotTheInternet() {
         val s = LocalDataMode.off(LocalDataMode.lookupName("weather"))
-        assertEquals("The weather lookup is off: Local data mode is on (Menu › App).", s)
+        assertEquals("The weather lookup is off: Local data mode is on (Menu › Settings).", s)
         assertFalse(s.contains("internet", ignoreCase = true))
     }
 

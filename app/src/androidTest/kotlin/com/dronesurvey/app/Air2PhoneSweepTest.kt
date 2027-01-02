@@ -26,10 +26,10 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
     private var shots = 0
     private var scaleTag = ""
 
-    // each font's walk is split in two (Map & AR + Tools, then Flight + App + Missions + second phone): one walk at this size
+    // each font's walk is split in two (half the menu's groups, then the other half + the Missions sheet + second phone): one walk at this size
     // takes about half an hour on the CI's software emulator, which is too much for one shard's 45 minutes
-    private val first = listOf(MenuCategory.MAP, MenuCategory.TOOLS)
-    private val rest = listOf(MenuCategory.FLIGHT, MenuCategory.APP)
+    private val first = listOf(MenuCategory.MISSIONS, MenuCategory.LAYERS, MenuCategory.CAMERA, MenuCategory.INSPECT, MenuCategory.RECORDS)
+    private val rest = listOf(MenuCategory.SAFETY, MenuCategory.SHARE, MenuCategory.AIRCRAFT, MenuCategory.SETTINGS)
     @Test fun phoneFont1_0MapAndTools() = sweep("1.0", first, extras = false)
     @Test fun phoneFont1_0FlightAppMissions() = sweep("1.0", rest, extras = true)
     @Test fun phoneFont1_3MapAndTools() = sweep("1.3", first, extras = false)
@@ -84,10 +84,10 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
         if (tagged("mission-panel")) closePanel(s)
     }
 
-    /** Tools › Second phone › Start sharing: the QR panel, and the QR whole inside it (MenuFitTest checks its size). */
+    /** Share › Second phone › Start sharing: the QR panel, and the QR whole inside it (MenuFitTest checks its size). */
     private fun secondPhone(s: androidx.test.core.app.ActivityScenario<MainActivity>, win: Rect, where: String) {
         val app = Ds.app()
-        openMenu(MenuCategory.TOOLS)
+        openMenu(MenuCategory.SHARE)
         compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); walkSettle()
         compose.onNodeWithTag("companion-start").performClick()
         runCatching { compose.waitUntil(20_000) { app.companion.view.value.pair != null } }

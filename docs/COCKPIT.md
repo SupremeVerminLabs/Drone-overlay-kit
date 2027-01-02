@@ -6,7 +6,7 @@ handback, battery stops, the 400 ft ceiling, fly zones and power-line keep-out a
 
 ## Turning it on
 
-Menu › Map & AR › Camera overlays:
+Menu › Camera › Camera overlays:
 
 - **Flight instruments** (off by default, saved): the instruments over the video.
 - **Amber colours** (saved): the dusk appearance. Off goes back to Outdoor. Contrast (Bright-sun colours) and the red Night
@@ -28,7 +28,7 @@ redraws. With nothing at all it shows "No flight data · instruments off". It is
 own tilt scale on the rail.
 
 The ring is the drone's own frame, nose up, with bands at 10, 26 and 79 ft on a square-root scale; red under 10 ft, amber
-under 26 ft, as on Menu › Flight › Obstacle sensors. A sensor that freshly sees nothing is lightly filled. The Mini 2 and Mini
+under 26 ft, as on Menu › Aircraft › Obstacle sensors. A sensor that freshly sees nothing is lightly filled. The Mini 2 and Mini
 SE (no horizontal sensors) and unknown drones show **No sensing · Unsupported** with no bands. The Mavic Air 2 reads front
 and back only, and DJI turns its own braking off in Sport mode and under virtual sticks: the ring only shows readings.
 
@@ -49,4 +49,4 @@ its state goes on a line underneath.
 - Wind: the only wind the app has is worked out from the drone's lean (`WindAloft`), so the cockpit shows none. It stays
   in the existing Wind gauge and Flight weather.
 - Pilot layouts and layout editing (Cockpit 05-06), split feeds and lens selection (07, 53), terrain range and pinpoint
-  marking (03-04), the amber brightness preference (08), and a Menu › App row for Amber (Panels.kt).
+  marking (03-04), the amber brightness preference (08), and a Menu › Settings row for Amber (Panels.kt).

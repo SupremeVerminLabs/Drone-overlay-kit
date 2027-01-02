@@ -69,6 +69,7 @@ class GuiAudit06Test : DemoAppTestBase() {
         launch()
         Ds.app().settings.update { it.copy(map = it.map.copy(showZones = false)) }
         button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         button("Map layers").performClick(); compose.waitForIdle()
         button("Map options").performClick(); compose.waitForIdle()
         compose.waitUntil(5_000) { tagged("layers-zones-hidden").isNotEmpty() }
@@ -168,11 +169,10 @@ class GuiAudit06Test : DemoAppTestBase() {
     @Test fun layerTabsAndOpacityControlsAreGloveSized() {
         launch()
         button("Menu").performClick(); compose.waitForIdle()
+        // Going offline and Map layers are both in the Layers group
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         check(tagged("menu-flyzones").isNotEmpty()) { "menu didn't open" }
-        // pack 07 menu: Going offline is under App, Map layers under Map & AR
-        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
         check(has("Nothing saved for offline yet") || has("saved ·", substring = true)) { "Going offline in the menu doesn't show what is saved" }
-        compose.onNodeWithTag("menu-cat-map").performClick(); compose.waitForIdle()
         button("Map layers").performClick(); compose.waitForIdle()
         for (tab in listOf("Background", "Lidar", "Map options")) {
             val n = button(tab).fetchSemanticsNode()

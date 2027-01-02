@@ -60,6 +60,7 @@ class HudGaugesAppTest : DemoAppTestBase() {
 
         // Camera overlays lists a switch for each gauge; Wind off hides only the wind arrow
         button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
         compose.onNodeWithTag("hud-switch-wind").performScrollTo(); compose.waitForIdle(); Ds.shot("hud_3_switches")

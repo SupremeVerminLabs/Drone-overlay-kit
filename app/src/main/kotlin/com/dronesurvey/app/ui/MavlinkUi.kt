@@ -23,7 +23,7 @@ import com.dronesurvey.app.AppState
 import com.dronesurvey.core.MavlinkOut
 
 /**
- * Telemetry to a laptop (Menu › Tools): the drone's position, attitude, battery and GPS as MAVLink over Wi-Fi, for
+ * Telemetry to a laptop (Menu › Share): the drone's position, attitude, battery and GPS as MAVLink over Wi-Fi, for
  * QGroundControl or Mission Planner to show. Send only: nothing the laptop sends back is read.
  */
 @Composable

@@ -75,7 +75,7 @@ class AppState(private val context: Context) {
     }
     /** Manned aircraft round the drone from adsb.lol. Only the place is sent. */
     val traffic = com.dronesurvey.app.data.WebCheck(context, "traffic", com.dronesurvey.core.Traffic::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.Traffic.url(it)) }
-    /** Telemetry to a laptop as MAVLink (Menu › Tools); off until started there, and off again after a restart. */
+    /** Telemetry to a laptop as MAVLink (Menu › Share); off until started there, and off again after a restart. */
     // The system id comes from this install's Android ID (only 249 values, so nothing about the phone can be read back from it).
     @SuppressLint("HardwareIds")
     val mavlink = com.dronesurvey.app.data.MavlinkSender(scope, { telemetry.value }, {
@@ -84,7 +84,7 @@ class AppState(private val context: Context) {
     }, com.dronesurvey.core.MavlinkOut.systemId(android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)))
     /** Game controller buttons (core/Gamepad.kt), from MainActivity to the flying screen, which runs them like its own buttons. */
     val gamepad = kotlinx.coroutines.flow.MutableSharedFlow<com.dronesurvey.core.PadAction>(extraBufferCapacity = 8)
-    /** Other drones heard through their Remote ID, while Menu > Flight > Other drones is on. Listening only. */
+    /** Other drones heard through their Remote ID, while Menu > Safety > Other drones is on. Listening only. */
     val remoteId = com.dronesurvey.app.data.RemoteIdScanner(context)
     /** Open screens that want plane positions on the ground (the feed allows 500 lookups a day, so only in flight otherwise). */
     val trafficWanted = MutableStateFlow(0)

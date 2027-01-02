@@ -31,7 +31,7 @@ Registering means signing in with a DJI account and accepting DJI's developer te
 ## 3. First start
 
 The first time the app starts with a key, the phone needs internet so DJI can check the key. After that it works offline.
-Menu › About shows whether the build has a key and what DJI answered.
+Menu › Settings › About shows whether the build has a key and what DJI answered.
 
 Building on your own computer instead: put `dji.apiKey=YOUR_KEY` in a file called `local.properties` in the project folder.
 

@@ -12,7 +12,7 @@ import com.dronesurvey.app.data.Appearance
 
 /**
  * The app's colours. Since GUI 1 they follow Astra pack 13's flagship tokens (r2d/tokens.json) in three appearances:
- * [Outdoor] (default, sunlight first), [Contrast] (Menu › App › Bright-sun colours: black and white with saturated signal
+ * [Outdoor] (default, sunlight first), [Contrast] (Menu › Settings › Bright-sun colours: black and white with saturated signal
  * colours) and [Amber] (dim warm colours for dusk). [Night] is the older red-on-black set for full dark (Full survey mode).
  * Field names are the ones every screen already uses; the pack's own names are noted beside each.
  *

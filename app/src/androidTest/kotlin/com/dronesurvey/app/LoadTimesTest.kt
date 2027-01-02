@@ -91,13 +91,13 @@ class LoadTimesTest : DemoAppTestBase() {
 
             timed("menu open") { profiled("menu open") { compose.onNodeWithTagClick("top-menu") } }
             val panels = listOf(
-                MenuCategory.MAP to "Map layers", MenuCategory.MAP to "KML / KMZ files", MenuCategory.MAP to "Camera overlays",
-                MenuCategory.MAP to "Airports", MenuCategory.MAP to "Fly zones",
-                MenuCategory.TOOLS to "Full survey mode", MenuCategory.TOOLS to "Survey records", MenuCategory.TOOLS to "Open mission",
-                MenuCategory.TOOLS to "New mission", MenuCategory.TOOLS to "Second phone",
-                MenuCategory.FLIGHT to "Pre-flight checklist", MenuCategory.FLIGHT to "Flight weather", MenuCategory.FLIGHT to "Obstacle sensors",
-                MenuCategory.FLIGHT to "Flight log", MenuCategory.FLIGHT to "Battery power",
-                MenuCategory.APP to "Going offline", MenuCategory.APP to "About", MenuCategory.APP to "Quick guide",
+                MenuCategory.LAYERS to "Map layers", MenuCategory.LAYERS to "KML / KMZ files", MenuCategory.CAMERA to "Camera overlays",
+                MenuCategory.LAYERS to "Airports", MenuCategory.LAYERS to "Fly zones",
+                MenuCategory.MISSIONS to "Full survey mode", MenuCategory.RECORDS to "Survey records", MenuCategory.MISSIONS to "Open mission",
+                MenuCategory.MISSIONS to "New mission", MenuCategory.SHARE to "Second phone",
+                MenuCategory.SAFETY to "Pre-flight checklist", MenuCategory.SAFETY to "Flight weather", MenuCategory.AIRCRAFT to "Obstacle sensors",
+                MenuCategory.RECORDS to "Flight log", MenuCategory.AIRCRAFT to "Battery power",
+                MenuCategory.LAYERS to "Going offline", MenuCategory.SETTINGS to "About", MenuCategory.SETTINGS to "Quick guide",
             )
             for ((cat, row) in panels) {
                 openMenu(cat)

@@ -93,7 +93,7 @@ object CockpitUi {
 }
 
 /**
- * The primary flight display over the video (Menu › Map & AR › Camera overlays › Flight instruments, off by default): the
+ * The primary flight display over the video (Menu › Camera › Camera overlays › Flight instruments, off by default): the
  * aircraft's attitude and heading, ground speed and height above takeoff (H) from the flight controller, and the proximity
  * ring from the obstacle sensors. This is an aircraft instrument, independent of the gimbal. What shows comes from
  * [Cockpit.readings] and [Proximity.of]: a missing or stale value removes its part (never a level horizon or a zero), and a

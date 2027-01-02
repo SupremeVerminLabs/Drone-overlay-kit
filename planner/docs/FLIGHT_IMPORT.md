@@ -4,7 +4,7 @@ Phone side (what the track file holds): docs/FLIGHT_IMPORT.md in the repo root.
 
 ## On the map: File › Past flights…
 
-Add flight… opens a track saved on the phone (Menu › Flight log › a flight › Save track, a `_v2.csv` file). Opening or
+Add flight… opens a track saved on the phone (Menu › Records › Flight log › a flight › Save track, a `_v2.csv` file). Opening or
 importing such a file through File › Open or Import goes here too, not into the mission. Each flight is drawn coloured
 by DJI's link quality (the weaker of up and down link), with a white dot where the remote was (the phone's GPS, else the
 home point). "What DJI reported" lists stretches where DJI itself warned about the link, with the strongest

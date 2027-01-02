@@ -31,6 +31,9 @@ Mavic 2 Pro, Mavic 2 Zoom and Phantom 4 Pro V2 too. **It only plans: it never co
   lidar, else the map's height tag or floor count), power lines and towers (the known obstacles) are drawn the same way,
   coloured and clickable, with their height's source; a height set by hand on any of them is saved in the plan and
   used by the route check.
+- **Low clearance list (3D view):** lists where the path runs closer than a height you pick over the lidar surface, bare
+  ground, power lines, towers and buildings, lowest first, and every stretch where that isn't known. Click one to jump
+  there; the height profile above it follows the drone. For looking only: it never changes, hides or accepts a check.
 - **Line of sight (3D view):** shades pink the parts of the flight line you couldn't see from launch (eyes 1.5 m up)
   because of the ground, trees, buildings or towers drawn in the 3D view, with your hand-set heights. Crowns count as
   solid; power line wires don't count. It looks for a spot within 150 m of launch, on open ground, that sees more of the

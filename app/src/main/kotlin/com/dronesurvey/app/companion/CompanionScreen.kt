@@ -203,7 +203,7 @@ private fun JoinView(app: AppState, v: ClientView) {
                     if (pair == null) local = "Type the address (like 192.168.43.1:47470) and the 6-digit code from the main phone." else { local = null; client.connect(pair) }
                 }
             }
-            Text("On the main phone: Menu › Tools › Second phone › Start sharing. With no Wi-Fi it opens its own, and this phone joins it by itself. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone, but the pilot can let it ask for short moves.",
+            Text("On the main phone: Menu › Share › Second phone › Start sharing. With no Wi-Fi it opens its own, and this phone joins it by itself. This phone can watch and, when the pilot allows, move the camera. It can't fly the drone, but the pilot can let it ask for short moves.",
                 color = p.secondary, fontSize = 12.sp)
         }
     }

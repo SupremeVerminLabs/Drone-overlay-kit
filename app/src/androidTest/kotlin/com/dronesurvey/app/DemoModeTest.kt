@@ -64,6 +64,7 @@ class DemoModeTest {
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("3_menu")
+        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Map layers").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4_layers")
@@ -76,7 +77,7 @@ class DemoModeTest {
         // bright-sun colours (pack 01 frame 26), then back to the day colours
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()   // pack 07 menu: App
+        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()   // Settings
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(500)
         compose.onNodeWithContentDescription("Close").performClick()
@@ -84,7 +85,7 @@ class DemoModeTest {
         shot("4c_bright_sun")
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
@@ -118,7 +119,7 @@ class DemoModeTest {
         shot("8_on_the_ground")
 
         // the other screens, for the record
-        for ((item, name, cat) in listOf(Triple("KML / KMZ files", "9_kml", "map"), Triple("Safety notes", "10_safety", "tools"), Triple("About", "11_about", "app"))) {
+        for ((item, name, cat) in listOf(Triple("KML / KMZ files", "9_kml", "layers"), Triple("Safety notes", "10_safety", "safety"), Triple("About", "11_about", "settings"))) {
             compose.onNodeWithText("Menu").performClick()
             compose.waitForIdle(); Thread.sleep(600)
             compose.onNodeWithTag("menu-cat-$cat").performClick(); compose.waitForIdle()

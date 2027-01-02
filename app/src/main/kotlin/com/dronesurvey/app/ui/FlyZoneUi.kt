@@ -53,7 +53,7 @@ private fun accountLine(v: FlyZoneView): String = when (v.account) {
 }
 
 /**
- * Menu › Fly zones: DJI's zones round the drone, nearest first, the pilot's DJI account, and unlocks. Tap a zone that DJI lets
+ * Menu › Layers › Fly zones: DJI's zones round the drone, nearest first, the pilot's DJI account, and unlocks. Tap a zone that DJI lets
  * a pilot unlock to see DJI's statement; the unlock only happens when the pilot confirms it there.
  */
 @Composable

@@ -143,7 +143,7 @@ private fun BoxFrame(box: PicBox?, modifier: Modifier, thick: Float = 3f) {
 }
 
 /**
- * Menu › Tools › Inspection notes: the problems marked so far (still, box, note, where) and the report. Mark problem
+ * Menu › Inspect › Inspection notes: the problems marked so far (still, box, note, where) and the report. Mark problem
  * freezes the picture on screen; the drone keeps flying as the pilot flies it.
  */
 @Composable

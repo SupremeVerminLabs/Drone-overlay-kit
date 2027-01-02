@@ -13,16 +13,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Menu > Flight > Battery power on the demo drone: off until turned on, then live watts, the flight's graph and energy per
+ * Menu > Aircraft > Battery power on the demo drone: off until turned on, then live watts, the flight's graph and energy per
  * minute and per km, and the flight log keeps the power figures. Demo mode only.
  */
 @RunWith(AndroidJUnit4::class)
 class PowerAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun waitFor(tag: String, ms: Long = 10_000) { compose.waitUntil(ms) { shown(tag) }; compose.waitForIdle() }
-    private fun menu(item: String) {
+    private fun menu(item: String, group: String = "aircraft") {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-$group").performClick(); compose.waitForIdle()
         compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
     }
 
@@ -58,7 +58,7 @@ class PowerAppTest : DemoAppTestBase() {
         // land: the flight log keeps the energy used
         Ds.withSim { s -> Ds.field(s, "phase").set(s, DemoSim.Phase.GROUND); Ds.field(s, "height").set(s, 0.0) }
         compose.waitUntil(10_000) { app.flightLog.flights.value.any { it.demo && it.energyWh != null && it.landed } }
-        menu("menu-flight-log"); waitFor("flight-row")
+        menu("menu-flight-log", "records"); waitFor("flight-row")
         compose.onAllNodesWithTag("flight-row").onFirst().performClick(); waitFor("flight-detail")
         check(has("Wh used", substring = true)) { "the flight details don't show the battery power" }
         Ds.shot("power_3_flight_log")

@@ -69,7 +69,7 @@ class ScreenSticksDemoTest {
     private fun openPanel() {
         compose.onNodeWithText("Menu").performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(800)
     }
