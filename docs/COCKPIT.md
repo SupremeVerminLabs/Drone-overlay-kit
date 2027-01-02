@@ -6,7 +6,9 @@ each button sends, its hold, and every flight rule are as they were.
 
 ## The two views
 
-**Camera** is where you start. The live picture fills the screen, with the map as a small picture at the lower left.
+**Camera** is where you start. The live picture fills the screen, with the map as a small picture at the lower left and nothing else over
+the middle: only a close aircraft or the pin you picked points in from outside. The reading cards, the Note button and the other arrows are
+in **Details**, one pick away in the same list. The fog view shows its ground, one line and its ground warnings.
 
 **Survey** puts the map over about two thirds of the screen. The rest has the live picture, how far the mission has got, and
 Pause or Resume.
@@ -187,16 +189,21 @@ They show what the screen does and what reaches the demo drone. They say nothing
 
 ## Limits and results
 
-To be filled in from the joined branch's run.
+Test results are in the pull request (291). What is known and left as it is:
 
-| | |
-|---|---|
-| Base and head commit | |
-| CI run, and what failed | |
-| Device, density, fonts | |
-| Drawer's share of the width | |
-| Known limits | |
-| Not tested | |
+- **Warnings can be accepted and hidden,** as since Dec 29, a red one too. The design asks for active danger to stay in sight; that
+  would change the warning rules, so it is Vermin's decision and nothing was changed here.
+- **There is no pause command.** Pause in the Survey view is the same one-tap stop as before; Resume opens the Start mission card
+  with its own checks and hold.
+- **More than one way to stop** stays on purpose: the slot, a running leg's or mission's own bar, the automated sticks overlay and
+  the low-battery banner call the same stops. While a return home is landing, the slot says Cancel return and Stop landing is in
+  the left column.
+- **Edges:** the design's 34 and 28 dp side margins apply from 820 dp of width; a narrower phone gets 12 dp, or its own cutout.
+- **Layers in the Survey view** open as the usual wide panel, not in the 35 % side panel: its rows don't fit there at large text.
+- **Confirmed photos** on the map mean the drone named a file for that photo and the app knows its ground outline (level ground
+  assumed). It isn't proof of a sharp or sufficient picture.
+- **Not tested:** a real drone, a real phone in sunlight, TalkBack's reading order, and the picture's registration under crop and
+  tilt with real video. Everything was checked on the demo drone in an emulator.
 
 ## Flight instruments (GUI 2: flagship cockpit)
 

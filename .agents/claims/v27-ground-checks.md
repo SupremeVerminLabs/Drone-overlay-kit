@@ -17,7 +17,7 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/FlightCheckAppTest.kt
   - docs/FLIGHT_CHECK.md
 started: 2027-01-02T03:57Z
-heartbeat: 2027-01-02T03:57Z
+heartbeat: 2027-01-02T04:58Z
 ttl: 12h
 pr:
 note: nothing here sends anything to a drone. FlyScreen.kt and Panels.kt lines go to v21 in the report.

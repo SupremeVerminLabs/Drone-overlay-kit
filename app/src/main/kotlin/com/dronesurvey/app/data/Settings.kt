@@ -4,6 +4,8 @@ import android.content.Context
 import com.dronesurvey.core.GoogleTiles
 import com.dronesurvey.core.GroundHeight
 import com.dronesurvey.core.MapLayers
+import com.dronesurvey.core.OverlaySet
+import com.dronesurvey.core.OverlaySwitch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -18,6 +20,13 @@ data class MapSettings(
     val follow: Boolean = true,
     /** DJI fly zones on the map. */
     val showZones: Boolean = true,
+    /** The map's own switches for what the camera has its own for ([AppSettings.arAirports] and the rest). Drawing only. */
+    val showAirports: Boolean = true,
+    val showTfrs: Boolean = true,
+    val showPlanes: Boolean = true,
+    val showDrones: Boolean = true,
+    /** "Weak here before" from earlier flights' link records (core RadioHistory.kt). */
+    val showWeakLink: Boolean = true,
     /** How far the take-off spot is above the ground below it (a deck or rooftop), in metres; 0 for normal ground. */
     val takeoffAboveGroundM: Double = 0.0,
     /** The pilot's own Google Maps Platform key, for the Google satellite background (core GoogleTiles); "" for none. */
@@ -32,8 +41,13 @@ data class AppSettings(
     val arAirports: Boolean = true,
     /** DJI fly-zone boundaries over the video. Only the drawing: DJI's warnings show whether this is on or off. */
     val arZones: Boolean = true,
-    /** Planes and other drones (online feed, AirSense, Remote ID) as pins over the video. Drawing only; their warnings show either way. */
+    /** Planes (online feed, AirSense) as pins over the video, and other drones (Remote ID). Drawing only; their warnings show either way. */
     val arTraffic: Boolean = true,
+    val arDrones: Boolean = true,
+    /** KML and My spots pins over the video; [arPins] is the whole AR drawing. */
+    val arKml: Boolean = true,
+    /** While decluttered: the overlays that were on before, for Restore. Null: not decluttered. */
+    val overlaysBefore: Set<OverlaySwitch>? = null,
     /** What is drawn over the video: STANDARD, SURVEY (adds the survey viewport) or CLEAN (nothing). */
     val videoView: String = "STANDARD",
     val safetyAcknowledged: Boolean = false,
@@ -108,6 +122,26 @@ data class AppSettings(
         appearance == Appearance.CONTRAST -> Appearance.OUTDOOR
         else -> appearance
     }
+
+    /** Every optional overlay's switch, in both views, as one set. */
+    val overlays: OverlaySet get() = OverlaySet(OverlaySwitch.entries.filterTo(HashSet()) { s ->
+        when (s) {
+            OverlaySwitch.CAM_PINS -> arKml; OverlaySwitch.CAM_AIRPORTS -> arAirports; OverlaySwitch.CAM_ZONES -> arZones
+            OverlaySwitch.CAM_PLANES -> arTraffic; OverlaySwitch.CAM_DRONES -> arDrones
+            OverlaySwitch.MAP_PINS -> map.showKml; OverlaySwitch.MAP_AIRPORTS -> map.showAirports; OverlaySwitch.MAP_ZONES -> map.showZones
+            OverlaySwitch.MAP_TFRS -> map.showTfrs; OverlaySwitch.MAP_PLANES -> map.showPlanes; OverlaySwitch.MAP_DRONES -> map.showDrones
+            OverlaySwitch.MAP_WEAK_LINK -> map.showWeakLink; OverlaySwitch.MAP_TRACK -> map.showTrack; OverlaySwitch.MAP_FOOTPRINT -> map.showFootprint
+        }
+    }, overlaysBefore)
+
+    fun withOverlays(o: OverlaySet): AppSettings {
+        fun on(s: OverlaySwitch) = s in o.on
+        return copy(arKml = on(OverlaySwitch.CAM_PINS), arAirports = on(OverlaySwitch.CAM_AIRPORTS), arZones = on(OverlaySwitch.CAM_ZONES),
+            arTraffic = on(OverlaySwitch.CAM_PLANES), arDrones = on(OverlaySwitch.CAM_DRONES), overlaysBefore = o.before,
+            map = map.copy(showKml = on(OverlaySwitch.MAP_PINS), showAirports = on(OverlaySwitch.MAP_AIRPORTS), showZones = on(OverlaySwitch.MAP_ZONES),
+                showTfrs = on(OverlaySwitch.MAP_TFRS), showPlanes = on(OverlaySwitch.MAP_PLANES), showDrones = on(OverlaySwitch.MAP_DRONES),
+                showWeakLink = on(OverlaySwitch.MAP_WEAK_LINK), showTrack = on(OverlaySwitch.MAP_TRACK), showFootprint = on(OverlaySwitch.MAP_FOOTPRINT)))
+    }
 }
 
 /**
@@ -147,9 +181,15 @@ class SettingsStore(context: Context) {
                 showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true),
                 takeoffAboveGroundM = m.optDouble("takeoffAgl", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, GroundHeight.MAX_TAKEOFF_AGL_M) ?: 0.0,
                 showZones = m.optBoolean("zones", true),
+                // one switch did both views before the map had its own
+                showAirports = m.optBoolean("airports", o.optBoolean("arAirports", true)),
+                showTfrs = m.optBoolean("tfrs", true), showPlanes = m.optBoolean("planes", true), showDrones = m.optBoolean("drones", true),
+                showWeakLink = m.optBoolean("weakLink", true),
             ),
             arPins = o.optBoolean("ar", true), arMaxRangeM = o.optDouble("arRange", 3000.0),
             arAirports = o.optBoolean("arAirports", true), arZones = o.optBoolean("arZones", true), arTraffic = o.optBoolean("arTraffic", true),
+            arDrones = o.optBoolean("arDrones", o.optBoolean("arTraffic", true)), arKml = o.optBoolean("arKml", true),
+            overlaysBefore = o.optJSONArray("overlaysBefore")?.let { a -> (0 until a.length()).mapNotNull { OverlaySwitch.of(a.optString(it)) }.toSet() },
             videoView = com.dronesurvey.core.VideoView.of(o.optString("videoView", "STANDARD")).name,
             safetyAcknowledged = o.optBoolean("safetyOk", false), demo = o.optBoolean("demo", false),
             freeRemoteOnLeave = o.optBoolean("freeRemote", true), brightSun = o.optBoolean("sun", false),
@@ -184,8 +224,10 @@ class SettingsStore(context: Context) {
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
-            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones).put("gkey", s.map.googleKey))
-        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("appearance", s.appearance.name).put("grid", s.cameraGrid)
+            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones)
+            .put("airports", s.map.showAirports).put("tfrs", s.map.showTfrs).put("planes", s.map.showPlanes).put("drones", s.map.showDrones).put("weakLink", s.map.showWeakLink).put("gkey", s.map.googleKey))
+        .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic)
+        .put("arDrones", s.arDrones).put("arKml", s.arKml).putOpt("overlaysBefore", s.overlaysBefore?.let { b -> org.json.JSONArray(b.map { it.name }) }).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("appearance", s.appearance.name).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
         .put("screenSticks", s.screenSticks).put("obstacles3d", s.obstacles3d).put("retrace", s.retraceReturn).put("autoTopMs", s.autoTopSpeedMs).put("obstacleSlow", s.obstacleSlow).put("autoFeel", s.autoFeel).put("fightWind", s.fightWind).put("remoteId", s.remoteIdListen).put("mavlinkTarget", s.mavlinkTarget).put("liveUrl", s.liveUrl)

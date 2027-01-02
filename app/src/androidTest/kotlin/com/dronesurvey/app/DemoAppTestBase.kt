@@ -153,6 +153,11 @@ abstract class DemoAppTestBase {
         return s
     }
 
+    /** The view with the overlay cards, the Note button and every arrow (the plain camera view has none of them). */
+    protected fun showDetails() {
+        compose.runOnUiThread { Ds.app().settings.update { it.copy(videoView = "DETAILS") } }; walkSettle()
+    }
+
     protected fun has(text: String, substring: Boolean = false) =
         compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 

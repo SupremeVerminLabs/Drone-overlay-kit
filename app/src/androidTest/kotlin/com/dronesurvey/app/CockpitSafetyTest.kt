@@ -67,7 +67,10 @@ class CockpitSafetyTest : DemoAppTestBase() {
             val home = app.telemetry.value.home ?: app.telemetry.value.position ?: LatLon(38.9071, -120.8388)
             val sample = MissionFormat.parse(MissionDemo.sample(home))
             // every spot hovers for 2 minutes, so the stop between two legs lasts
-            val m = sample.copy(name = "Cockpit demo", route = sample.route.map { it.copy(altM = 30.0, actions = listOf(MissionAction(MissionActionType.HOVER, 120.0))) })
+            // spot 1 in the middle of the others, so the way in and its braking room stay inside the route's own boundary
+            val middle = sample.route[0].position
+            val round = listOf(middle) + (1 until sample.route.size).map { Geo.destination(middle, 360.0 * (it - 1) / (sample.route.size - 1), 100.0) }
+            val m = sample.copy(name = "Cockpit demo", route = sample.route.mapIndexed { i, w -> w.copy(position = round[i], altM = 30.0, actions = listOf(MissionAction(MissionActionType.HOVER, 120.0))) })
             spot1 = m.route[0].position
             park()
             compose.runOnUiThread { app.missions.openText(MissionFormat.write(m), "Cockpit demo.dsmission") }

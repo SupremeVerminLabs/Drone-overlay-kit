@@ -433,7 +433,7 @@ class CockpitShellTest : DemoAppTestBase() {
         openAdjust(); Ds.shot("shell_05_adjust"); closeAdjust()
         compose.onNodeWithTag("view-selector").performClick(); walkSettle()
         check(tagUp("view-choices")) { "the view selector didn't open its list" }
-        for (row in listOf("video-view-STANDARD", "video-view-SURVEY", "video-view-CLEAN", "video-view-SVS", "view-map")) check(tagUp(row)) { "the list of views has no $row" }
+        for (row in listOf("video-view-STANDARD", "video-view-DETAILS", "video-view-SURVEY", "video-view-CLEAN", "video-view-SVS", "view-map")) check(tagUp(row)) { "the list of views has no $row" }
         Ds.shot("shell_06_view_choices")
         compose.onNodeWithTag("view-map").performClick(); compose.waitUntil(10_000) { tagUp("pip-video") }
         check(!tagUp("view-choices")) { "the list of views stayed open after a pick" }

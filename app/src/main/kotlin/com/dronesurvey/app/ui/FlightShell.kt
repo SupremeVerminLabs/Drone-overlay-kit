@@ -120,37 +120,6 @@ fun ActionButton(
     }
 }
 
-/** Standard / Survey / Clean (frame 01, C01): one tap each; switching views writes nothing to the drone. */
-@Composable
-fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = false, onScope: () -> Unit = {}, onPick: (VideoView) -> Unit) = ChromeFont {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
-    val widths = listOf(48f, 60f, 54f)
-    Row(modifier.width(Pack07.VIEW_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .testTag("view-switch").padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Synthetic shows on the Survey segment (it is Survey plus the synthetic ground); it is picked in Camera overlays
-        val shownView = if (view == VideoView.SYNTHETIC) VideoView.SURVEY else view
-        VideoView.switchable.forEachIndexed { i, v ->
-            val on = !svs && v == shownView
-            if (i > 0 && !on && (svs || VideoView.switchable[i - 1] != shownView)) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
-            Box(Modifier.weight(widths[i]).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) p.accent else Color.Transparent)
-                .clickable { if (!on) onPick(v) }.testTag("video-view-${v.name}")
-                .semantics { contentDescription = "${v.label} view" + if (on) ", in use" else "" }, contentAlignment = Alignment.Center) {
-                FitText(if (v == VideoView.STANDARD) "Fly" else if (v == VideoView.SURVEY && view == VideoView.SYNTHETIC) "Fog" else v.label,
-                    if (on) p.onLight else p.text, 13.5f, Modifier.padding(horizontal = 2.dp), minSp = 10f, align = TextAlign.Center)
-            }
-        }
-        // a divider before SVS too, as between the other segments (at 1.3x "Clean" and "SVS" ran together)
-        if (!svs && VideoView.switchable.last() != shownView) Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
-        Box(Modifier.weight(48f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
-            .background(if (svs) p.accent else Color.Transparent).clickable(onClick=onScope)
-            .testTag("video-view-SVS").semantics { contentDescription = "Synthetic terrain and aircraft attitude" },
-            contentAlignment=Alignment.Center) {
-            FitText("SVS", if(svs) p.onLight else p.text, 13.5f)
-        }
-    }
-}
-
 /**
  * One reading in the bottom row: its label, a shorter label for when the full one doesn't fit, the value, and an optional arrow.
  * [tag] is the name its test tag uses, the same in both strips.
@@ -172,19 +141,6 @@ internal fun flightReadings(t: Telemetry, cockpit: Boolean = false): List<Readin
             .let { (if (cockpit && it > 0) "+" else "") + "%.1f ft/s".format(it) } else "—"),
         Reading("Heading", "Hdg", if (fresh) t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—" else "—"),
     )
-}
-
-/**
- * The five flight readings (frame 01: height, to home, speed, climb, heading). Values come only from live telemetry; unknown
- * or stale shows a dash. Each value is fitted to its cell (shrinking a little at a large font size rather than being cut off),
- * and a label shortens ("Hdg") when the full word doesn't fit.
- */
-@Composable
-fun TelemetryRow(t: Telemetry, modifier: Modifier) = ChromeFont {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
-    Row(modifier.height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .testTag("telemetry-strip").padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) { ReadingCells(flightReadings(t)) }
 }
 
 /** The readings side by side, sharing the row's width. */
@@ -366,26 +322,6 @@ internal fun TiltBody(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, 
     }
 }
 
-/** Places its children left to right while each fits whole; the ones that don't fit are not placed (not drawn). */
-@Composable
-private fun WholeItemsRow(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(content, modifier.clipToBounds()) { ms, c ->
-        val loose = c.copy(minWidth = 0, minHeight = 0)
-        val ps = ms.map { it.measure(loose.copy(maxWidth = androidx.compose.ui.unit.Constraints.Infinity)) }
-        val g = gap.roundToPx()
-        val h = ps.maxOfOrNull { it.height } ?: 0
-        val w = if (c.maxWidth != androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth else ps.sumOf { it.width + g }
-        layout(w, maxOf(h, c.minHeight)) {
-            var x = 0
-            for (pl in ps) {
-                if (x + pl.width > w) break
-                pl.placeRelative(x, (maxOf(h, c.minHeight) - pl.height) / 2)
-                x += pl.width + g
-            }
-        }
-    }
-}
-
 /** Moves the "0°" label down to the zero mark, which sits at up / (up + 90) of the track's height. */
 private fun Modifier.zeroOffset(up: Double): Modifier = this.layout { m, c ->
     val pl = m.measure(c.copy(minHeight = 0))
@@ -445,64 +381,6 @@ internal fun statusWords(p: Palette, t: Telemetry, status: String, demo: Boolean
     else -> Triple("Not connected", status.ifEmpty { "No drone" }, p.caution)
 }
 
-/**
- * Top bar (frame 01): aircraft and state, battery, signal, GPS, flight time or REC, then DJI Fly, Missions and Menu.
- * Unknown values show a dash, never a guess or an old value.
- */
-@Composable
-fun StatusBar07(
-    t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, menuOpen: Boolean, missionsOpen: Boolean,
-    onDetails: () -> Unit = {}, media: String? = null, onDjiFly: () -> Unit, onMissions: () -> Unit, onMenu: () -> Unit,
-) = ChromeFont {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().height(Pack07.STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val (name, sub, nameColor) = statusWords(p, t, status, demo, handoff)
-        // both lines are measured at the phone's real font size; if they can't both fit the bar, the second line gives way
-        val measurer = rememberTextMeasurer()
-        val base = LocalTextStyle.current
-        val bothFit = with(LocalDensity.current) {
-            measurer.measure(name, base.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height +
-                measurer.measure(sub, base.merge(TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)), maxLines = 1).size.height <= (Pack07.STATUS_H - 4.dp).toPx()
-        }
-        // not the shown drone's stream: the real one keeps going if demo mode is switched on meanwhile
-        val live = com.dronesurvey.app.drone.DjiDrone.liveStream.collectAsState().value.streaming
-        // LIVE and REC together would push the battery off a narrow phone, so the drone's name gives way
-        Column(Modifier.widthIn(max = if (live && t.recording) 70.dp else 124.dp).fillMaxHeight().clickable(onClick=onDetails).testTag("flight-details").padding(end = 8.dp).semantics(mergeDescendants = !bothFit) { if (!bothFit) contentDescription = "$name, $sub, open flight status" }, verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                com.dronesurvey.app.ui.CutText(name, modifier = Modifier.weight(1f, fill=false), color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(" ▾", color = p.accent, fontSize = 12.sp)
-            }
-            if (bothFit) com.dronesurvey.app.ui.CutText(sub, color = if (demo) p.demo else if (t.connected && t.stateFresh) p.accent else p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        // on a narrow phone the pills scroll sideways instead of pushing DJI Fly, Missions and Menu off the screen
-        // on a narrow phone (or at a large font size) the pills that don't fit whole are left out, last first, instead of being
-        // cut in half or pushing DJI Fly, Missions and Menu off the screen; battery comes first so it always shows
-        WholeItemsRow(Modifier.weight(1f), 5.dp) {
-            val on = t.connected
-            val bat = if (on) t.batteryPct else null
-            StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
-            val link = if (on) listOfNotNull(t.uplinkPct, t.downlinkPct).minOrNull() else null
-            StatusPill(DsIcons.Signal, link?.let { "$it%" } ?: "—", when { link == null -> p.secondary; link < FlightSafety.WEAK_LINK_PCT -> p.caution; else -> p.accent })
-            val gps = if (on && t.stateFresh) t.gpsLevel else null
-            StatusPill(DsIcons.Gps, when { gps == null -> "GPS —"; gps <= 0 -> "No GPS"; else -> "GPS $gps/5 · ${t.satellites?.toString() ?: "—"}" },
-                when { gps == null -> p.secondary; gps <= 0 -> p.danger; gps < 3 -> p.caution; else -> p.accent })
-            if (!(on && t.recording)) StatusPill(DsIcons.Time, if (on && t.stateFresh && t.flying) Units.clock(t.flightTimeSec) else "—", p.secondary, Modifier.testTag("status-time"))
-            if (media != null) StatusPill(DsIcons.Camera, media, p.secondary, Modifier.clickable(onClick = onDetails))
-            if (com.dronesurvey.app.data.LocalData.on.collectAsState().value)
-                StatusPill(DsIcons.Shield, com.dronesurvey.core.LocalDataMode.MARKER, p.secondary, Modifier.testTag("status-local-data"))
-        }
-        // recording: the time stays in the top bar, outside the scrolling pills, so it is always in sight
-        if (t.connected && t.recording) RecPill(t.recordingSec, Modifier.padding(start = 5.dp))
-        if (live) LiveBadge(Modifier.padding(start = 5.dp))
-        TopTarget(DsIcons.Switch, "DJI Fly", 97.dp, false, onDjiFly, "top-djifly")
-        Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
-        TopTarget(DsIcons.Route, "Missions", 118.dp, missionsOpen, onMissions, "top-missions", accent = true)
-        Box(Modifier.width(1.dp).height(26.dp).background(p.divider))
-        TopTarget(DsIcons.Menu, "Menu", 90.dp, menuOpen, onMenu, "top-menu")
-    }
-}
-
 fun batteryColor(p: Palette, bat: Int?): Color = when {
     bat == null -> p.secondary; bat <= FlightSafety.CRITICAL_BATTERY -> p.rec; bat <= FlightSafety.LOW_BATTERY -> p.caution; else -> p.accent
 }
@@ -514,21 +392,6 @@ fun RecPill(sec: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
         Text("REC " + Units.clock(sec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-    }
-}
-
-@Composable
-private fun TopTarget(icon: ImageVector, label: String, width: Dp, open: Boolean, onClick: () -> Unit, tag: String, accent: Boolean = false) {
-    val p = LocalPalette.current
-    val fg = if (accent || open) p.accent else p.text
-    // at a large font size the three top buttons drop their icons and fit their words, so the status pills (flight time
-    // included) keep their room; they stay full height and at least 48 dp wide
-    val large = LocalDensity.current.fontScale > 1.15f
-    Row((if (large) Modifier.widthIn(min = 48.dp) else Modifier.width(width)).fillMaxHeight().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp))
-        .background(if (open) p.selected else Color.Transparent).clickable(onClick = onClick).testTag(tag).let { if (large) it.padding(horizontal = 6.dp) else it },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        if (!large) Icon(icon, null, Modifier.padding(end = 7.dp).size(20.dp), tint = fg)
-        Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 

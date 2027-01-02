@@ -63,7 +63,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
 
     @Test fun voice_note_is_pinned_where_the_camera_points() {
         val mic = FakeMic()
-        launch()
+        launch(); showDetails()
         val app = Ds.app()
         app.voiceNotes.capture = { mic }
         app.voiceNotes.needsMicPermission = false
@@ -129,7 +129,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
 
     /** A phone whose storage can't be written: the note ends at once while Note is still held, nothing is pinned, no file is left. */
     @Test fun voice_note_that_cannot_be_written_is_not_pinned() {
-        launch()
+        launch(); showDetails()
         val app = Ds.app()
         app.voiceNotes.capture = {
             object : VoiceCapture {

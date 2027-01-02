@@ -1,5 +1,6 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -113,15 +114,15 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         val app = Ds.app()
         try {
             openOverlays()
-            compose.onNodeWithTag("ar-synthetic").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("ar-synthetic").performScrollTo().performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "SYNTHETIC") { "the Synthetic ground switch didn't select the synthetic view" }
             check(tagged("ar-synthetic-strength").isNotEmpty()) { "the strength row didn't show with the synthetic view on" }
             compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
             runCatching { compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() } }.onFailure {
                 Ds.shot("ar8_failed")
-                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, map shown ${tagUp("pip-video")}, overlays panel open ${tagged("ar-layers").isNotEmpty()}", it)
+                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, overlays panel open ${tagged("ar-layers").isNotEmpty()}", it)
             }
-            check(has("drawn from map data, not the camera", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
+            check(compose.onAllNodes(hasContentDescription("drawn from map data, not the camera", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && has("Map data, no trees", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
             check(has("Fog")) { "the view selector doesn't say the synthetic view is on" }
             Ds.shot("ar8_synthetic_view")
             compose.onNodeWithTag("synthetic-label").performClick(); compose.waitForIdle()

@@ -145,8 +145,19 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
             }
         }
     }) {
+        // four different things, each with who says it and when; never one answer
+        val controlled = com.dronesurvey.core.AirspaceKinds.controlled(saved, here, now)
+        Caption(controlled.title)
         AirspaceCheck.lines(saved, here, now).forEachIndexed { i, l -> Line(l, size = if (i == 0) 15 else 13, bold = i == 0) }
-        saved?.let { Line("Checked ${it.ageText(here, now, AirspaceCheck.MAX_MOVE_M)}", p.secondary, 12) }
+        Line(controlled.from, p.secondary, 12)
+        val tfrs by app.tfrs.saved.collectAsState()
+        val zones by app.flyZones.collectAsState()
+        for (k in listOf(com.dronesurvey.core.AirspaceKinds.REGULATORY, com.dronesurvey.core.AirspaceKinds.temporary(tfrs, here, now), com.dronesurvey.core.AirspaceKinds.dji(zones, here, now))) {
+            Gap(6.dp)
+            Caption(k.title)
+            Line(k.says, bold = true)
+            Line(k.from, p.secondary, 12)
+        }
         if (here == null) Line("No position yet. The app needs the drone's or the phone's GPS.", p.caution)
         problem?.let { Line(it, p.caution) }
         Gap(6.dp)
