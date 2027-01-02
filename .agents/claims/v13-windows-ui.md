@@ -14,6 +14,14 @@ paths:
   - planner/src/ui/summary.ts
   - planner/src/ui/models/models.css
   - planner/src/flight3d/studio.css
+  - planner/src/flight3d/studio.ts (colours only)
+  - planner/src/flight3d/scene.ts (colours only)
+  - planner/src/flight3d/reviewProfile.ts (colours only)
+  - planner/src/ui/surface.css
+  - planner/src/ui/powerLines.css
+  - planner/src/ui/models/workspace.ts#L305-L315
+  - planner/src/main.ts#L838-L846 (one line)
+  - planner/test/windowsUi.test.ts
   - docs/images/planner-*.jpg (only pictures this PR retakes)
 started: 2027-01-02T01:15Z
 heartbeat: 2027-01-02T01:15Z
