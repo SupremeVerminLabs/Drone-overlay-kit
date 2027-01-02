@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.drone.DjiDrone
 import com.dronesurvey.app.ui.MenuCategory
-import com.dronesurvey.app.ui.StatusBar07
+import com.dronesurvey.app.ui.CockpitStatus
 import com.dronesurvey.core.LiveStreamState
 import com.dronesurvey.core.Telemetry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,8 +101,9 @@ class LiveBadgeNarrowTest {
         compose.setContent {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 CompositionLocalProvider(LocalDensity provides Density(constraints.maxWidth / 640f, 1.3f)) {
-                    StatusBar07(Telemetry(connected = true, stateFresh = true, modelName = "Mavic Air 2", batteryPct = 100, recording = true, recordingSec = 754),
-                        "", false, null, false, false, onDjiFly = {}, onMissions = {}, onMenu = {})
+                    CockpitStatus(Telemetry(connected = true, stateFresh = true, modelName = "Mavic Air 2", batteryPct = 100, recording = true, recordingSec = 754),
+                        "", demo = false, handoff = null, returnGauge = null, media = null, menuOpen = false, edgeStart = 0.dp, edgeEnd = 0.dp,
+                        onDetails = {}, onMenu = {})
                 }
             }
         }

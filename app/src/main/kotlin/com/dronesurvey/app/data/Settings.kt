@@ -164,7 +164,10 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _s
 
     fun update(f: (AppSettings) -> AppSettings) {
-        val n = f(_s.value); _s.value = n
+        val old = _s.value; val n = f(old); _s.value = n
+        // who switched the video view: the fog view has been seen going back to Standard with no tap (unsolved)
+        if (old.videoView != n.videoView) android.util.Log.i("DS-TREE", "view ${old.videoView} > ${n.videoView} " +
+            Throwable().stackTrace.drop(1).filter { "dronesurvey" in it.className }.take(6).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" })
         runCatching { prefs.edit().putString("json", toJson(n).toString()).apply() }
     }
 
