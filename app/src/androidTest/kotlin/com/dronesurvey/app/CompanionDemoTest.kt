@@ -33,9 +33,9 @@ class CompanionDemoTest : DemoAppTestBase() {
         launch()
         val app = Ds.app()
 
-        // main side: Menu › Tools › Second phone › Start sharing
+        // main side: Menu › Share › Second phone › Start sharing
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("Second phone panel") { tagged("companion-panel").isNotEmpty() }
         compose.onNodeWithTag("companion-start").performClick()

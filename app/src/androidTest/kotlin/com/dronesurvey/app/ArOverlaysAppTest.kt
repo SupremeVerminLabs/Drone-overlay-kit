@@ -19,6 +19,7 @@ class ArOverlaysAppTest : DemoAppTestBase() {
 
     private fun openOverlays() {
         button("Menu").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
     }

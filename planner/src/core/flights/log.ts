@@ -1,4 +1,4 @@
-// Reads the phone's flight track (Menu › Flight log › a flight › Save track: a Litchi V2 style CSV plus the kit's link
+// Reads the phone's flight track (Menu › Records › Flight log › a flight › Save track: a Litchi V2 style CSV plus the kit's link
 // columns, docs/FLIGHT_IMPORT.md) for the flight import: where the drone was, where the pilot stood and how good the radio
 // link was at each moment. Columns are found by name, so other Litchi-style logs read too (link figures only if present).
 import type { LatLon } from "../types";

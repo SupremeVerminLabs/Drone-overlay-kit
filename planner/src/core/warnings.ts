@@ -150,7 +150,7 @@ export function speedWarnings(plan: Plan, route: RouteWaypoint[]): Warning[] {
   } else if (stop != null && v > stop + 1e-9) {
     out.push({ level: "caution", waypoint: fast.index, text: `${cap(spot(fast.index))} is flown at ${mph(v)}, faster than the ${name}'s front sensors can stop for (${mph(stop)}). Something seen ahead may be too close to stop for.` });
   }
-  if (v > APP_DEFAULT_TOP_MPS + 1e-9) out.push({ level: "info", text: `The drone app flies each leg at its planned speed or the pilot's Top speed (Menu > Flight > Automated sticks, ${mph(APP_DEFAULT_TOP_MPS)} out of the box), whichever is lower. Raise Top speed to ${mph(v)} to fly this plan as planned.` });
+  if (v > APP_DEFAULT_TOP_MPS + 1e-9) out.push({ level: "info", text: `The drone app flies each leg at its planned speed or the pilot's Top speed (Menu > Missions > Automated sticks, ${mph(APP_DEFAULT_TOP_MPS)} out of the box), whichever is lower. Raise Top speed to ${mph(v)} to fly this plan as planned.` });
   return out;
 }
 

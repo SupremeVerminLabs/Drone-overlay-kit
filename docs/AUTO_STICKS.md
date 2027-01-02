@@ -301,7 +301,7 @@ the distance to the start. One tap opens one card; one hold starts it. 2 presses
 
 ## Demo mode test (no drone)
 
-Menu › Tools (test build) › Auto sticks. **Demo tests** row: Weak link, Lose link (the demo drone stops reporting, then after
+Menu › Missions (test build) › Auto sticks. **Demo tests** row: Weak link, Lose link (the demo drone stops reporting, then after
 3 s does its signal-loss setting) and Nudge sticks.
 
 1. Hold to turn on. Control checks list each condition with its age. Hold to arm: the demo drone stops circling.
@@ -333,7 +333,7 @@ allows every automated run on a real drone in the air whether or not these passe
 Propellers removed, drone on a table with GPS, remote plugged into the phone, DJI Fly closed. Mavic Air 2 first, then Mini 2.
 
 1. Demo mode off. Wait for "Connected to DJI Mavic Air 2" and a home point.
-2. Menu › DJI simulator, hold to start. Take off (hold), climb past 30 ft with the left stick.
+2. Menu › Settings › DJI simulator, hold to start. Take off (hold), climb past 30 ft with the left stick.
 3. Tools › Auto sticks › Hold to turn on. Check Control checks: both link directions, the flight controller and your sticks
    all fresh; virtual sticks read back off. If "Remote sticks" says not reported, automation stays off on this remote; note it.
 4. Check **If the signal is lost completely** matches DJI Fly. Change it to Hover (hold): the chip moves only when the drone

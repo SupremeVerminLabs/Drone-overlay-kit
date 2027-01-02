@@ -9,7 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The drone's own low-battery return home, played by the demo drone (Menu › Flight › Try low battery): the countdown banner
+ * The drone's own low-battery return home, played by the demo drone (Menu › Settings › Try low battery): the countdown banner
  * at the top of the centre with the flight column's Land and Return home still on screen, then "returning home" with Cancel
  * return home, which goes through the existing Stop return home path. Evidence for the screen, not for a real drone.
  */

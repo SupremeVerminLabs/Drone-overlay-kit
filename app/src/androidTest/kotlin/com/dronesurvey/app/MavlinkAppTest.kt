@@ -20,7 +20,7 @@ class MavlinkAppTest : DemoAppTestBase() {
     @Test fun demoTelemetryArrivesAsMavlink() {
         launch()
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-mavlink").performScrollTo().performClick()
         compose.waitUntil(10_000) { shown("mavlink-panel") }; compose.waitForIdle()
         check(has("Not sending.")) { "the panel didn't start as not sending" }

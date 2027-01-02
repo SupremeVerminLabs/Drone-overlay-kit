@@ -243,7 +243,8 @@ abstract class DemoAppTestBase {
     // ---------------------------------------------------------------- every menu panel, tab and page (ScreenFitTest, Air2PhoneSweepTest)
 
     // switches that change the demo or the app (not panels), and Models, which opens the phone's file picker
-    private val notPanels = setOf("Models", "Demo mode", "Try low battery", "AR pins", "Free the remote", "Bright-sun colours", "DJI simulator", "Stop DJI simulator")
+    private val notPanels = setOf("Models", "Demo mode", "Try low battery", "AR pins", "Free the remote", "Bright-sun colours", "DJI simulator", "Stop DJI simulator",
+        "Measure on a picture")   // freezes the video first (MenuGroupsTest opens it)
     private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private val inMenu = hasAnyAncestor(hasTestTag("menu-panel"))
 
@@ -292,7 +293,7 @@ abstract class DemoAppTestBase {
         openMenu(cat)
         val rows = compose.onAllNodes(hasClickAction() and inMenu).fetchSemanticsNodes()
             .filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Tab && it.children.none { c -> c.config.getOrNull(SemanticsProperties.ToggleableState) != null } }
-            .filter { it.config.getOrNull(SemanticsProperties.TestTag) != "sheet-page" }   // the "1 OF 2" page turn, not a row
+            .filter { it.config.getOrNull(SemanticsProperties.TestTag) !in setOf("sheet-page", "menu-back") }   // the "1 OF 2" page turn and All, not rows
             .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
             .filter { it !in notPanels }
         Ds.log("menu ${cat.label}: $rows")
@@ -304,6 +305,8 @@ abstract class DemoAppTestBase {
         if (compose.onAllNodes(hasTestTag("menu-panel")).fetchSemanticsNodes().isEmpty()) {
             compose.onNodeWithTag("top-menu").performClick(); walkSettle()
         }
+        // inside another group: back to the nine first
+        if (compose.onAllNodes(hasTestTag("menu-back")).fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithTag("menu-back").performClick(); walkSettle() }
         compose.onNodeWithTag(cat.tag).performClick(); walkSettle()
     }
 

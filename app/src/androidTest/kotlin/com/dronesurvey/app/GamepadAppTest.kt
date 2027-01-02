@@ -43,7 +43,7 @@ class GamepadAppTest : DemoAppTestBase() {
         check(pitch() == before) { "a keyboard key moved the camera: $before -> ${pitch()}" }
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-app").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-gamepad").performScrollTo().performClick(); compose.waitForIdle()
         compose.waitUntil(5_000) { has("No button flies the drone.", substring = true) }
         compose.waitForIdle(); Ds.shot("gamepad_1_buttons")

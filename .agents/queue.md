@@ -15,14 +15,15 @@ task: PR 257 (branch w/gui-cockpit) has emulator-shard (3) red on ba78563. If w4
   root cause, fix, get all checks green, merge, confirm the app build publishes. Primary flight display, honest proximity
   "no sensing" state, Amber wiring. See .agents/HANDOFF-w1-20270101.md.
 
-## Q8 GUI 3 warnings, return gauge, E-STOP states (claimed: w5)
+## Q8 GUI 3 warnings, return gauge, E-STOP states (first slice merged: PR 271, w5; rest open)
 for: w
 paths: claim once designed (FLIGHT paths: full emulator suite)
-task: Astra pack r1 (warning queue, return gauge, E-STOP placement) and r2a/PNG/Components/41 (action and feedback
-  states: idle, pressing, submitted, acknowledged, rejected, unknown; 1,000 ms holds; E-STOP one tap). Display what core/
-  decides; no second set of flight rules in Compose. Never move or shrink STOP.
+task: done in PR 271 (docs/WARNINGS.md): return strip in the home battery card, warning source/age + one read-out, feedback line
+  under the button that still sends the command. Left: the pack's 24 dp top strip and E-STOP in a bottom bar (layout change;
+  never move or shrink STOP without v agreeing), a RETURN NOW danger banner, haptic/sound patterns (r2d), feedback for Stop leg /
+  mission / automated-stick commands.
 
-## Q9 GUI 4 missions, battery swap and resume (claimed: w6)
+## Q9 GUI 4 missions, battery swap and resume (first slice merged #273; left: r2b frames 09 templates, 10 waypoint actions, 11 live route+coverage, 12 coverage footprints, 18 airborne resume confirm, 19 compare revisions)
 for: w
 paths: claim once designed (mission/* and fork/ files are FLIGHT paths)
 task: Astra r2b/PNG/Missions 09-19 and r2d/Implementation.md "Missions" + "Swap walkthrough": new mission, waypoint
@@ -35,7 +36,7 @@ paths: claim once designed
 task: Astra r2b/PNG/Records 20-25: aircraft health, battery health (real cell count, unknown stays unknown), site
   workspace, live share + spectator. A pilot flag is a record, not a safety diagnosis.
 
-## Q11 GUI 6 first run (claimed: w7)
+## Q11 GUI 6 first run (DONE: #270)
 for: w
 paths: claim once designed (MainActivity is a FLIGHT path)
 task: Astra r2a/PNG/First run 36-39: set up for flight (real or DEMO), safety review (separate unchecked boxes, stored
@@ -60,3 +61,29 @@ for: w
 paths: app/.../ui/Panels.kt (free)
 task: if PR 257 didn't add one, add an "Amber colours" row in Menu › App calling setAppearance(app, AMBER/OUTDOOR).
 
+## Cockpit follow-ups (Vermin's 2027-01-01 brief). In this order, one PR each, each only after the one before it is reviewed
+The layout PR (v21, branch v/cockpit-1) comes first. Every item: demo/simulator only, no new flight authority, no merge or release
+from the brief itself. Ask v21 for the design notes; the kit is private and isn't in the repo.
+
+## Q19 Cockpit 2: overlays that stay readable
+for: v
+paths: claim once designed (ArLayersPanel, ArOverlay, MapPanel, AirTraffic, RemoteId, Airports, Airspace)
+task: a switch per overlay and per view, one Declutter with Restore, runway shapes only where the data has them, plane / helicopter /
+  unknown / drone marks with source and age, cautious "weak link here before" sectors. Missing or old data says so, never an empty sky.
+
+## Q20 Cockpit 3: simpler second phone (after Q19)
+for: v
+paths: claim once designed (companion/)
+task: Watch / Camera / Assist on the existing roles, grants, expiry and refusals. No new command route; guest movement authority stays off.
+
+## Q21 Cockpit 4: ground checks, replay, manual notes, privacy (after Q20)
+for: v
+paths: claim once designed (FlightTests*, SensorCheckUi, FlightLog)
+task: read-only ground card, a synthetic 30 s replay with no real drone behind it, a pilot-flown note recorder, local results with a
+  preview of what would be shared. Sends nothing to the aircraft. No upload.
+
+## Q22 Cockpit 5: each aircraft's own history (after Q21)
+for: v
+paths: claim once designed
+task: local, read-only, per model and firmware, with sample counts and "not enough evidence"; optional planner comparison that changes no
+  default. An automated in-air check is NOT queued: it needs its own review and Vermin's explicit yes.

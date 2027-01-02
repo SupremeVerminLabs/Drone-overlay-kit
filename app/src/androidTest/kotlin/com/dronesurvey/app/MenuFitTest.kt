@@ -49,14 +49,15 @@ class MenuFitTest : DemoAppTestBase() {
 
                 // every category's rows
                 button("Menu").performClick(); settle()
+                checkNoTextCutVertically("$where, menu"); Ds.shot("menufit_${scale.replace('.', '_')}_groups")
                 for (cat in MenuCategory.entries) {
-                    compose.onNodeWithTag(cat.tag).performClick(); settle()
+                    openMenu(cat)
                     checkRowLabelsWhole("$where, menu ${cat.label}")
                     Ds.shot("menufit_${scale.replace('.', '_')}_${cat.name.lowercase()}")
                 }
 
-                // Tools › Second phone › Start sharing: the QR panel
-                compose.onNodeWithTag(MenuCategory.TOOLS.tag).performClick(); settle()
+                // Share › Second phone › Start sharing: the QR panel
+                openMenu(MenuCategory.SHARE)
                 compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); settle()
                 compose.onNodeWithTag("companion-start").performClick()
                 runCatching { compose.waitUntil(20_000) { app.companion.view.value.pair != null } }

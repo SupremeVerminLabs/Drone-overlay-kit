@@ -63,7 +63,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.util.Locale
 
 /*
- * The main phone's side of the second phone (docs/COMPANION.md), after Astra's pack 08 companion frames: Menu > Tools >
+ * The main phone's side of the second phone (docs/COMPANION.md), after Astra's pack 08 companion frames: Menu > Share >
  * Second phone (M1, M2, M3b), the camera-holder chip on the flying screen (M4, M4b), and the card for a suggested path with
  * its checks (M6a-M6d), and the card for a short move it asked for. The second phone's own screen is CompanionScreen.kt.
  * Nothing here moves the drone except the move card's hold, which hands the move to automated sticks (core/CoPilot.kt).

@@ -1,6 +1,7 @@
 package com.dronesurvey.app.data
 
 import android.content.Context
+import com.dronesurvey.core.GoogleTiles
 import com.dronesurvey.core.GroundHeight
 import com.dronesurvey.core.MapLayers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,8 @@ data class MapSettings(
     val showZones: Boolean = true,
     /** How far the take-off spot is above the ground below it (a deck or rooftop), in metres; 0 for normal ground. */
     val takeoffAboveGroundM: Double = 0.0,
+    /** The pilot's own Google Maps Platform key, for the Google satellite background (core GoogleTiles); "" for none. */
+    val googleKey: String = "",
 )
 
 data class AppSettings(
@@ -38,7 +41,7 @@ data class AppSettings(
     /** Let go of the remote's USB link when switching away, so DJI Fly can use it; take it back on return. */
     val freeRemoteOnLeave: Boolean = true,
     /**
-     * The Contrast appearance (Menu › App › Bright-sun colours): black panels, white text and outlines for full sun. Kept as
+     * The Contrast appearance (Menu › Settings › Bright-sun colours): black panels, white text and outlines for full sun. Kept as
      * its own flag so older saved settings keep working; [appearance] holds the pilot's pick and [look] is what shows.
      */
     val brightSun: Boolean = false,
@@ -54,7 +57,7 @@ data class AppSettings(
     val cleanExplained: Boolean = false,
     /** Synthetic view: how strongly the drawn ground covers the video, percent (40, 70 or 100 = full, for fog). */
     val syntheticOpacity: Int = 70,
-    /** Send crash reports: off until the pilot says yes (first-run guide or Menu > App). */
+    /** Send crash reports: off until the pilot says yes (first-run guide or Menu > Settings). */
     val crashReports: Boolean = false,
     /** Automated sticks may fly a whole scan line at a steady speed with photos on the way (LineSupervisor). Off until tried in DJI's simulator. */
     val flyThroughLines: Boolean = false,
@@ -70,7 +73,7 @@ data class AppSettings(
     val autoFeel: String = com.dronesurvey.core.FlightFeel.NORMAL.name,
     /** Fight wind: ask for more than Top speed, up to the drone's most, to hold Top speed over the ground (off by default). */
     val fightWind: Boolean = false,
-    /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Flight > Other drones. */
+    /** Listen for other drones' Remote ID broadcasts (Bluetooth and Wi-Fi). Off until the pilot turns it on in Menu > Safety > Other drones. */
     val remoteIdListen: Boolean = false,
     /** Telemetry to a laptop (MAVLink over Wi-Fi): where to send, "" for this Wi-Fi's broadcast. Sending itself is never remembered. */
     val mavlinkTarget: String = "",
@@ -78,15 +81,15 @@ data class AppSettings(
     val liveUrl: String = "",
     /** Flight gauges (core/FlightGauges.kt) the pilot turned off, by HudGauge name; the rest show when they have something to show. */
     val hudOff: Set<String> = emptySet(),
-    /** The small 3D obstacle sensor view on the flight screen (Menu > Flight > Obstacle sensors). Off until the pilot turns it on. */
+    /** The small 3D obstacle sensor view on the flight screen (Menu > Aircraft > Obstacle sensors). Off until the pilot turns it on. */
     val obstacles3d: Boolean = false,
-    /** Menu > Flight > Battery power shows live watts and the graph: off until the pilot turns it on. */
+    /** Menu > Aircraft > Battery power shows live watts and the graph: off until the pilot turns it on. */
     val powerTab: Boolean = false,
-    /** Local data mode (Menu › App): the app's own internet use stops; saved maps and heights still work. DJI's SDK isn't touched. */
+    /** Local data mode (Menu › Settings): the app's own internet use stops; saved maps and heights still work. DJI's SDK isn't touched. */
     val localData: Boolean = false,
     /** People and vehicle spotting on the live video (on the phone only); off until the pilot turns it on. */
     val spotting: Boolean = false,
-    /** Flight instruments over the video (Menu › Map & AR › Camera overlays, ui/CockpitUi.kt): off until the pilot turns them on. */
+    /** Flight instruments over the video (Menu › Camera › Camera overlays, ui/CockpitUi.kt): off until the pilot turns them on. */
     val cockpit: Boolean = false,
     /**
      * First run (ui/FirstRunUi.kt, core/FirstRun.kt) is finished. True unless this is a new install: settings saved before
@@ -138,7 +141,8 @@ class SettingsStore(context: Context) {
         val lidar = m.optJSONObject("lidar")?.let { l -> l.keys().asSequence().filter { MapLayers.byId(it) != null }.associateWith { l.getDouble(it).toFloat() } } ?: emptyMap()
         AppSettings(
             map = MapSettings(
-                baseId = m.optString("base", "base:topo").takeIf { MapLayers.byId(it) != null } ?: "base:topo",
+                baseId = m.optString("base", "base:topo").takeIf { MapLayers.byId(it) != null || it == GoogleTiles.ID } ?: "base:topo",
+                googleKey = m.optString("gkey", ""),
                 lidarOn = lidar, showFootprint = m.optBoolean("footprint", true), showTrack = m.optBoolean("track", true),
                 showKml = m.optBoolean("kml", true), follow = m.optBoolean("follow", true),
                 takeoffAboveGroundM = m.optDouble("takeoffAgl", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, GroundHeight.MAX_TAKEOFF_AGL_M) ?: 0.0,
@@ -180,7 +184,7 @@ class SettingsStore(context: Context) {
 
     private fun toJson(s: AppSettings) = JSONObject()
         .put("map", JSONObject().put("base", s.map.baseId).put("lidar", JSONObject().apply { s.map.lidarOn.forEach { (k, v) -> put(k, v.toDouble()) } })
-            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones))
+            .put("footprint", s.map.showFootprint).put("track", s.map.showTrack).put("kml", s.map.showKml).put("follow", s.map.follow).put("takeoffAgl", s.map.takeoffAboveGroundM).put("zones", s.map.showZones).put("gkey", s.map.googleKey))
         .put("ar", s.arPins).put("arRange", s.arMaxRangeM).put("arAirports", s.arAirports).put("arZones", s.arZones).put("arTraffic", s.arTraffic).put("videoView", s.videoView).put("safetyOk", s.safetyAcknowledged).put("demo", s.demo).put("freeRemote", s.freeRemoteOnLeave).put("sun", s.brightSun).put("appearance", s.appearance.name).put("grid", s.cameraGrid)
         .put("surveySave", s.surveySave).put("surveyStrip", s.surveyStrip).put("cleanExplained", s.cleanExplained)
         .put("synthOpacity", s.syntheticOpacity).put("crashReports", s.crashReports).put("lines", s.flyThroughLines)
