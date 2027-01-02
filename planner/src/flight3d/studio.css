@@ -1,6 +1,6 @@
 #flight3d {
-  background: #0b1520;
-  color: #e4eff6;
+  background: #121415;
+  color: #F4F5F5;
   color-scheme: dark;
   font:
     14px/1.45 "Segoe UI",
@@ -19,8 +19,8 @@
   overflow: auto;
   display: grid;
   grid-template-rows: 62px minmax(380px, 1fr) 66px;
-  --edge: #293a48;
-  --mint: #68f0cd;
+  --edge: #42474A;
+  --mint: #B6A593;
 }
 #flight3d * {
   box-sizing: border-box;
@@ -33,7 +33,7 @@
 #flight3d :is(header, footer) {
   padding: 0 21px;
   gap: 14px;
-  background: #101d29;
+  background: #1B1D1F;
   min-width: 730px;
 }
 #flight3d header {
@@ -53,7 +53,7 @@
     600 12px/1.45 "Segoe UI",
     sans-serif;
   letter-spacing: 1.2px;
-  color: #9fb9cb;
+  color: #C7CBCC;
   text-transform: uppercase;
 }
 #flight3d #pad3 {
@@ -69,9 +69,9 @@
     600 13px "Segoe UI",
     sans-serif;
   letter-spacing: 0;
-  background: #192c3b;
-  border: 1px solid #334958;
-  color: #e4eff6;
+  background: #242728;
+  border: 1px solid #42474A;
+  color: #F4F5F5;
   cursor: pointer;
   border-radius: 7px;
   padding: 0 13px;
@@ -80,7 +80,7 @@
   box-shadow: none;
 }
 #flight3d button:hover {
-  background: #274759;
+  background: #42474A;
 }
 #flight3d button:disabled {
   opacity: 0.42;
@@ -89,21 +89,21 @@
 #flight3d .primary3 {
   background: var(--mint);
   border: none;
-  color: #06231f;
+  color: #0E1011;
   height: 39px;
   font-size: 14px;
 }
 #flight3d .primary3:hover {
-  background: #a7ffeb;
+  background: #D9C8B7;
 }
 #flight3d button.on3 {
-  background: #163d42;
+  background: #342F2B;
   color: var(--mint);
-  border-color: #397b76;
+  border-color: #7A8183;
 }
 #flight3d button.live3 {
-  color: #ff9681;
-  border-color: #ff9681;
+  color: #FFA29B;
+  border-color: #FFA29B;
 }
 #flight3d section {
   display: grid;
@@ -130,8 +130,8 @@
   gap: 5px;
 }
 #flight3d :is(.hud3, #guide3, #inset3) {
-  background: #08141eea;
-  border: 1px solid #314654;
+  background: #0E1011ea;
+  border: 1px solid #42474A;
   border-radius: 9px;
   padding: 12px 16px;
 }
@@ -180,7 +180,7 @@
 #flight3d aside {
   overflow: auto;
   padding: 18px;
-  background: #101d29;
+  background: #1B1D1F;
   border-left: 1px solid var(--edge);
   font-size: 14px;
   line-height: 1.5;
@@ -234,7 +234,7 @@
 }
 #flight3d label {
   display: block;
-  color: #c5d6df;
+  color: #C7CBCC;
   font-size: 14px;
 }
 #flight3d strong {
@@ -263,8 +263,8 @@
   overflow: auto;
   /* the pin list gives up its height first on a short laptop screen, so the Flight section fits without the panel scrolling */
   height: clamp(56px, calc(100vh - 712px), 260px);
-  color: #a0b7c7;
-  background: #0a1621;
+  color: #B9C1BD;
+  background: #0E1011;
   border-radius: 8px;
   padding: 5px;
 }
@@ -279,8 +279,8 @@
     monospace;
 }
 #flight3d #list3 button:is(:hover, .on3) {
-  background: #193741;
-  border-color: #27555a;
+  background: #342F2B;
+  border-color: #42474A;
 }
 #flight3d hr {
   border: 0;
@@ -289,11 +289,11 @@
 }
 #flight3d #message3 {
   font-size: 14px;
-  color: #ffc47c;
+  color: #FFC15C;
 }
 #flight3d #stat3 {
   font-variant-numeric: tabular-nums;
-  color: #c2d4df;
+  color: #C7CBCC;
   white-space: nowrap;
 }
 @media (max-width: 940px) {
@@ -318,7 +318,7 @@
   margin-top: 12px;
 }
 #flight3d #tree3 {
-  background: #0a1621;
+  background: #0E1011;
   border-radius: 8px;
   padding: 8px 10px;
 }
@@ -332,16 +332,16 @@
 #flight3d .hint3 {
   font-size: 13.5px;
   line-height: 1.5;
-  color: #8fa6b6;
+  color: #B9C1BD;
 }
 #flight3d .ok3 {
-  color: #7fdc84;
+  color: #ACC5BE;
 }
 #flight3d .warn3 {
-  color: #ffc04a;
+  color: #FFC15C;
 }
 #flight3d .bad3 {
-  color: #ff7a6b;
+  color: #FF6460;
 }
 /* Side panel sections fold under a heading; long explanations sit in a smaller fold of their own. */
 #flight3d .sec3 {
@@ -360,7 +360,7 @@
     700 12.5px/1.45 "Segoe UI",
     sans-serif;
   letter-spacing: 1.2px;
-  color: #b9cfdd;
+  color: #C7CBCC;
   text-transform: uppercase;
 }
 #flight3d .sec3 > summary:hover,
@@ -373,7 +373,7 @@
 #flight3d .more3 > summary {
   cursor: pointer;
   font-size: 13.5px;
-  color: #9fb9cb;
+  color: #C7CBCC;
 }
 #flight3d .more3[open] > summary {
   margin-bottom: 2px;
@@ -391,8 +391,8 @@
   pointer-events: none;
   font-weight: 600;
   color: #fff;
-  background: rgba(11, 21, 32, 0.82);
-  border: 1px solid #ffd27a;
+  background: rgba(18, 20, 21, 0.82);
+  border: 1px solid #FFC15C;
   border-radius: 6px;
   padding: 2px 8px;
   white-space: nowrap;
@@ -409,7 +409,7 @@
   flex: 1;
 }
 #flight3d .tabs3 button[aria-selected="true"] {
-  background: #193741;
+  background: #342F2B;
   border-color: var(--mint);
   color: var(--mint);
 }
@@ -422,11 +422,11 @@
   flex-wrap: wrap;
 }
 #flight3d #sigsrc3 {
-  background: #0a1621;
+  background: #0E1011;
   border-radius: 8px;
   padding: 4px 10px;
   margin: 6px 0;
-  color: #c5d6df;
+  color: #C7CBCC;
 }
 
 /* Google's name and copyright lines, shown with its 3D tiles (flight3d/google3d.ts). */

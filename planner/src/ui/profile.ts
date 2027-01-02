@@ -21,7 +21,7 @@ function css(name: string, fallback: string): string {
  * coloured. Exported for tests.
  */
 /** Battery part colours, the same as the map's route line (ui/mapStyle.ts). */
-export const PART_COLORS = ["#ffda47", "#80d8ff", "#ff80ab", "#ccff90"];
+export const PART_COLORS = ["#F4F5F5", "#9BC3D5", "#D4AE94", "#A9CDB8"];
 
 export function legEnds(s: Pick<ProfileSample, "endpoint" | "spot">[]): number[] {
   const out = new Array<number>(s.length);
@@ -173,12 +173,12 @@ export class ProfileStrip {
       }
       if (start === b) { ctx.moveTo(x(b) - 2, Y(rel(s[b].surfaceM as number))); ctx.lineTo(x(b) + 2, Y(rel(s[b].surfaceM as number))); }
       ctx.setLineDash(r.kind === "assumed" ? [6, 4] : []);
-      ctx.strokeStyle = r.kind === "assumed" ? "rgba(255, 174, 73, 0.95)" : surf;
+      ctx.strokeStyle = r.kind === "assumed" ? "rgba(255, 193, 92, 0.95)" : surf;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([]);
       if (r.kind === "assumed" && x(b) - x(start) > 64) {
-        ctx.fillStyle = css("--warning", "#ffae49");
+        ctx.fillStyle = css("--warning", "#FFC15C");
         ctx.textAlign = "center";
         ctx.fillText("Assumed", (x(start) + x(b)) / 2, Y(rel(s[start].surfaceM as number)) - 6);
       }
@@ -220,7 +220,7 @@ export class ProfileStrip {
     else this.setNote(`Sampled ground (every ${Math.round(this.step)} m) excludes trees, wires and buildings.`);
 
     const text = css("--text", "#fff"), divider = css("--divider", "#345166");
-    const route = css("--preview", "#ffda47"), primary = css("--primary", "#70f2df"), warning = css("--warning", "#ffae49");
+    const route = css("--preview", "#F4F5F5"), primary = css("--primary", "#B6A593"), warning = css("--warning", "#FFC15C");
     const groundFill = css("--ground", "#27493f"), groundEdge = css("--ground-edge", "#a7cbb9");
 
     const padL = 64, padR = 26, padT = 12, padB = 26;
@@ -261,7 +261,7 @@ export class ProfileStrip {
     if (this.focus) {
       const a = endpointX.get(this.focus.from), b = endpointX.get(this.focus.to);
       if (a !== undefined && b !== undefined) {
-        ctx.fillStyle = "rgba(112, 242, 223, 0.12)";
+        ctx.fillStyle = "rgba(182, 165, 147, 0.12)";
         const x0 = Math.min(a, b), x1 = Math.max(a, b);
         ctx.fillRect(x0 - 5, padT, Math.max(10, x1 - x0 + 10), yBottom - padT);
       }
@@ -299,14 +299,14 @@ export class ProfileStrip {
         const x1 = X(j + 1 < s.length ? (s[j].distM + s[j + 1].distM) / 2 : s[j].distM);
         const bw = Math.max(3, x1 - x0), top = padT, bh = yBottom - padT;
         ctx.save();
-        ctx.fillStyle = "rgba(255, 174, 73, 0.10)";
+        ctx.fillStyle = "rgba(255, 193, 92, 0.10)";
         ctx.fillRect(x0, top, bw, bh);
         ctx.beginPath();
         ctx.rect(x0, top, bw, bh);
         ctx.clip();
         ctx.beginPath();
         for (let x = x0 - bh; x < x0 + bw; x += 8) { ctx.moveTo(x, yBottom); ctx.lineTo(x + bh, top); }
-        ctx.strokeStyle = "rgba(255, 174, 73, 0.45)";
+        ctx.strokeStyle = "rgba(255, 193, 92, 0.45)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.restore();
@@ -358,11 +358,14 @@ export class ProfileStrip {
 
     // Spots: dots on the route; a spot ending a checked leg in orange.
     const checkedEnds = new Set([...this.checkLegs].map((k) => Number(k.split(":")[1])));
-    for (const p of s) {
-      if (!p.endpoint) continue;
+    const dots = s.filter((p) => p.endpoint), isChecked = (p: ProfileSample) => p.spot !== undefined && checkedEnds.has(p.spot);
+    // a big grid's spots sit closer than their dots: smaller ones there, so the route line still shows. Checked ones stay full size, on top.
+    const r = Math.max(1.2, Math.min(4.5, 0.3 * (X(s[s.length - 1].distM) - X(0)) / Math.max(1, dots.length)));
+    for (const on of [false, true]) for (const p of dots) {
+      if (isChecked(p) !== on) continue;
       ctx.beginPath();
-      ctx.arc(X(p.distM), Y(rel(p.droneM)), 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = p.spot !== undefined && checkedEnds.has(p.spot) ? warning : primary;
+      ctx.arc(X(p.distM), Y(rel(p.droneM)), on ? 4.5 : r, 0, Math.PI * 2);
+      ctx.fillStyle = on ? warning : primary;
       ctx.fill();
     }
 

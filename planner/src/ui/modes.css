@@ -3,7 +3,6 @@
 .mode-dialog .mode-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mode-dialog [hidden] { display: none; }
 .mode-dialog .mode-card { gap: 14px; padding: 14px; }
-#mode-spiral .mode-icon { background: rgba(25, 223, 255, 0.12); color: var(--area); }
 
 .mode-spiral h3 { margin: 12px 0 4px; font-size: 18px; }
 .mode-spiral-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 12px 0; }

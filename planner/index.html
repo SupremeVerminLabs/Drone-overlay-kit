@@ -102,6 +102,7 @@
               <button type="button" role="menuitem" id="exp-all" title="Every export format, each labelled with what it is for">All formats…</button>
             </div>
           </div>
+          <button type="button" id="btn-send-head" class="big" data-click="btn-send" data-icon="phone" title="Review the checks, then send this mission to the phone">Send</button>
           <button type="button" id="btn-save" class="primary big" data-icon="save" title="Review every check, then save a .dsmission file for the drone app (Ctrl+S)">Review &amp; save</button>
         </div>
       </header>
@@ -109,11 +110,19 @@
       <div id="main">
         <aside id="side">
           <section id="summary" class="summary" aria-label="Mission summary"></section>
+          <!-- One strip of tabs on a laptop; on a wide screen the same tabs stand in a rail with three tools from the File menu. -->
+          <div class="rail">
           <nav class="tabs" role="tablist" aria-label="Side panel">
-            <button type="button" role="tab" id="tab-mission" data-pane="pane-mission">Mission</button>
-            <button type="button" role="tab" id="tab-shape" data-pane="pane-shape">Shape</button>
-            <button type="button" role="tab" id="tab-checks" data-pane="pane-checks">Checks<span id="checks-count" class="tab-count"></span></button>
+            <button type="button" role="tab" id="tab-mission" data-pane="pane-mission" data-icon="map" data-icon-size="24">Mission</button>
+            <button type="button" role="tab" id="tab-shape" data-pane="pane-shape" data-icon="scan" data-icon-size="24">Shape</button>
+            <button type="button" role="tab" id="tab-checks" data-pane="pane-checks" data-icon="list" data-icon-size="24">Checks<span id="checks-count" class="tab-count"></span></button>
           </nav>
+          <nav class="rail-tools" aria-label="Tools">
+            <button type="button" data-click="btn-flight3d" data-icon="terrain" data-icon-size="24" title="See the plan over the ground in 3D">3D view</button>
+            <button type="button" data-click="btn-flights" data-icon="clock" data-icon-size="24" title="Past flights saved on the phone">Flights</button>
+            <button type="button" data-click="btn-models" data-icon="grid" data-icon-size="24" title="Models from drone photos, and what changed">Models</button>
+          </nav>
+          </div>
           <div id="side-scroll">
             <div id="pane-mission" class="pane" role="tabpanel" aria-labelledby="tab-mission">
               <div id="mission-settings"></div>
