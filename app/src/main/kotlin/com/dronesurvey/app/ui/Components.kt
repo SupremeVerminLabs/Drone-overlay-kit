@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dronesurvey.core.HoldCancel
+import com.dronesurvey.core.HoldEvent
 import com.dronesurvey.core.HoldGate
 
 enum class BtnStyle { NORMAL, DANGER, GOING_HOME, ACCENT, QUIET }
@@ -344,27 +346,38 @@ fun PanelRow(icon: ImageVector?, text: String, sub: String? = null, modifier: Mo
  * The hold-to-confirm bar (pack 01: 309 x 50, mint fill over a dark track; pack 02: the hold rules in [HoldGate]).
  * Time comes from the frame clock (monotonic). The hold cancels when the finger comes up early, slides off the bar, the
  * app goes to the background, or [eligibilityKey] changes; [onFire] runs at most once per press.
+ * [onHold], when given, hears each hold start, fire and cancel with its reason (the Start mission timeline). Only the finger that
+ * started the hold counts: a second finger on the bar changes nothing, and lifting the first ends the hold.
  */
 @Composable
-fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifier = Modifier, enabled: Boolean = true, onFire: () -> Unit) {
+fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifier = Modifier, enabled: Boolean = true,
+            onHold: ((HoldEvent) -> Unit)? = null, onFire: () -> Unit) {
     val p = LocalPalette.current
     val key by rememberUpdatedState(eligibilityKey)
     val fire by rememberUpdatedState(onFire)
+    val heard by rememberUpdatedState(onHold)
+    val isEnabled by rememberUpdatedState(enabled)
     var pressed by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    // ends a hold under way, once, and says why
+    fun cancelHold(why: HoldCancel) { if (gate.phase == HoldGate.Phase.HOLDING) { gate.cancel(); heard?.invoke(HoldEvent.Cancelled(why)) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, gate) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { gate.cancel(); pressed = false; progress = 0f } }
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE) { cancelHold(HoldCancel.APP_PAUSED); pressed = false; progress = 0f } }
         lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs); gate.cancel() }
+        onDispose { lifecycle.removeObserver(obs); cancelHold(HoldCancel.CLOSED) }
     }
     LaunchedEffect(pressed, gate, enabled) {
         if (!pressed) { progress = gate.progress(0); return@LaunchedEffect }
         var started = false
         while (pressed) {
             val now = withFrameMillis { it }
-            if (!started) { gate.press(now, key); started = true }
-            if (gate.tick(now, key)) fire()
+            // the finger may have come up, or Start turned off, while this waited for the frame: never start a hold then
+            if (!pressed || !isEnabled) break
+            if (!started) { gate.press(now, key); started = true; if (gate.phase == HoldGate.Phase.HOLDING) heard?.invoke(HoldEvent.Started) }
+            val was = gate.phase
+            if (gate.tick(now, key)) { heard?.invoke(HoldEvent.Completed); fire() }
+            else if (was == HoldGate.Phase.HOLDING && gate.phase == HoldGate.Phase.IDLE) heard?.invoke(HoldEvent.Cancelled(HoldCancel.NOT_ALLOWED))
             progress = gate.progress(now)
             if (gate.phase != HoldGate.Phase.HOLDING) break
         }
@@ -380,13 +393,14 @@ fun HoldBar(label: String, gate: HoldGate, eligibilityKey: Any, modifier: Modifi
                     try {
                         while (true) {
                             val ev = awaitPointerEvent()
-                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!c.pressed) { gate.release(); break }
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: run { cancelHold(HoldCancel.TOUCH_LOST); null } ?: break
+                            if (!c.pressed) { cancelHold(HoldCancel.RELEASED_EARLY); gate.release(); break }
                             val pos = c.position
-                            if (pos.x < 0 || pos.y < 0 || pos.x > size.width || pos.y > size.height) { gate.cancel(); break }
+                            if (pos.x < 0 || pos.y < 0 || pos.x > size.width || pos.y > size.height) { cancelHold(HoldCancel.SLID_OFF); break }
                         }
                     } finally {
-                        if (gate.phase == HoldGate.Phase.HOLDING) gate.cancel()
+                        // cancelled from outside (Start turned off, the card closed): a hold under way ends here
+                        cancelHold(if (isEnabled) HoldCancel.CLOSED else HoldCancel.NOT_ALLOWED)
                         pressed = false
                     }
                 }
