@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -149,8 +151,28 @@ fun ViewSwitch(view: VideoView, modifier: Modifier = Modifier, svs: Boolean = fa
     }
 }
 
-/** One reading in the bottom row: its label, a shorter label for when the full one doesn't fit, the value, and an optional arrow. */
-private class Reading(val label: String, val short: String, val value: String, val arrowDeg: Float? = null)
+/**
+ * One reading in the bottom row: its label, a shorter label for when the full one doesn't fit, the value, and an optional arrow.
+ * [tag] is the name its test tag uses, the same in both strips.
+ */
+internal class Reading(val label: String, val short: String, val value: String, val arrowDeg: Float? = null, val tag: String = label)
+
+/** The five flight readings. [cockpit]: the height's datum is in its label and a climb carries its sign, as in the cockpit's strip. */
+internal fun flightReadings(t: Telemetry, cockpit: Boolean = false): List<Reading> {
+    val fresh = t.connected && t.stateFresh
+    val d = t.distanceFromHomeM.takeIf { t.homeSet }
+    val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
+    val homeArrow = if (fresh && d != null && d > 3.0 && pos != null && h != null && yaw != null) Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat() else null
+    return listOf(
+        Reading(if (cockpit) "Rel height" else "Height", "Ht", if (fresh) t.heightM?.let { Units.ft(it) } ?: "—" else "—", tag = "Height"),
+        Reading("To home", "Home", if (fresh) d?.let { Units.distance(it) } ?: "—" else "—", homeArrow),
+        Reading("Speed", "Spd", if (fresh) Units.mph(t.horizontalSpeedMs) else "—"),
+        // round tiny values to zero so it never shows "-0.0"
+        Reading("Climb", "Clb", if (fresh) (t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }
+            .let { (if (cockpit && it > 0) "+" else "") + "%.1f ft/s".format(it) } else "—"),
+        Reading("Heading", "Hdg", if (fresh) t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—" else "—"),
+    )
+}
 
 /**
  * The five flight readings (frame 01: height, to home, speed, climb, heading). Values come only from live telemetry; unknown
@@ -160,19 +182,15 @@ private class Reading(val label: String, val short: String, val value: String, v
 @Composable
 fun TelemetryRow(t: Telemetry, modifier: Modifier) = ChromeFont {
     val p = LocalPalette.current
-    val on = t.connected
-    val fresh = on && t.stateFresh
-    val d = t.distanceFromHomeM.takeIf { t.homeSet }
-    val pos = t.position; val h = t.home; val yaw = t.aircraftYawDeg
-    val homeArrow = if (fresh && d != null && d > 3.0 && pos != null && h != null && yaw != null) Geo.norm180(Geo.bearingDeg(pos, h) - yaw).toFloat() else null
-    val cells = listOf(
-        Reading("Height", "Ht", if (fresh) t.heightM?.let { Units.ft(it) } ?: "—" else "—"),
-        Reading("To home", "Home", if (fresh) d?.let { Units.distance(it) } ?: "—" else "—", homeArrow),
-        Reading("Speed", "Spd", if (fresh) Units.mph(t.horizontalSpeedMs) else "—"),
-        // round tiny values to zero so it never shows "-0.0"
-        Reading("Climb", "Clb", if (fresh) "%.1f ft/s".format((t.verticalSpeedMs * 3.28084).let { if (kotlin.math.abs(it) < 0.05) 0.0 else it }) else "—"),
-        Reading("Heading", "Hdg", if (fresh) t.aircraftYawDeg?.let { "%03.0f°".format(Geo.norm360(it)) } ?: "—" else "—"),
-    )
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier.height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
+        .testTag("telemetry-strip").padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) { ReadingCells(flightReadings(t)) }
+}
+
+/** The readings side by side, sharing the row's width. */
+@Composable
+internal fun RowScope.ReadingCells(cells: List<Reading>) {
+    val p = LocalPalette.current
     val measurer = rememberTextMeasurer()
     val valueStyle = LocalTextStyle.current.merge(TextStyle(fontSize = p.flightValueSp.sp, fontWeight = FontWeight.Bold))
     val captionStyle = LocalTextStyle.current.merge(TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold))
@@ -185,20 +203,16 @@ fun TelemetryRow(t: Telemetry, modifier: Modifier) = ChromeFont {
         val label = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width.toFloat()
         maxOf(value, label) + with(density) { (pad * 2).toPx() }
     }
-    val shape = RoundedCornerShape(8.dp)
-    Row(modifier.height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .testTag("telemetry-strip").padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-        cells.forEachIndexed { i, c ->
-            if (i > 0) Box(Modifier.width(1.dp).height(30.dp).background(p.divider))
-            Column(Modifier.weight(needs[i]).padding(horizontal = pad), horizontalAlignment = Alignment.CenterHorizontally) {
-                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val full = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth
-                    Caption(if (full) c.label else c.short)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    c.arrowDeg?.let { Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 3.dp).size(16.dp).rotate(it), tint = p.accent) }
-                    FitText(c.value, if (c.value == "—") p.secondary else p.text, p.flightValueSp, minSp = p.flightValueSp * 0.72f, textTag = "tele-${c.label}")
-                }
+    cells.forEachIndexed { i, c ->
+        if (i > 0) Box(Modifier.width(1.dp).height(30.dp).background(p.divider))
+        Column(Modifier.weight(needs[i]).padding(horizontal = pad), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val full = measurer.measure(c.label.uppercase(), captionStyle, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth
+                Caption(if (full) c.label else c.short)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                c.arrowDeg?.let { Icon(DsIcons.Drone, "Direction home", Modifier.padding(end = 3.dp).size(16.dp).rotate(it), tint = p.accent) }
+                FitText(c.value, if (c.value == "—") p.secondary else p.text, p.flightValueSp, minSp = p.flightValueSp * 0.72f, textTag = "tele-${c.tag}")
             }
         }
     }
@@ -210,25 +224,26 @@ fun TelemetryRow(t: Telemetry, modifier: Modifier) = ChromeFont {
  * zoom source tile above), so no factor is greyed while a camera is linked.
  */
 @Composable
-fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, onPick: (String) -> Unit) = ChromeFont {
+fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier, width: Dp = Pack07.RAIL_W, onPick: (String) -> Unit) = ChromeFont {
     val p = LocalPalette.current
     val z = cam.zoom
     val shown = if (enabled) ZoomFlow.factor(cam) else null
     val pending = if (enabled) z.pending else null
     val shape = RoundedCornerShape(8.dp)
-    Row(modifier.width(Pack07.RAIL_W).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
-        .testTag("zoom-bar").padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.width(width).height(Pack07.BOTTOM_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
+        .testTag("zoom-bar").padding(horizontal = 1.5.dp), verticalAlignment = Alignment.CenterVertically) {
         ZoomFlow.FACTORS.forEach { f ->
             val v = f.toDouble()
             val isNow = shown != null && kotlin.math.abs(shown - v) < 0.05
             val isPending = pending?.toDoubleOrNull()?.let { kotlin.math.abs(it - v) < 0.05 } == true
             val crop = enabled && v > 1.0 && !ZoomFlow.nativeFor(cam, v)
             val fg = when { !enabled -> p.disabledText; isNow -> p.onLight; isPending -> p.caution; else -> p.text }
-            Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else Color.Transparent)
-                .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp))
-                .clickable(enabled = enabled) { if (!isNow && pending == null) onPick(f) }
+            // the whole 48 dp of the strip's height takes the tap; the coloured cell is drawn 3 dp smaller inside it
+            Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled = enabled) { if (!isNow && pending == null) onPick(f) }
                 .testTag("zoom-$f")
-                .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { !enabled -> ", camera offline"; isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } },
+                .semantics { contentDescription = "Zoom ${f}x" + (if (crop) ", view crop" else "") + when { !enabled -> ", camera offline"; isNow -> ", in use"; isPending -> ", checking with the drone"; else -> "" } }
+                .padding(horizontal = 1.5.dp, vertical = 3.dp).clip(RoundedCornerShape(6.dp)).background(if (isNow) p.accent else Color.Transparent)
+                .border(1.5.dp, if (isPending) p.caution else Color.Transparent, RoundedCornerShape(6.dp)),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (isPending) Icon(DsIcons.Time, null, Modifier.size(14.dp), tint = fg)
                 // shrinks rather than clips at the phone's largest font sizes (U03; main's #58 narrowed its zoom row for the same reason)
@@ -245,7 +260,7 @@ fun ZoomStrip(cam: CameraState, enabled: Boolean, modifier: Modifier = Modifier,
  * warning. A tap shows the drone's own note about the zoom, when there is one.
  */
 @Composable
-fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact: Boolean, modifier: Modifier = Modifier) = ChromeFont {
+fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact: Boolean, modifier: Modifier = Modifier, width: Dp = Pack07.RAIL_W) = ChromeFont {
     val p = LocalPalette.current
     val z = cam.zoom
     val linked = connected && cam.linked
@@ -269,7 +284,7 @@ fun ZoomSource(cam: CameraState, connected: Boolean, videoSeen: Boolean, compact
     val shape = RoundedCornerShape(8.dp)
     // the tap target for the drone's note is a layer over the tile, not the tile itself, so the tile's lines keep their own
     // test tags and TalkBack reads them as they are
-    Box(modifier.width(Pack07.RAIL_W).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape).testTag("zoom-source")) {
+    Box(modifier.width(width).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape).testTag("zoom-source")) {
         Column(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = if (compact) 0.dp else 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             if (showWhy && note != null && !compact) {
@@ -299,14 +314,28 @@ private class Lines(val top: String, val bottom: String?, val color: Color, val 
 @Composable
 fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier: Modifier = Modifier) = ChromeFont {
     val p = LocalPalette.current
-    val up = upLimitDeg.coerceIn(0.0, 30.0)
     val shape = RoundedCornerShape(8.dp)
-    Column(modifier.width(Pack07.TILT_SCALE_W).height(Pack07.RAIL_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
+    TiltBody(pitchDeg, reported, upLimitDeg, modifier.width(Pack07.TILT_SCALE_W).height(Pack07.RAIL_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape)
         .testTag("tilt-scale").semantics(mergeDescendants = true) {
-            contentDescription = "Camera tilt " + (pitchDeg?.let { (if (!reported) "about " else "") + "%.0f degrees".format(it) } ?: "unknown") +
-                ", range +${up.toInt()} to -90"
-        }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("+${up.toInt()}°", color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
+            contentDescription = tiltSaid(pitchDeg, reported, upLimitDeg)
+        })
+}
+
+/** The tilt for TalkBack: "Camera tilt -32 degrees, range +20 to -90". */
+internal fun tiltSaid(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double): String =
+    "Camera tilt " + (pitchDeg?.let { (if (!reported) "about " else "") + "%.0f degrees".format(it) } ?: "unknown") +
+        ", range +${upLimitDeg.coerceIn(0.0, 30.0).toInt()} to -90"
+
+/**
+ * What a tilt reading draws: the upper limit, the track with its zero mark and dot, and the value. [markAbove] dashes the part
+ * of the track above level, and leaves the upper limit out for a gimbal that stops at level (the zero mark says it already).
+ */
+@Composable
+internal fun TiltBody(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier: Modifier, markAbove: Boolean = false) {
+    val p = LocalPalette.current
+    val up = upLimitDeg.coerceIn(0.0, 30.0)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!markAbove || up > 0.0) Text("+${up.toInt()}°", color = p.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
         // track: from the upper limit (top) to -90 (bottom)
         Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp)) {
             val accent = p.accent; val text = p.text; val sec = p.secondary
@@ -314,7 +343,9 @@ fun TiltScale(pitchDeg: Double?, reported: Boolean, upLimitDeg: Double, modifier
                 val x = size.width * 0.62f
                 val top = 2f; val bottom = size.height - 2f
                 fun yOf(deg: Double) = (top + (up - deg) / (up + 90.0) * (bottom - top)).toFloat()
-                drawLine(sec, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
+                val aboveEnd = if (markAbove) yOf(0.0) else top
+                if (aboveEnd > top) drawLine(text, Offset(x, top), Offset(x, aboveEnd), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())))
+                drawLine(sec, Offset(x, aboveEnd), Offset(x, bottom), 2.dp.toPx())
                 // ticks every 30° below level, and the fixed zero mark across the track
                 for (d in listOf(-30.0, -60.0, -90.0)) drawLine(sec, Offset(x - 5.dp.toPx(), yOf(d)), Offset(x, yOf(d)), 1.5.dp.toPx())
                 val y0 = yOf(0.0)
@@ -402,6 +433,18 @@ fun RailShutter(photo: Boolean, recording: Boolean, enabled: Boolean, onClick: (
     }
 }
 
+/** Who is flying: DEMO or the drone's name (or why there is none), its flight mode or state, and the first one's colour. */
+internal fun statusWords(p: Palette, t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?): Triple<String, String, Color> = when {
+    demo -> Triple("DEMO", t.flightMode ?: "Simulation", p.demo)
+    t.connected -> Triple(t.modelName ?: t.model.label,
+        when {
+            t.simulatorActive -> "DJI simulator"; !t.stateFresh -> "No live data"; t.goingHome -> "Returning"; t.landing -> "Landing"
+            else -> t.flightMode ?: if (t.flying) "In flight" else "On the ground"
+        }, p.text)
+    handoff != null -> Triple("Switching", "No live data", p.caution)
+    else -> Triple("Not connected", status.ifEmpty { "No drone" }, p.caution)
+}
+
 /**
  * Top bar (frame 01): aircraft and state, battery, signal, GPS, flight time or REC, then DJI Fly, Missions and Menu.
  * Unknown values show a dash, never a guess or an old value.
@@ -413,16 +456,7 @@ fun StatusBar07(
 ) = ChromeFont {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().height(Pack07.STATUS_H).background(p.base.copy(alpha = 0.96f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val (name, sub, nameColor) = when {
-            demo -> Triple("DEMO", t.flightMode ?: "Simulation", p.demo)
-            t.connected -> Triple(t.modelName ?: t.model.label,
-                when {
-                    t.simulatorActive -> "DJI simulator"; !t.stateFresh -> "No live data"; t.goingHome -> "Returning"; t.landing -> "Landing"
-                    else -> t.flightMode ?: if (t.flying) "In flight" else "On the ground"
-                }, p.text)
-            handoff != null -> Triple("Switching", "No live data", p.caution)
-            else -> Triple("Not connected", status.ifEmpty { "No drone" }, p.caution)
-        }
+        val (name, sub, nameColor) = statusWords(p, t, status, demo, handoff)
         // both lines are measured at the phone's real font size; if they can't both fit the bar, the second line gives way
         val measurer = rememberTextMeasurer()
         val base = LocalTextStyle.current
