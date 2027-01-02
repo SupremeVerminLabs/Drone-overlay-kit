@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -152,14 +158,22 @@ enum class MenuCategory(val label: String, val tag: String, val icon: ImageVecto
     SETTINGS("Settings", "menu-cat-settings", FlightIcons.Settings),
 }
 
-/** The group opened last, outlined the next time the menu opens so the pilot finds it again. */
-private object MenuPlace { var last by mutableStateOf<MenuCategory?>(null) }
+/** Where the menu was left in each view: the open group (null on the nine) and the group opened last, outlined on the nine. */
+internal object MenuPlace {
+    class Place(val last: MenuCategory? = null, val open: MenuCategory? = null)
+    private val places = mutableStateMapOf<String, Place>()
+    fun of(view: String): Place = places[view] ?: Place()
+    fun show(view: String, group: MenuCategory?) { places[view] = Place(group ?: of(view).last, group) }
+    /** For tests: the app's process, and so this, outlives one test. */
+    fun reset() = places.clear()
+}
 
 private class MenuItem(val icon: ImageVector, val label: String, val sub: String? = null, val checked: Boolean? = null, val tag: String? = null, val onClick: () -> Unit)
 
 /**
- * Menu: nine groups, three to a row, all in reach with no scrolling; a group opens its tools as full-width rows, with "All" on
- * the left (or Back) to return to the nine. Opening a group or the menu sends nothing. Missions also open from the top bar.
+ * Menu, in the right-hand drawer: nine groups, three to a row, all in reach with no scrolling; a group opens its tools as
+ * full-width rows, with "All" in the title row (or Back) to return to the nine. It opens where it was left in this view
+ * ([viewKey]). The top bar's button closes it. Opening a group or the menu sends nothing.
  */
 @Composable
 fun MenuPanel(
@@ -204,20 +218,16 @@ fun MenuPanel(
     onFullSurvey: () -> Unit = {}, fullSurveyNote: String? = null,
     /** The camera panel's modes and its exposure tab; a still from the video to measure on; the link and flight readings. */
     onCamera: () -> Unit = {}, onExposure: () -> Unit = {}, onMeasure: () -> Unit = {}, onFlightStatus: () -> Unit = {},
+    /** Hands the remote to DJI's own app, as the top bar's button did. */
+    onDjiFly: () -> Unit = {},
+    /** The view the menu was opened from; each keeps its own place in the menu. */
+    viewKey: String = "camera",
 ) {
-    val p = LocalPalette.current
-    var cat by remember { mutableStateOf<MenuCategory?>(null) }
-    androidx.activity.compose.BackHandler(enabled = cat != null) { cat = null }
-    val group = cat
-    if (group == null) {
-        PagedSheet("Menu", onClose, modifier.testTag("menu-panel"), icon = DsIcons.Menu, pageKey = "groups") {
-            for (row in MenuCategory.entries.chunked(3)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (c in row) GroupTile(c, MenuPlace.last == c, Modifier.weight(1f)) { MenuPlace.last = c; cat = c }
-            }
-        }
-        return
-    }
+    val place = MenuPlace.of(viewKey)
+    val group = place.open
+    androidx.activity.compose.BackHandler { if (group != null) MenuPlace.show(viewKey, null) else onClose() }
     val items = when (group) {
+        null -> emptyList<MenuItem>()
         MenuCategory.MISSIONS -> listOfNotNull(
             // missions from the Windows planner (.dsmission) or made here; reviewing flies nothing, legs fly only through automated sticks
             MenuItem(DsIcons.Route, "Open mission", missionNote ?: "A .dsmission file", tag = "menu-mission", onClick = onMission),
@@ -261,6 +271,7 @@ fun MenuPanel(
         )
         MenuCategory.AIRCRAFT -> listOfNotNull(
             MenuItem(FlightIcons.Signal, "Flight status", "Link, GPS, battery, home", tag = "menu-flight-status", onClick = onFlightStatus),
+            MenuItem(DsIcons.Switch, "Open DJI Fly", "Hands the remote over to DJI's app", tag = "menu-djifly", onClick = onDjiFly),
             MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
             MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
@@ -286,17 +297,28 @@ fun MenuPanel(
             MenuItem(DsIcons.Warn, "Send crash reports", if (localData) "Not sent in Local data mode" else "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
         )
     }
-    PagedSheet(group.label, onClose, modifier.testTag("menu-panel"), icon = group.icon, pageKey = group,
-        side = {
-            Column(Modifier.padding(end = 8.dp).width(52.dp).heightIn(min = 54.dp).clip(RoundedCornerShape(8.dp)).background(p.raised.copy(alpha = 0.8f))
-                .clickable(role = Role.Button) { cat = null }.testTag("menu-back").semantics(mergeDescendants = true) { contentDescription = "All groups" },
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Icon(FlightIcons.Back, null, Modifier.size(20.dp), tint = p.accent)
-                FitText("All", p.text, 12f)
-            }
-        }) {
-        // one full-width row each, the name shrinks a little at a large font and then wraps, the note wraps
+    DrawerFrame(group?.label ?: "Flight tools", group?.icon, modifier, pageKey = group, back = if (group != null) ({ MenuPlace.show(viewKey, null) }) else null, tag = "menu-panel") {
+        if (group == null) GroupGrid(place.last) { MenuPlace.show(viewKey, it) }
+        // one full-width row each: the name shrinks a little at a large font and then wraps, the note wraps
         for (m in items) MenuTile(m, Modifier.fillMaxWidth())
+    }
+}
+
+/** The nine groups, three to a row; fewer where the longest name at the phone's font size doesn't fit a third of the width. */
+@Composable
+private fun GroupGrid(last: MenuCategory?, onPick: (MenuCategory) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
+    val gap = 4.dp
+    val columns = with(LocalDensity.current) {
+        val widest = MenuCategory.entries.maxOf { measurer.measure(it.label, style, maxLines = 1, softWrap = false).size.width }.toDp() + 10.dp
+        (3 downTo 2).firstOrNull { widest <= (maxWidth - gap * (it - 1)) / it } ?: 1
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (row in MenuCategory.entries.chunked(columns)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            for (c in row) GroupTile(c, last == c, Modifier.weight(1f)) { onPick(c) }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -305,12 +327,12 @@ fun MenuPanel(
 private fun GroupTile(c: MenuCategory, last: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(8.dp)
-    Column(modifier.heightIn(min = 54.dp).clip(shape).background(p.raised.copy(alpha = 0.8f))
+    Column(modifier.heightIn(min = 48.dp).clip(shape).background(p.raised.copy(alpha = 0.8f))
         .then(if (last) Modifier.border(1.5.dp, p.accent, shape) else Modifier)
-        .clickable(role = Role.Button, onClick = onClick).testTag(c.tag).padding(horizontal = 4.dp, vertical = 4.dp),
+        .clickable(role = Role.Button, onClick = onClick).testTag(c.tag).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(c.icon, null, Modifier.size(22.dp), tint = p.accent)
-        FitText(c.label, p.text, 14f)
+        Icon(c.icon, null, Modifier.size(20.dp), tint = p.accent)
+        Text(c.label, color = p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -322,7 +344,7 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Icon(m.icon, null, Modifier.size(20.dp), tint = p.accent)
         Column(Modifier.weight(1f)) {
-            FitText(m.label, p.text, 13.5f, textTag = "row-label", wrap = true)
+            FitText(m.label, p.text, 13.5f, minSp = 11f, textTag = "row-label", wrap = true)
             if (m.sub != null) Text(m.sub, color = p.secondary, fontSize = 11.sp, lineHeight = 13.sp)
         }
         if (m.checked != null) DsSwitch(m.checked) { m.onClick() }
