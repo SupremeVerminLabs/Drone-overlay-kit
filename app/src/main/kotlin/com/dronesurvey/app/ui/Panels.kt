@@ -158,11 +158,11 @@ enum class MenuCategory(val label: String, val tag: String, val icon: ImageVecto
     SETTINGS("Settings", "menu-cat-settings", FlightIcons.Settings),
 }
 
-/** Where the menu was left in each view: the open group (null on the nine) and the group opened last, outlined on the nine. */
+/** Where the menu was left in each view: the open group (null on the nine), its page, and the group opened last, outlined on the nine. */
 internal object MenuPlace {
-    class Place(val last: MenuCategory? = null, val open: MenuCategory? = null)
+    class Place(val last: MenuCategory? = null, val open: MenuCategory? = null) { val pages = PanelPages() }
     private val places = mutableStateMapOf<String, Place>()
-    fun of(view: String): Place = places[view] ?: Place()
+    fun of(view: String): Place = places.getOrPut(view) { Place() }
     fun show(view: String, group: MenuCategory?) { places[view] = Place(group ?: of(view).last, group) }
     /** For tests: the app's process, and so this, outlives one test. */
     fun reset() = places.clear()
@@ -297,28 +297,32 @@ fun MenuPanel(
             MenuItem(DsIcons.Warn, "Send crash reports", if (localData) "Not sent in Local data mode" else "No location or names", checked = crashReports, tag = "menu-crash-reports", onClick = onToggleCrashReports),
         )
     }
-    DrawerFrame(group?.label ?: "Flight tools", group?.icon, modifier, pageKey = group, back = if (group != null) ({ MenuPlace.show(viewKey, null) }) else null, tag = "menu-panel") {
-        if (group == null) GroupGrid(place.last) { MenuPlace.show(viewKey, it) }
-        // one full-width row each: the name shrinks a little at a large font and then wraps, the note wraps
-        for (m in items) MenuTile(m, Modifier.fillMaxWidth())
+    // whether it has to scroll is found out again each time it opens: the font or the height may have changed since
+    val pages = remember(place) { place.pages.also { it.scroll = false } }
+    BoxWithConstraints(modifier) {
+        val columns = groupColumns(maxWidth - 16.dp)
+        DrawerFrame(group?.label ?: "Flight tools", group?.icon, Modifier, pageKey = group, back = if (group != null) ({ MenuPlace.show(viewKey, null) }) else null,
+            tag = "menu-panel", pages = pages) {
+            // rows of the grid are the body's own rows, so a large font pages between them
+            if (group == null) for (row in MenuCategory.entries.chunked(columns))
+                Row(Modifier.fillMaxWidth().padding(bottom = DRAWER_ROW_GAP), horizontalArrangement = Arrangement.spacedBy(DRAWER_ROW_GAP)) {
+                    for (c in row) GroupTile(c, place.last == c, Modifier.weight(1f)) { MenuPlace.show(viewKey, c) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            // one full-width row each: the name shrinks a little at a large font and then wraps, the note wraps
+            for (m in items) MenuTile(m, Modifier.fillMaxWidth().padding(bottom = DRAWER_ROW_GAP))
+        }
     }
 }
 
-/** The nine groups, three to a row; fewer where the longest name at the phone's font size doesn't fit a third of the width. */
+/** Three groups to a row in [width]; fewer where the longest name at the phone's font size doesn't fit a third of it. */
 @Composable
-private fun GroupGrid(last: MenuCategory?, onPick: (MenuCategory) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+private fun groupColumns(width: androidx.compose.ui.unit.Dp): Int {
     val measurer = rememberTextMeasurer()
     val style = LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold))
-    val gap = 4.dp
-    val columns = with(LocalDensity.current) {
+    return with(LocalDensity.current) {
         val widest = MenuCategory.entries.maxOf { measurer.measure(it.label, style, maxLines = 1, softWrap = false).size.width }.toDp() + 10.dp
-        (3 downTo 2).firstOrNull { widest <= (maxWidth - gap * (it - 1)) / it } ?: 1
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-        for (row in MenuCategory.entries.chunked(columns)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (c in row) GroupTile(c, last == c, Modifier.weight(1f)) { onPick(c) }
-            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-        }
+        (3 downTo 2).firstOrNull { widest <= (width - DRAWER_ROW_GAP * (it - 1)) / it } ?: 1
     }
 }
 
@@ -329,7 +333,7 @@ private fun GroupTile(c: MenuCategory, last: Boolean, modifier: Modifier, onClic
     val shape = RoundedCornerShape(8.dp)
     Column(modifier.heightIn(min = 48.dp).clip(shape).background(p.raised.copy(alpha = 0.8f))
         .then(if (last) Modifier.border(1.5.dp, p.accent, shape) else Modifier)
-        .clickable(role = Role.Button, onClick = onClick).testTag(c.tag).padding(4.dp),
+        .clickable(role = Role.Button, onClick = onClick).testTag(c.tag).padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(c.icon, null, Modifier.size(20.dp), tint = p.accent)
         Text(c.label, color = p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)

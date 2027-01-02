@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
@@ -34,12 +32,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
@@ -292,9 +293,9 @@ fun SurveyPanel35(
 ) = ChromeFont {
     val p = LocalPalette.current
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = "tnum")) {
-        Column(modifier.fillMaxWidth().background(p.surface).padding(horizontal = 8.dp, vertical = 6.dp).testTag("survey-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // the words scroll if they must; the buttons never leave
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier.fillMaxWidth().background(p.surface).padding(horizontal = 8.dp, vertical = 6.dp).testTag("survey-mission-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // the least needed lines go when there isn't room; the buttons never leave
+            LinesThatFit(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 if (r == null) Text("No mission open. Open one to see its route and progress here.", color = p.secondary, fontSize = 13.sp)
                 else SurveyWords(r)
             }
@@ -312,15 +313,25 @@ fun SurveyPanel35(
     }
 }
 
+/** Lines under each other, whole or not at all: while they are too tall together, the one with the highest [layoutId] goes. */
+@Composable
+private fun LinesThatFit(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { ms, c ->
+    val gap = 3.dp.roundToPx()
+    var kept = ms.map { (it.layoutId as? Int ?: 0) to it.measure(Constraints(minWidth = c.minWidth, maxWidth = c.maxWidth)) }
+    fun height() = kept.sumOf { it.second.height } + gap * (kept.size - 1).coerceAtLeast(0)
+    while (kept.size > 1 && height() > c.maxHeight) { val least = kept.maxBy { it.first }; kept = kept.filter { it !== least } }
+    layout(c.maxWidth, height().coerceIn(c.minHeight, c.maxHeight)) { var y = 0; for ((_, l) in kept) { l.placeRelative(0, y); y += l.height + gap } }
+}
+
 @Composable
 private fun SurveyWords(r: SurveyReadout) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().layoutId(4), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         CutText(r.title, Modifier.weight(1f), color = p.survey, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(r.kind, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
     val planned = r.planned?.takeIf { it > 0 }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().layoutId(0), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FitText(r.progress, p.text, 18f, Modifier.weight(1f), minSp = 13f, wrap = true)
         if (planned != null) Row(Modifier.testTag("survey-photos").semantics(mergeDescendants = true) {
             contentDescription = "${r.confirmed ?: "Unknown number"} of $planned planned photos have a file on the drone, ${r.done ?: "unknown number"} taken"
@@ -331,27 +342,27 @@ private fun SurveyWords(r: SurveyReadout) {
     }
     if (planned != null) {
         // pale: taken; tan: taken and its file reported
-        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(DsTokens.Radius.track)).background(p.holdTrack)) {
+        Box(Modifier.layoutId(1).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(DsTokens.Radius.track)).background(p.holdTrack)) {
             for ((n, color) in listOf((r.done ?: 0) to p.edge, (r.confirmed ?: 0) to p.survey))
                 Box(Modifier.fillMaxWidth((n.toFloat() / planned).coerceIn(0f, 1f)).fillMaxHeight().background(color))
         }
         val taken = r.done
         when {
             taken == null || taken == 0 -> {}
-            r.confirmed == null -> SurveyNote("$taken taken · files not checked, survey saving is off")
-            taken > r.confirmed -> SurveyNote("$taken taken · ${taken - r.confirmed} with no file reported")
+            r.confirmed == null -> SurveyNote("$taken taken · files not checked, survey saving is off", 3)
+            taken > r.confirmed -> SurveyNote("$taken taken · ${taken - r.confirmed} with no file reported", 3)
         }
     }
-    if (r.nextTurn == null) SurveyNote("Next turn unavailable")
-    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (r.nextTurn == null) SurveyNote("Next turn unavailable", 2)
+    else Row(Modifier.fillMaxWidth().layoutId(2), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Next turn", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text(r.nextTurn, Modifier.weight(1f).testTag("survey-turn"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
     }
-    if (r.note != null) SurveyNote(r.note)
+    if (r.note != null) SurveyNote(r.note, 5)
 }
 
 @Composable
-private fun SurveyNote(text: String) = Text(text, color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private fun SurveyNote(text: String, rank: Int) = Text(text, Modifier.layoutId(rank), color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun PanelButton(label: String, sub: String?, icon: ImageVector?, fill: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) {
