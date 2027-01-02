@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.testTag
@@ -41,8 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dronesurvey.app.data.Appearance
 import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.LocalPalette
+import com.dronesurvey.app.ui.Palette
 import com.dronesurvey.core.Units
 import kotlin.math.abs
 
@@ -98,23 +101,27 @@ object MIcons {
     val Sound: ImageVector by lazy { icon("sound", "M3 9H7L12 4V20L7 15H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19") }
 }
 
-/** Pack 07 colours that pack 01's palette doesn't have (tokens-07.json "palette"). */
+/** The mission screens' extra colours, from the appearance in use. */
 object MColors {
-    val preview = Color(0xFFFFDA47)
-    val stop = Color(0xFFBF162D)
-    val selected = Color(0xFF103E41)
-    val holdFill = Color(0xFF14665F)
-    val overrideTrack = Color(0xFF542C16)
-    val overrideFill = Color(0xFF76421A)
-    val simulatedPath = Color(0xFFDEB6FF)
-    val divider = Color(0xFF345166)
-    val soft = Color(0xFF11293C)
-    // pack 08 (tokens-08.json): battery part colours (they repeat after three) and the POI colour
-    val part1 = Color(0xFF70F2DF)
-    val part2 = Color(0xFFFFDA47)
-    val part3 = Color(0xFFD5B6FF)
-    val poi = Color(0xFFD5B6FF)
-    fun part(index: Int): Color = when (Math.floorMod(index, 3)) { 0 -> part1; 1 -> part2; else -> part3 }
+    /** Read while drawing (a leg's profile, the builder's thumbnail), so it is the same in every appearance. */
+    val preview = Palette.Outdoor.preview
+    val stop: Color @Composable get() = LocalPalette.current.stop
+    val selected: Color @Composable get() = LocalPalette.current.selected
+    /** Behind a caution: a little of the caution colour over the panel. */
+    val overrideTrack: Color @Composable get() = LocalPalette.current.let { it.caution.copy(alpha = 0.2f).compositeOver(it.surface) }
+    val divider: Color @Composable get() = LocalPalette.current.divider
+    val soft: Color @Composable get() = LocalPalette.current.soft
+    /** A battery part's colour; they repeat after three. */
+    @Composable
+    fun part(index: Int): Color {
+        val p = LocalPalette.current
+        return when (Math.floorMod(index, 3)) {
+            0 -> p.accent
+            1 -> p.preview
+            // Amber's text is too near its accent
+            else -> if (p.appearance == Appearance.AMBER) p.demo else p.text
+        }
+    }
 }
 
 /** Feet with a sign: "+28 ft", "−24 ft", "0 ft". */
