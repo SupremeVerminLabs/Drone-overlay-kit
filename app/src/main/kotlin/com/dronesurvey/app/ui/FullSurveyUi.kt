@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,7 +70,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
             SurveyTool.GCP -> "Ground control points"; SurveyTool.SITES -> "Sites"; SurveyTool.PDF -> "Survey PDF"; SurveyTool.TESTS -> "Flight tests"
             else -> "Nav calculator"
         }
-        CenterPanel(title, { page = null }, modifier.imePadding().testTag("fs-page-${pageNow.name.lowercase()}")) {
+        CenterPanel(title, { page = null }, modifier.testTag("fs-page-${pageNow.name.lowercase()}")) {
             when (pageNow) {
                 SurveyTool.GCP -> GcpPage(app, toast); SurveyTool.SITES -> SitesPage(app, toast); SurveyTool.PDF -> PdfPage(app, toast)
                 SurveyTool.TESTS -> FlightTestsPage(app, toast)
@@ -80,7 +79,7 @@ fun FullSurveyPanel(modifier: Modifier, app: AppState, start: FullSurveyTab = Fu
         }
         return
     }
-    CenterPanel("Full survey mode", onClose, modifier.imePadding().testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22), pageKey = tab) {
+    CenterPanel("Full survey mode", onClose, modifier.testTag("full-survey"), tag = s.job.project.ifBlank { null }?.uppercase()?.take(22), pageKey = tab) {
         Row(Modifier.panelTop(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (t in FullSurveyTab.entries) {
                 val on = tab == t
@@ -181,7 +180,7 @@ private fun TagsTab(app: AppState) {
     val s by app.surveyMode.state.collectAsState()
     val records by app.survey.records.collectAsState()
     val used = remember(records) { SurveyMode.tagCounts(records).toMap() }
-    var typed by remember { mutableStateOf("") }
+    var typed by remember { draft("fs-tag-new") }
     var removing by remember { mutableStateOf(false) }
     Text(if (s.stickyTags.isEmpty()) "Tap a tag to stick it on: every photo and video taken while it's lit carries it."
         else "On for the next captures: " + s.stickyTags.joinToString(", ") { "#$it" },

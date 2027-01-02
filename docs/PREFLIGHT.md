@@ -76,6 +76,9 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 - Battery, home point, GPS, weather, airspace, temporary restrictions and nearby planes are read live. Nearby planes is never OK.
 - The rest is as before: Propellers and compass are ticked by hand, and clear at take-off.
   Airspace is never shown as OK, because the pilot still has to confirm it.
+- **Your note on this battery** (`BatteryBook.kt`) is a row of its own under Battery, only when there is something to say: Check when you
+  flagged or retired the battery in the drone, Unknown when you marked one and the drone hasn't said which one it has (or your notes
+  couldn't be read). It is never OK, and accepting it doesn't accept the Battery row, or the other way round. The demo drone has no row.
 - The guide opens once, after the safety notes are accepted for the first time. People who had already accepted them don't see it.
   Menu › Settings › Quick guide opens it again.
 
@@ -86,6 +89,12 @@ Missing, old or failed data reads as "Unknown" with its age, never as Go or OK. 
 - Battery serial number, charge cycles, life left and full-charge capacity come from DJI. DJI sends 0 for what a battery doesn't
   report, so 0 shows as "not reported".
 - Demo and DJI simulator flights are marked and left out of the battery book.
+- **Battery book** (Show batteries): give each battery your own name, flag it or mark it retired, with a reason. DJI says the number its
+  SDK gives [isn't the one printed on the part](https://developer.dji.com/iframe/mobile-sdk-doc/android/reference/dji/sdk/battery/DJIBattery.html),
+  so put a battery in the drone and name the one marked "in the drone now". A mark is the pilot's own record, not a test of the battery,
+  and never stops a flight. Flights with no battery number share one entry, which can't be marked.
+- Names and marks are in `batteries.json` in the app's own storage, and aren't in any export or crash report. If that file is damaged it
+  is renamed to `batteries-damaged-...json`, never written over, and the book says so until you have checked your batteries.
 - Exports go only where the pilot saves them. **They hold exact locations.** Heights in GPX and KML are above take-off, not sea level.
 - **Save for Airdata** (on a flight's page): a second, detailed track (`FlightTrack.kt`, files/tracks/) recorded five times a second from
   motors on to motors off: position, heights, speed, attitude, gimbal, battery (charge, voltage, current, temperature, cells),
