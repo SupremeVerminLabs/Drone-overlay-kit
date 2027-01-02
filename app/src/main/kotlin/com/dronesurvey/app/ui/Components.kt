@@ -1,5 +1,6 @@
 package com.dronesurvey.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +50,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.scrollBy
@@ -133,7 +141,7 @@ fun CenterPanel(
 ) {
     val p = LocalPalette.current
     val pg = rememberPanelPages(pageKey)
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(12.dp))) {
+    Column(modifier.aboveKeyboard(pg).clip(RoundedCornerShape(12.dp)).background(p.surface.copy(alpha = 0.97f)).border(1.5.dp, p.border, RoundedCornerShape(12.dp))) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
             if (tag != null) Text(tag, color = tagColor ?: p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp, end = 8.dp))
@@ -177,7 +185,74 @@ class PanelPages {
     /** A child taller than a whole column: the body scrolls (the screen-fit tests report it). */
     var scroll by mutableStateOf(false)
     val shown get() = if (page >= pages) 0 else page
+    internal var body: LayoutCoordinates? = null
+    internal var scroller: androidx.compose.foundation.ScrollState? = null
+
+    /**
+     * Turns or scrolls the body to where [field] is: what is typed or added can make the body longer, which moves the field to
+     * the next page, or turns paging into scrolling (a ninth tag makes a third row of chips, taller than the column).
+     */
+    internal fun showField(field: LayoutCoordinates) {
+        val b = body?.takeIf { it.isAttached && it.size.height > 0 } ?: return
+        val f = b.localBoundingBoxOf(field, clipBounds = false)
+        if (scroll) {
+            val by = if (f.bottom > b.size.height) f.bottom - b.size.height else if (f.top < 0) f.top else 0f
+            if (by != 0f) scroller?.dispatchRawDelta(by)
+        } else if (pages > 1) {
+            val off = kotlin.math.floor(f.center.y / b.size.height).toInt()
+            if (off != 0) page = (shown + off).coerceIn(0, pages - 1)
+        }
+    }
 }
+
+/** Where a panel, and the field being typed in, are; for [aboveKeyboard]. */
+private class KeyboardSlide {
+    var top by mutableFloatStateOf(0f)
+    var rootHeight by mutableFloatStateOf(0f)
+    /** The focused field inside the panel, in the panel's own pixels; null when nothing has focus. */
+    var field by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var panel: LayoutCoordinates? = null
+    var height = 0
+}
+
+/**
+ * Keeps the field being typed in, and the button beside it, above the phone's keyboard. In landscape the keyboard leaves
+ * about 70 dp of a panel's place (CI emulator: 235 of 360 dp is keyboard), less than a title and one field, so the panel
+ * isn't squeezed: it keeps its height and layout, and slides up inside its own place, never over what is above it. Only the
+ * drawing moves, so the field keeps its focus and text when the keyboard comes or goes or a warning takes some of the room.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.aboveKeyboard(pg: PanelPages): Modifier = composed {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val at = remember { KeyboardSlide() }
+    Modifier.onGloballyPositioned { at.top = it.positionInRoot().y; at.rootHeight = it.findRootCoordinates().size.height.toFloat() }
+        .clipToBounds()
+        .layout { m, c ->
+            val keyboard = ime.getBottom(this)
+            val field = at.field.takeIf { keyboard > 0 }
+            // the height from before the keyboard: a warning that comes up now must not move the field to another page
+            if (field == null) at.height = c.maxHeight
+            val placeable = m.measure(if (field == null) c else c.copy(minHeight = 0, maxHeight = maxOf(c.maxHeight, at.height)))
+            val room = (at.rootHeight - keyboard - at.top).coerceAtLeast(0f)
+            // 8 dp above for the field's label, 4 below; with less room than that, its last line of text
+            val up = if (field == null) 0f else if (field.height + 12.dp.toPx() <= room) field.bottom + 4.dp.toPx() - room else field.bottom - 12.dp.toPx() - room
+            // never further than the panel's own end: it must not leave its place empty
+            val most = (placeable.height - room).coerceAtLeast(0f)
+            layout(placeable.width, placeable.height.coerceAtMost(c.maxHeight)) { placeable.place(0, -kotlin.math.ceil(up.coerceIn(0f, most)).toInt()) }
+        }
+        .onGloballyPositioned { at.panel = it }
+        .onFocusedBoundsChanged { f ->
+            val panel = at.panel
+            at.field = if (f == null || !f.isAttached || panel == null || !panel.isAttached) null else panel.localBoundingBoxOf(f, clipBounds = false)
+            if (at.field != null && f != null && ime.getBottom(density) > 0) pg.showField(f)
+        }
+}
+
+private val drafts = HashMap<String, androidx.compose.runtime.MutableState<String>>()
+
+/** Text typed but not saved yet, kept while the app runs: the drone's low-battery countdown closes any open panel. Main thread. */
+fun draft(key: String): androidx.compose.runtime.MutableState<String> = drafts.getOrPut(key) { mutableStateOf("") }
 
 /** [key] (a tab) starts the body at page 1 again. */
 @Composable
@@ -190,9 +265,10 @@ fun PanelPages.Turn() { if (pages > 1 && !scroll) PageTurn(shown, pages) { page 
 /** The body: whole children in columns and pages ([PagedColumn]); scrolls only if one child can't fit a column. */
 @Composable
 fun PanelPages.Body(modifier: Modifier, body: @Composable ColumnScope.() -> Unit) {
-    Box(modifier) {
+    Box(modifier.onGloballyPositioned { this.body = it }) {
         // the same composition whether it pages or scrolls, so what the body remembers (an open section, typed text) stays
         val state = rememberScrollState()
+        scroller = state
         PagedColumn(shown, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap = 0.dp,
             onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll) { FlowColumnScope.body() }
         if (scroll && state.canScrollForward) MoreBelow()

@@ -879,6 +879,14 @@ KB3. **STOP stays in sight:** start an automated move and tap a text field in an
      sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
      sight and work. What you had typed is still in the field.
 
+## Typing with the phone's keyboard up (on the ground, then demo and DJI's simulator with props off)
+
+KB1. **Every field shows:** Menu › Missions › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
+     Survey PDF and a flight test's note. The field stays in sight above the keyboard, and so does a button beside it (Add). Note the
+     phone, its text size and any field the keyboard covers.
+KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
+     With a warning showing, the line you type is enough: on a short screen the whole field doesn't fit between the warning and the keyboard.
+
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
 DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
