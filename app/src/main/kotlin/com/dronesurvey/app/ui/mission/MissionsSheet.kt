@@ -300,6 +300,8 @@ private fun PlanReview(
                 tone = MTone.OK, icon = MIcons.Route)
             Gap(6.dp)
         }
+        // not one of the warnings: it can't be accepted
+        open.groundProblem?.let { SurfaceNote(listOf(SurfaceLine(it, SurfaceTone.DANGER)), tag = "plan-ground", linePrefix = "ground-line"); Gap(6.dp) }
         if (warnings.isEmpty()) MNote("Heights above planned takeoff", safeStartLine(m), icon = MIcons.Profile, modifier = Modifier.testTag("plan-safe-start"))
         else {
             WarningPager(warnings)

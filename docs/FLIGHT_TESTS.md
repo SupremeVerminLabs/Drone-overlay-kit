@@ -1074,6 +1074,10 @@ QS9. **Does the remote keep reporting with hands off? (bench first, props off; e
      for two minutes and note the oldest age it shows; it should stay at "under 1 s ago". Then the same in DJI's simulator with virtual sticks on: an
      on-screen sticks session, sticks untouched, until it ends by itself after 20 seconds. If it ends sooner with "The remote's stick
      reports stopped", the remote only reports on change or too slowly: note the remote and the drone, and fly nothing automated on it.
+QS10. **A route into the ground is refused (demo or simulator, props off).** In the planner, make a route at 30 ft that crosses a
+     hill you know is higher than that, and open it on the phone. The review says "This route goes about ... below the ground" within about
+     half a minute (with signal, or the area saved offline). Hold Start mission: it refuses with the same words and doesn't take off.
+     Use as guided route, then One leg: the leg is refused too. Raise the route above the hill and open it again: the line is gone.
 
 ## Flight check (on the ground first, propellers off, then one short hover; Mavic Air 2 first, then Mini 2)
 
