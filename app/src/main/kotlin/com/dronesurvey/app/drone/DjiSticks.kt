@@ -46,6 +46,7 @@ internal object DjiSticks : StickLink {
 
     @Volatile override var pilotAtMs: Long? = null; private set
     @Volatile override var stateAtMs: Long? = null; private set
+    @Volatile override var sticksSeen = false; private set
     private var edges = PilotEdges()
     private var lastSwitch: String? = null
     private var lastPause = false
@@ -85,17 +86,18 @@ internal object DjiSticks : StickLink {
                     lastPause = pause; lastHome = home; if (sw != null) lastSwitch = sw
                 }
                 if (sticks != null) pilotAtMs = SystemClock.elapsedRealtime()
+                if (sticks != null && sticks.maxAbs > com.dronesurvey.core.AutoStickGuard.PILOT_DEADBAND) sticksSeen = true
                 _pilot.value = PilotInput(sticks, pause, home, sw)
             })
         }.onFailure { Log.w(TAG, "remote hardware state", it) }
-        if (fresh) { pilotAtMs = null; stateAtMs = null; listener?.invoke() }
+        if (fresh) { pilotAtMs = null; stateAtMs = null; sticksSeen = false; listener?.invoke() }
         if (fresh) { _failSafe.value = FailSafe.UNKNOWN; failSafeReadAtMs = null; _returnHeight.value = null; refreshFailSafe() }
     }
 
     /** The link ended: nothing from it counts any more. */
     fun detach() {
         session = -1
-        pilotAtMs = null; stateAtMs = null
+        pilotAtMs = null; stateAtMs = null; sticksSeen = false
         synchronized(this) { edges = PilotEdges(); lastSwitch = null; lastPause = false; lastHome = false }
         listener?.invoke()
         _pilot.value = PilotInput()

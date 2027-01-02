@@ -333,8 +333,8 @@ private fun ControlChecks(v: AutoSticksView) {
         CheckRow(v.stateAgeMs?.let { it <= AutoStickGuard.STALE_MS } ?: false, "Flight controller reporting", ago(v.stateAgeMs))
         val sticks = v.pilot.sticks
         Box(Modifier.testTag("remote-freshness")) {
-            CheckRow(sticks != null && (v.pilotAgeMs ?: Long.MAX_VALUE) <= AutoStickGuard.PILOT_FRESH_MS && sticks.maxAbs <= AutoStickGuard.PILOT_DEADBAND,
-                "Remote sticks reported, centred", if (sticks == null) "not reported" else ago(v.pilotAgeMs))
+            CheckRow(sticks != null && v.pilotAgeMs != null && v.sticksSeen && sticks.maxAbs <= AutoStickGuard.PILOT_DEADBAND, "Remote sticks seen, centred",
+                if (sticks == null || v.pilotAgeMs == null || !v.sticksSeen) "move one, let go" else "last change ${ago(v.pilotAgeMs)}")
         }
         CheckRow(if (v.failSafe == FailSafe.UNKNOWN) false else (v.failSafeAgeMs ?: Long.MAX_VALUE) <= AutoStickGuard.FAILSAFE_FRESH_MS,
             "Signal-loss setting read", if (v.failSafe == FailSafe.UNKNOWN) "not read" else "${v.failSafe.label}, ${ago(v.failSafeAgeMs)}")

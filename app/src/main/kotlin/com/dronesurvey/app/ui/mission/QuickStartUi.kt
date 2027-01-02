@@ -95,15 +95,18 @@ fun QuickStartSheet(
     val all = (plan.blockers + blockers).distinct()
     val notes = plan.cautions + warnings
     var showNotes by remember(notes) { mutableStateOf(false) }
+    val gate = remember { HoldGate() }
+    // why the last hold didn't start it: stays until the next hold, a pop-up alone was missed on the real drone
+    var refused by remember { mutableStateOf<String?>(null) }
     MSheet("Start mission", onClose, modifier.testTag("quick-panel"), icon = MIcons.Play, tag = if (flying) "IN FLIGHT" else "ON THE GROUND",
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MButton("Review", Modifier.weight(1f).testTag("quick-review"), kind = MKind.OUTLINE, icon = MIcons.Route, onClick = onReview)
-                val gate = remember { HoldGate() }
                 HoldBar(if (flying) "Hold to start · 1 s" else "Hold to take off and start · 1 s", gate, all, Modifier.weight(2f).testTag("quick-start"),
-                    enabled = all.isEmpty()) { gate.result(onStart()) }
+                    enabled = all.isEmpty()) { onStart().let { refused = it; gate.result(it) } }
             }
         }) {
+        refused?.let { MNote("It didn't start. Nothing was sent to the drone.", it, Modifier.testTag("quick-refused"), tone = MTone.CAUTION, icon = MIcons.Triangle); Gap(6.dp) }
         com.dronesurvey.app.ui.CutText(m.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("quick-name"))
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             MStatCol("To start", Units.distance(plan.distanceM), Modifier.weight(1f), tag = "quick-distance")

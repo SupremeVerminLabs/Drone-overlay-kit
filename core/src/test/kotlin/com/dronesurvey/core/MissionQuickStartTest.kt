@@ -198,7 +198,7 @@ class MissionQuickStartTest {
         "pause" to { i -> i.copy(edges = PilotEdges(pause = true)) },
         "return home" to { i -> i.copy(edges = PilotEdges(goHome = true)) },
         "the mode switch" to { i -> i.copy(edges = PilotEdges(switchChanged = true)) },
-        "stick reports over a second late" to { i -> i.copy(pilotAgeMs = 1_500) },
+        "sticks never seen on this link" to { i -> i.copy(sticksSeen = false) },
         "no stick reports" to { i -> i.copy(pilot = PilotInput(null)) },
         "no stick report on this link yet" to { i -> i.copy(pilotAgeMs = null) },
     )
@@ -224,6 +224,8 @@ class MissionQuickStartTest {
     @Test fun aTouchBeforeTheFirstLegCountsToo() {
         val idle = StickInput(flying, pilot = PilotInput(StickPositions.CENTRE))
         assertNull(MissionQuickStart.takenOver(idle))
+        assertNotNull("the whole link gone quiet", MissionQuickStart.takenOver(idle.copy(stateAgeMs = 1_500)))
+        assertNull("the Air 2's remote reports only a change: 90 s old with hands off", MissionQuickStart.takenOver(idle.copy(pilotAgeMs = 90_000)))
         assertNull("a centred stick's jitter isn't a touch", MissionQuickStart.takenOver(idle.copy(pilot = PilotInput(StickPositions(rightX = 0.03)))))
         for ((what, touch) in touches) assertNotNull(what, MissionQuickStart.takenOver(touch(idle)))
         assertEquals("You moved the sticks.", MissionQuickStart.takenOver(idle.copy(edges = PilotEdges(stickMoved = true))))

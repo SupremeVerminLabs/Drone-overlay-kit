@@ -148,4 +148,10 @@ class GroundCheckTest {
         assertEquals(50L, a.largestGapMs(160))
         assertEquals(850L, a.largestGapMs(1_000))
     }
+
+    /** The Air 2's remote reports only a change: hands off is centred sticks, not a fault, while the drone keeps reporting. */
+    @Test fun quietSticksAreFineWhileTheDroneReports() {
+        val start = 50_000L
+        assertEquals(GroundState.SEEN, watch(ms = 20_000, start = start) { now -> good.copy(stateAtMs = now, sticksAtMs = start) }.state(GroundItem.CONTROLLER))
+    }
 }

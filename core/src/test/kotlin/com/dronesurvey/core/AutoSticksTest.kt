@@ -56,7 +56,7 @@ class AutoSticksTest {
             "battery" to ok.copy(t = flyingT.copy(batteryPct = 45)),
             "GPS" to ok.copy(t = flyingT.copy(gpsLevel = 3)),
             "A03 no remote sticks" to ok.copy(pilot = PilotInput(sticks = null), pilotAgeMs = null),
-            "A03 late remote sticks" to ok.copy(pilotAgeMs = 2_000),
+            "sticks never seen on this link" to ok.copy(sticksSeen = false),
             "hands off" to ok.copy(pilot = PilotInput(StickPositions(rightY = 0.5))),
             "flight controller stale" to ok.copy(stateAgeMs = 1_500),
             "virtual sticks not read back off" to ok.copy(offVerifiedAgeMs = null),
@@ -66,6 +66,7 @@ class AutoSticksTest {
         for ((name, bad) in cases) assertNotNull(name, g.armBlock(bad))
         assertNull(g.armBlock(ok))
         assertNull("a real drone", g.armBlock(ok.copy(real = true)))
+        assertNull("hands off for 90 s on a remote that reports only a change", g.armBlock(ok.copy(pilotAgeMs = 90_000)))
     }
 
     @Test fun legsFlyARealDroneWhenTheSpotsGroundIsKnown() {
