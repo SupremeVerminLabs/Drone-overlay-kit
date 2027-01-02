@@ -13,4 +13,4 @@ paths:
 started: 2027-01-02T16:10Z
 heartbeat: 2027-01-02T16:10Z
 ttl: 12h
-pr:
+pr: 300
