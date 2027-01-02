@@ -386,7 +386,7 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
     val settings by app.settings.settings.collectAsState()
     var at by remember { mutableStateOf<LatLon?>(null) }
     var label by remember { mutableStateOf("") }
-    NoKeyboardWhile(v.auto != null)   // it could cover Stop; what was typed stays
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; the field is off too, or clearing the focus could hand it straight back
     BackHandler { done(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Drop a pin", v.delayMs, v.fps) { done(false) }
@@ -399,7 +399,7 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
                 .background(p.surface.copy(alpha = 0.96f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (at == null) "Tap the map where the pin goes" else "Pin placed · tap again to move it", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 SpLabel("Label / optional")
-                SpField(label, { label = it.take(40) }, Modifier.fillMaxWidth().testTag("companion-pin-label"), placeholder = "Mine portal")
+                SpField(label, { label = it.take(40) }, Modifier.fillMaxWidth().testTag("companion-pin-label"), placeholder = "Mine portal", enabled = v.auto == null)
                 Text("The pilot sees it on their map and over the video, with your phone's name, and can remove it from My spots.", color = p.secondary, fontSize = 11.sp)
                 SpButton("Send pin", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-pin"), kind = SpKind.PRIMARY, enabled = at != null) {
                     at?.let { client.pin(it, label.trim()) }; done(true)
@@ -424,7 +424,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
     var note by remember { mutableStateOf("") }
     val minFt = kotlin.math.ceil(PathRequest.MIN_AGL_M * FT_PER_M).toInt()
     val maxFt = kotlin.math.floor(PathRequest.MAX_AGL_M * FT_PER_M).toInt()
-    NoKeyboardWhile(v.auto != null)   // it could cover Stop; what was typed stays
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; the field is off too, or clearing the focus could hand it straight back
     BackHandler { done() }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Suggest a path", v.delayMs, v.fps, done)
@@ -454,7 +454,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                         onPlus = { aglM = ((ft + AGL_STEP_FT).coerceAtMost(maxFt) / FT_PER_M).coerceIn(PathRequest.MIN_AGL_M, PathRequest.MAX_AGL_M) })
                     Text("$minFt–$maxFt ft · Whole feet", color = p.secondary, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                     SpLabel("Note / optional")
-                    SpField(note, { note = it.take(120) }, Modifier.fillMaxWidth().testTag("companion-path-note"), placeholder = "Follow the ridge")
+                    SpField(note, { note = it.take(120) }, Modifier.fillMaxWidth().testTag("companion-path-note"), placeholder = "Follow the ridge", enabled = v.auto == null)
                     SpButton("Send suggestion", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-path"), kind = SpKind.PRIMARY, enabled = draft.size >= PathRequest.MIN_POINTS) {
                         client.sendPath(draft.toList(), aglM, note.trim()); done()
                     }

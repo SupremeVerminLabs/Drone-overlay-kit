@@ -166,18 +166,12 @@ fun NoKeyboardWhile(on: Boolean, onClosed: () -> Unit = {}) {
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
-    val view = androidx.compose.ui.platform.LocalView.current
     val closed by rememberUpdatedState(onClosed)
     LaunchedEffect(on) {
         var told = false
         while (on) {
             val up = ime.getBottom(density) > 0
-            if (up) {
-                focus.clearFocus()
-                // Android can bring the keyboard up just after the focus went; then there is no focus left to clear, so hide it too
-                view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
-                if (!told) closed()
-            }
+            if (up) { focus.clearFocus(); if (!told) closed() }
             told = up
             kotlinx.coroutines.delay(100)
         }

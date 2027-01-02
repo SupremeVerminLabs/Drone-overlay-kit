@@ -108,7 +108,8 @@ class CompanionScreenStopTest : DemoAppTestBase() {
             waitFor("the keyboard to go for Stop on $open") { tagged("companion-stop-auto").isNotEmpty() && !keyboard() }
             tap(field)
             Thread.sleep(1_500); compose.waitForIdle()
-            check(!keyboard()) { "$open: the keyboard came back during the move" }
+            if (keyboard()) Ds.shot("cstop_fail_keyboard_$open")
+            check(!keyboard()) { "$open: the keyboard came back during the move (${app.sticks.runningLabel()}, second phone shows ${app.companionClient.view.value.auto})" }
             stopWorks(app, open, controls)
             val typed = node(field).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
             check(typed == "Old shaft") { "$open: the move lost the typed text: '$typed'" }
