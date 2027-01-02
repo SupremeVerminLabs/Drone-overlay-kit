@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,7 +75,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.foundation.layout.Spacer
@@ -788,7 +786,7 @@ private fun FlyScreenBody(app: AppState) {
                 else Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left, bottom = Cockpit.TELEMETRY_H + Cockpit.GAP)
                     .size(Cockpit.INSET_W, col.insetH))
                 .graphicsLayer { alpha = if (clean) 0f else 1f }.clip(RoundedCornerShape(8.dp))
-            if (surveyPane) Box(Modifier.align(Alignment.CenterEnd).zIndex(1f).fillMaxHeight().width(paneW).background(p.base).pointerInput(Unit) { detectTapGestures { } })
+            if (surveyPane) Box(Modifier.align(Alignment.CenterEnd).zIndex(1f).fillMaxHeight().width(paneW).background(p.base).swallowTaps())
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
             Box((if (mapMain) Modifier.fillMaxSize() else previewMod).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
@@ -984,6 +982,9 @@ private fun FlyScreenBody(app: AppState) {
             val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE && !clean && !approachShown
             val quickBar = quick.phase != com.dronesurvey.app.fork.QuickView.Phase.IDLE && confirm == null && sheet == Sheet.NONE && !tapping
             val routeSlotBusy = guideShown || approachShown || (legBar && confirm == null && sheet == Sheet.NONE) || quickBar
+            if (surveyPane && sheet == Sheet.NONE) SurveyMissionPanel(app, shown, Modifier.align(Alignment.BottomEnd).width(paneW).padding(bottom = Cockpit.TELEMETRY_H)
+                .heightIn(max = maxHeight - Cockpit.TELEMETRY_H - Cockpit.STATUS_H - 6.dp - surveyVideoH(maxHeight)).arKeepOut(arKeep),
+                onStart = { app.missions.clearMessage(); sheet = Sheet.QUICK_START }, onMission = onMissions)
             // after dragging the big map, one tap puts the drone back in the middle (not under a route card)
             if (mapMain && !clean && !settings.map.follow && t.position != null && centreFree && !routeSlotBusy) {
                 DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = centreEnd, bottom = maxHeight - centreBottom), width = 150.dp) {
@@ -1015,7 +1016,7 @@ private fun FlyScreenBody(app: AppState) {
             // Full survey mode's guide card (GuideUi.kt) sits above the strip, or alone in its place
             val surveyGuideShown = app.surveyMode.guide.collectAsState().value != null && !scopeVisible && !t.landing && !t.goingHome && centreFree && !clean && !routeSlotBusy
             // a mission open and nothing flying it: one tap to the Start mission card (it gives way to the scope, the strip and the survey guide)
-            val quickChip = missionOpen != null && !missionRunning && ss == null && !routeSlotBusy && !sticksView.active && confirm == null && sheet == Sheet.NONE &&
+            val quickChip = !surveyPane && missionOpen != null && !missionRunning && ss == null && !routeSlotBusy && !sticksView.active && confirm == null && sheet == Sheet.NONE &&
                 !tapping && !clean && centreFree && !scopeVisible && !stripShown && !surveyGuideShown && !t.landing && !t.goingHome
             if (stripShown || surveyGuideShown) {
                 Box(Modifier.align(Alignment.BottomStart).padding(start = centreLeft, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
@@ -1105,6 +1106,8 @@ private fun FlyScreenBody(app: AppState) {
                 else mui.pendingMove = null
             }
             when {
+                // the Survey view's side panel carries a run's progress and its Pause; Stop is in its own slot
+                surveyPane && sheet == Sheet.NONE && (quick.active || legBar) -> {}
                 quickBar -> com.dronesurvey.app.ui.mission.QuickRunBar(routeSlot, quick, ss, sticksView.legStep?.phase?.takeIf { sticksView.active && it.isNotEmpty() },
                     onStop = { app.quickStart.stop() }, onDismiss = { app.quickStart.dismiss() })
                 legBar && confirm == null && sheet == Sheet.NONE -> com.dronesurvey.app.ui.mission.LegRunningBar(routeSlot, sticksView, ss, missionOpen?.mission) { app.sticks.stop() }
@@ -1120,7 +1123,7 @@ private fun FlyScreenBody(app: AppState) {
                 guideShown && ss != null && missionRunning -> com.dronesurvey.app.ui.mission.RouteBar(routeSlot, ss, missionOpen?.mission,
                     onPrev = { app.scan.back() }, onNext = { app.scan.skip() }, onReview = { mui.legResult = null; sheet = Sheet.LEG },
                     onClose = { app.scan.setGuiding(false) },
-                    onStart = if (!sticksView.active && ss.targetSpot != null) ({ app.missions.clearMessage(); sheet = Sheet.QUICK_START }) else null,
+                    onStart = if (!surveyPane && !sticksView.active && ss.targetSpot != null) ({ app.missions.clearMessage(); sheet = Sheet.QUICK_START }) else null,
                     onByDistance = if (remember(ss.plan) { com.dronesurvey.core.HandMapping.gridLike(ss.plan) }) ({ app.scan.setByDistance(true) }) else null)
                 quickChip -> missionOpen?.let { o ->
                     val plan = com.dronesurvey.app.ui.mission.quickPlan(o.mission, ss, false, missionProgress, missionShift, missionTakeoff, t,
