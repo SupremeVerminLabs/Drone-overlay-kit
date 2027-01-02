@@ -2,7 +2,7 @@
 // Simple own drawings, one per remote style, labelled by name; no maker's logos or product art. No DOM use here, so
 // it can be tested and drawn anywhere.
 import type { Controller, StickMode, StickPos, Sticks } from "../core/sticks";
-import { MODE_LABELS } from "../core/sticks";
+import { MODE_LABELS, pushes } from "../core/sticks";
 
 export interface SvgColors { text: string; muted: string; accent: string; body: string; line: string; well: string }
 
@@ -38,13 +38,17 @@ function bodyShape(style: Controller["style"], c: SvgColors): string {
   }
 }
 
-function stick(cx: number, cy: number, p: StickPos, label: string, c: SvgColors): string {
+function stick(cx: number, cy: number, p: StickPos, push: StickPos, label: string, c: SvgColors): string {
   const r = 32, reach = 24;
   const x = cx + p.x * reach, y = cy - p.y * reach;   // up on the stick = away from the pilot = up in the drawing
-  const moved = Math.hypot(p.x, p.y) > 0.04;
+  const moved = push.x !== 0 || push.y !== 0;
   let s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${c.well}" stroke="${c.line}" stroke-width="1.5"/>`
     + `<line x1="${cx - r + 6}" y1="${cy}" x2="${cx + r - 6}" y2="${cy}" stroke="${c.line}" stroke-width="1" opacity="0.6"/>`
     + `<line x1="${cx}" y1="${cy - r + 6}" x2="${cx}" y2="${cy + r - 6}" stroke="${c.line}" stroke-width="1" opacity="0.6"/>`;
+  // An arrow at the rim for each way it is pushed: a small push barely moves the knob. From half way the knob itself covers it.
+  const arrow = (turn: number) => `<path class="push" d="M${cx} ${cy - r + 1} l-8 10 h16 z" transform="rotate(${turn} ${cx} ${cy})" fill="${c.accent}" stroke="${c.well}"/>`;
+  if (push.x && Math.abs(p.x) < 0.5) s += arrow(push.x > 0 ? 90 : 270);
+  if (push.y && Math.abs(p.y) < 0.5) s += arrow(push.y > 0 ? 0 : 180);
   if (moved) s += `<line x1="${cx}" y1="${cy}" x2="${f(x)}" y2="${f(y)}" stroke="${c.accent}" stroke-width="3" stroke-linecap="round"/>`;
   s += `<circle cx="${f(x)}" cy="${f(y)}" r="9" fill="${moved ? c.accent : c.muted}" stroke="${c.text}" stroke-width="1.5"/>`;
   s += `<text x="${cx}" y="${cy + r + 16}" text-anchor="middle" font-size="11" font-weight="600" fill="${c.muted}">${esc(label)}</text>`;
@@ -67,14 +71,14 @@ function wheel(style: Controller["style"], sticks: Sticks, c: SvgColors): string
 
 /** The whole remote for these sticks. */
 export function controllerSvg(ctrl: Controller, sticks: Sticks, mode: StickMode, c: SvgColors = DEFAULT_COLORS): string {
-  const labels = MODE_LABELS[mode];
+  const labels = MODE_LABELS[mode], push = pushes(sticks, mode);
   const [ly, lxL, lxR] = ctrl.style === "p4" ? [112, 92, 228] : [104, 98, 222];
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"`
     + ` aria-label="${esc(`${ctrl.name}, mode ${mode}: sticks as the plan would push them`)}" font-family="Segoe UI, Roboto, sans-serif">`
     + bodyShape(ctrl.style, c)
     + wheel(ctrl.style, sticks, c)
-    + stick(lxL, ly, sticks.left, labels.left, c)
-    + stick(lxR, ly, sticks.right, labels.right, c)
+    + stick(lxL, ly, sticks.left, push.left, labels.left, c)
+    + stick(lxR, ly, sticks.right, push.right, labels.right, c)
     + `<text x="${W / 2}" y="${H - 4}" text-anchor="middle" font-size="12" font-weight="700" fill="${c.text}">${esc(`${ctrl.name} · Mode ${mode}`)}</text>`
     + `</svg>`;
 }

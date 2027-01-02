@@ -2,7 +2,7 @@
 // would push them and the gimbal wheel when the camera tilts. Purely visual: it never talks to a drone.
 import type { DroneKind } from "../core/types";
 import type { Timeline } from "../core/simulate";
-import { controllerFor, nextGimbalChange, sticksAt, type StickMode, type Sticks } from "../core/sticks";
+import { controllerFor, MIN_MS, MIN_YAW_DEG_S, nextGimbalChange, sticksAt, type StickMode, type Sticks } from "../core/sticks";
 import { controllerSvg, DEFAULT_COLORS, type SvgColors } from "./sticksSvg";
 import { h } from "./dom";
 
@@ -21,10 +21,10 @@ export function stickWords(s: Sticks): string[] {
   else if (s.phase === "done") parts.push("Sticks centred: plan finished");
   else if (s.phase === "move") {
     const go: string[] = [];
-    if (Math.abs(s.forwardMs) >= 0.05) go.push(`${s.forwardMs > 0 ? "forward" : "back"} ${ms(Math.abs(s.forwardMs))}`);
-    if (Math.abs(s.rightMs) >= 0.05) go.push(`${s.rightMs > 0 ? "right" : "left"} ${ms(Math.abs(s.rightMs))}`);
-    if (Math.abs(s.upMs) >= 0.05) go.push(`${s.upMs > 0 ? "up" : "down"} ${ms(Math.abs(s.upMs))}`);
-    if (Math.abs(s.yawDegS) >= 0.5) go.push(`turning ${s.yawDegS > 0 ? "right" : "left"} ${Math.round(Math.abs(s.yawDegS))}°/s`);
+    if (Math.abs(s.forwardMs) >= MIN_MS) go.push(`${s.forwardMs > 0 ? "forward" : "back"} ${ms(Math.abs(s.forwardMs))}`);
+    if (Math.abs(s.rightMs) >= MIN_MS) go.push(`${s.rightMs > 0 ? "right" : "left"} ${ms(Math.abs(s.rightMs))}`);
+    if (Math.abs(s.upMs) >= MIN_MS) go.push(`${s.upMs > 0 ? "up" : "down"} ${ms(Math.abs(s.upMs))}`);
+    if (Math.abs(s.yawDegS) >= MIN_YAW_DEG_S) go.push(`turning ${s.yawDegS > 0 ? "right" : "left"} ${Math.round(Math.abs(s.yawDegS))}°/s`);
     parts.push(go.length ? go.join(" · ") : "Sticks centred");
   }
   return parts;
