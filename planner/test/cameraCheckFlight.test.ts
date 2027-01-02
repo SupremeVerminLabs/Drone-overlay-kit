@@ -46,6 +46,31 @@ describe("camera check mission", () => {
     expect(f.route.every((w) => w.speedMps <= 2)).toBe(true);
   });
 
+  it("keeps the pilot's own zones, trees and measured heights, as copies, so its checks see them", () => {
+    const b = defaultPlan();
+    b.takeoff = { ...C };
+    b.zones = [{ id: "z", name: "Neighbour", kind: "noFly", shape: "circle", center: check.spots[3], radiusM: 20, floorM: null, ceilingM: null }];
+    b.trees = [{ id: "t", lat: C.lat, lon: C.lon, heightM: 30 }] as typeof b.trees;
+    b.measured = [{ id: "m" }] as unknown as typeof b.measured;
+    const m = cameraCheckMission(b, check);
+    expect([m.zones, m.trees, m.measured]).toEqual([b.zones, b.trees, b.measured]);
+    expect(m.zones![0]).not.toBe(b.zones[0]);
+    expect(computeMission(m, () => 100, []).warnings.some((w) => w.level === "danger" && w.text.includes("Neighbour"))).toBe(true);
+  });
+
+  it("says when the height limit eats the margin, and when heights around the circle are missing", () => {
+    const flat = new SurfaceModel();
+    const hill = (h: number) => planCameraCheck(pts, C, (q) => (q.lat === C.lat && q.lon === C.lon ? 0 : h), flat, { assumeUnknownM: 0 })!;
+    expect(hill(20).roomM).toBe(hill(20).altM - 20);
+    expect(hill(20).short).toBe(false);
+    expect(hill(95).altM).toBe(120);
+    expect(hill(95).short).toBe(true);
+    expect(hill(200).roomM).toBe(-80);
+    expect(cameraCheckText(hill(95), { minutes: 1, problems: [] }).join(" ")).toMatch(/only 82 ft above the highest thing/);
+    expect(check.gaps).toBe(true);
+    expect(cameraCheckText(check, { minutes: 1, problems: [] }).join(" ")).toMatch(/heights are missing for part of the circle/i);
+  });
+
   it("explains the flight and what to do with the photos", () => {
     const lines = cameraCheckText(check, { minutes: 6.4, problems: [] });
     expect(lines[0]).toMatch(/photos straight down/);

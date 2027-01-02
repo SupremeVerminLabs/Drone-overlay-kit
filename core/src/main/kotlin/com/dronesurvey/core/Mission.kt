@@ -120,6 +120,11 @@ data class Mission(
     val planningExceptions: List<String> = emptyList(),
     /** Power lines the route crosses, as the planner worked them out (docs/POWER_LINES.md). Shown only; flying is unchanged. */
     val powerLines: List<MissionPowerLine> = emptyList(),
+    /**
+     * What the path checks found wrong or didn't know when a second phone's path became this mission ([PathCheck.forReview]).
+     * Words for the review only: nothing may be decided from them, and there is never an "OK" among them.
+     */
+    val pathChecks: List<String> = emptyList(),
 ) {
     /** Straight-line length from the planned takeoff through every waypoint in order, metres. */
     val distanceM: Double get() = (listOf(takeoff.position) + route.map { it.position }).zipWithNext { a, b -> Geo.distanceM(a, b) }.sum()
@@ -213,7 +218,27 @@ object MissionFormat {
         val (powerLines, linesNote) = MissionPowerLines.readChecked(o["powerLines"], route.size)
         if (linesNote != null) skipped += linesNote
         return Mission(version.toInt(), name, o["createdBy"] as? String, o["createdAt"] as? String, drone, droneName, takeoff, settings, est, route, items, skipped,
-            pois, zones, parts, planningExceptions(st, zones), powerLines = powerLines)
+            pois, zones, parts, planningExceptions(st, zones), powerLines = powerLines, pathChecks = pathChecks(o))
+    }
+
+    const val MAX_PATH_CHECKS = 12
+    const val MAX_PATH_CHECK_CHARS = 300
+    internal const val PATH_CHECKS_DAMAGED = "Unknown · Path checks: Some of the second phone's path checks couldn't be read. Check the ground along the route yourself."
+    private val UNPRINTABLE = Regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+")
+    private val PATH_CHECK_STARTS = CheckStatus.entries.filter { it != CheckStatus.OK }.map { "${it.label} · " }
+
+    /**
+     * Reads `pathChecks`. No field: nothing to show. Anything else that isn't a clean list of problem, caution or unknown lines
+     * shows what could be read plus [PATH_CHECKS_DAMAGED], so damage never reads as fine.
+     */
+    private fun pathChecks(o: Map<*, *>): List<String> {
+        if (!o.containsKey("pathChecks")) return emptyList()
+        val raw = (o["pathChecks"] as? List<*>).orEmpty()
+        val lines = raw.take(MAX_PATH_CHECKS).mapNotNull { x ->
+            (x as? String)?.replace(UNPRINTABLE, " ")?.trim()?.takeIf { s -> PATH_CHECK_STARTS.any { s.startsWith(it) } }
+        }
+        val whole = raw.isNotEmpty() && lines.size == raw.size && lines.all { it.length <= MAX_PATH_CHECK_CHARS }
+        return (lines.map { it.take(MAX_PATH_CHECK_CHARS) } + if (whole) emptyList() else listOf(PATH_CHECKS_DAMAGED)).distinct()
     }
 
     /**
@@ -321,6 +346,7 @@ object MissionFormat {
         if (m.zones.isNotEmpty()) root["zones"] = m.zones.map { MissionExtras.write(it) }
         if (m.parts.isNotEmpty()) root["parts"] = m.parts.map { MissionExtras.write(it) }
         if (m.powerLines.isNotEmpty()) root["powerLines"] = m.powerLines.map { MissionPowerLines.write(it) }
+        if (m.pathChecks.isNotEmpty()) root["pathChecks"] = m.pathChecks
         root["plan"] = linkedMapOf<String, Any?>("items" to m.items.map { it.raw })
         return MissionJson.write(root)
     }
@@ -368,10 +394,11 @@ object MissionCheck {
     const val SECONDS_PER_LEG = 15.0
     /** At a stop: settle, the photo, the next run's 1-second hold and 5-second warning (an estimate for the time shown). */
     const val SECONDS_PER_STOP = 8.0
+    internal const val NO_HOME = "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
 
     /**
-     * Every warning for [m], in order: takeoff against the drone's [home] point, heights outside the band, speeds over the
-     * cap, a different drone than planned ([connected]; null or the demo drone: not checked), legs too long for one
+     * Every warning for [m], in order: takeoff against the drone's [home] point, a suggested path's failed checks, heights
+     * outside the band, speeds over the cap, a different drone than planned ([connected]; null or the demo drone: not checked), legs too long for one
      * automated leg, a return-home finish, and every action that was skipped.
      */
     fun warnings(m: Mission, home: LatLon?, connected: DroneModel?): List<String> {
@@ -380,12 +407,13 @@ object MissionCheck {
             val look = if (exception.contains(" zone \"")) "Check the zone on site." else "Inspect the crossing."
             w += "Planning exception · $exception. $look This planner note grants no flight permission."
         }
-        if (home == null || !home.valid) w += "The drone hasn't recorded a home point yet, so the planned takeoff can't be checked. Every height in this mission is measured from the planned takeoff."
+        if (home == null || !home.valid) w += NO_HOME
         else {
             val d = Geo.distanceM(home, m.takeoff.position)
             if (d > TAKEOFF_HOME_M) w += "The planned takeoff is ${Units.ft(d)} from the drone's home point (more than ${Units.ft(TAKEOFF_HOME_M)}). " +
                 "Heights are measured from the planned takeoff, so they would be off by the difference in ground height."
         }
+        w += m.pathChecks.map { "Second phone's path, checked when it was suggested · $it" }
         val high = m.route.filter { it.altM > MAX_ALT_M }
         if (high.isNotEmpty()) w += "${spots(high)} above ${Units.ft(MAX_ALT_M)} (120 m) above takeoff. The app's ceiling is 400 ft: a leg above it is refused, never lowered."
         val fastest = (m.route.map { it.speedMps } + m.settings.speedMps).max()
@@ -473,7 +501,8 @@ object MissionRoute {
         settings = ScanSettings(pattern = ScanPattern.MAP, model = m.drone ?: DroneModel.MAVIC_AIR_2),
         spots = spots(m, heightOffsetM),
         lineBearingDeg = 0.0,
-        warnings = MissionCheck.warnings(m, null, null).drop(1),
+        // no home point is passed here, so its line says nothing; the takeoff check covers it
+        warnings = MissionCheck.warnings(m, null, null) - MissionCheck.NO_HOME,
         refGroundM = null,
     )
 

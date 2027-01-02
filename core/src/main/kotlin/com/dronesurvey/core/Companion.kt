@@ -456,6 +456,7 @@ object PathCheck {
     const val RETURN_MS = 5.0
     const val RESERVE_S = 180
     const val MIN_CLEARANCE_M = 15.0
+    private const val GROUND = "Ground clearance"
 
     data class Input(
         val request: PathRequest,
@@ -537,11 +538,11 @@ object PathCheck {
             minClear = minClear?.let { min(it, c) } ?: c
         }
         out += when {
-            minClear == null -> CheckLine("Ground clearance", CheckStatus.UNKNOWN, "No ground heights for this path (no signal, outside the US, or no offline heights here).", lidar)
+            minClear == null -> CheckLine(GROUND, CheckStatus.UNKNOWN, "No ground heights for this path (no signal, outside the US, or no offline heights here).", lidar)
             else -> {
                 val partial = if (unknown > 0) " $unknown of ${smp.size} spots along it had no ground height." else ""
                 val st = when { minClear < MIN_CLEARANCE_M -> CheckStatus.PROBLEM; unknown > 0 -> CheckStatus.CAUTION; else -> CheckStatus.OK }
-                CheckLine("Ground clearance", st, "Lowest about ${Units.ft(minClear)} above the ground, checked every ${Units.ft(max(PATH_SAMPLE_M, r.lengthM / MAX_PATH_SAMPLES))} (estimate).$partial", lidar)
+                CheckLine(GROUND, st, "${if (minClear < 0) "Goes about ${Units.ft(-minClear)} below the ground" else "Lowest about ${Units.ft(minClear)} above the ground"}, checked every ${Units.ft(max(PATH_SAMPLE_M, r.lengthM / MAX_PATH_SAMPLES))} (estimate).$partial", lidar)
             }
         }
 
@@ -619,6 +620,25 @@ object PathCheck {
     }
 
     fun lerp(a: LatLon, b: LatLon, f: Double): LatLon = LatLon(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+
+    /**
+     * The lines mission [m], made from a suggested path, keeps for its review ([Mission.pathChecks]). First, ground heights [m]
+     * was built without: those spots' heights are only above the takeoff, which the clearance check can't see. Then every problem
+     * and caution and an unknown ground clearance, worst first. [lines] null: the checks never finished.
+     */
+    fun forReview(lines: List<CheckLine>?, m: Mission): List<String> {
+        val all = lines.orEmpty()
+        val missing = m.route.count { it.groundM == null }
+        val heights = when {
+            m.takeoff.groundM == null -> listOf("Unknown · Takeoff ground height: Not known, so every height in this mission is above the takeoff point, not above the ground. Where the ground rises, the route can be too low or under it.")
+            missing > 0 -> listOf("Unknown · Ground height under the route: Missing at $missing of ${m.route.size} spots, so their heights are above the takeoff point, not above the ground. Where the ground rises, the route can be too low or under it.")
+            else -> emptyList()
+        }
+        val ground = if (all.none { it.title == GROUND }) listOf(CheckLine(GROUND, CheckStatus.UNKNOWN, "The ground under this path wasn't checked.", "None")) else emptyList()
+        return heights + (ground + all).filter { it.status == CheckStatus.PROBLEM || it.status == CheckStatus.CAUTION || (it.status == CheckStatus.UNKNOWN && it.title == GROUND) }
+            .sortedBy { when (it.status) { CheckStatus.PROBLEM -> 0; CheckStatus.UNKNOWN -> 1; else -> 2 } }
+            .map { "${it.status.label} · ${it.title}: ${it.text}" }
+    }
 
     /** A short summary for the card's title line: the worst status. */
     fun worst(lines: List<CheckLine>): CheckStatus = when {
