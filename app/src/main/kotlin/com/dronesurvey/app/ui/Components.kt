@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -141,6 +145,28 @@ fun CenterPanel(
         Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(p.border.copy(alpha = 0.6f)))
         pg.Body(Modifier.weight(1f, fill = false).padding(horizontal = 16.dp, vertical = 10.dp), body)
         if (footer != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { footer() }
+    }
+}
+
+/**
+ * While [on] (a one-tap stop is showing: STOP, Stop leg, Stop return home or Stop landing), puts the keyboard away whenever it
+ * comes up, whatever panel the field is in: the stops sit lower than the keyboard's top edge. What was typed stays in its
+ * field. [onClosed] is told each time.
+ */
+@Composable
+fun NoKeyboardWhile(on: Boolean, onClosed: () -> Unit = {}) {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val closed by rememberUpdatedState(onClosed)
+    LaunchedEffect(on) {
+        var told = false
+        while (on) {
+            val up = ime.getBottom(density) > 0
+            if (up) { focus.clearFocus(); if (!told) closed() }
+            told = up
+            kotlinx.coroutines.delay(100)
+        }
     }
 }
 
