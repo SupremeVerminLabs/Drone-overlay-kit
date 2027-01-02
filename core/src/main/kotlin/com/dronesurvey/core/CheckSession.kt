@@ -43,7 +43,7 @@ data class CheckSession(
 }
 
 /** One line of a result. [known] false: the value says it is unknown. */
-data class CheckLine(val label: String, val value: String, val known: Boolean = true, val why: String? = null)
+data class MeasureLine(val label: String, val value: String, val known: Boolean = true, val why: String? = null)
 
 /** One field of a shared copy: its name in the file, what it is, and its value as shown to the pilot and as written. */
 data class ExportField(val key: String, val label: String, val shown: String, val json: String)
@@ -56,16 +56,16 @@ object CheckSessions {
     private fun metres(v: Double) = String.format(Locale.US, "%.1f ft (%.2f m)", v * 3.28084, v)
 
     /** What a recording measured, in plain words. */
-    fun lines(s: CheckSession): List<CheckLine> {
+    fun lines(s: CheckSession): List<MeasureLine> {
         val m = s.measures
-        fun len(label: String, v: Double?, why: String?) = CheckLine(label, v?.let(::metres) ?: "Unknown", v != null, why)
-        fun count(label: String, n: Int?) = CheckLine(label, n?.toString() ?: "Unknown", n != null, if (n == null) "The drone's reports carry no time of their own." else null)
+        fun len(label: String, v: Double?, why: String?) = MeasureLine(label, v?.let(::metres) ?: "Unknown", v != null, why)
+        fun count(label: String, n: Int?) = MeasureLine(label, n?.toString() ?: "Unknown", n != null, if (n == null) "The drone's reports carry no time of their own." else null)
         return listOfNotNull(
             len("End offset", m.endOffsetM, m.endWhy), len("Peak height change", m.peakHeightM, m.heightWhy),
-            CheckLine("Largest gap", m.largestGapMs?.let { "$it ms" } ?: "Unknown", m.largestGapMs != null),
+            MeasureLine("Largest gap", m.largestGapMs?.let { "$it ms" } ?: "Unknown", m.largestGapMs != null),
             count("Repeated readings", m.repeats), count("Out of order", m.outOfOrder),
-            CheckLine("Source restarts", if (m.readings == 0) "Unknown" else "${m.restarts}", m.readings > 0),
-            s.photo?.let { CheckLine("Photo", it.label, it == PhotoSeen.FILE) },
+            MeasureLine("Source restarts", if (m.readings == 0) "Unknown" else "${m.restarts}", m.readings > 0),
+            s.photo?.let { MeasureLine("Photo", it.label, it == PhotoSeen.FILE) },
         )
     }
 
