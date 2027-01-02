@@ -1091,3 +1091,5 @@ Nothing here is sent to the drone. Menu › Aircraft › Flight check.
 7. **Flown by hand:** hover by hand, have someone else tap **Note the next 30 s**, and close the panel. Afterwards it is under Saved
    checks with an end offset and a height change that match what the drone did.
 8. **Copy:** What a copy holds lists no place, and the shared file opened on a PC holds the same fields.
+9. **Firmware:** after any real flight, open it in Menu › Records › Flight log. The Drone line shows the same firmware version as DJI Fly.
+   Note the drone if it reads "not reported".

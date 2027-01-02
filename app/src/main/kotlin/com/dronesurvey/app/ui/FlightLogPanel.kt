@@ -47,6 +47,8 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
     var open by remember { mutableStateOf<Long?>(null) }
     var checks by remember { mutableStateOf(false) }
     if (checks) { FlightCheckPanel(modifier, app, onClose = { checks = false }, start = CheckPage.SAVED); return }
+    var history by remember { mutableStateOf(false) }
+    if (history) { AircraftHistoryPanel(modifier, app, onClose = { history = false }); return }
     var pending by remember { mutableStateOf<String?>(null) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val text = pending; pending = null
@@ -88,7 +90,7 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
         }
     }) {
         problem?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(6.dp) }
-        AircraftFacts(app, onMessage)
+        AircraftFacts(app, onMessage) { history = true }
         if (flights.isEmpty()) Text("No flights yet. Each one is saved here by itself, on this phone only.", color = p.secondary, fontSize = 13.sp)
         for (x in flights) {
             PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · still flying, or landing not seen",
@@ -104,7 +106,7 @@ private fun FlightFacts(f: Flight) {
     val lines = listOfNotNull(
         if (f.demo) "Demo or simulator flight. Not counted in the battery book." else null,
         if (f.landed) "Landed ${time(f.endMs)}" else "Still flying, or landing not seen. Last saved ${time(f.endMs)}",
-        "Drone: ${f.drone}",
+        "Drone: ${f.drone}, firmware ${f.firmware ?: NONE}",
         "Flight time: ${Units.clock(f.durationSec)}",
         "Highest: ${f.maxHeightM?.let(Units::ft) ?: NONE}",
         "Farthest from home: ${f.maxDistanceM?.let(Units::distance) ?: NONE}",
@@ -122,12 +124,15 @@ private fun FlightFacts(f: Flight) {
 
 /** Matrice-style maintenance record per drone: totals, and flight hours since each part was marked serviced. On the phone only. */
 @Composable
-private fun AircraftFacts(app: AppState, onMessage: (String?) -> Unit) {
+private fun AircraftFacts(app: AppState, onMessage: (String?) -> Unit, onHistory: () -> Unit) {
     val p = LocalPalette.current
     val flights by app.flightLog.flights.collectAsState()
     val serviced by app.flightLog.serviced.collectAsState()
     val drones = remember(flights) { AircraftRecord.of(flights) }
     Text("Aircraft", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("aircraft"))
+    Gap(4.dp)
+    PanelRow(DsIcons.Drone, "How each drone has flown", "Power, battery use and reports, from your own flights", Modifier.testTag("aircraft-history"), onClick = onHistory)
+    Gap(6.dp)
     if (drones.isEmpty()) { Text("No aircraft record yet. Demo flights don't count.", color = p.secondary, fontSize = 13.sp); Gap(10.dp); return }
     for (a in drones) {
         Text(a.drone, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
