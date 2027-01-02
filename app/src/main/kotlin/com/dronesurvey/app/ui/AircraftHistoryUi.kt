@@ -18,7 +18,7 @@ import com.dronesurvey.core.Evidence
 import com.dronesurvey.core.HistoryFigure
 
 /**
- * Menu › Records › Flight log › How each drone has flown (docs/AIRCRAFT_HISTORY.md): what the saved real flights say about each
+ * Menu › Records › Flight log, a tap on a drone (docs/AIRCRAFT_HISTORY.md): what the saved real flights say about each
  * model on each firmware. It reads the log and nothing else: there is nothing here to press that changes anything.
  */
 @Composable

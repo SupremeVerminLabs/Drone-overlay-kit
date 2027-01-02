@@ -1,6 +1,6 @@
 # How each drone has flown
 
-Menu › Records › Flight log › How each drone has flown. It is worked out on the phone from the flights already in the log, each time
+Menu › Records › Flight log, then tap a drone under Aircraft. It is worked out on the phone from the flights already in the log, each time
 it is opened. Nothing is sent anywhere.
 
 It is for reading only. Nothing in the app or the PC planner uses a figure from here to change a limit, a warning, a speed, a battery

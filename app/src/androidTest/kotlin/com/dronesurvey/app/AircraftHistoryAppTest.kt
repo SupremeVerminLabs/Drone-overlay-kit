@@ -39,9 +39,11 @@ class AircraftHistoryAppTest : DemoAppTestBase() {
         walkSettle()
         val before = log.value
         try {
-            compose.runOnUiThread { log.value = before.filter { it.demo } }
+            compose.runOnUiThread { log.value = flights() }
             open()
-            check(shown("history-empty")) { "demo flights count as real ones" }
+            compose.runOnUiThread { log.value = flights().filter { it.demo } }
+            waitFor("the empty page") { shown("history-empty") }
+            check(!shown("history-aircraft")) { "demo flights count as real ones" }
             fits("history, empty, $scale")
             compose.runOnUiThread { log.value = flights() }
             waitFor("the aircraft") { shown("history-aircraft") }

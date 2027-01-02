@@ -2,9 +2,15 @@ package com.dronesurvey.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -130,14 +136,18 @@ private fun AircraftFacts(app: AppState, onMessage: (String?) -> Unit, onHistory
     val serviced by app.flightLog.serviced.collectAsState()
     val drones = remember(flights) { AircraftRecord.of(flights) }
     Text("Aircraft", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("aircraft"))
-    Gap(4.dp)
-    PanelRow(DsIcons.Drone, "How each drone has flown", "Power, battery use and reports, from your own flights", Modifier.testTag("aircraft-history"), onClick = onHistory)
-    Gap(6.dp)
     if (drones.isEmpty()) { Text("No aircraft record yet. Demo flights don't count.", color = p.secondary, fontSize = 13.sp); Gap(10.dp); return }
     for (a in drones) {
-        Text(a.drone, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text("${a.flights.size} flight${if (a.flights.size == 1) "" else "s"}, %.1f h in the air, ${Units.distance(a.flownM)} flown".format(Locale.US, a.totalSec / 3600.0),
-            color = p.text, fontSize = 13.sp)
+        // the whole line opens how it has flown, so the log keeps its first page for the parts and the flights
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onHistory).testTag("aircraft-history"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(a.drone, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("${a.flights.size} flight${if (a.flights.size == 1) "" else "s"}, %.1f h in the air, ${Units.distance(a.flownM)} flown".format(Locale.US, a.totalSec / 3600.0),
+                    color = p.text, fontSize = 13.sp)
+            }
+            Text("How it has flown", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+            Icon(DsIcons.Right, null, Modifier.size(18.dp), tint = p.accent)
+        }
         for (part in ServicePart.entries) {
             val at = serviced[part.key(a.drone)]
             val due = a.due(part, at)

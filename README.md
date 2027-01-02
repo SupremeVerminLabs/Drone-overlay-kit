@@ -114,8 +114,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   ![The ground check in demo mode: six tiles for remote sticks, link, position, video, gimbal and photo, each saying what was seen](docs/images/phone-flight-check.jpg)
 
 - **How each drone has flown:** typical power, battery use and report gaps for each drone model, firmware and battery, from your own
-  real flights, with how many flights each figure rests on. For reading only: it changes no limit. Menu › Records › Flight log
-  ([docs/AIRCRAFT_HISTORY.md](docs/AIRCRAFT_HISTORY.md)).
+  real flights, with how many flights each figure rests on. For reading only: it changes no limit. Menu › Records › Flight log, tap a
+  drone ([docs/AIRCRAFT_HISTORY.md](docs/AIRCRAFT_HISTORY.md)).
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Aircraft › Obstacle
   sensors).
