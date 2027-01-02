@@ -73,20 +73,38 @@ data class Palette(
     val overlap: Color = Color(0x60FFD269),
     /** Which colour set this is. */
     val appearance: Appearance = Appearance.OUTDOOR,
+    /** The Survey view's own accent (view selector, map tools); the camera view uses [accent]. */
+    val survey: Color = accent,
+    /** Fill of the view selector while Survey is shown ([selected] while the camera is). */
+    val surveyFill: Color = selected,
 ) {
     /** Text on a filled caution, going-home, accent or demo colour (dark, per the pack's foreground rules). */
     val onLight: Color get() = onBright
 
     companion object {
-        /** Pack 13 "outdoor": the default, sunlight first. */
-        val Outdoor = Palette(
+        /** Pack 13 "outdoor" as it was: Contrast, Amber and Night are built on it, so those three look the same as before. */
+        private val Pack13 = Palette(
             base = Color(0xFF0B1016), surface = Color(0xFF141E29), raised = Color(0xFF233344), border = Color(0xFF5E7488),
             text = Color.White, secondary = Color(0xFFBED0DF), accent = Color(0xFF72E6FF), goingHome = Color(0xFF91F2B4),
             disabledText = Color(0xFFA5B6C4), holdTrack = Color(0xFF0E2A36), rec = Color(0xFFFF4144), demo = Color(0xFFDFABFF),
             danger = Color(0xFFBF162D), caution = Color(0xFFFFD269), info = Color(0xFF374C60), brightSun = false,
         )
+        /**
+         * The default: near-black warm olive, sage for the camera and "fine", tan for survey and DEMO, amber for caution, red for
+         * stop and danger (colours measured from the picture Vermin chose on 2027-01-01, docs/COCKPIT.md).
+         */
+        val Outdoor = Pack13.copy(
+            base = Color(0xFF10120F), surface = Color(0xFF14160F), raised = Color(0xFF222720), border = Color(0xFF59604F),
+            text = Color(0xFFFFFFFB), secondary = Color(0xFFC9CCC4), accent = Color(0xFFB4C3A2), goingHome = Color(0xFFB4C3A2),
+            disabledText = Color(0xFF9DA295), holdTrack = Color(0xFF1A1D16), demo = Color(0xFFCFB789), danger = Color(0xFFB4251F),
+            caution = Color(0xFFFDCA61), info = Color(0xFF3B4133), soft = Color(0xFF181B15), selected = Color(0xFF323D2C),
+            pending = Color(0xFFD9DCCF), preview = Color(0xFFFDCA61), stop = Color(0xFFB4251F), area = Color(0xFFCEB58C),
+            holdFill = Color(0xFF4A573F), edge = Color(0xFF82866D), divider = Color(0xFF3B4133), onBright = Color(0xFF10120F),
+            pressed = Color(0xFF8FA07C), mapShade = Color(0x40101A0C), coverage = Color(0x87B4C3A2), planned = Color(0x75222720),
+            survey = Color(0xFFCEB58C), surveyFill = Color(0xFF3B3229),
+        )
         /** Pack 13 "contrast" with pack 07's bright-sun sizes (heavier borders, 17 sp flight values). */
-        val Contrast = Outdoor.copy(
+        val Contrast = Pack13.copy(
             base = Color.Black, surface = Color(0xFF1C1C1C), raised = Color(0xFF1C1C1C), soft = Color.Black, selected = Color(0xFF103532),
             border = Color.White, text = Color.White, secondary = Color.White, pending = Color.White, edge = Color.White, divider = Color(0xFFDDDDDD),
             accent = Color(0xFF00FFFF), goingHome = Color(0xFF97FF68), caution = Color(0xFFFFFF00), demo = Color(0xFFF7BAFF), area = Color(0xFF00FFFF),
@@ -97,7 +115,7 @@ data class Palette(
          * Pack 13 "amber": dim warm colours for dusk. Warnings keep their shapes, danger stays white text on red, caution stays the
          * pack's yellow and DEMO stays violet; only ordinary text, controls and lines turn amber.
          */
-        val Amber = Outdoor.copy(
+        val Amber = Pack13.copy(
             base = Color(0xFF150C07), surface = Color(0xFF27160F), raised = Color(0xFF392418), soft = Color(0xFF1C100A), selected = Color(0xFF67391A),
             border = Color(0xFFA96C39), text = Color(0xFFFFCD94), secondary = Color(0xFFF2B979), accent = Color(0xFFFFAF54), goingHome = Color(0xFFFFC773),
             disabledText = Color(0xFFB08A66), holdTrack = Color(0xFF2A170C), holdFill = Color(0xFF67391A), info = Color(0xFF3A2616),
@@ -114,7 +132,7 @@ data class Palette(
          * never read like NO-GO / Fail and ordinary readouts don't look like the amber caution. Danger is bright enough for
          * small text on black (about 5.7:1) and takes dark text when it is a fill.
          */
-        val Night = Outdoor.copy(
+        val Night = Pack13.copy(
             base = Color.Black, surface = Color(0xFF0A0202), raised = Color(0xFF1C0606), soft = Color(0xFF0A0202), selected = Color(0xFF3A0B0B),
             border = Color(0xFF7A1E1A), text = Color(0xFFFF6A5A), secondary = Color(0xFFB8463E), accent = Color(0xFFF2A99E),
             goingHome = Color(0xFFD9B8B0), danger = Color(0xFFFF2D2D), onDanger = Color(0xFF140303), disabledText = Color(0xFF6E2C27), holdTrack = Color(0xFF220707), demo = Color(0xFFFF9A40),
@@ -174,6 +192,36 @@ object Pack07 {
     val TOAST_W = 239.dp
     val TOAST_H = 36.dp
     const val TOAST_MS = 2500L
+}
+
+/**
+ * The cockpit's rectangles (Astra's flight handoff, 2027-01, docs/COCKPIT.md), in dp measured from the edges they belong to.
+ * 48 status, 58 telemetry; the picture is everything between. Every touch target is at least 48 x 48.
+ */
+object Cockpit {
+    val STATUS_H = 48.dp
+    val TELEMETRY_H = 58.dp
+    val HIT = 48.dp
+    val GAP = 6.dp
+    val ACTION_W = 136.dp
+    val INSET_W = 174.dp
+    val INSET_H = 98.dp
+    val STOP_W = 122.dp
+    val VIEW_W = 132.dp
+    /** Camera rail: the tilt reading beside the camera keys. */
+    val TILT_W = 42.dp
+    val KEYS_W = 60.dp
+    val RAIL_W = TILT_W + GAP + KEYS_W
+    /** Share of the width the live camera and mission panel takes in the Survey view. */
+    const val SURVEY_PANEL = 0.35f
+    /** The menu drawer: 348 dp, never more than 42 % of the usable width at normal text. */
+    val DRAWER_W = 348.dp
+    const val DRAWER_MAX = 0.42f
+    /** Side clearance where the phone is wide enough for the design's own (820 dp and up), else the narrow one. */
+    val EDGE_LEFT = 34.dp
+    val EDGE_RIGHT = 28.dp
+    val EDGE_NARROW = 12.dp
+    const val DRAWER_MS = 140
 }
 
 /** Map colours from tokens.json "map". */
