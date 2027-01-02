@@ -1,5 +1,5 @@
 agent: v21
-task: Q20 second phone, PR 297: all tests green on 42206dd4, WAITING for an Opus safety review before merge
+task: Q20 second phone, PR 297: Opus review done, merging when its tests pass
 branch: v/cockpit-second-phone
 paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt    # a few menu and second-phone lines
@@ -7,6 +7,6 @@ paths:
   - app/src/androidTest/kotlin/com/dronesurvey/app/**    # not the files other claims name
   - docs/COCKPIT.md
 started: 2027-01-02T08:25Z
-heartbeat: 2027-01-02T11:06Z
+heartbeat: 2027-01-02T16:10Z
 ttl: 12h
 pr: 297
