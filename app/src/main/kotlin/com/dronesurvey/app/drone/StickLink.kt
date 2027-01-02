@@ -18,6 +18,8 @@ interface StickLink {
     val pilot: StateFlow<PilotInput>
     /** When the remote last reported its sticks on this link, or null if never. Missing is never the same as centred. */
     val pilotAtMs: Long?
+    /** The remote has reported a pushed stick on this link, so a touch is known to reach the app. */
+    val sticksSeen: Boolean get() = true
     /** When the flight controller last reported its state on this link (the heartbeat), or null if never. */
     val stateAtMs: Long?
     /** The drone's own choice when the remote's signal is lost completely. */

@@ -1659,6 +1659,7 @@ private fun FlyScreenBody(app: AppState) {
                             val air = airNotes(app)
                             val weather = weatherCall(app, model)
                             val blockers = listOfNotNull(
+                                o.groundProblem,
                                 "Read the safety notes first (Menu › Safety › Safety notes).".takeIf { !settings.safetyAcknowledged },
                                 "This route passes under a power line. Accept that in Review first.".takeIf {
                                     !missionRunning && com.dronesurvey.core.PowerLineReview.needsAcceptance(o.mission) && !wiresAccepted },

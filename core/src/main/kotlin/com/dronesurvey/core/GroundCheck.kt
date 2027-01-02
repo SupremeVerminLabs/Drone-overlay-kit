@@ -120,7 +120,8 @@ class GroundWatch(val startMs: Long) {
                 !r.sticksSupported -> GroundFinding(GroundState.UNSUPPORTED, "The app can't read this remote's sticks.")
                 r.remoteBusy -> unknown(BUSY)
                 r.sticks == null || r.sticksAtMs == null -> unknown(if (early) WATCHING else "The remote hasn't reported its sticks.")
-                now - r.sticksAtMs > LATE_MS -> GroundFinding(GroundState.FAILED, "The stick reports stopped.")
+                // some remotes report only when a stick moves: old is a fault only when the drone's state, which comes the same way, is late too
+                now - r.sticksAtMs > LATE_MS && stateLate -> drone() ?: GroundFinding(GroundState.FAILED, "The remote's reports stopped.")
                 else -> {
                     val most = stick.maxOfOrNull { it.second } ?: r.sticks.maxAbs
                     if (most > AutoStickGuard.PILOT_DEADBAND) GroundFinding(GroundState.FAILED, "Off centre by ${pct(most)}. Let go of the sticks.")

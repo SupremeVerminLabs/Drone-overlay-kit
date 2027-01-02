@@ -47,9 +47,9 @@ leg: review, turn, fly, brake, settle), `app/drone/DjiSticks.kt` (the only DJI c
   stop for an obstacle during an automated move (axis checks, legs, fly-through lines, on-screen sticks, second phone moves),
   and the Mini 2 has no forward or backward sensors at all. Plan every automated path clear of trees, wires and buildings
   with margin, keep the drone in sight, and be ready on pause. The 5-second warning and the safety notes say this.
-- Whether the RC-N1 reports its stick positions through v4 (`RemoteController.setHardwareStateCallback`) is unconfirmed.
-  If it doesn't, the panel shows "not reported" and automation stays off on that remote (pack 05: missing stick data is
-  never treated as centred). The manual guide still works.
+- The Mavic Air 2's remote reports its stick positions through v4 (`RemoteController.setHardwareStateCallback`), but only when one
+  moves (Vermin, Jan 2; "Quiet sticks" below). Until a stick has been seen on the link the panel says "move one, let go" and automation
+  stays off: missing stick data is never treated as centred. The Mini 2 is unconfirmed.
 
 ## What the research spec adds (developer reports, not DJI statements)
 
@@ -272,6 +272,20 @@ too, with known lidar ground under every spot of the leg or run; untested in rea
   down, held 2 s) or holds the override. The check reaches the supervisor as `StickInput.routeBlock`, which can only add a
   refusal, at review and again at the end of the warning; the override lifts that one refusal and nothing else. Missions made
   in the field (New mission) go through exactly the same review.
+
+## Quiet sticks (Jan 2)
+
+The Mavic Air 2's remote reports its sticks only when one moves: with hands off and a full link the last report was 90 s old. DJI's SDK
+offers stick values as pushes only, so the app can't ask. So an old stick report no longer stops or refuses anything. Instead:
+
+- **Seen once per connection:** the app must have seen a pushed stick on this link before anything automated can start ("Move one stick a
+  little and let go"). That proves a touch reaches the app.
+- **The remote is still there:** the drone's own state reaches the phone through the remote and its cable. Later than 1 s, and every
+  run ends, as before.
+- **A touch still ends every run at once**, and a stick last reported off centre counts as held over, however old the report is.
+
+What it can't see: DJI's SDK losing only the stick reports while the drone's state keeps arriving. STOP on the
+screen doesn't use that path. FLIGHT_TESTS QS9 checks a touch after a long quiet spell on each remote.
 
 ## One-tap mission start (Jan 1)
 

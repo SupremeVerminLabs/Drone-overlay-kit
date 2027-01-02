@@ -1074,12 +1074,14 @@ QS6. **Simulator, props off: STOP at a photo stop.** STOP is on screen the whole
 QS7. **Simulator, props off: before the first leg.** Start from the ground and touch a stick during take-off, then (again) while
      the bar says Getting ready. The mission ends. Note what the drone does: DJI's take-off should finish and hover.
 QS8. **Simulator, props off: leaving.** At a photo stop switch to another app and straight back. The mission has ended.
-QS9. **Does the remote keep reporting with hands off? (bench first, props off; each remote)** Do this before any automated run on
-     a real drone: the app stops a run when the remote's stick reports are over 2 seconds old, and DJI doesn't say how often they
-     come. Drone on, Automated sticks turned on, hands off both sticks. Watch "Remote sticks reported, centred" in the control checks
-     for two minutes and note the oldest age it shows; it should stay at "under 1 s ago". Then the same in DJI's simulator with virtual sticks on: an
-     on-screen sticks session, sticks untouched, until it ends by itself after 20 seconds. If it ends sooner with "The remote's stick
-     reports stopped", the remote only reports on change or too slowly: note the remote and the drone, and fly nothing automated on it.
+QS9. **Hands off is fine, a touch always ends it (bench, then DJI's simulator, props off; each remote).** The Mavic Air 2's remote reports
+     its sticks only when one moves (measured Jan 2: 90 s old with hands off), so the app no longer takes quiet sticks for a lost remote.
+     a. Connect, turn Automated sticks on, touch nothing. "Remote sticks seen, centred" says "move one, let go", and a start is refused
+        with those words. Move one stick a little and let go: the row turns green and stays green with hands off for two minutes.
+     b. In DJI's simulator, motors stopped: hold Start mission with hands off. It takes off and flies the approach.
+     c. In the simulator, after 30 s or more with hands off, push each stick a little, once per run: the run ends at once every time.
+        If a push is ever missed, note the remote and the drone, and fly nothing automated on it.
+     d. In the simulator, during a leg, pull the phone's cable: the app stops within about 1 s and the drone follows its own signal-loss setting.
 QS10. **A route into the ground is refused (demo or simulator, props off).** In the planner, make a route at 30 ft that crosses a
      hill you know is higher than that, and open it on the phone. The review says "This route goes about ... below the ground" within about
      half a minute (with signal, or the area saved offline). Hold Start mission: it refuses with the same words and doesn't take off.

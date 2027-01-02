@@ -108,6 +108,8 @@ data class AutoSticksView(
     val pilot: PilotInput = PilotInput(),
     /** How old the remote's stick report and the flight controller's state are (receipt time), or null if never. */
     val pilotAgeMs: Long? = null,
+    /** A pushed stick has been seen on this link. */
+    val sticksSeen: Boolean = false,
     val stateAgeMs: Long? = null,
     val failSafe: FailSafe = FailSafe.UNKNOWN,
     val failSafeAgeMs: Long? = null,
@@ -369,7 +371,7 @@ class AutoSticksController(
         val leg = runningLeg()
         val spot = s?.let { ss -> if (leg != null) ss.plan.spots.getOrNull(leg.spotIndex) else ss.targetSpot }
         return StickInput(
-            t = t, pilot = l?.pilot?.value ?: PilotInput(), pilotAgeMs = l?.pilotAtMs?.let { n - it },
+            t = t, pilot = l?.pilot?.value ?: PilotInput(), pilotAgeMs = l?.pilotAtMs?.let { n - it }, sticksSeen = l?.sticksSeen == true,
             edges = edges, failSafe = l?.failSafe?.value ?: FailSafe.UNKNOWN,
             appInFront = appInFront, supported = l != null, stateAgeMs = l?.stateAtMs?.let { n - it },
             // DJI's FlySafe messages live in the fly-zone view; they expire there once DJI stops repeating them
@@ -527,7 +529,7 @@ class AutoSticksController(
             preview = g.preview(), lastSubmitted = lastSubmitted, submittedAgoMs = lastSubmitted?.let { sec(n - submittedAt) },
             answeredAgoMs = if (answeredAt == 0L) null else sec(n - answeredAt),
             countdownSec = g.countdownLeftSec(n), weakForSec = g.weakForSec(n),
-            pilot = inp.pilot, pilotAgeMs = inp.pilotAgeMs?.let(::sec), stateAgeMs = inp.stateAgeMs?.let(::sec), failSafe = inp.failSafe,
+            pilot = inp.pilot, pilotAgeMs = inp.pilotAgeMs?.let(::sec), sticksSeen = inp.sticksSeen, stateAgeMs = inp.stateAgeMs?.let(::sec), failSafe = inp.failSafe,
             failSafeAgeMs = inp.failSafeAgeMs?.let(::sec), failSafeAsked = failSafeAsked?.takeIf { it != inp.failSafe },
             offVerifiedAgeMs = inp.offVerifiedAgeMs?.let(::sec), uplinkPct = t.uplinkPct, downlinkPct = t.downlinkPct,
             armBlock = g.armBlock(inp), axisBlock = g.startBlock(Motion.AxisCheck(TestMoves.all.first()), inp),

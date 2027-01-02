@@ -334,8 +334,8 @@ class DemoDrone(private val center: LatLon) : DroneSource {
         override val pilot: StateFlow<PilotInput> = _pilot
         override val failSafe: StateFlow<FailSafe> = _failSafe
         override val failSafeReadAtMs: Long? get() = failSafeReadAt
-        // the pretend remote always reports its sticks (centred unless nudged)
-        override val pilotAtMs: Long? get() = android.os.SystemClock.elapsedRealtime()
+        // like the real Mavic Air 2's remote: one report, then quiet while nobody moves a stick (Jan 2 2027)
+        override val pilotAtMs: Long? = android.os.SystemClock.elapsedRealtime()
         override val stateAtMs: Long? get() = stateAt
         override fun takeEdges(): com.dronesurvey.core.PilotEdges = synchronized(lock) { demoEdges.also { demoEdges = com.dronesurvey.core.PilotEdges() } }
         override fun readVirtualSticks(done: (on: Boolean?, error: String?) -> Unit) {

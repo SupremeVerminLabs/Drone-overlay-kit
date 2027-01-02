@@ -7,8 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The remote stops reporting its sticks while the drone's own link stays up. The app can't see the pilot take over then, so every
- * kind of automated run stops, the way a touched stick stops it. Fake time; nothing here says how often a real remote reports.
+ * What the app may take from a quiet remote. The Mavic Air 2's remote reports its sticks only when one moves (Vermin, Jan 2 2027:
+ * 90 s with hands off, link 100 %), so quiet sticks never stop a run while the drone's state keeps arriving through that remote.
+ * A run does stop when that state goes late, and when nothing is known about the sticks on this link. Fake time.
  */
 class AutoStickSilentRemoteTest {
     private val home = LatLon(38.9071, -120.8388)
@@ -21,7 +22,6 @@ class AutoStickSilentRemoteTest {
     private val area = listOf(45.0, 135.0, 225.0, 315.0).map { Geo.destination(home, it, 200.0) }
     private val ok = StickInput(t, pilot = PilotInput(StickPositions.CENTRE), failSafe = FailSafe.HOVER, planRevision = 1, spot = spots[1],
         envelope = FlightEnvelope(area, 0.0), remotePct = 100)
-    private val limit = AutoStickGuard.PILOT_SILENT_MS
 
     private val runs: List<Motion> = listOf(
         Motion.AxisCheck(TestMoves.all.first { it.id == "yawR" }),
@@ -45,23 +45,40 @@ class AutoStickSilentRemoteTest {
         error("${m.label} never got to $to: $auth $reason")
     }
 
-    @Test fun everyRunStopsWhenTheRemoteGoesSilent() {
+    @Test fun handsOffForMinutesNeverStopsARunAndATouchStillDoes() {
         for (m in runs) {
             val g = AutoStickGuard()
-            val at = g.flyTo(Authority.TRACK, m)
-            // late, but not past the limit: still flying
-            g.tick(ok.copy(pilotAgeMs = limit), at)
+            var at = g.flyTo(Authority.TRACK, m)
+            g.tick(ok.copy(pilotAgeMs = 180_000), at); at += 100
             assertEquals(m.label, Authority.TRACK, g.auth)
-            val o = g.tick(ok.copy(pilotAgeMs = limit + 1), at + 100)
+            val o = g.tick(ok.copy(pilotAgeMs = 0, edges = PilotEdges(stickMoved = true)), at)
             assertEquals(m.label, Authority.CANCELING, g.auth)
-            assertEquals("The remote's stick reports stopped, so the app can't see you take over.", g.reason)
+            assertTrue("${m.label}: virtual sticks off, nothing more sent", !o.virtualSticks && o.send == null)
+        }
+    }
+
+    /** The cable or the remote goes: the drone's state comes through them, so it goes late within a second and every run ends. */
+    @Test fun everyRunStopsWhenTheWholeRemoteGoesQuiet() {
+        for (m in runs) {
+            val g = AutoStickGuard()
+            val o = g.tick(ok.copy(pilotAgeMs = 60_000, stateAgeMs = AutoStickGuard.STALE_MS + 1), g.flyTo(Authority.TRACK, m))
+            assertTrue("${m.label}: ${g.auth}", g.auth != Authority.TRACK && !o.virtualSticks && o.send == null)
+        }
+    }
+
+    @Test fun everyRunStopsWhenTheSticksAreNoLongerKnown() {
+        for (m in runs) for (lost in listOf(ok.copy(pilotAgeMs = null), ok.copy(sticksSeen = false))) {
+            val g = AutoStickGuard()
+            val o = g.tick(lost, g.flyTo(Authority.TRACK, m))
+            assertEquals(m.label, Authority.CANCELING, g.auth)
+            assertEquals("The app lost the remote's sticks, so it can't see you take over.", g.reason)
             assertTrue("${m.label}: virtual sticks off, nothing more sent", !o.virtualSticks && o.send == null)
         }
     }
 
     /** The same lock as a touched stick: released, locked, cleared by hand, and only the second one in a flight means land first. */
     @Test fun itLocksOnceLikeATouchedStick() {
-        val silent = ok.copy(pilotAgeMs = 60_000)
+        val silent = ok.copy(pilotAgeMs = null)
         val g = AutoStickGuard()
         var at = g.flyTo(Authority.TRACK, runs[1])
         // the drone takes a second to confirm the release: silence mustn't count as a second fault meanwhile
@@ -86,7 +103,7 @@ class AutoStickSilentRemoteTest {
         // already releasing: left alone, so the release deadline isn't started again
         val g = AutoStickGuard()
         val at = g.flyTo(Authority.RELEASE, runs[0])
-        g.tick(ok.copy(pilotAgeMs = 60_000), at)
+        g.tick(ok.copy(pilotAgeMs = null), at)
         assertEquals(Authority.RELEASE, g.auth)
         assertEquals(0, g.locksSinceLanding)
     }
@@ -95,13 +112,13 @@ class AutoStickSilentRemoteTest {
         val g = AutoStickGuard()
         var at = g.flyTo(Authority.TRACK, runs[1])
         // one report missed every second, one over the start check's limit, one that arrives without stick positions
-        for (age in listOf(100L, 1_100L, 100L, AutoStickGuard.PILOT_FRESH_MS + 400, 0L)) { g.tick(ok.copy(pilotAgeMs = age), at); at += 100 }
+        for (age in listOf(100L, 1_100L, 100L, 5_000L, 0L)) { g.tick(ok.copy(pilotAgeMs = age), at); at += 100 }
         g.tick(ok.copy(pilot = PilotInput(null), pilotAgeMs = 200), at)
         assertEquals(Authority.TRACK, g.auth)
     }
 
     @Test fun strongerReasonsStillComeFirst() {
-        val silent = ok.copy(pilotAgeMs = 60_000)
+        val silent = ok.copy(pilotAgeMs = null)
         for ((want, reason, i) in listOf(
             Triple(Authority.LAND_FIRST, "The drone disconnected.", silent.copy(t = t.copy(connected = false))),
             Triple(Authority.CANCELING, "You pressed pause on the remote.", silent.copy(edges = PilotEdges(pause = true))),
@@ -114,17 +131,23 @@ class AutoStickSilentRemoteTest {
         }
     }
 
-    /**
-     * If a remote reported only when something changes, hands off would look silent. No run could even begin: the check at the end
-     * of the 5-second warning needs a report under a second old. So this rule can only end runs on a remote whose steady reports
-     * stop or thin out after that.
-     */
-    @Test fun aRemoteThatReportsOnlyOnChangeNeverGetsPastTheWarning() {
+    /** What blocked every hands-off start on the real Air 2: the warning must run out into the flight with no stick report at all. */
+    @Test fun aRemoteThatReportsOnlyOnChangeGetsThroughTheWarning() {
         for (m in runs) {
             val g = AutoStickGuard().apply { turnOn() }
-            assertNull(g.arm(0, ok, m)); assertNull(g.start(m, 0, ok))
-            for (now in 0L..5_000L step 100) g.tick(ok.copy(pilotAgeMs = now), now)
-            assertEquals(m.label, Authority.DISARMED, g.auth)
+            val quiet = ok.copy(pilotAgeMs = 90_000)
+            assertNull(m.label, g.arm(0, quiet, m)); assertNull(m.label, g.start(m, 0, quiet))
+            for (now in 0L..5_100L step 100) g.tick(quiet, now)
+            assertEquals(m.label, Authority.ENABLING, g.auth)
         }
+    }
+
+    @Test fun aStickMustHaveBeenSeenOnceOnThisLink() {
+        val g = AutoStickGuard().apply { turnOn() }
+        for (never in listOf(ok.copy(sticksSeen = false), ok.copy(pilotAgeMs = null), ok.copy(pilot = PilotInput(null))))
+            assertEquals(AutoStickGuard.MOVE_A_STICK, g.arm(0, never))
+        // a stick left over when the reports went quiet still counts as held over
+        assertNotNull(g.arm(0, ok.copy(pilot = PilotInput(StickPositions(rightY = 0.5)), pilotAgeMs = 90_000)))
+        assertNull(g.arm(0, ok))
     }
 }

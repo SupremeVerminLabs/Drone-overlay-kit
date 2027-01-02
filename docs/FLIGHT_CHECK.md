@@ -12,7 +12,7 @@ One screen, for a drone on the ground with its motors off. In the air or with th
 
 | Check | Seen means | Where it comes from |
 |---|---|---|
-| Remote sticks | Every axis within 5% of centre for the last 2 s | The remote's own stick reports |
+| Remote sticks | Every axis within 5% of centre for the last 2 s. Some remotes report only a change, so quiet sticks are fine while the drone keeps reporting | The remote's own stick reports |
 | Link | The flight controller is reporting; the count, the longest gap, and the signal both ways | When each report arrived |
 | Position | A valid position in a report no older than 1.5 s | The same reports. The place itself isn't shown or kept |
 | Video | Pictures are changing on screen; the longest gap between two | When the phone drew each one |

@@ -178,8 +178,14 @@ sealed class Motion(val label: String) {
 data class StickInput(
     val t: Telemetry,
     val pilot: PilotInput = PilotInput(),
-    /** How long since the remote last reported its sticks; null if it never has on this link. */
+    /**
+     * How long since the remote last reported its sticks; null if it never has on this link. An old report isn't a fault: the
+     * Mavic Air 2's remote reports only when a stick moves (Vermin, Jan 2 2027: 90 s with hands off, link 100 %). That the remote
+     * is still there shows in [stateAgeMs]: the drone's state reaches the phone through it.
+     */
     val pilotAgeMs: Long? = 0,
+    /** A stick push has been seen on this link, so a touch is known to reach the app. */
+    val sticksSeen: Boolean = true,
     /** Pilot actions since the last tick. */
     val edges: PilotEdges = PilotEdges(),
     val failSafe: FailSafe = FailSafe.UNKNOWN,
@@ -470,9 +476,9 @@ class AutoStickGuard(
         }
         // second phone sticks: a weak or silent stick link hands straight back to the remote (a stop, not a fault)
         if (active && motion is Motion.Remote) RemoteSticks.linkProblem(i.remotePct)?.let { handBack(it, nowMs); return out() }
-        // the remote's own stick reports stopped: the app couldn't see the pilot take over, so it ends like a touched stick. Last, so
-        // no other reason is hidden, and only while virtual sticks are wanted on: a release already under way is never restarted
-        if (virtualSticksWanted && (i.pilotAgeMs ?: Long.MAX_VALUE) > PILOT_SILENT_MS) { revoke(REMOTE_SILENT, nowMs); return out() }
+        // nothing known about the remote's sticks on this link (a new connection): the app couldn't see the pilot take over, so it ends
+        // like a touched stick. Last, so no other reason is hidden, and a release already under way is never restarted
+        if (virtualSticksWanted && (i.pilotAgeMs == null || !i.sticksSeen)) { revoke(REMOTE_SILENT, nowMs); return out() }
 
         // 3. qualified confirmations and the run itself
         when (auth) {
@@ -717,8 +723,7 @@ class AutoStickGuard(
             !t.homeSet -> "No home point recorded yet."
             i.failSafe == FailSafe.UNKNOWN -> "Read the drone's signal-loss setting first."
             i.failSafeAgeMs == null || i.failSafeAgeMs > FAILSAFE_FRESH_MS -> "Reading the drone's signal-loss setting again…"
-            i.pilot.sticks == null || i.pilotAgeMs == null -> "The remote isn't reporting its sticks, so automation stays off. The manual guide still works."
-            i.pilotAgeMs > PILOT_FRESH_MS -> "The remote's stick reports are late."
+            i.pilot.sticks == null || i.pilotAgeMs == null || !i.sticksSeen -> MOVE_A_STICK
             i.pilot.sticks.maxAbs > PILOT_DEADBAND -> "Let go of the sticks."
             (i.offVerifiedAgeMs ?: Long.MAX_VALUE) > OFF_FRESH_MS -> "Waiting for the drone to confirm virtual sticks are off."
             forStart && t.horizontalSpeedMs > 1.0 -> "Bring the drone to a hover first."
@@ -808,7 +813,8 @@ class AutoStickGuard(
 
     companion object {
         private const val NOT_FLYING = "The drone isn't flying."
-        private const val REMOTE_SILENT = "The remote's stick reports stopped, so the app can't see you take over."
+        private const val REMOTE_SILENT = "The app lost the remote's sticks, so it can't see you take over."
+        const val MOVE_A_STICK = "Move one stick a little and let go, so the app knows it can see you take over. Then try again."
         private val RUN = setOf(Authority.WARN, Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
         const val COUNTDOWN_MS = 5_000L
         const val WEAK_LINK_MS = 5_000L
@@ -822,12 +828,6 @@ class AutoStickGuard(
         /** No flight-controller callback for this long: the link is gone (spec S12, stricter than the 2 s generic watchdog). */
         const val STALE_MS = 1_000L
         const val FAILSAFE_FRESH_MS = 15_000L
-        const val PILOT_FRESH_MS = 1_000L
-        /**
-         * No stick report from the remote for this long stops a run: the app couldn't see the pilot take over. Twice what a start
-         * needs ([PILOT_FRESH_MS]), so one late report never stops a run. Proposed, not measured on a real remote.
-         */
-        const val PILOT_SILENT_MS = 2_000L
         /** Virtual sticks read back off within this to arm, start or clear. */
         const val OFF_FRESH_MS = 6_000L
         const val ARM_TIMEOUT_MS = 180_000L

@@ -46,12 +46,13 @@ object MissionQuickStart {
 
     /**
      * Why the pilot has the drone, or may have it, whenever a one-tap mission isn't flying a leg (taking off, getting ready, a
-     * photo stop): any stick, pause, return home or mode switch. Missing or late stick reports count too, because then a touch
-     * can't be seen. Null: the remote is reporting and nobody touched it.
+     * photo stop): any stick, pause, return home or mode switch. A quiet link and sticks never seen count too, because then a
+     * touch can't be seen. Null: nobody touched it. Old stick reports are fine: some remotes only report a change.
      */
     fun takenOver(i: StickInput): String? = i.edges.reason() ?: i.pilot.sticks.let { s ->
         when {
-            s == null || i.pilotAgeMs == null || i.pilotAgeMs > AutoStickGuard.PILOT_FRESH_MS -> "The remote's stick reports stopped, so the app can't tell if you took over."
+            !i.t.connected || (i.stateAgeMs ?: Long.MAX_VALUE) > AutoStickGuard.STALE_MS -> "The link to the remote and drone went quiet, so the app can't tell if you took over."
+            s == null || i.pilotAgeMs == null || !i.sticksSeen -> AutoStickGuard.MOVE_A_STICK
             s.maxAbs > AutoStickGuard.PILOT_DEADBAND -> "You moved the sticks."
             else -> null
         }
