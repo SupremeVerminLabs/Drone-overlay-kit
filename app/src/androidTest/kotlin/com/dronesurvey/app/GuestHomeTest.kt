@@ -187,6 +187,14 @@ class GuestHomeTest : DemoAppTestBase() {
         compose.runOnUiThread { pilotSide = false }
         tap("companion-tab-assist")
         waitFor("the words for it") { words("companion-move-state").contains(MoveStep.REVOKED.title) }
+
+        // with only the camera given, the sign takes just the camera back
+        compose.runOnUiThread { app.companion.setMode(CompanionMode.SHARED); app.companion.cameraButton(); pilotSide = true }
+        waitFor("the second phone has the camera") { host.holder == CameraHolder.SECOND && tagged("companion-chip-takeback").isNotEmpty() }
+        tap("companion-chip-takeback")
+        waitFor("the camera is back") { host.holder == CameraHolder.MAIN }
+        check(host.mode == CompanionMode.SHARED) { "taking the camera back changed what the second phone may ask for: ${host.mode}" }
+        compose.runOnUiThread { pilotSide = false }
         leave("watchCameraAssist")
     }
 
