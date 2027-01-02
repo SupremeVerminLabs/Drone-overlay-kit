@@ -164,20 +164,8 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _s
 
     fun update(f: (AppSettings) -> AppSettings) {
-        val old = _s.value; val n = f(old); _s.value = n
-        // who switched the video view: the fog view has been seen going back to Standard with no tap (unsolved)
-        if (old.videoView != n.videoView) {
-            val line = "${old.videoView}>${n.videoView}@" + System.identityHashCode(this) + " " + Throwable().stackTrace.drop(1).take(14)
-                .joinToString(" < ") { "${it.className.substringAfterLast('.')}:${it.lineNumber}" }
-            android.util.Log.i("DS-TREE", "view $line")
-            // also kept here: the phone's log has often rolled over by the time CI saves it
-            synchronized(viewChanges) { viewChanges.add(line); if (viewChanges.size > 6) viewChanges.removeAt(0) }
-        }
+        val n = f(_s.value); _s.value = n
         runCatching { prefs.edit().putString("json", toJson(n).toString()).apply() }
-    }
-
-    companion object {
-        val viewChanges = mutableListOf<String>()
     }
 
     private fun load(): AppSettings = runCatching {
