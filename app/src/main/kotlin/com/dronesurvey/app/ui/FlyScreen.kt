@@ -990,6 +990,8 @@ private fun FlyScreenBody(app: AppState) {
             if (surveyPane && sheet == Sheet.NONE) SurveyMissionPanel(app, shown, Modifier.align(Alignment.BottomEnd).width(paneW).padding(bottom = Cockpit.TELEMETRY_H)
                 .heightIn(max = maxHeight - Cockpit.TELEMETRY_H - Cockpit.STATUS_H - 6.dp - surveyVideoH(maxHeight)).arKeepOut(arKeep),
                 onStart = { app.missions.clearMessage(); sheet = Sheet.QUICK_START }, onMission = onMissions)
+            if (surveyPane && sheet == Sheet.NONE && (missionOpen != null || scanSession != null))
+                MapLegend(Modifier.align(Alignment.BottomStart).padding(start = edges.left, bottom = Cockpit.TELEMETRY_H + 6.dp).widthIn(max = Cockpit.ACTION_W))
             // after dragging the big map, one tap puts the drone back in the middle (not under a route card)
             if (mapMain && !clean && !settings.map.follow && t.position != null && centreFree && !routeSlotBusy) {
                 DsButton("Re-center", DsIcons.Center, Modifier.align(Alignment.BottomEnd).padding(end = centreEnd, bottom = maxHeight - centreBottom), width = 150.dp) {
