@@ -668,7 +668,6 @@ private fun FlyScreenBody(app: AppState) {
         scopeOn = false
         if (v == com.dronesurvey.core.VideoView.CLEAN && !settings.cleanExplained) { cleanExplainOpen = true; return }
         if (v == com.dronesurvey.core.VideoView.CLEAN) mapMain = false
-        android.util.Log.i("DsCi", "TRACE pickView $v", Throwable())
         app.settings.update { it.copy(videoView = v.name) }
     }
     // Missions in the top bar opens the Missions sheet (pack 07 frame 17; also Menu > Missions > Open mission); a second tap, or a

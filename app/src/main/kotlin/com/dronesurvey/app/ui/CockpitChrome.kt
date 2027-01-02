@@ -140,7 +140,9 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
     // the room left for the identity and what may give way
     var room = w - placed.values.sumOf { it.width + gap }
     val wanted = identity.maxIntrinsicWidth(h)
-    room -= wanted
+    // the flight time and the rest come before a long mode's last letters, which its "…" chip shows in full
+    val least = minOf(wanted, 176.dp.roundToPx())
+    room -= least
     for (o in StripItem.OPTIONAL) {
         val pl = (items[o] ?: continue).measure(loose)
         // in order: once one doesn't fit, the less important ones after it don't slip in either
@@ -148,7 +150,7 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
         placed[o] = pl; room -= pl.width + gap
     }
     // still too long with nothing left to drop: the drone's name shortens (readable in full by its "…" chip)
-    placed[StripItem.IDENTITY] = identity.measure(Constraints(maxWidth = (wanted + minOf(room, 0)).coerceAtLeast(Cockpit.HIT.roundToPx()), maxHeight = h))
+    placed[StripItem.IDENTITY] = identity.measure(Constraints(maxWidth = minOf(wanted, least + room).coerceAtLeast(Cockpit.HIT.roundToPx()), maxHeight = h))
     layout(w, h) {
         var x = 0
         for (i in StripItem.LEFT) placed[i]?.let { it.placeRelative(x, (h - it.height) / 2); x += it.width + gap }
