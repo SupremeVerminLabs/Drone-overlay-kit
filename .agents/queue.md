@@ -107,3 +107,14 @@ task: Vermin's Jan 2 spec. Starts only after all current and reset-pending work 
   its follow-ups Q19-Q22, v25-v27 claims). Audit first (P0/P1/P2 list), then separate PRs: startup correctness and
   diagnostics; departure GUI and one startup state; simulated approach planning; real-aircraft changes (for Vermin's
   review, not merged by an agent). No safety interlock weakened. Posted here so nobody starts a duplicate.
+
+## Q25 Classic Flight cockpit layout (reserved: w1, DEFERRED, after Q24 and Q23)
+for: w1
+paths: claim when started (Android only: ui/ layout selection, new ui/ClassicFlight*.kt, settings tabs; FlyScreen is FLIGHT)
+task: Vermin's Jan 2 spec. A third selectable layout (Classic Flight, Inspection, Survey): camera-first, the familiar
+  placement pilots know from consumer flight apps, in our own original design and icons (no DJI assets, branding or look
+  copied, no launching or embedding DJI Fly). Layout is presentation state only: same session, telemetry, decoder and
+  command handlers; switching never touches a mission and is blocked during a hold. STOP, warnings, return battery and
+  automation authority always visible. Settings tabs (Safety, Control, Camera, Transmission, About, Advanced) built on a
+  per-aircraft capability matrix (Mini 2, Mavic Air 2, MSDK v4): writable / read-only / unavailable / unsupported /
+  needs DJI Fly; success only on SDK readback. New SDK commands in separate PRs. Screenshots at 2340x1080.
