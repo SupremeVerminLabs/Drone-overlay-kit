@@ -186,12 +186,22 @@ class PanelPages {
     var scroll by mutableStateOf(false)
     val shown get() = if (page >= pages) 0 else page
     internal var body: LayoutCoordinates? = null
+    internal var scroller: androidx.compose.foundation.ScrollState? = null
 
-    /** Turns to the page [field] is on: what is typed can change a line's height and move the field to the next page. */
-    internal fun showPageOf(field: LayoutCoordinates) {
-        val b = body?.takeIf { it.isAttached && it.size.height > 0 && pages > 1 && !scroll } ?: return
-        val off = kotlin.math.floor(b.localBoundingBoxOf(field, clipBounds = false).center.y / b.size.height).toInt()
-        if (off != 0) page = (shown + off).coerceIn(0, pages - 1)
+    /**
+     * Turns or scrolls the body to where [field] is: what is typed or added can make the body longer, which moves the field to
+     * the next page, or turns paging into scrolling (a ninth tag makes a third row of chips, taller than the column).
+     */
+    internal fun showField(field: LayoutCoordinates) {
+        val b = body?.takeIf { it.isAttached && it.size.height > 0 } ?: return
+        val f = b.localBoundingBoxOf(field, clipBounds = false)
+        if (scroll) {
+            val by = if (f.bottom > b.size.height) f.bottom - b.size.height else if (f.top < 0) f.top else 0f
+            if (by != 0f) scroller?.dispatchRawDelta(by)
+        } else if (pages > 1) {
+            val off = kotlin.math.floor(f.center.y / b.size.height).toInt()
+            if (off != 0) page = (shown + off).coerceIn(0, pages - 1)
+        }
     }
 }
 
@@ -227,13 +237,15 @@ private fun Modifier.aboveKeyboard(pg: PanelPages): Modifier = composed {
             val room = (at.rootHeight - keyboard - at.top).coerceAtLeast(0f)
             // 8 dp above for the field's label, 4 below; with less room than that, its last line of text
             val up = if (field == null) 0f else if (field.height + 12.dp.toPx() <= room) field.bottom + 4.dp.toPx() - room else field.bottom - 12.dp.toPx() - room
-            layout(placeable.width, placeable.height.coerceAtMost(c.maxHeight)) { placeable.place(0, -kotlin.math.ceil(up.coerceAtLeast(0f)).toInt()) }
+            // never further than the panel's own end: it must not leave its place empty
+            val most = (placeable.height - room).coerceAtLeast(0f)
+            layout(placeable.width, placeable.height.coerceAtMost(c.maxHeight)) { placeable.place(0, -kotlin.math.ceil(up.coerceIn(0f, most)).toInt()) }
         }
         .onGloballyPositioned { at.panel = it }
         .onFocusedBoundsChanged { f ->
             val panel = at.panel
             at.field = if (f == null || !f.isAttached || panel == null || !panel.isAttached) null else panel.localBoundingBoxOf(f, clipBounds = false)
-            if (at.field != null && f != null && ime.getBottom(density) > 0) pg.showPageOf(f)
+            if (at.field != null && f != null && ime.getBottom(density) > 0) pg.showField(f)
         }
 }
 
@@ -256,6 +268,7 @@ fun PanelPages.Body(modifier: Modifier, body: @Composable ColumnScope.() -> Unit
     Box(modifier.onGloballyPositioned { this.body = it }) {
         // the same composition whether it pages or scrolls, so what the body remembers (an open section, typed text) stays
         val state = rememberScrollState()
+        scroller = state
         PagedColumn(shown, { n -> if (n != pages) pages = n }, if (scroll) Modifier.verticalScroll(state) else Modifier, gap = 0.dp,
             onTooTall = { scroll = true }, onPage = { page = it }, paging = !scroll) { FlowColumnScope.body() }
         if (scroll && state.canScrollForward) MoreBelow()

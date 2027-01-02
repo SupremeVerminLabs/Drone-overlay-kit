@@ -71,25 +71,47 @@ class KeyboardPanelsTest : DemoAppTestBase() {
         Thread.sleep(300); compose.waitForIdle()
     }
 
+    /** The rule: the field and the button beside it show whole above the keyboard, which starts at [top]. */
+    private fun checkWhole(top: Float, vararg tags: String?) {
+        for (t in tags.filterNotNull()) {
+            val n = compose.onNodeWithTag(t).fetchSemanticsNode()
+            val seen = n.boundsInWindow   // what its panel doesn't cut off
+            check(seen.height >= n.size.height - 1.5f && seen.width >= n.size.width - 1.5f && seen.bottom <= top + 1f) {
+                "$t: shows $seen of ${n.size}, the keyboard starts at $top; $trail"
+            }
+        }
+    }
+
+    /**
+     * The one exception to [checkWhole], only for a warning on a screen too short for both: the warning and the keyboard leave
+     * about 35 of the emulator's 360 dp, less than a field's 56. Then the line being typed must show whole, not the field's frame.
+     */
+    private fun checkWithWarning(top: Float, tag: String) {
+        val room = top - compose.onNodeWithTag("view-centre", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.top
+        val n = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        if (room >= n.size.height) return checkWhole(top, tag)
+        val dp = Ds.ctx.resources.displayMetrics.density
+        // the frame starts 8 dp down (its label sits on it); the 24 dp line of text is in the frame's middle
+        val line = n.positionInWindow.y + (8 + 28 - 12) * dp
+        val seen = n.boundsInWindow
+        check(seen.top <= line + 1.5f && seen.bottom >= line + 24 * dp - 1.5f && line + 24 * dp <= top + 1.5f) {
+            "$tag: the line at $line..${line + 24 * dp} isn't whole with a warning up: shows $seen, the keyboard starts at $top; $trail"
+        }
+    }
+
     /** Types [text] in the field [tag] and checks that it and the [button] beside it show whole above the keyboard, which stays up. */
     private fun type(s: ActivityScenario<MainActivity>, tag: String, text: String, button: String? = null) {
         compose.onNodeWithTag(tag).performScrollTo()
         compose.onNodeWithTag(tag).performTextInput(text)
         val top = keyboardUp(s)
         Ds.shot("kb_$tag")
-        for (t in listOfNotNull(tag, button)) {
-            val n = compose.onNodeWithTag(t).fetchSemanticsNode()
-            val seen = n.boundsInWindow   // what its panel doesn't cut off
-            check(seen.height >= n.size.height - 1.5f && seen.width >= n.size.width - 1.5f && seen.bottom <= top + 1f) {
-                "$t: shows $seen of ${n.size}, the keyboard starts at $top"
-            }
-        }
+        checkWhole(top, tag, button)
         // some fields start with a suggestion ("Drone survey", the next marker's number)
         check(typed(tag)?.contains(text) == true) { "$tag holds '${typed(tag)}', not '$text'" }
     }
 
-    /** Where the field [tag] is, seen or not, and how far the panel's body is paged or scrolled; for the failure message. */
     private val trail = mutableListOf<String>()
+    /** Where the field [tag] is, seen or not, and how far the panel's body is paged or scrolled; for the failure message. */
     private fun note(at: String, tag: String) {
         val n = compose.onNodeWithTag(tag).fetchSemanticsNode()
         val body = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true).fetchSemanticsNodes().joinToString { b ->
@@ -123,14 +145,15 @@ class KeyboardPanelsTest : DemoAppTestBase() {
 
         // a warning takes 36 dp of the panel's place while typing: the text stays, and so does the keyboard
         compose.onNodeWithTag("fs-tag-new").performTextInput("South wall")
-        keyboardUp(s); note("typed again", "fs-tag-new"); Ds.shot("kb_typed_again")
+        // the ninth tag makes a third row, too tall for the column: the body scrolls now, and the field is still in sight
+        val before = keyboardUp(s); note("typed again", "fs-tag-new"); Ds.shot("kb_typed_again")
+        checkWhole(before, "fs-tag-new", "fs-tag-add")
         Ds.demoWaitingForLandingConfirm(farM = 1000.0)
         waitFor("the warning") { has("Confirm landing") && has("+1 more", substring = true) }
         val top = keyboardUp(s); note("warning", "fs-tag-new")
         Ds.shot("kb_warning")
         check(typed("fs-tag-new") == "South wall") { "the warning lost the typed tag: '${typed("fs-tag-new")}'" }
-        val seen = compose.onNodeWithTag("fs-tag-new").fetchSemanticsNode().boundsInWindow
-        check(seen.height > 0 && seen.top < top) { "the field is out of sight with a warning up: $seen, the keyboard starts at $top; $trail" }
+        checkWithWarning(top, "fs-tag-new")
 
         // the drone's low-battery countdown closes any panel; an unsaved tag is still there when the pilot comes back
         keyboardAway(s); closePanel(s)
