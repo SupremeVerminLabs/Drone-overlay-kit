@@ -57,6 +57,8 @@ class QuickStartRunner(
         // start spot is reached by the approach instead of by hand (the takeoff check's option A, flown for you)
         val shift = missions.shift.value
         if (shift != null && shift.needsDecision && missions.takeoff.value.choice == TakeoffChoice.NONE) missions.chooseFlyToFirst()
+        // the approach skips the leg card's route check, so a route into the ground is refused here, before take-off
+        missions.checkGround()?.let { sticks.endQuick(it); return it }
         if (!missions.running() && !missions.start()) return (missions.message.value ?: "Couldn't start the mission's route.").also { sticks.endQuick(it) }
         missions.clearMessage()
         sticks.turnOn()
@@ -93,6 +95,7 @@ class QuickStartRunner(
             // a take-off away from the planned one moves the home point: the takeoff check is settled the same way again
             val sh = missions.shift.value
             if (sh != null && sh.needsDecision && missions.takeoff.value.choice == TakeoffChoice.NONE) { missions.chooseFlyToFirst(); missions.clearMessage() }
+            missions.checkGround()?.let { stop(it); return@launch }
             val e = sticks.startQuick(o.mission.settings.safeStartM)
             if (e != null) { stop(e); return@launch }
             _view.value = QuickView(QuickView.Phase.FLYING)

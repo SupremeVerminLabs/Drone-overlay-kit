@@ -255,7 +255,14 @@ too, with known lidar ground under every spot of the leg or run; untested in rea
 
 - A mission leg flies at its waypoint's planned speed or the pilot's Top speed, whichever is lower (Dec 31): a file can slow
   a leg but never make it faster than Top speed.
-- A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned.
+- A waypoint above 400 ft above takeoff is **refused at review**, never moved to fit. Low waypoints fly as planned,
+  down to the ground check below.
+- **Ground check** (`core/RouteGround.kt`, Jan 2): a route that goes into known ground, or within 3 ft of it, is refused for
+  automated flight: one-tap start before take-off, and every automated leg. There is no override; raise the route or fly it by
+  hand. The review shows the worst place. It uses the ground height saved with each spot, and USGS heights (saved ones first)
+  about every 80 ft along longer legs, at most 120 per mission, measured from where the drone really takes off. Heights still
+  on their way, or not known, don't refuse anything, so no message doesn't mean the route is clear. It is bare earth: trees,
+  buildings and wires aren't in it.
 - The flight boundary is the outline around the planned takeoff and every waypoint, widened by 33 ft (10 m); the path and its
   braking room must stay inside it, and the drone must start inside it. A leg longer than 3,300 ft is refused.
 - The next leg never starts by itself, except in a one-tap mission (below): a photo waypoint completes when its photo is saved; one without a photo completes once

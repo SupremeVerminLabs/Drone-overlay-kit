@@ -15,6 +15,7 @@ import com.dronesurvey.core.MissionProgressBook
 import com.dronesurvey.core.MissionResume
 import com.dronesurvey.core.MissionSource
 import com.dronesurvey.core.PowerLineReview
+import com.dronesurvey.core.RouteGround
 import com.dronesurvey.core.isTurnSpot
 import com.dronesurvey.core.MissionRoute
 import com.dronesurvey.core.MissionTransfer
@@ -31,6 +32,10 @@ import kotlin.math.abs
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -45,6 +50,8 @@ data class OpenMission(
     val source: MissionSource = MissionSource.FILE, val checked: Boolean = false, val sha256: String = "", val libraryId: String? = null,
     /** Downloaded byte for byte over the planner's Wi-Fi link: the received page shows the match code (docs/MISSION_TRANSFER.md). */
     val wifiLink: Boolean = false,
+    /** Why automated flight refuses this route: it goes into the ground (core/RouteGround.kt). Null: nothing known against it. */
+    val groundProblem: String? = null,
 ) {
     /** "Received from planner · checked". */
     val sourceWords: String get() = source.label + if (checked) " · checked" else ""
@@ -129,6 +136,13 @@ class MissionFeatures(
     /** Ground heights at the compared point (home or the drone), looked up once per place. */
     private val refGround = HashMap<String, Double?>()
     private val refPending = HashSet<String>()
+    /** The open mission's ground check: what it was worked out for, the places to look up, and the heights that arrived. */
+    private var groundFor: Mission? = null
+    private var groundPlaces: List<RouteGround.Place> = emptyList()
+    private val routeGround = HashMap<LatLon, Double>()
+    private var groundJob: Job? = null
+    private var groundKey: Pair<Double?, Int>? = null
+    private var groundAnswer: String? = null
 
     /** A waypoint with no photo action counts as done once the drone has stayed on it this long (its hover time, if any). */
     private var onSpotSince = 0L
@@ -148,6 +162,7 @@ class MissionFeatures(
             }
         }
         scope.launch { telemetry.collect { onTelemetry(it) } }
+        scope.launch { _open.collect { checkGround() } }
         // progress: each spot the running route counts as done is saved at once, so a restart or a battery swap keeps it
         scope.launch { scan.session.collect { onSession(it) } }
     }
@@ -442,7 +457,41 @@ class MissionFeatures(
     }
 
     /** Why the running mission's route refuses automated legs now, or null. Only ever one more refusal for the leg card. */
-    fun legBlock(): String? = if (running()) TakeoffCheck.block(_shift.value, _takeoff.value, startAt) else null
+    fun legBlock(): String? = if (running()) groundAnswer ?: TakeoffCheck.block(_shift.value, _takeoff.value, startAt) else null
+
+    /**
+     * Keeps [OpenMission.groundProblem] right: looks up the heights the file doesn't give once per opened mission (a few at a
+     * time, saved ones first), and works the answer out again when heights arrive or the takeoff moves. Returns it.
+     */
+    fun checkGround(): String? {
+        val o = _open.value
+        val m = o?.mission
+        if (m !== groundFor) {
+            groundFor = m; groundKey = null; groundAnswer = null; routeGround.clear(); groundJob?.cancel()
+            groundPlaces = m?.let { RouteGround.places(it) }.orEmpty()
+            val e = elevation
+            groundJob = if (m == null || e == null || groundPlaces.isEmpty()) null else scope.launch {
+                for (chunk in groundPlaces.map { it.position }.chunked(8)) {
+                    val got = coroutineScope { chunk.map { p -> async { p to e.height(p) } }.awaitAll() }
+                    if (m !== groundFor) return@launch
+                    got.forEach { (p, h) -> if (h != null) routeGround[p] = h }
+                    checkGround()
+                }
+            }
+        }
+        if (o == null || m == null) return null
+        val s = _shift.value
+        val key = RouteGround.baseM(m, s, _takeoff.value.choice, s?.let { groundAt(it.at) }) to routeGround.size
+        if (key != groundKey) {
+            groundKey = key
+            val before = groundAnswer
+            groundAnswer = RouteGround.problem(m, key.first, groundPlaces) { routeGround[it] }
+            groundAnswer?.let { if (it != before) log("Mission ground check: $it") }
+        }
+        // also puts it back when something else replaced the open mission with an older copy (saving to the library)
+        if (o.groundProblem != groundAnswer) _open.value = o.copy(groundProblem = groundAnswer)
+        return groundAnswer
+    }
 
     private fun setTakeoff(st: TakeoffState) {
         _takeoff.value = st
@@ -490,6 +539,7 @@ class MissionFeatures(
                 after.choice == TakeoffChoice.NONE && before.choice != TakeoffChoice.NONE -> _message.value = "The drone's takeoff point moved since you chose. Choose again."
             }
         }
+        checkGround()
         _firstSpot.value = if (after.choice == TakeoffChoice.FLY_TO_FIRST) TakeoffCheck.firstSpot(m, TakeoffCheck.offsetM(after, s), t, startAt) else null
         applyOffset()
     }
