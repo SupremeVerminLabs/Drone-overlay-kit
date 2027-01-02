@@ -3,11 +3,9 @@ package com.dronesurvey.app
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.Gamepad
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,9 +40,7 @@ class GamepadAppTest : DemoAppTestBase() {
         Thread.sleep(1500)
         check(pitch() == before) { "a keyboard key moved the camera: $before -> ${pitch()}" }
 
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-gamepad").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.SETTINGS, "menu-gamepad")
         compose.waitUntil(5_000) { has("No button flies the drone.", substring = true) }
         compose.waitForIdle(); Ds.shot("gamepad_1_buttons")
         checkNoTextCutVertically("game controller panel")

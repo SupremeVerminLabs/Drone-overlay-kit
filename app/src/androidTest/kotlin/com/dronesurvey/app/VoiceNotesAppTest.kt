@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.data.VoiceCapture
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.VoiceNotes
 import java.io.File
 import org.junit.Test
@@ -116,8 +117,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
         check((app.voiceNotes.dir.listFiles()?.size ?: 0) == files) { "a thrown-away note left its audio file" }
 
         // KML / KMZ files lists it with a play button
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.LAYERS)
         button("KML / KMZ files").performClick(); compose.waitForIdle()
         waitFor("voice note listed") { tagShown("voice-note-play-0") }
         tag("voice-note-play-0").performScrollTo(); compose.waitForIdle()

@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.drone.DemoDrone
 import com.dronesurvey.core.ArLabels
@@ -63,7 +62,8 @@ class CameraViewCoverTest : DemoAppTestBase() {
 
     /**
      * Puts "The gimbal tilts up to ... at most" in the toast lane (tilt up with the camera already at its upper limit) and runs
-     * [block] while it shows; the clock is held so the message can't time out mid-measure.
+     * [block] while it shows; the clock is held so the message can't time out mid-measure. The tilt comes from a game
+     * controller's button, which takes the same path as the tilt key: the flyout the key is in would cover part of the view.
      */
     private fun withToast(block: () -> Unit) {
         val up = Ds.app().telemetry.value.gimbalUpLimitDeg
@@ -72,8 +72,8 @@ class CameraViewCoverTest : DemoAppTestBase() {
         compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         try {
-            desc("Tilt camera up").performClick()
-            repeat(20) { compose.mainClock.advanceTimeByFrame() }
+            check(Ds.app().gamepad.tryEmit(com.dronesurvey.core.PadAction.TILT_UP)) { "the controller's tilt button wasn't taken" }
+            repeat(20) { compose.mainClock.advanceTimeByFrame(); Thread.sleep(20) }
             check(tagged("notice-lane").isNotEmpty()) { "no message in the toast lane after tilting up past the limit" }
             block()
         } finally {

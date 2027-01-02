@@ -4,9 +4,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import org.junit.Test
@@ -19,9 +19,7 @@ class MavlinkAppTest : DemoAppTestBase() {
 
     @Test fun demoTelemetryArrivesAsMavlink() {
         launch()
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-mavlink").performScrollTo().performClick()
+        openMenuTool(MenuCategory.SHARE, "menu-mavlink")
         compose.waitUntil(10_000) { shown("mavlink-panel") }; compose.waitForIdle()
         check(has("Not sending.")) { "the panel didn't start as not sending" }
         compose.onNodeWithTag("mavlink-target").performTextInput("127.0.0.1:14560")

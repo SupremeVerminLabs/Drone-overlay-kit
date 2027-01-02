@@ -4,6 +4,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.ZoneCategory
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,9 +19,7 @@ class FlyZonesAppTest : DemoAppTestBase() {
     @Test fun zonesWarningAndUnlockFlow() {
         launch()
         // zones panel from the menu
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-flyzones").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.LAYERS, "menu-flyzones")
         check(has("Demo airfield (pretend)")) { "zones panel doesn't list the demo authorization zone" }
         check(has("Demo prison (pretend)")) { "zones panel doesn't list the demo restricted zone" }
         Ds.shot("zones_1_panel")
@@ -38,7 +37,7 @@ class FlyZonesAppTest : DemoAppTestBase() {
         Ds.shot("zones_2_warning")
         compose.onNodeWithTag("zone-notice-ok").performClick(); compose.waitForIdle()
         check(compose.onAllNodes(androidx.compose.ui.test.hasTestTag("zone-notice")).fetchSemanticsNodes().isEmpty()) { "warning panel stays after I understand" }
-        check(has("Fly zone:", substring = true)) { "acknowledged warning isn't kept in the banner" }
+        check(waitWarning("Fly zone:", 5_000)) { "acknowledged warning isn't kept in the warnings" }
 
         // unlock: statement first, unlock only on the confirm tap
         compose.onNodeWithTag("unlock-${airfield.id}").performScrollTo().performClick(); compose.waitForIdle()

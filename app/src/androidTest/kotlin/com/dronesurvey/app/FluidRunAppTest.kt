@@ -62,7 +62,7 @@ class FluidRunAppTest : DemoAppTestBase() {
             compose.runOnUiThread { app.missions.openText(MissionFormat.write(bare), "Fluid run demo.dsmission") }
             waitFor("the mission to open") { app.missions.open.value?.mission?.name == "Fluid run demo" }
 
-            compose.onNodeWithTag("top-missions").performClick(); walkSettle()
+            openMissions()
             waitFor("Use as guided route") { hasTag("mission-start") }
             compose.onNodeWithTag("mission-start", useUnmergedTree = true).performClick(); walkSettle(); Thread.sleep(1500)
             compose.onNodeWithTag("route-review", useUnmergedTree = true).performClick(); walkSettle()

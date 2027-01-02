@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,6 +51,65 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+
+// ---------------------------------------------------------------- getting round the flight screen
+// On the Compose rule, not the base class, so the tests with a rule of their own use the same way in.
+
+/** The warning pill's two descriptions (ui/FlyScreen.kt's Banner had the same ones). */
+internal const val WARNINGS_OPEN = "Show every warning and its action"
+internal const val WARNINGS_CLOSE = "Hide the warning list"
+internal val warningPill = hasContentDescription(WARNINGS_OPEN) or hasContentDescription(WARNINGS_CLOSE)
+
+internal fun ComposeTestRule.tagUp(tag: String) = onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+private fun ComposeTestRule.settle() { waitForIdle(); Thread.sleep(300); waitForIdle() }
+
+/** The menu drawer on its nine groups, whatever page it remembered. */
+internal fun ComposeTestRule.openMenuGroups() {
+    if (!tagUp("menu-panel")) { onNodeWithTag("top-menu").performClick(); settle() }
+    waitUntil(5_000) { tagUp("menu-panel") }
+    if (tagUp("menu-back")) { onNodeWithTag("menu-back").performClick(); settle() }
+    waitUntil(5_000) { tagUp(MenuCategory.MISSIONS.tag) }
+}
+
+/** The menu drawer on [cat]'s tools. */
+internal fun ComposeTestRule.openMenu(cat: MenuCategory) {
+    openMenuGroups()
+    // at a large font the nine may take more than one page
+    onNodeWithTag(cat.tag).let { runCatching { it.performScrollTo() }; it.performClick() }; settle()
+}
+
+internal fun ComposeTestRule.openMenuTool(cat: MenuCategory, tool: String) {
+    openMenu(cat)
+    onNodeWithTag(tool).let { runCatching { it.performScrollTo() }; it.performClick() }; settle()
+}
+
+/** The top strip's Menu target is Close while the drawer is open. */
+internal fun ComposeTestRule.closeMenu() {
+    if (tagUp("menu-panel")) { onNodeWithTag("top-menu").performClick(); settle() }
+    waitUntil(5_000) { !tagUp("menu-panel") }
+}
+
+/** Missions left the top bar: it is Menu > Missions > Open mission. */
+internal fun ComposeTestRule.openMissions() = openMenuTool(MenuCategory.MISSIONS, "menu-mission")
+
+/** The flyout with the tilt keys, zoom choices, zoom source and camera settings; the tilt reading and the zoom cell open it. */
+internal fun ComposeTestRule.openAdjust() {
+    if (!tagUp("rail-adjust")) { onNodeWithTag("tilt-scale").performClick(); settle() }
+    waitUntil(5_000) { tagUp("rail-adjust") }
+}
+
+internal fun ComposeTestRule.closeAdjust() {
+    if (tagUp("rail-adjust")) { onNodeWithTag("rail-adjust-close").performClick(); settle() }
+    waitUntil(5_000) { !tagUp("rail-adjust") }
+}
+
+/** Picks a view by its row's tag ("video-view-SURVEY", "view-map") in the list the view selector opens. */
+internal fun ComposeTestRule.pickView(tag: String) {
+    if (!tagUp("view-choices")) { onNodeWithTag("view-selector").performClick(); settle() }
+    waitUntil(5_000) { tagUp("view-choices") }
+    onNodeWithTag(tag).performClick(); settle()
+}
 
 /**
  * Shared set-up for the whole-app emulator tests (Astra pack 02): the app in demo mode on the CI emulator (1170 x 540 px
@@ -144,17 +204,54 @@ abstract class DemoAppTestBase {
     protected fun button(t: String) = compose.onNodeWithText(t)          // merged tree: the whole clickable button
     protected fun desc(d: String) = compose.onNode(hasContentDescription(d))
 
-    /** The battery pill's value: the leftmost "NN%" text (the link pill, also "NN%", sits to its right). */
+    /** The pack's percentage, which has to be the drone's own reading (the link beside it is also "NN%"). */
     protected fun battery(): SemanticsNodeInteraction {
-        val m = SemanticsMatcher("text like 95%") { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("""^\d+%$""").matches(it.text) } == true }
-        val nodes = compose.onAllNodes(m, useUnmergedTree = true)
-        val list = nodes.fetchSemanticsNodes()
-        check(list.isNotEmpty()) { "battery: no percentage on screen" }
-        val i = list.indices.minByOrNull { list[it].positionInWindow.x } ?: 0
-        return nodes[i]
+        val node = compose.onNodeWithTag("status-battery", useUnmergedTree = true)
+        val shown = runCatching { node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }.getOrNull()
+        val pack = Ds.app().telemetry.value.batteryPct
+        // the reading can tick down between the two looks
+        check(pack != null && shown?.removeSuffix("%")?.toIntOrNull()?.let { abs(it - pack) <= 1 } == true) { "battery: the screen shows '$shown', the drone's pack is at $pack%" }
+        return node
     }
 
-    protected fun banner() = compose.onNode(hasText("waiting just above the ground", substring = true))
+    /** The warning pill, folded or opened. */
+    protected fun banner() = compose.onNode(warningPill)
+
+    protected fun warningUp() = compose.onAllNodes(warningPill).fetchSemanticsNodes().isNotEmpty()
+
+    /** Opens the full warning list from the pill (only there can a warning be accepted). */
+    protected fun openWarnings() {
+        if (!tagUp("warning-list")) { compose.onNode(hasContentDescription(WARNINGS_OPEN)).performClick(); walkSettle() }
+        compose.waitUntil(5_000) { tagUp("warning-list") }
+    }
+
+    protected fun closeWarnings() {
+        if (tagUp("warning-list")) { compose.onNode(hasContentDescription(WARNINGS_CLOSE)).performClick(); walkSettle() }
+    }
+
+    /**
+     * A current warning says [t]: on the pill, or in the list behind it (the pill may show a shorter title). Leaves the list
+     * as it was.
+     */
+    protected fun warningSays(t: String): Boolean {
+        if (!warningUp()) return false
+        if (has(t, substring = true)) return true
+        if (tagUp("warning-list")) return false
+        openWarnings()
+        return has(t, substring = true).also { closeWarnings() }
+    }
+
+    /** [warningSays], given [ms] for the warning to come up. */
+    protected fun waitWarning(t: String, ms: Long = 10_000): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (true) {
+            if (warningSays(t)) return true
+            if (System.currentTimeMillis() > end) return false
+            Thread.sleep(300); compose.waitForIdle()
+        }
+    }
+
+    protected fun tagUp(tag: String) = compose.tagUp(tag)
 
     protected fun checkInsideAndUnclipped(ts: List<Target>, win: Rect, where: String) {
         for (t in ts) {
@@ -258,7 +355,7 @@ abstract class DemoAppTestBase {
         for (cat in cats) {
             for (row in menuRows(cat)) {
                 openMenu(cat)
-                compose.onNode(hasText(row) and hasClickAction() and inMenu).performScrollTo().performClick()
+                compose.onNode(hasText(row) and hasClickAction() and inMenu).let { runCatching { it.performScrollTo() }; it.performClick() }
                 walkSettle()
                 eachTabAndPage("${cat.label} > $row", visit)
                 closePanel(s)
@@ -293,7 +390,7 @@ abstract class DemoAppTestBase {
         openMenu(cat)
         val rows = compose.onAllNodes(hasClickAction() and inMenu).fetchSemanticsNodes()
             .filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Tab && it.children.none { c -> c.config.getOrNull(SemanticsProperties.ToggleableState) != null } }
-            .filter { it.config.getOrNull(SemanticsProperties.TestTag) !in setOf("sheet-page", "menu-back") }   // the "1 OF 2" page turn and All, not rows
+            .filter { it.config.getOrNull(SemanticsProperties.TestTag) !in setOf("sheet-page", "menu-back", "menu-djifly") }   // the page turn and All aren't rows; DJI Fly leaves the app
             .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
             .filter { it !in notPanels }
         Ds.log("menu ${cat.label}: $rows")
@@ -301,14 +398,14 @@ abstract class DemoAppTestBase {
         return rows
     }
 
-    protected fun openMenu(cat: MenuCategory) {
-        if (compose.onAllNodes(hasTestTag("menu-panel")).fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithTag("top-menu").performClick(); walkSettle()
-        }
-        // inside another group: back to the nine first
-        if (compose.onAllNodes(hasTestTag("menu-back")).fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithTag("menu-back").performClick(); walkSettle() }
-        compose.onNodeWithTag(cat.tag).performClick(); walkSettle()
-    }
+    protected fun openMenu(cat: MenuCategory) = compose.openMenu(cat)
+    protected fun openMenuTool(cat: MenuCategory, tool: String) = compose.openMenuTool(cat, tool)
+    protected fun openMenuGroups() = compose.openMenuGroups()
+    protected fun closeMenu() = compose.closeMenu()
+    protected fun openMissions() = compose.openMissions()
+    protected fun openAdjust() = compose.openAdjust()
+    protected fun closeAdjust() = compose.closeAdjust()
+    protected fun pickView(tag: String) = compose.pickView(tag)
 
     protected fun closePanel(s: ActivityScenario<MainActivity>) {
         s.onActivity { it.onBackPressedDispatcher.onBackPressed() }

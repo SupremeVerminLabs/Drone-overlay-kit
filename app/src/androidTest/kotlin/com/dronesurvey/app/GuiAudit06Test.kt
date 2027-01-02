@@ -3,12 +3,12 @@ package com.dronesurvey.app
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.FlyZones
 import com.dronesurvey.core.ZoneCategory
 import kotlin.math.abs
@@ -34,7 +34,7 @@ class GuiAudit06Test : DemoAppTestBase() {
     @Test fun expandedWarningsAreFullRowsAndLandingConfirmStaysOnTop() {
         launch()
         landingRequestWithTwoWarnings()
-        compose.onNode(hasText("+1 more", substring = true)).performClick()
+        openWarnings()
         compose.waitUntil(5_000) { has("Warnings (2)") }
         compose.waitForIdle()
         Ds.shot("g06_1_warning_rows")
@@ -44,8 +44,8 @@ class GuiAudit06Test : DemoAppTestBase() {
         check(rows.map { it.size.width }.distinct().size == 1) { "warning rows are not all full width: ${rows.map { dp(it.size.width) }} dp" }
 
         // a landing confirmation keeps the middle; a DJI notice that arrives meanwhile waits in the banner
-        compose.onNode(hasText("Less")).performClick(); compose.waitForIdle()
-        check(!has("Warnings (2)")) { "tapping Less didn't close the warning list" }
+        closeWarnings()
+        check(!has("Warnings (2)")) { "a second tap on the pill didn't close the warning list" }
         button("Confirm landing").performClick()
         compose.waitUntil(5_000) { has("Hold to confirm landing", substring = true) }
         Ds.demoDrone().sampleZoneWarning()
@@ -59,7 +59,7 @@ class GuiAudit06Test : DemoAppTestBase() {
         compose.waitUntil(5_000) { tagged("zone-notice").isNotEmpty() }
         check(has("Take-off blocked", substring = true)) { "the queued DJI notice didn't show after the confirmation closed" }
         compose.onNodeWithTag("zone-notice-ok").performClick(); compose.waitForIdle()
-        check(has("Fly zone:", substring = true) || has("+2 more", substring = true)) { "the acknowledged DJI notice left the banner" }
+        check(waitWarning("Fly zone:", 5_000)) { "the acknowledged DJI notice left the warnings" }
         assertNoProblems("G06 warnings")
     }
 
@@ -68,8 +68,7 @@ class GuiAudit06Test : DemoAppTestBase() {
     @Test fun djiWarningsShowAndStayWithZoneDrawingOff() {
         launch()
         Ds.app().settings.update { it.copy(map = it.map.copy(showZones = false)) }
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.LAYERS)
         button("Map layers").performClick(); compose.waitForIdle()
         button("Map options").performClick(); compose.waitForIdle()
         compose.waitUntil(5_000) { tagged("layers-zones-hidden").isNotEmpty() }
@@ -83,9 +82,9 @@ class GuiAudit06Test : DemoAppTestBase() {
         check(!Ds.app().settings.settings.value.map.showZones) { "the zone drawing came back on by itself" }
         Ds.shot("g06_4_warning_while_hidden")
         compose.onNodeWithTag("zone-notice-ok").performClick(); compose.waitForIdle()
-        check(has("Fly zone:", substring = true)) { "the DJI warning isn't in the banner with the zone drawing off" }
+        check(waitWarning("Fly zone:", 5_000)) { "the DJI warning isn't up with the zone drawing off" }
         Thread.sleep(3_000); compose.waitForIdle()
-        check(has("Fly zone:", substring = true)) { "the DJI warning left the banner within 3 s with the zone drawing off" }
+        check(warningSays("Fly zone:")) { "the DJI warning left within 3 s with the zone drawing off" }
         check(Ds.app().flyZones.value.notices.isNotEmpty()) { "the DJI notice was dropped with the zone drawing off" }
         assertNoProblems("G06 hidden zones")
     }
@@ -142,10 +141,12 @@ class GuiAudit06Test : DemoAppTestBase() {
 
     @Test fun cameraTileIsGloveSizedAndRecTimeIsInTheHeader() {
         launch()
+        openAdjust()
         val tile = compose.onNodeWithTag("camera-settings").fetchSemanticsNode()
         check(dp(tile.size.width) >= 59.5f && dp(tile.size.height) >= 47.5f) { "camera tile is ${dp(tile.size.width)} x ${dp(tile.size.height)} dp, under 60 x 48" }
         val desc = tile.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() ?: ""
         check(desc.contains("photo") || desc.contains("video")) { "camera tile doesn't say the mode: '$desc'" }
+        closeAdjust()
         // start recording on the demo drone (video mode first if needed); the time shows in the top bar
         if (compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Start recording")).fetchSemanticsNodes().isEmpty()) {
             desc("Photo mode, tap for video").performClick()
@@ -156,7 +157,7 @@ class GuiAudit06Test : DemoAppTestBase() {
         compose.waitForIdle()
         Ds.shot("g06_7_rec_in_header")
         val pill = tagged("rec-pill").first()
-        val status = compose.onNode(hasText("DJI Fly")).fetchSemanticsNode()
+        val status = compose.onNodeWithTag("top-menu").fetchSemanticsNode()
         check(abs(pill.boundsInWindow.center.y - status.boundsInWindow.center.y) < 30f) { "REC isn't in the top bar (REC at y ${pill.boundsInWindow.center.y}, bar at ${status.boundsInWindow.center.y})" }
         check(has("REC ", substring = true)) { "the REC pill shows no time" }
         desc("Stop recording").performClick(); compose.waitForIdle()
@@ -168,9 +169,8 @@ class GuiAudit06Test : DemoAppTestBase() {
 
     @Test fun layerTabsAndOpacityControlsAreGloveSized() {
         launch()
-        button("Menu").performClick(); compose.waitForIdle()
         // Going offline and Map layers are both in the Layers group
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.LAYERS)
         check(tagged("menu-flyzones").isNotEmpty()) { "menu didn't open" }
         check(has("Nothing saved for offline yet") || has("saved ·", substring = true)) { "Going offline in the menu doesn't show what is saved" }
         button("Map layers").performClick(); compose.waitForIdle()

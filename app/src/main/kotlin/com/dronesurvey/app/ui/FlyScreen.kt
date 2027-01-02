@@ -1748,6 +1748,47 @@ private fun OfflineSheet(app: AppState, baseId: String, at: LatLon?, blocked: Bo
 @Composable
 private fun OwnMethod(content: @Composable () -> Unit) = content()
 
+/**
+ * The sheets that work on a picture frozen from the video (inspection notes, Full survey mode and its Measure view).
+ * Kept out of FlyScreenBody, whose layout lambda is at the JVM's 64 KB limit for one method.
+ */
+@Composable
+private fun PictureSheets(panel: Modifier, app: AppState, scope: CoroutineScope, sheet: MutableState<Sheet>, freeze: MutableState<Freeze?>,
+                          checkFirst: MutableState<Boolean>, fromHub: MutableState<Boolean>, canGrab: Boolean, grabbing: Boolean,
+                          toast: (String) -> Unit, freezeNow: ((Freeze) -> Unit) -> Unit, onCloseHub: () -> Unit) {
+    when (sheet.value) {
+        Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
+            onMark = { freezeNow { f -> freeze.value = f; sheet.value = Sheet.INSPECT_MARK } }, onClose = onCloseHub, toast = toast)
+        Sheet.INSPECT_MARK -> {
+            val f = freeze.value
+            if (f == null) LaunchedEffect(Unit) { sheet.value = Sheet.INSPECT }
+            else MarkProblemView(panel, f, onSave = { box, note -> saveProblem(app, scope, f, box, note, toast); freeze.value = null; sheet.value = Sheet.INSPECT },
+                onCancel = { freeze.value = null; sheet.value = Sheet.INSPECT })
+        }
+        Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, grabbing = grabbing, toast = toast, onOpen = { tool ->
+            checkFirst.value = tool == SurveyTool.FIELD_CHECK
+            fromHub.value = true
+            if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze.value = f; sheet.value = Sheet.MEASURE }; return@FullSurveyPanel }
+            sheet.value = when (tool) {
+                SurveyTool.MEASURE -> Sheet.MEASURE
+                SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS -> Sheet.FULL_SURVEY
+                SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
+                SurveyTool.INSPECT -> Sheet.INSPECT
+                SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
+                SurveyTool.VOICE -> Sheet.KML
+                SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
+            }
+        }, onClose = { sheet.value = Sheet.NONE })
+        Sheet.MEASURE -> {
+            val f = freeze.value
+            if (f == null) LaunchedEffect(Unit) { onCloseHub() }
+            else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze.value = n } }, toast = toast,
+                onClose = { freeze.value = null; onCloseHub() })
+        }
+        else -> {}
+    }
+}
+
 /** A map button in the flight column (Lidar, Layers; frame 06): 65 x 48 dp, icon over its name, accent while on. */
 @Composable
 private fun MapToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, description: String, onClick: () -> Unit) {

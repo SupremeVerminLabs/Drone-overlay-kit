@@ -21,6 +21,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.dronesurvey.app.drone.DemoDrone
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.MapLayers
 import java.io.ByteArrayOutputStream
@@ -108,8 +109,7 @@ class PhoneMapAppTest {
         idle()
         currentMap()
 
-        compose.onNodeWithText("Menu").performClick(); idle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        compose.openMenu(MenuCategory.LAYERS)
         compose.onNodeWithText("Map layers").performClick(); idle()
         compose.onNodeWithTag("pmap-open", useUnmergedTree = true).performScrollTo()
         idle()
@@ -144,8 +144,7 @@ class PhoneMapAppTest {
         Mk.shot("pm3_map_with_phone_map")
 
         // switched off: gone from the map; Remove: gone from the list and the phone
-        compose.onNodeWithText("Menu").performClick(); idle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        compose.openMenu(MenuCategory.LAYERS)
         compose.onNodeWithText("Map layers").performClick(); idle()
         compose.onNodeWithTag("pmap-row", useUnmergedTree = true).performScrollTo().performClick(); idle()
         assertEquals(false, Mk.app().phoneMaps.maps.value[0].visible)

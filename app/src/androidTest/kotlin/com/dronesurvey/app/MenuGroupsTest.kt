@@ -19,7 +19,7 @@ class MenuGroupsTest : DemoAppTestBase() {
     private fun tap(tag: String) { compose.onNodeWithTag(tag).performScrollTo().performClick(); walkSettle() }
     private fun waitFor(tag: String) { compose.waitUntil(10_000) { shown(tag) }; compose.waitForIdle() }
 
-    /** Every tool the old four-part menu had, and where it is now. */
+    /** Every tool the old four-part menu had, and where it is now; DJI Fly came from the top bar. */
     private val tools = mapOf(
         MenuCategory.MISSIONS to listOf("menu-mission", "menu-new-mission", "menu-full-survey", "menu-sticks"),
         MenuCategory.LAYERS to listOf("menu-airports", "menu-flyzones", "menu-offline"),
@@ -27,14 +27,14 @@ class MenuGroupsTest : DemoAppTestBase() {
         MenuCategory.SAFETY to listOf("menu-checklist", "menu-weather", "menu-airspace", "menu-tfr", "menu-traffic", "menu-remote-id"),
         MenuCategory.INSPECT to listOf("menu-inspect", "menu-measure"),
         MenuCategory.SHARE to listOf("menu-companion", "menu-live", "menu-mavlink"),
-        MenuCategory.AIRCRAFT to listOf("menu-flight-status", "menu-sensors", "menu-obstacles", "menu-power"),
+        MenuCategory.AIRCRAFT to listOf("menu-djifly", "menu-flight-status", "menu-sensors", "menu-obstacles", "menu-power"),
         MenuCategory.RECORDS to listOf("menu-survey", "menu-survey-logging", "menu-flight-log", "menu-models"),
         MenuCategory.SETTINGS to listOf("menu-night", "menu-gamepad", "menu-guide", "menu-demo-low-battery", "menu-local-data", "menu-crash-reports"),
     )
 
     @Test fun nineGroupsOnOnePageAndEveryToolIsStillThere() {
         val s = launch()
-        button("Menu").performClick(); walkSettle()
+        openMenuGroups()
         val win = window(s)
         for (c in MenuCategory.entries) target(c.label, compose.onNodeWithTag(c.tag))?.let { checkInsideAndUnclipped(listOf(it), win, "the nine groups") }
         check(!shown("sheet-page")) { "the nine groups don't fit on one page" }

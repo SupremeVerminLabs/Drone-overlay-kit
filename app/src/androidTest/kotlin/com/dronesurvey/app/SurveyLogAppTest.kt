@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dronesurvey.app.data.SurveyLog
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CaptureKind
 import com.dronesurvey.core.ClipState
@@ -84,9 +85,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
         }
 
         // the panel lists the photo and the clip, newest first; the photo opens its saved reading with the drone's file name
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
-        compose.onNodeWithTag("menu-survey").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.RECORDS, "menu-survey")
         waitFor("Survey records panel opens") { tagShown("survey-panel") }
         val photoNo = records().count { it.kind == CaptureKind.PHOTO }
         val clipNo = clips().size
@@ -141,9 +140,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
         waitFor("saved clips read") { app.survey.clips.loaded }
 
         // Menu > Records > Survey logging: show the strip (saving is on by default)
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
-        compose.onNodeWithTag("menu-survey-logging").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.RECORDS, "menu-survey-logging")
         waitFor("Survey logging panel opens") { tagShown("survey-logging-panel") }
         check(app.settings.settings.value.surveySave && !app.settings.settings.value.surveyStrip) { "defaults aren't saving on, strip off: ${app.settings.settings.value}" }
         compose.onNodeWithTag("survey-strip-switch").performClick(); compose.waitForIdle()
@@ -174,7 +171,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
         app.survey.failWritesForTest = true
         waitFor("storage problem reported", ms = 10_000) { app.survey.storageProblem.value != null }
         waitFor("storage panel shows") { tagShown("survey-storage-panel") }
-        check(has("Survey log can't save", substring = true)) { "no banner line for the storage problem" }
+        check(waitWarning("Survey log can't save", 5_000)) { "no warning line for the storage problem" }
         check(app.telemetry.value.recording) { "the camera stopped recording because of a logging error" }
         Ds.shot("survey_5_storage")
         compose.onNodeWithTag("survey-retry").performClick(); compose.waitForIdle()
@@ -221,9 +218,7 @@ class SurveyLogAppTest : DemoAppTestBase() {
 
         // the clip in the records panel: timeline, then Export: map formats off without location; location asks first;
         // Keep private leaves it off; Cancel writes nothing
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()   // pack 07 menu: Tools
-        compose.onNodeWithTag("menu-survey").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.RECORDS, "menu-survey")
         compose.onNodeWithTag("survey-row-clip-${clips().size}").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("clip timeline opens") { tagShown("clip-timeline") }
         check(textOf("clip-cursor").startsWith("0:00")) { "cursor doesn't start at 0:00: ${textOf("clip-cursor")}" }

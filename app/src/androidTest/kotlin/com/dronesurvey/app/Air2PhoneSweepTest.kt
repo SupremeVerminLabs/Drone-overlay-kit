@@ -72,16 +72,15 @@ class Air2PhoneSweepTest : DemoAppTestBase() {
         assertNoProblems("Nord/S20 FE Air 2 sweep at font $scale")
     }
 
-    /** Missions on the top bar: the sheet, each tab and page; a second tap closes it (Pack07FlightTest). */
+    /** Menu > Missions > Open mission: the sheet, each tab and page. */
     private fun missions(s: androidx.test.core.app.ActivityScenario<MainActivity>, win: Rect, where: String) {
-        compose.onNodeWithTag("top-missions").performClick()
+        openMissions()
         val open = runCatching { compose.waitUntil(5_000) { tagged("mission-panel") } }.isSuccess
         check(open) { "$where: Missions didn't open its sheet" }
         if (!open) return
         walkSettle()
         eachTabAndPage("$where: Missions") { screen(win, it) }
-        compose.onNodeWithTag("top-missions").performClick(); walkSettle()
-        if (tagged("mission-panel")) closePanel(s)
+        closePanel(s)
     }
 
     /** Share › Second phone › Start sharing: the QR panel, and the QR whole inside it (MenuFitTest checks its size). */
