@@ -39,6 +39,7 @@ import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.core.FlightFeel
 import com.dronesurvey.core.HoldEvent
 import com.dronesurvey.core.HoldGate
+import com.dronesurvey.core.HoldRecord
 import com.dronesurvey.core.MissionStartup
 import com.dronesurvey.core.StartupFacts
 import com.dronesurvey.core.Mission
@@ -114,12 +115,16 @@ fun QuickStartSheet(
     // why the last hold didn't start it: stays until the next hold, a pop-up alone was missed on the real drone
     var refused by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf(false) }
+    // the note above is sized by the last hold that ended, never by one under way: if it changed as a hold began, the bar would
+    // move under the finger and the hold would end as "slid off" (seen in StartDiagnosticDemoTest's first run)
+    val settled = remember { object { var hold: HoldRecord? = null } }
+    record?.hold?.let { if (it.event != HoldEvent.Started) settled.hold = it }
     val diag = record?.let { r ->
         MissionStartup.diagnostic(StartupFacts(missionOpen = true, routeRunning = routeRunning, cardOpen = true, cardBlocker = all.firstOrNull(),
-            observation = r.observation, attempt = r.attempt, lastHold = r.hold), ::startClock)
+            observation = r.observation, attempt = r.attempt, lastHold = settled.hold), ::startClock)
     }
-    // shown once there's something to say: a hold, an attempt
-    val diagShown = diag != null && record != null && (record.attempt != null || record.hold?.event is HoldEvent.Cancelled)
+    // shown once there's something to say: a hold that ended, an attempt
+    val diagShown = diag != null && record != null && (record.attempt != null || settled.hold?.event is HoldEvent.Cancelled)
     MSheet(if (details) "Start diagnostic" else "Start mission", if (details) ({ details = false }) else onClose, modifier.testTag("quick-panel"),
         icon = MIcons.Play, tag = if (flying) "IN FLIGHT" else "ON THE GROUND", pageKey = details,
         footer = {

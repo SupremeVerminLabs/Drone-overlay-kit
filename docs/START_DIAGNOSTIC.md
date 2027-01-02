@@ -61,6 +61,12 @@ The timeline (core/StartTimeline.kt) records; it never decides anything about fl
    Start off and cancels the hold: correct, and now recorded. One ordering gap was closed: after Start turned off mid-hold,
    the frame loop could start a new hold on the next frame without a new touch (no command, but a stale fill and a wrong
    "card closed" line). It now checks the finger and `enabled` after every frame wait.
+   **Layout under the finger:** the bar cancels a hold when the finger's position leaves it ("slid off"). If anything above
+   the bar on the card grows or shrinks during a hold, the bar moves under a still finger and the hold ends that way. The
+   first CI run of StartDiagnosticDemoTest caught exactly this in this PR's own note (it changed as a hold began); the note is
+   now sized by the last hold that ended. The card's warnings note can still change with telemetry (take-off weather and
+   airspace notes) and would do the same: if the diagnostic shows "Finger slid off the bar" with a finger that didn't move,
+   that is the cause. Not changed here.
 2. **Exactly once.** `HoldGate.tick` returns true once per press, then waits for the answer; a refusal (`FAILED`) needs a new
    press. Shown by StartHoldTest with the parent redrawn every frame and with two fingers.
 3. **Early returns.** Every refusal in `QuickStartRunner.start` now goes into the timeline and onto the card (open a mission;
