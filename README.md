@@ -283,6 +283,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 ![Obstacle sensors drawn in 3D round the drone, with distances](docs/images/phone-obstacle-sensors.jpg)
 
+![Battery book in demo mode with a made-up battery: B02, flagged by the pilot because it looks swollen, with its flights and charge cycles, and life left not reported](docs/images/phone-battery-book.jpg)
+
 ### Phone app: sharing the flight
 
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path, and can
