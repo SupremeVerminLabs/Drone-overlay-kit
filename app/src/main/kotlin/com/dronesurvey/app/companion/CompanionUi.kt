@@ -446,6 +446,8 @@ fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onRevok
         val (word, tag, act) = when {
             v.peer == null -> Triple(null, "", {})
             !second && v.mode.camera && (v.cameraAsked || v.suggestion != null) -> Triple("Give camera control", "companion-chip-give", onCamera)
+            // the camera is all it has: take just that back. With moves or sticks allowed too, Revoke ends everything at once
+            second && !v.movesAllowed && !v.sticksAllowed -> Triple("Take camera back", "companion-chip-takeback", onCamera)
             onRevoke != null && v.role() != WATCHING -> Triple("Revoke", "companion-chip-revoke", onRevoke)
             second -> Triple("Take camera back", "companion-chip-takeback", onCamera)
             else -> Triple(null, "", {})

@@ -23,6 +23,8 @@ data class Flight(
     val poweredSecExact: Double = 0.0,
     /** Distance flown (m), from the drone's ground speed; null before it moved. */
     val flownM: Double? = null,
+    /** The drone's firmware package version on this flight; null when the drone didn't say, and in files from before it was kept. */
+    val firmware: String? = null,
 ) {
     val durationSec: Int get() = ((endMs - startMs) / 1000).toInt()
     val poweredSec: Int get() = poweredSecExact.toInt()
@@ -70,6 +72,7 @@ class FlightRecorder {
             startBatteryPct = base.startBatteryPct ?: t.batteryPct, endBatteryPct = t.batteryPct ?: base.endBatteryPct,
             batterySerial = t.batterySerial ?: base.batterySerial, batteryCycles = t.batteryCycles ?: base.batteryCycles,
             batteryLifePct = t.batteryLifePct ?: base.batteryLifePct, batteryCapacityMah = t.batteryCapacityMah ?: base.batteryCapacityMah,
+            firmware = t.firmware ?: base.firmware,
             track = if (at != null && (last == null || Geo.distanceM(last.at, at) >= STEP_M)) base.track + TrackPoint(((nowMs - base.startMs) / 1000).toInt(), at, t.heightM) else base.track,
         )
         return ended
@@ -100,7 +103,7 @@ object FlightLogFormat {
         raw("track", f.track.joinToString(",", "[", "]") { p -> "[${p.sec},${SurveyRecords.fmt(p.at.lat, 7)},${SurveyRecords.fmt(p.at.lon, 7)},${p.heightM?.let { SurveyRecords.fmt(it, 1) }}]" })
         raw("notes", f.notes.joinToString(",", "[", "]") { SurveyRecords.jsonString(it) })
         raw("power", f.power.joinToString(",", "[", "]") { "[${it.sec},${SurveyRecords.fmt(it.watts, 1)}]" })
-        dec("energyWh", f.energyWh, 3); dec("poweredSec", f.poweredSecExact, 1); dec("flownM", f.flownM, 1)
+        dec("energyWh", f.energyWh, 3); dec("poweredSec", f.poweredSecExact, 1); dec("flownM", f.flownM, 1); str("firmware", f.firmware)
     }.done()
 
     /** Null when the file is damaged. */
@@ -118,7 +121,7 @@ object FlightLogFormat {
             (o["notes"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
             // older files have no power
             (o["power"] as? List<*>)?.mapNotNull { p -> (p as? List<*>)?.let { PowerPoint((it[0] as Number).toInt(), (it[1] as Number).toDouble()) } } ?: emptyList(),
-            d("energyWh"), d("poweredSec") ?: 0.0, d("flownM"))
+            d("energyWh"), d("poweredSec") ?: 0.0, d("flownM"), o["firmware"] as? String)
     }.getOrNull()
 
     /** Flights grouped by battery, most recently used first. Flights whose battery gave no serial number share one group. */

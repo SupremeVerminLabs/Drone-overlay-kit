@@ -474,6 +474,10 @@ object DjiDrone : DroneSource {
                 batteryCapacityMah = b.fullChargeCapacity.takeIf { v -> v > 0 },
                 batteryVoltageMv = b.voltage.takeIf { v -> v > 0 }, batteryCurrentMa = b.current,
                 batteryTempC = b.temperature.toDouble().takeIf { t -> t.isFinite() }) }
+            // the SDK's own copy of the version, which can come after the link: looked at again until it is there, never asked of the drone
+            if (_telemetry.value.firmware == null) runCatching { ac.firmwarePackageVersion?.trim()?.takeIf { v -> v.isNotEmpty() } }.getOrNull()?.let { fw ->
+                _telemetry.update { if (s != session.get()) it else it.copy(firmware = fw) }
+            }
             val now = SystemClock.elapsedRealtime()
             if (!cellsRefused && now - cellsAskedMs >= 5_000) {
                 cellsAskedMs = now

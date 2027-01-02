@@ -14,6 +14,8 @@ data class Telemetry(
     val stateFresh: Boolean = false,
     val model: DroneModel = DroneModel.OTHER,
     val modelName: String? = null,
+    /** The drone's own firmware package version, as DJI names it; null until the drone said, and when it never does. */
+    val firmware: String? = null,
     val position: LatLon? = null,
     /** Height above the takeoff point, metres (what DJI reports as altitude). */
     val heightM: Double? = null,
