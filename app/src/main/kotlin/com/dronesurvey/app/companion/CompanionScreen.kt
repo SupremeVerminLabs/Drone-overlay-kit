@@ -52,6 +52,7 @@ import com.dronesurvey.app.fork.ScanMapData
 import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.app.ui.MapPanel
+import com.dronesurvey.app.ui.NoKeyboardWhile
 import com.dronesurvey.app.ui.Pack07
 import com.dronesurvey.app.ui.RailCell
 import com.dronesurvey.app.ui.RailColumn
@@ -359,8 +360,6 @@ private fun WatchView(app: AppState, v: ClientView) {
                         .testTag("companion-give-back"), kind = SpKind.TINTED) { client.giveBack() }
                 }
 
-                // with the sticks up, Give back sticks is this phone's Stop (it hands back the same way), so the corner stays clear
-                if (!sticksUp) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) { client.stopAuto() } }
                 if (sticksUp) SecondPhoneSticksPad(client, v.sticks)
 
                 note?.let {
@@ -368,6 +367,11 @@ private fun WatchView(app: AppState, v: ClientView) {
                         .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.92f)).border(1.5.dp, p.caution, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp).testTag("companion-note"))
                 }
+
+                // while this phone's own sticks run, Give back sticks ends that run, so Stop isn't needed. While it only asks for
+                // them (the pad is up, grey), Give back can't end another run: Stop shows, well above the pad. Last: nothing covers it
+                val ownRun = v.sticks.state in listOf("warn", "live", "ending")
+                if (!ownRun) v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 50.dp)) { client.stopAuto() } }
             }
         }
     }
@@ -382,6 +386,7 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
     val settings by app.settings.settings.collectAsState()
     var at by remember { mutableStateOf<LatLon?>(null) }
     var label by remember { mutableStateOf("") }
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; the field is off too, or clearing the focus could hand it straight back
     BackHandler { done(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Drop a pin", v.delayMs, v.fps) { done(false) }
@@ -394,12 +399,14 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
                 .background(p.surface.copy(alpha = 0.96f)).border(1.5.dp, p.border, RoundedCornerShape(10.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (at == null) "Tap the map where the pin goes" else "Pin placed · tap again to move it", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 SpLabel("Label / optional")
-                SpField(label, { label = it.take(40) }, Modifier.fillMaxWidth().testTag("companion-pin-label"), placeholder = "Mine portal")
+                SpField(label, { label = it.take(40) }, Modifier.fillMaxWidth().testTag("companion-pin-label"), placeholder = "Mine portal", enabled = v.auto == null)
                 Text("The pilot sees it on their map and over the video, with your phone's name, and can remove it from My spots.", color = p.secondary, fontSize = 11.sp)
                 SpButton("Send pin", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-pin"), kind = SpKind.PRIMARY, enabled = at != null) {
                     at?.let { client.pin(it, label.trim()) }; done(true)
                 }
             }
+            // last, so it's over the map; at the top left, clear of the card
+            v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 12.dp, top = 8.dp)) { client.stopAuto() } }
         }
     }
 }
@@ -417,6 +424,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
     var note by remember { mutableStateOf("") }
     val minFt = kotlin.math.ceil(PathRequest.MIN_AGL_M * FT_PER_M).toInt()
     val maxFt = kotlin.math.floor(PathRequest.MAX_AGL_M * FT_PER_M).toInt()
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; the field is off too, or clearing the focus could hand it straight back
     BackHandler { done() }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Suggest a path", v.delayMs, v.fps, done)
@@ -426,8 +434,12 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                     labels = draft.mapIndexed { i, ll -> ll to "${i + 1}" } + v.pins.map { it.first to "P" }),
                 onMapTap = { ll: LatLon -> if (draft.size < PathRequest.MAX_POINTS) draft.add(ll); Unit })
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-                SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,
-                    Modifier.align(Alignment.TopStart).padding(12.dp).testTag("companion-path-count"), tint = SuggestPurple, border = SuggestPurple)
+                // Stop above the count, clear of the card
+                Column(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = if (v.auto == null) 12.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    v.auto?.let { StopAutoButton(it, Modifier) { client.stopAuto() } }
+                    SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,
+                        Modifier.testTag("companion-path-count"), tint = SuggestPurple, border = SuggestPurple)
+                }
                 Row(Modifier.align(Alignment.BottomStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpButton("Undo", SpIcons.Undo, Modifier.width(118.dp), enabled = draft.isNotEmpty()) { if (draft.isNotEmpty()) draft.removeAt(draft.size - 1) }
                     SpButton("Clear", SpIcons.Trash, Modifier.width(112.dp), enabled = draft.isNotEmpty()) { draft.clear() }
@@ -442,7 +454,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                         onPlus = { aglM = ((ft + AGL_STEP_FT).coerceAtMost(maxFt) / FT_PER_M).coerceIn(PathRequest.MIN_AGL_M, PathRequest.MAX_AGL_M) })
                     Text("$minFt–$maxFt ft · Whole feet", color = p.secondary, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                     SpLabel("Note / optional")
-                    SpField(note, { note = it.take(120) }, Modifier.fillMaxWidth().testTag("companion-path-note"), placeholder = "Follow the ridge")
+                    SpField(note, { note = it.take(120) }, Modifier.fillMaxWidth().testTag("companion-path-note"), placeholder = "Follow the ridge", enabled = v.auto == null)
                     SpButton("Send suggestion", SpIcons.Send, Modifier.fillMaxWidth().testTag("companion-send-path"), kind = SpKind.PRIMARY, enabled = draft.size >= PathRequest.MIN_POINTS) {
                         client.sendPath(draft.toList(), aglM, note.trim()); done()
                     }
@@ -484,9 +496,8 @@ private fun MovePage(app: AppState, v: ClientView, done: () -> Unit) {
     fun ask(d: MoveDir) = client.requestMove(d, when { d.turn -> turn; d.vertical -> updown; else -> across })
     Column(Modifier.fillMaxSize()) {
         PageHeader("Ask for a short move", v.delayMs, v.fps, done)
-        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp).verticalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpLabel("Across, nose stays put")
                 StepRow(CoPilot.ACROSS_STEPS_M, across, { Units.ft(it) }) { across = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -507,17 +518,20 @@ private fun MovePage(app: AppState, v: ClientView, done: () -> Unit) {
                 }
             }
             Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // outside the scrolling parts, so it's always on screen
                 v.auto?.let { StopAutoButton(it, Modifier.fillMaxWidth()) { client.stopAuto() } }
-                val mv = v.move
-                when {
-                    !allowed -> SpCard("Moves are off", "The pilot turned off moves from this phone.", DsIcons.Lock, p.caution, Modifier.fillMaxWidth())
-                    mv == null -> {}
-                    mv.state == "flying" -> SpCard("The pilot is flying it", mv.request.label + ". Stop ends it.", DsIcons.Info, p.accent, Modifier.fillMaxWidth())
-                    mv.state == "declined" -> SpCard("Not flown", mv.request.label + (mv.why?.let { ": $it" } ?: "."), DsIcons.Warn, p.caution, Modifier.fillMaxWidth())
-                    else -> SpCard("Waiting for the pilot", mv.request.label + ". The pilot holds to fly it.", DsIcons.Info, SuggestPurple, Modifier.fillMaxWidth().testTag("companion-move-state"))
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val mv = v.move
+                    when {
+                        !allowed -> SpCard("Moves are off", "The pilot turned off moves from this phone.", DsIcons.Lock, p.caution, Modifier.fillMaxWidth())
+                        mv == null -> {}
+                        mv.state == "flying" -> SpCard("The pilot is flying it", mv.request.label + ". Stop ends it.", DsIcons.Info, p.accent, Modifier.fillMaxWidth())
+                        mv.state == "declined" -> SpCard("Not flown", mv.request.label + (mv.why?.let { ": $it" } ?: "."), DsIcons.Warn, p.caution, Modifier.fillMaxWidth())
+                        else -> SpCard("Waiting for the pilot", mv.request.label + ". The pilot holds to fly it.", DsIcons.Info, SuggestPurple, Modifier.fillMaxWidth().testTag("companion-move-state"))
+                    }
+                    Text("One move at a time, ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. It flies only after the pilot holds Fly on the main phone, " +
+                        "after a 5 second warning. The pilot's sticks or STOP end it at once.", color = p.secondary, fontSize = 11.sp)
                 }
-                Text("One move at a time, ${Units.ft(CoPilot.MAX_ACROSS_M)} at most, slowly. It flies only after the pilot holds Fly on the main phone, " +
-                    "after a 5 second warning. The pilot's sticks or STOP end it at once.", color = p.secondary, fontSize = 11.sp)
             }
         }
     }
