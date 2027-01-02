@@ -84,7 +84,7 @@ interface Row { name: string; saved: string | null; boxes: Box[]; thumb: string 
 
 export class RedactPane {
   private picked: { names: string[]; dropped: number } | null = null;
-  private keepMeta = true;
+  private keepMeta = false; // copies are for sharing: where the photo was taken stays out unless asked for
   private rows: Row[] = [];
   private folder: string | null = null;
   private busy = "";
@@ -109,7 +109,7 @@ export class RedactPane {
     const go = btn("Blur and save copies…", () => void this.run(), "primary");
     go.id = "redact-go"; go.disabled = !!this.busy;
     pane.append(h("p", { class: "models-summary", id: "redact-picked" }, `${this.picked.names.length} photo${this.picked.names.length === 1 ? "" : "s"} picked${this.picked.dropped ? ` (${this.picked.dropped} more left out: up to 400 at a time)` : ""}.`),
-      h("label", { class: "models-check" }, meta, " Keep GPS and camera details in the copies", h("span", { class: "models-small" }, " (for mapping tools; the small preview picture inside each photo is removed, since it would still show faces)")),
+      h("label", { class: "models-check" }, meta, " Keep GPS and camera details in the copies", h("span", { class: "models-small" }, " (off: a copy doesn't say where, when or with what it was taken. Turn it on for mapping tools. The small preview picture inside each photo is always removed, since it would still show faces)")),
       h("div", { class: "models-row" }, go, h("span", { class: "models-small" }, "Copies are named like DJI_0001-blurred.jpg in a folder you pick; nothing is written over.")));
     if (this.rows.length) this.renderRows(pane);
   }

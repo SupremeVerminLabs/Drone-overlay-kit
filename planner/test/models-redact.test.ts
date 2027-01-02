@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { blurredName, coverBoxes, decodeCenterFace, decodePlates, metadataForCopy, nms, tiles, tileTensor, toPicture, withMetadata, type Box } from "../src/core/models/redact";
 import { buildJpeg } from "./modelsFixtures";
@@ -85,5 +86,11 @@ describe("blurring faces and number plates", () => {
     expect(Array.from(out.subarray(t + 44, t + 48))).toEqual([0, 0, 0, 0]);
     expect(new DataView(out.buffer, out.byteOffset).getUint32(t + 10, true)).toBe(0); // IFD0 no longer links to IFD1
     expect(Array.from(jpeg.subarray(2 + t + 44, 2 + t + 48))).toEqual([0xaa, 0xbb, 0xcc, 0xdd]); // the original is left alone
+  });
+
+  it("leaves GPS and camera details out of the copies unless asked", () => {
+    const pane = readFileSync(new URL("../src/ui/models/redact.ts", import.meta.url), "utf8");
+    expect(pane).toContain("private keepMeta = false;");
+    expect(pane).toContain("this.keepMeta ? withMetadata(r.jpeg, metadataForCopy(bytes)) : r.jpeg");
   });
 });
