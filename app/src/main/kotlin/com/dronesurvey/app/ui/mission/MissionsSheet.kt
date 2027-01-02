@@ -113,17 +113,18 @@ fun MissionsSheet(
     }
     if (m == null) { MissionsHome(modifier, message, recent, demo, grounded, onImport, onScan, onNew, onSample, onRecent, onClose, extras.library.size, { showLibrary = true }, onReview); return }
     val needsChoice = shift != null && shift.needsDecision && takeoff.choice == TakeoffChoice.NONE
-    var showPlan by remember(open) { mutableStateOf(false) }
+    // kept by mission, not by [open]: that changes when ground heights arrive, and the pilot must stay on the page
+    var showPlan by remember(m) { mutableStateOf(false) }
     // pack 08 frames 25 and 54: Start from spot is its own page; it closes if the route starts running some other way
-    var startPage by remember(open) { mutableStateOf(false) }
+    var startPage by remember(m) { mutableStateOf(false) }
     if (startPage && !running) {
         StartFromSheet(modifier, m, extras.progress, canStart = session == null, onStart = { i -> startPage = false; extras.onStartFrom(i) },
             onBack = { startPage = false }, onClose = { startPage = false; onClose() })
         return
     }
     // pack 13 r2b frames 12-18: the battery swap walkthrough and the coverage review are their own pages, back to the review
-    var swapPage by remember(open) { mutableStateOf(false) }
-    var coveragePage by remember(open) { mutableStateOf(false) }
+    var swapPage by remember(m) { mutableStateOf(false) }
+    var coveragePage by remember(m) { mutableStateOf(false) }
     if (swapPage) {
         SwapSheet(modifier, m, open.progressKey, extras.progress, telemetry, connected = connected != null, grounded = grounded, home = home,
             shift = shift, takeoff = takeoff, running = running, session = session,

@@ -3,6 +3,7 @@
 package com.dronesurvey.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -50,7 +51,11 @@ class RouteGroundAppTest : DemoAppTestBase() {
             val why = app.missions.open.value?.groundProblem
             check(why != null && "below the ground at spot 3" in why) { "the hill wasn't seen: $why" }
 
+            // with a signal the demo place's real ground differs from this plan's: decide the takeoff, so the review opens either way
+            onUi { app.missions.chooseFlyToFirst() }
             openMissions()
+            try { compose.waitUntil(10_000) { compose.onAllNodesWithTag("plan-ground", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
+            catch (e: Throwable) { Ds.shot("ground_refused_failed"); throw AssertionError("The review doesn't show the refusal; shift ${app.missions.shift.value}, takeoff ${app.missions.takeoff.value}", e) }
             compose.onNodeWithTag("plan-ground", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             Ds.shot("ground_refused_review")
 
