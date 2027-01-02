@@ -57,7 +57,7 @@ private class VideoHolder(private val onSize: (Int, Int) -> Unit) {
             runCatching { codec?.onSurfaceSizeChanged(width, height, 0) }
         }
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { release(); return true }
-        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = com.dronesurvey.app.data.VideoFrames.drawn()
     }
 
     fun release() {

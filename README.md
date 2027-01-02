@@ -104,6 +104,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Practice without a drone:** three short exercises on a made-up site (where the saved ground heights end, when to
   head back with the real one-second Return home hold, and one-tap STOP on an automated move), then a review. Offered
   only while no drone is linked; nothing is sent anywhere. Menu › Missions › Full survey mode › Revisit ([docs/PRACTICE.md](docs/PRACTICE.md)).
+- **Flight check:** watches the remote, link, position, video, gimbal and last photo on the ground and says what it saw,
+  what failed and what it can't know; notes 30 s you fly by hand; and replays made-up data to practise on. Results stay on
+  the phone and nothing is sent to the drone. Menu › Aircraft › Flight check ([docs/FLIGHT_CHECK.md](docs/FLIGHT_CHECK.md)).
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Aircraft › Obstacle
   sensors).
