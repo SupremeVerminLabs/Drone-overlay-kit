@@ -94,7 +94,7 @@ data class Palette(
          * stop and danger (colours measured from the picture Vermin chose on 2027-01-01, docs/COCKPIT.md).
          */
         val Outdoor = Pack13.copy(
-            base = Color(0xFF10120F), surface = Color(0xFF14160F), raised = Color(0xFF222720), border = Color(0xFF59604F),
+            base = Color(0xFF10120F), surface = Color(0xFF14160F), raised = Color(0xFF222720), border = Color(0xFF6A725E),
             text = Color(0xFFFFFFFB), secondary = Color(0xFFC9CCC4), accent = Color(0xFFB4C3A2), goingHome = Color(0xFFB4C3A2),
             disabledText = Color(0xFF9DA295), holdTrack = Color(0xFF1A1D16), demo = Color(0xFFCFB789), danger = Color(0xFFB4251F),
             caution = Color(0xFFFDCA61), info = Color(0xFF3B4133), soft = Color(0xFF181B15), selected = Color(0xFF323D2C),
