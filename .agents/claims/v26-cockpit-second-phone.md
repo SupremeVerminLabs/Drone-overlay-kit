@@ -15,6 +15,7 @@ paths:
   - core/src/test/kotlin/com/dronesurvey/core/GuestAssistTest.kt    # new
   - docs/COMPANION.md
 started: 2027-01-02T04:00Z
-heartbeat: 2027-01-02T04:20Z
+heartbeat: 2027-01-02T04:53Z
 ttl: 12h
 pr:
+note: work is pushed (d6f192b9); v26 has handed over to v21, who owns this claim now: merge, or delete it
