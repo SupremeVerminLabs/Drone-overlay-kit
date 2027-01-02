@@ -116,12 +116,15 @@ class ArOverlaysAppTest : DemoAppTestBase() {
             openOverlays()
             compose.onNodeWithTag("ar-synthetic").performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "SYNTHETIC") { "the Synthetic ground switch didn't select the synthetic view" }
+            // for the failure message: what the record held right after the switch
+            val switched = com.dronesurvey.app.data.SettingsStore.viewChanges.takeLast(2).joinToString(" || ") { it.take(160) }
             check(tagged("ar-synthetic-strength").isNotEmpty()) { "the strength row didn't show with the synthetic view on" }
             compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
             runCatching { compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() } }.onFailure {
                 Ds.shot("ar8_failed")
-                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, map shown ${tagUp("pip-video")}, overlays panel open ${tagged("ar-layers").isNotEmpty()}, store ${System.identityHashCode(app.settings)} now ${System.identityHashCode(Ds.app().settings)}, changes " +
-                    com.dronesurvey.app.data.SettingsStore.viewChanges.takeLast(3).joinToString(" || "), it)
+                val now = com.dronesurvey.app.data.SettingsStore.viewChanges.toList()
+                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, store ${System.identityHashCode(app.settings)}, " +
+                    "after the switch [$switched], now ${now.size} [" + now.takeLast(3).joinToString(" || ") { c -> c.take(160) } + "]", it)
             }
             check(compose.onAllNodes(hasContentDescription("drawn from map data, not the camera", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && has("Map data, no trees", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
             check(has("Fog")) { "the view selector doesn't say the synthetic view is on" }
