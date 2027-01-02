@@ -11,7 +11,11 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/drone/DjiSticks.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/mission/QuickStartUi.kt
   - docs/AUTO_STICKS.md
+  - docs/FLIGHT_CHECK.md
+  - core/src/main/kotlin/com/dronesurvey/core/GroundCheck.kt and its test
+  - app/src/main/kotlin/com/dronesurvey/app/drone/StickLink.kt, DemoDrone.kt (pilotAtMs only)
+  - app/src/main/kotlin/com/dronesurvey/app/ui/FlyScreen.kt (one line, start card blockers)
 started: 2027-01-02T18:09Z
 heartbeat: 2027-01-02T18:09Z
 ttl: 12h
-pr:
+pr: 301
