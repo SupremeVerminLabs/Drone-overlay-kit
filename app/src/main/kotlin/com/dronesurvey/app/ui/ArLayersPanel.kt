@@ -51,8 +51,8 @@ fun ArLayersPanel(
     CenterPanel("Camera overlays", onClose, modifier.testTag("ar-layers")) {
         Caption("Drawn on the phone only · nothing is sent to the drone")
         Gap(6.dp)
-        // the view itself (Standard / Survey / Clean) is switched from the bottom row of the flying screen (pack 07)
-        Text("Video view: ${view.label} · switch it at the bottom left",
+        // the view itself (Standard / Survey / Clean) is switched from the view selector at the bottom right
+        Text("Video view: ${view.label} · switch it at the bottom right",
             color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Gap(8.dp)
         // flagship cockpit (Astra pack 13): the flight instruments over the video, and the amber colours for dusk

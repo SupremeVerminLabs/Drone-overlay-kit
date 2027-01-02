@@ -668,6 +668,7 @@ private fun FlyScreenBody(app: AppState) {
         scopeOn = false
         if (v == com.dronesurvey.core.VideoView.CLEAN && !settings.cleanExplained) { cleanExplainOpen = true; return }
         if (v == com.dronesurvey.core.VideoView.CLEAN) mapMain = false
+        android.util.Log.i("DsCi", "TRACE pickView $v", Throwable())
         app.settings.update { it.copy(videoView = v.name) }
     }
     // Missions in the top bar opens the Missions sheet (pack 07 frame 17; also Menu > Missions > Open mission); a second tap, or a
@@ -1007,7 +1008,7 @@ private fun FlyScreenBody(app: AppState) {
             val guideShown = ss != null && scanGuiding && confirm == null && sheet == Sheet.NONE && !clean && !approachShown
             val quickBar = quick.phase != com.dronesurvey.app.fork.QuickView.Phase.IDLE && confirm == null && sheet == Sheet.NONE && !tapping
             val routeSlotBusy = guideShown || approachShown || (legBar && confirm == null && sheet == Sheet.NONE) || quickBar
-            if (surveyPane && sheet == Sheet.NONE) SurveyMissionPanel(app, shown, Modifier.align(Alignment.BottomEnd).width(paneW).padding(bottom = Cockpit.TELEMETRY_H)
+            if (surveyPane && sheet == Sheet.NONE) SurveyMissionPanel(app, shown, Modifier.align(Alignment.BottomEnd).width(paneW).padding(end = (edges.right - 8.dp).coerceAtLeast(0.dp), bottom = Cockpit.TELEMETRY_H)
                 .heightIn(max = maxHeight - Cockpit.TELEMETRY_H - Cockpit.STATUS_H - 6.dp - surveyVideoH(maxHeight)).arKeepOut(arKeep),
                 onStart = { app.missions.clearMessage(); sheet = Sheet.QUICK_START }, onMission = onMissions)
             if (surveyPane && sheet == Sheet.NONE && (missionOpen != null || scanSession != null))
@@ -1202,7 +1203,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
                 // beside the flight buttons and above the map inset, so neither column reaches the reticle
                 val gaugeLeft = edges.left + Cockpit.ACTION_W + 8.dp
-                val leftBottom = if (mapMain) gaugeBottom else minOf(gaugeBottom, maxHeight - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - col.insetH)
+                val leftBottom = minOf(gaugeBottom, maxHeight - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - Cockpit.INSET_H)
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && leftBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
                 if (obstacleCard) ObstacleCard(t, Modifier.padding(start = gaugeLeft, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
