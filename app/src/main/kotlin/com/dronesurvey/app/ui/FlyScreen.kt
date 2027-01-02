@@ -839,7 +839,7 @@ private fun FlyScreenBody(app: AppState) {
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins + trafficPins, zoneLines = zoneLines,
                     view = view,
-                    hudTop = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.HIT else 0.dp) + 6.dp,
+                    hudTop = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.WARN_BAND else 6.dp),
                     tiltDeg = t.gimbalPitchDeg, tiltReported = t.gimbalPitchReported, aglM = groundPose?.heightM,
                     onPinTap = { pin ->
                         if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT }
@@ -875,7 +875,7 @@ private fun FlyScreenBody(app: AppState) {
             val storagePanel = sp != null && storageDismissed != sp.sinceMs && confirm == null && sheet == Sheet.NONE && !showAllWarnings
             val zoneNotice = FlyZones.nextToAcknowledge(zv, ackedZones)
             // ---- where things go (ui/CockpitHost.kt), measured from the edges they belong to ----
-            val centreTop = Cockpit.STATUS_H + 6.dp + if (warn) Cockpit.HIT else 0.dp    // 54, or 102 with a warning
+            val centreTop = Cockpit.STATUS_H + if (warn) Cockpit.WARN_BAND else 6.dp    // 54, or 98 with a warning
             val centreBottom = maxHeight - Cockpit.TELEMETRY_H - 6.dp                                     // 296 on the test phone
             val railOff = mapMain || showAllWarnings && confirm == null || railFolds(sheet, confirm != null)
             val paneW = maxWidth * Cockpit.SURVEY_PANEL
@@ -906,7 +906,7 @@ private fun FlyScreenBody(app: AppState) {
             }
             // the top warning in one line; a tap lists every warning on its own row, with its action and Accept as 48 dp buttons
             if (banner != null) WarningPill(banner.text, banner.severity, warningMore(sorted.drop(1), warningAction(banner)?.first, showAllWarnings), showAllWarnings,
-                Modifier.padding(start = edges.left + Cockpit.ACTION_W + 8.dp, top = Cockpit.STATUS_H + 3.dp, end = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp)
+                Modifier.padding(start = edges.left + Cockpit.ACTION_W + 8.dp, top = Cockpit.STATUS_H + 1.dp, end = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp)
                     .align(if (surveyPane) Alignment.TopStart else Alignment.TopCenter).zIndex(2f).arKeepOut(arKeep)) { showAllWarnings = !showAllWarnings }
             // Clean keeps the battery with its return mark, REC and LIVE in sight
             if (clean) CleanStatus(shown, returnGauge, liveState.streaming, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = edges.right))
@@ -1747,7 +1747,7 @@ private fun FlyScreenBody(app: AppState) {
         // the chip sits over the top of a sheet: hidden while the sheet it opens is already showing
         if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(start = edges.left + Cockpit.INSET_W + 8.dp, top = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.HIT else 0.dp) + 6.dp),
+                .padding(start = edges.left + Cockpit.INSET_W + 8.dp, top = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.WARN_BAND else 6.dp)),
             onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
