@@ -862,6 +862,12 @@ K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new o
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
+## The phone's keyboard and the stop buttons (demo first, then DJI's simulator, props off)
+
+KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
+     sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
+     sight and work. What you had typed is still in the field.
+
 ## Typing with the phone's keyboard up (on the ground, then demo and DJI's simulator with props off)
 
 KB1. **Every field shows:** Menu › Missions › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
@@ -869,12 +875,6 @@ KB1. **Every field shows:** Menu › Missions › Full survey mode. Type in each
      phone, its text size and any field the keyboard covers.
 KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
      With a warning showing, the line you type is enough: on a short screen the whole field doesn't fit between the warning and the keyboard.
-
-## The phone's keyboard and the stop buttons (demo first, then DJI's simulator, props off)
-
-KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
-     sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
-     sight and work. What you had typed is still in the field.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
