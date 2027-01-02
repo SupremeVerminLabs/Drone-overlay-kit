@@ -124,6 +124,7 @@ panel has its own rules inside.
 | Aircraft | Flight status (`menu-flight-status`) | `onFlightStatus`, FLIGHT_DETAILS | none | MenuGroups |
 | | DJI Fly (`menu-djifly`), from the top bar | `onDjiFly`, `openDjiFly()` | DJI Fly installed | MenuGroups (listed) |
 | | Sensor check (`menu-sensors`) | `onSensors`, SENSORS | none | SensorCheck |
+| | Flight check (`menu-flight-check`) | `onFlightCheck`, FLIGHT_CHECK | none | FlightCheck |
 | | Obstacle sensors (`menu-obstacles`) | `onObstacles`, OBSTACLES | none | ObstacleSensors |
 | | Battery power (`menu-power`) | `onPower`, POWER | none | Power |
 | | Free the remote (switch) | `onToggleFreeRemote` | none | none |

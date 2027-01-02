@@ -45,6 +45,8 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
     val problem by app.flightLog.problem.collectAsState()
     var batteries by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Long?>(null) }
+    var checks by remember { mutableStateOf(false) }
+    if (checks) { FlightCheckPanel(modifier, app, onClose = { checks = false }, start = CheckPage.SAVED); return }
     var pending by remember { mutableStateOf<String?>(null) }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val text = pending; pending = null
@@ -81,6 +83,7 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
     CenterPanel("Flight log", onClose, modifier.testTag("flight-log-panel"), footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DsButton("Show batteries", null, Modifier.weight(1f), style = BtnStyle.QUIET, width = null) { batteries = true }
+            DsButton("Flight checks", null, Modifier.weight(1f).testTag("flight-log-checks"), style = BtnStyle.QUIET, width = null) { checks = true }
             DsButton("Save all as CSV", null, Modifier.weight(1f), style = BtnStyle.ACCENT, enabled = flights.isNotEmpty(), width = null, onClick = exportAll)
         }
     }) {

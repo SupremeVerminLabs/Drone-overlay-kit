@@ -1074,3 +1074,20 @@ QS9. **Does the remote keep reporting with hands off? (bench first, props off; e
      for two minutes and note the oldest age it shows; it should stay at "under 1 s ago". Then the same in DJI's simulator with virtual sticks on: an
      on-screen sticks session, sticks untouched, until it ends by itself after 20 seconds. If it ends sooner with "The remote's stick
      reports stopped", the remote only reports on change or too slowly: note the remote and the drone, and fly nothing automated on it.
+
+## Flight check (on the ground first, propellers off, then one short hover; Mavic Air 2 first, then Mini 2)
+
+Nothing here is sent to the drone. Menu › Aircraft › Flight check.
+
+1. **Ground check:** drone on, motors off. Within a few seconds Remote sticks, Link and Position read Seen. Note the link's count and
+   largest gap, and which checks stay Unknown on each drone.
+2. **Sticks:** hold one stick over (motors off): Remote sticks reads Failed with about the right percentage, then Seen about 2 s after
+   letting go.
+3. **Video:** the largest gap is a number that looks right for the picture, and it says "Latency unavailable".
+4. **Gimbal:** turn the remote's tilt wheel. Seen shows the new tilt. On a Mini 2 it may stay Unknown: note it.
+5. **Photo:** take one with the shutter, then look: Seen only after the drone reports the file. Note it if the file is on the card but
+   the check stays Unknown.
+6. **Link pulled:** unplug the remote while watching: Link reads Failed, not Unknown.
+7. **Flown by hand:** hover by hand, have someone else tap **Note the next 30 s**, and close the panel. Afterwards it is under Saved
+   checks with an end offset and a height change that match what the drone did.
+8. **Copy:** What a copy holds lists no place, and the shared file opened on a PC holds the same fields.
