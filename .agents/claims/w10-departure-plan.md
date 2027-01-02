@@ -7,6 +7,6 @@ paths:
   - core/src/test/**/DeparturePlan*Test.kt, MissionQuickStart*Test.kt
   - docs/DEPARTURE_PLAN.md (new)
 started: 2027-01-02T19:19Z
-heartbeat: 2027-01-02T19:19Z
+heartbeat: 2027-01-02T19:36Z
 ttl: 8h
-pr:
+pr: 302
