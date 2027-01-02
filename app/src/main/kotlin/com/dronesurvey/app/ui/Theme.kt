@@ -207,7 +207,9 @@ object Cockpit {
     val GAP = 6.dp
     val ACTION_W = 136.dp
     val INSET_W = 174.dp
-    val INSET_H = 98.dp
+    /** Three overlay cards fit above it beside the flight buttons; lower while the obstacle sensor card needs the room. */
+    val INSET_H = 90.dp
+    val INSET_H_LOW = 70.dp
     val STOP_W = 122.dp
     val VIEW_W = 132.dp
     /** Camera rail: the tilt reading beside the camera keys. */

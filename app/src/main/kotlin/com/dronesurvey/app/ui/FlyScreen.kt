@@ -759,6 +759,8 @@ private fun FlyScreenBody(app: AppState) {
     var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val rootW = with(androidx.compose.ui.platform.LocalDensity.current) { rootSize.width.toDp() }
     val edges = cockpitEdges(rootW)
+    // the obstacle card keeps its room whether or not a warning is up, so nothing under a finger moves when one comes
+    val insetMax = if (obstacleCardShown(settings.obstacles3d, t)) Cockpit.INSET_H_LOW else Cockpit.INSET_H
     val surveyPaneW = (rootW - edges.cutLeft - edges.cutRight).coerceAtLeast(0.dp) * Cockpit.SURVEY_PANEL
     var viewOpen by remember { mutableStateOf(false) }
     // the tilt keys, zoom choices and camera settings: open until they've been left alone for a while
@@ -789,7 +791,7 @@ private fun FlyScreenBody(app: AppState) {
     Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0)
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + (if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0), insetMax)
             val paneW = (maxWidth - edges.cutLeft - edges.cutRight) * Cockpit.SURVEY_PANEL
             // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
             val previewMod = (if (surveyPane) Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout)
@@ -876,12 +878,12 @@ private fun FlyScreenBody(app: AppState) {
             // ---- where things go (ui/CockpitHost.kt), measured from the edges they belong to ----
             val centreTop = Cockpit.STATUS_H + 6.dp + if (warn) Cockpit.HIT else 0.dp    // 54, or 102 with a warning
             val centreBottom = maxHeight - Cockpit.TELEMETRY_H - 6.dp                                     // 296 on the test phone
-            val railOff = mapMain || railFolds(sheet, confirm != null)
+            val railOff = mapMain || showAllWarnings && confirm == null || railFolds(sheet, confirm != null)
             val paneW = maxWidth * Cockpit.SURVEY_PANEL
             val centreLeft = edges.left + (if (surveyPane) Cockpit.ACTION_W else Cockpit.INSET_W) + 8.dp
             val centreEnd = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp
             val centreW = maxWidth - centreLeft - centreEnd
-            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0)
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + (if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0), insetMax)
             // in Survey view the heading tape sits at the top of the centre, so the notices start under it
             val tapeShift = if (view.survey && !mapMain) 40.dp else 0.dp
             val handoffShown = handoffStep != null && handoffDismissed != handoffStep && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
@@ -905,7 +907,7 @@ private fun FlyScreenBody(app: AppState) {
             }
             // the top warning in one line; a tap lists every warning on its own row, with its action and Accept as 48 dp buttons
             if (banner != null) WarningPill(banner.text, banner.severity, warningMore(sorted.drop(1), warningAction(banner)?.first, showAllWarnings), showAllWarnings,
-                Modifier.padding(start = edges.left + Cockpit.ACTION_W + 8.dp, top = Cockpit.STATUS_H + 3.dp, end = if (surveyPane) paneW + 6.dp else edges.right)
+                Modifier.padding(start = edges.left + Cockpit.ACTION_W + 8.dp, top = Cockpit.STATUS_H + 3.dp, end = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp)
                     .align(if (surveyPane) Alignment.TopStart else Alignment.TopCenter).zIndex(2f).arKeepOut(arKeep)) { showAllWarnings = !showAllWarnings }
             // Clean keeps the battery with its return mark, REC and LIVE in sight
             if (clean) CleanStatus(shown, returnGauge, liveState.streaming, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = edges.right))
@@ -1194,7 +1196,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
                 val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) centreBottom - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
-                val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
+                val leftTop = centreTop + tapeShift + if (target != null) 42.dp else 0.dp
                 val rightTop = centreTop + tapeShift +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
                 // the voice note button sits at the middle of the centre's right edge: the right column stops above it
@@ -1203,7 +1205,7 @@ private fun FlyScreenBody(app: AppState) {
                 // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
                 // beside the flight buttons and above the map inset, so neither column reaches the reticle
                 val gaugeLeft = edges.left + Cockpit.ACTION_W + 8.dp
-                val leftBottom = minOf(gaugeBottom, maxHeight - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - Cockpit.INSET_H)
+                val leftBottom = minOf(gaugeBottom, maxHeight - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - insetMax)
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && leftBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
                 if (obstacleCard) ObstacleCard(t, Modifier.padding(start = gaugeLeft, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
@@ -1959,14 +1961,9 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
     val p = LocalPalette.current
     PagedSheet("Warnings (${all.size})", onClose, modifier.testTag("warning-list"), icon = DsIcons.Warn, pageKey = all.size,
         footer = {
-            Column {
-                Text("Accepted warnings hide until they change or get worse; the flight log notes them." +
-                    if (accepted > 0) " $accepted accepted now." else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Gap(6.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (accepted > 0) DsButton("Show accepted", null, Modifier.weight(1f).testTag("warning-show-accepted"), style = BtnStyle.QUIET, width = null, onClick = onShowAccepted)
-                    DsButton(if (all.size == 1) "Accept" else "Accept all", null, Modifier.weight(1f).testTag("warning-accept-all"), style = BtnStyle.ACCENT, width = null, onClick = onAcceptAll)
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (accepted > 0) DsButton("Show accepted", null, Modifier.weight(1f).testTag("warning-show-accepted"), style = BtnStyle.QUIET, width = null, onClick = onShowAccepted)
+                DsButton(if (all.size == 1) "Accept" else "Accept all", null, Modifier.weight(1f).testTag("warning-accept-all"), style = BtnStyle.ACCENT, width = null, onClick = onAcceptAll)
             }
         }) {
         for (w in all) {
@@ -1983,14 +1980,15 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (m != null) Modifier.testTag("warning-meta") else Modifier)
                         Text(w.text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
+                    // beside its warning, so a whole warning fits the list's height
+                    DsButton("Accept", null, Modifier.testTag("warning-row-accept"), style = BtnStyle.QUIET, width = 96.dp) { onAccept(w) }
                 }
-                Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    actionFor(w)?.let { (label, act) ->
-                        DsButton(label, DsIcons.Right, Modifier.weight(1f).testTag("warning-action"), style = BtnStyle.QUIET, width = null, onClick = act)
-                    }
-                    DsButton("Accept", null, Modifier.weight(1f).testTag("warning-row-accept"), style = BtnStyle.QUIET, width = null) { onAccept(w) }
+                actionFor(w)?.let { (label, act) ->
+                    DsButton(label, DsIcons.Right, Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp).testTag("warning-action"), style = BtnStyle.QUIET, width = null, onClick = act)
                 }
             }
         }
+        Text("Accepted warnings hide until they change or get worse; the flight log notes them." +
+            if (accepted > 0) " $accepted accepted now." else "", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }

@@ -162,7 +162,7 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
 private fun Identity(t: Telemetry, status: String, demo: Boolean, handoff: HandoffInfo?, modifier: Modifier, onDetails: () -> Unit) {
     val p = LocalPalette.current
     val (name, sub, nameColor) = statusWords(p, t, status, demo, handoff)
-    Row(modifier.widthIn(min = Cockpit.HIT, max = 190.dp).fillMaxHeight().clickable(onClickLabel = "Open flight details", onClick = onDetails).testTag("flight-details"),
+    Row(modifier.widthIn(min = Cockpit.HIT, max = 240.dp).fillMaxHeight().clickable(onClickLabel = "Open flight details", onClick = onDetails).testTag("flight-details"),
         verticalAlignment = Alignment.CenterVertically) {
         if (demo) {
             Box(Modifier.height(30.dp).clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {

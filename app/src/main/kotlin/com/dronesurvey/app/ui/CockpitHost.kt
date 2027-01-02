@@ -52,9 +52,9 @@ internal fun cockpitEdges(screenW: Dp, cutLeft: Dp, cutRight: Dp): CockpitEdges 
 /** The left column: where the map inset (or nothing, on the map) goes under [actions] flight buttons that never move. */
 class CockpitColumn(val insetH: Dp, val actionsBottom: Dp)
 
-fun cockpitColumn(screenH: Dp, actions: Int): CockpitColumn {
+fun cockpitColumn(screenH: Dp, actions: Int, insetMax: Dp = Cockpit.INSET_H): CockpitColumn {
     val bottom = Cockpit.STATUS_H + Cockpit.GAP + Cockpit.HIT * actions + Cockpit.GAP * (actions - 1).coerceAtLeast(0)
-    return CockpitColumn(minOf(Cockpit.INSET_H, screenH - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - bottom).coerceAtLeast(Cockpit.HIT), bottom)
+    return CockpitColumn(minOf(insetMax, screenH - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - bottom).coerceAtLeast(Cockpit.HIT), bottom)
 }
 
 /** Neither strip lets a tap through to the map or picture: a second tap on Stop must not open something there. The strips' backgrounds run the whole width of the glass, behind the cutout too; what is on them keeps clear of it. */
