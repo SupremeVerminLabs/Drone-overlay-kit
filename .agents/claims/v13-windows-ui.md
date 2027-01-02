@@ -11,6 +11,7 @@ paths:
   - planner/src/ui/flights.css
   - planner/src/ui/sendPhone.css
   - planner/src/ui/review.css
+  - planner/src/ui/modes.css
   - planner/src/ui/summary.ts
   - planner/src/ui/models/models.css
   - planner/src/flight3d/studio.css
@@ -20,11 +21,11 @@ paths:
   - planner/src/ui/surface.css
   - planner/src/ui/powerLines.css
   - planner/src/ui/models/workspace.ts#L305-L315
-  - planner/src/main.ts#L838-L846 (one line)
+  - planner/src/main.ts#L240-L246, #L318-L330 and one line after the btn-send line
   - planner/test/windowsUi.test.ts
   - docs/images/planner-*.jpg (only pictures this PR retakes)
 started: 2027-01-02T01:15Z
-heartbeat: 2027-01-02T01:15Z
+heartbeat: 2027-01-02T01:38Z
 ttl: 12h
 pr:
 note: looks only, no core, IPC, format or transfer change; the phone redesign is v21 to v24's
