@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -200,6 +201,7 @@ fun MapPanel(
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(FALLBACK_CENTER_LAT, FALLBACK_CENTER_LON), 3.0))
             m.setStyle(Style.Builder().fromJson(styleJson())) { st ->
                 st.addImage("drone", droneIcon())
+                st.addImage("hatch", hatchTile())
                 style = st
             }
         }
@@ -357,6 +359,10 @@ fun MapPanel(
     LaunchedEffect(style, scan) {
         val st = style ?: return@LaunchedEffect
         setData(st, "scan", scan?.let { com.dronesurvey.app.fork.scanGeoJson(it) } ?: empty())
+    }
+    LaunchedEffect(style, scan?.evidence, scan?.wires) {
+        val st = style ?: return@LaunchedEffect
+        setData(st, "evidence", scan?.let { com.dronesurvey.app.fork.evidenceGeoJson(it) } ?: empty())
     }
     LaunchedEffect(style, airports) {
         val st = style ?: return@LaunchedEffect
@@ -527,7 +533,7 @@ private fun styleJson(): String {
         layers.put(JSONObject().put("id", l.id).put("type", "raster").put("source", l.id).put("layout", JSONObject().put("visibility", "none"))
             .put("paint", JSONObject().put("raster-opacity", l.defaultOpacity)))
     }
-    for (id in listOf("tfr", "planes", "rid", "zones", "kml", "scan", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
+    for (id in listOf("tfr", "planes", "rid", "zones", "kml", "scan", "evidence", "track", "cone", "footprint", "target", "home", "phone", "stale", "drone", "airports")) sources.put(id, JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     sources.put("zone-sel", JSONObject().put("type", "geojson").put("data", JSONObject(empty())))
     fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null, layout: JSONObject? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).apply { filter?.let { put("filter", it) }; layout?.let { put("layout", it) } }
@@ -559,7 +565,11 @@ private fun styleJson(): String {
     // the corners and the outline so far
     val kind = { k: String -> JSONArray().put("==").put(JSONArray().put("get").put("kind")).put(k) }
     val sc = com.dronesurvey.app.fork.ScanColors
-    layers.put(layer("scan-fill", "fill", "scan", JSONObject().put("fill-color", sc.AREA).put("fill-opacity", 0.10), kind("area")))
+    val look = com.dronesurvey.app.fork.SurveyMapLook
+    // a tint on this map means confirmed photos, so the planned area itself has no fill: hatched where no confirmed photo is.
+    // No antialiasing: the rectangles touch, and it would draw their seams
+    layers.put(layer("evidence-unknown", "fill", "evidence", JSONObject().put("fill-pattern", "hatch").put("fill-opacity", look.UNKNOWN_ALPHA.toDouble()).put("fill-antialias", false), kind("unknown")))
+    layers.put(layer("evidence-covered", "fill", "evidence", JSONObject().put("fill-color", look.hex(look.confirmed)).put("fill-opacity", look.CONFIRMED_ALPHA.toDouble()).put("fill-antialias", false), kind("covered")))
     layers.put(layer("scan-edge", "line", "scan", JSONObject().put("line-color", sc.AREA).put("line-width", 2.5).put("line-dasharray", JSONArray().put(3).put(1.5)),
         JSONArray().put("any").put(kind("area")).put(kind("draft-edge"))))
     // a planner mission (core/Mission.kt): the shapes it was built from (dotted, drawn only), the route in order over a dark
@@ -572,11 +582,12 @@ private fun styleJson(): String {
     layers.put(layer("scan-zone-label", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("zone-label"),
         JSONObject().put("text-field", JSONArray().put("get").put("label")).put("text-font", JSONArray().put(FONT)).put("text-size", 11).put("text-optional", true)))
     layers.put(layer("scan-shape", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 1.5).put("line-dasharray", JSONArray().put(1).put(1.5)), kind("shape")))
-    layers.put(layer("scan-route-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), kind("route")))
-    layers.put(layer("scan-route", "line", "scan", JSONObject().put("line-color", sc.TODO).put("line-width", 2), kind("route")))
-    // pack 08: legs already flown (both ends done) dashed white over the dark casing, so done reads by line style too
+    // planned: dashed over the dark casing; legs with both ends done: solid, so done reads by line style too
+    val planned = JSONArray().put("any").put(kind("route")).put(kind("route-first"))
+    layers.put(layer("scan-route-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), planned))
+    layers.put(layer("scan-route", "line", "scan", JSONObject().put("line-color", look.hex(look.planned)).put("line-width", 2.2).put("line-dasharray", JSONArray().put(3).put(2)), planned))
     layers.put(layer("scan-route-done-casing", "line", "scan", JSONObject().put("line-color", sc.EDGE).put("line-width", 4.5), kind("route-done")))
-    layers.put(layer("scan-route-done", "line", "scan", JSONObject().put("line-color", "#FFFFFF").put("line-width", 2.2).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("route-done")))
+    layers.put(layer("scan-route-done", "line", "scan", JSONObject().put("line-color", look.hex(look.flown)).put("line-width", 2.6), kind("route-done")))
     layers.put(layer("scan-takeoff", "circle", "scan", JSONObject().put("circle-color", "#FFFFFF").put("circle-radius", 6).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("takeoff")))
     // pack 04: to-do spots hollow (dark with a light ring), done spots filled teal, the next spot a yellow bullseye drawn last,
     // so the state reads by shape as well as colour; corners being drawn are numbered
@@ -587,10 +598,9 @@ private fun styleJson(): String {
     layers.put(layer("scan-corner", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 11).put("circle-stroke-color", sc.AREA).put("circle-stroke-width", 2.5), kind("corner")))
     layers.put(layer("scan-corner-n", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF"), kind("corner"),
         JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
-    // pack 07 frame 30: the first leg dashed, spots as numbered circles (to do yellow, done teal, next white-ringed teal), a
+    // pack 07 frame 30: spots as numbered circles (to do yellow, done teal, next white-ringed teal), a
     // double ring on the selected spot, H on the takeoff with the safe start label over it; the builder's moved point hollow at
     // its old place and solid at the proposed one
-    layers.put(layer("scan-route-first", "line", "scan", JSONObject().put("line-color", sc.DONE).put("line-width", 3).put("line-dasharray", JSONArray().put(2).put(1.5)), kind("route-first")))
     // points of interest (pack 08 poi token): a lilac dot with a white ring and "POI · name" beside it
     layers.put(layer("scan-poi", "circle", "scan", JSONObject().put("circle-color", "#D5B6FF").put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2), kind("poi")))
     layers.put(layer("scan-poi-label", "symbol", "scan", JSONObject().put("text-color", "#FFFFFF").put("text-halo-color", sc.EDGE).put("text-halo-width", 2), kind("poi"),
@@ -612,7 +622,13 @@ private fun styleJson(): String {
         JSONObject().put("text-field", JSONArray().put("get").put("n")).put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("text-allow-overlap", true)))
     layers.put(layer("scan-target", "circle", "scan", JSONObject().put("circle-color", sc.TARGET).put("circle-radius", 9).put("circle-stroke-color", sc.EDGE).put("circle-stroke-width", 2.5), kind("target")))
     layers.put(layer("scan-target-eye", "circle", "scan", JSONObject().put("circle-color", sc.EDGE).put("circle-radius", 3.5), kind("target")))
-    layers.put(layer("track", "line", "track", JSONObject().put("line-color", MapColors.TRACK).put("line-width", 3).put("line-opacity", 0.9)))
+    layers.put(layer("track-casing", "line", "track", JSONObject().put("line-color", sc.EDGE).put("line-width", 5).put("line-opacity", 0.8)))
+    layers.put(layer("track", "line", "track", JSONObject().put("line-color", look.hex(look.flown)).put("line-width", 3)))
+    // the mission's power lines over the route, the track and the tints, named on the map
+    layers.put(layer("wire-casing", "line", "evidence", JSONObject().put("line-color", "#000000").put("line-width", 6), kind("wire")))
+    layers.put(layer("wire", "line", "evidence", JSONObject().put("line-color", look.hex(look.wire)).put("line-width", 3).put("line-dasharray", JSONArray().put(5).put(1)), kind("wire")))
+    layers.put(layer("wire-label", "symbol", "evidence", JSONObject().put("text-color", look.hex(look.wire)).put("text-halo-color", "#000000").put("text-halo-width", 1.5), kind("wire"),
+        JSONObject().put("text-field", "Power line").put("text-font", JSONArray().put(FONT)).put("text-size", 12).put("symbol-placement", "line")))
     layers.put(layer("cone-fill", "fill", "cone", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY * 0.6)))
     layers.put(layer("cone-line", "line", "cone", JSONObject().put("line-color", MapColors.FOOTPRINT_OUTLINE).put("line-width", 1.5).put("line-dasharray", JSONArray().put(3).put(2))))
     layers.put(layer("fp-fill", "fill", "footprint", JSONObject().put("fill-color", MapColors.FOOTPRINT_FILL).put("fill-opacity", MapColors.FOOTPRINT_OPACITY), eq("kind", "area")))
@@ -657,6 +673,16 @@ private fun styleJson(): String {
 }
 
 /** A white arrow with a dark edge, pointing up (north) before rotation. */
+/** One tile of the "no confirmed photo" hatch: a slanted line that meets itself at the tile's edges. */
+private fun hatchTile(): Bitmap {
+    val s = 24f
+    val b = Bitmap.createBitmap(s.toInt(), s.toInt(), Bitmap.Config.ARGB_8888)
+    val c = Canvas(b)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = com.dronesurvey.app.fork.SurveyMapLook.unknown.toArgb(); strokeWidth = 3f }
+    for (k in listOf(-s, 0f, s)) c.drawLine(k - 2f, s + 2f, k + s + 2f, -2f, paint)
+    return b
+}
+
 private fun droneIcon(): Bitmap {
     val s = 72
     val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)

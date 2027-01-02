@@ -1,5 +1,6 @@
 package com.dronesurvey.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
@@ -22,23 +21,35 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.fork.AutoSticksView
+import com.dronesurvey.app.fork.PhotoEvidence
 import com.dronesurvey.app.fork.QuickView
+import com.dronesurvey.app.fork.ScanMapData
+import com.dronesurvey.app.fork.SurveyMapLook
+import com.dronesurvey.app.fork.photoEvidence
 import com.dronesurvey.core.Authority
 import com.dronesurvey.core.CaptureKind
 import com.dronesurvey.core.Geo
@@ -46,8 +57,10 @@ import com.dronesurvey.core.HandMapping
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.LegSupervisor
 import com.dronesurvey.core.Mission
+import com.dronesurvey.core.MissionFormat
 import com.dronesurvey.core.MissionProgress
 import com.dronesurvey.core.MissionResume
+import com.dronesurvey.core.MissionShape
 import com.dronesurvey.core.Motion
 import com.dronesurvey.core.RetracePath
 import com.dronesurvey.core.RouteRun
@@ -62,6 +75,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Photos of the open mission or scan. [taken]: planned photo spots counted, which means the camera accepted the photo there.
@@ -72,21 +87,68 @@ class SurveyPhotos(val planned: Int?, val taken: Int?, val confirmed: Int?)
 /** A photo spot is counted in the same moment its survey record is made; photos are at least 2 s apart. */
 private const val SAME_PHOTO_MS = 1_000L
 
-/** [records] null: survey saving is off, so there is nothing to check files against. */
-fun surveyPhotos(mission: Mission?, session: ScanSession?, progress: MissionProgress?, records: List<SurveyRecord>?): SurveyPhotos {
+/** The spots that should have a photo; null when that isn't known (video, or nothing open). */
+private fun photoSpots(mission: Mission?, session: ScanSession?): Set<Int>? {
     val capture = session?.plan?.settings?.capture
-    val spots: Set<Int> = when {
-        capture == ScanCapture.VIDEO -> return SurveyPhotos(null, null, null)
+    return when {
+        capture == ScanCapture.VIDEO -> null
         session != null && (mission == null || capture == ScanCapture.DISTANCE) -> session.plan.spots.indices.toSet()
         mission != null -> mission.route.indices.filter { mission.route[it].takesPhoto }.toSet()
-        else -> return SurveyPhotos(null, null, null)
+        else -> null
     }
-    val times = (session?.done ?: progress?.done).orEmpty().filterKeys { it in spots }.values
-    val files = records?.filter { it.kind == CaptureKind.PHOTO && it.droneFiles.isNotEmpty() }?.map { it.epochMs }?.sorted()
-    return SurveyPhotos(spots.size, times.size, files?.let { f ->
-        times.count { t -> f.binarySearch(t).let { i -> if (i >= 0) i else -i - 1 }.let { i ->
-            listOfNotNull(f.getOrNull(i - 1), f.getOrNull(i)).any { abs(it - t) <= SAME_PHOTO_MS } } }
-    })
+}
+
+private fun photoTimes(spots: Set<Int>, session: ScanSession?, progress: MissionProgress?): Collection<Long> =
+    (session?.done ?: progress?.done).orEmpty().filterKeys { it in spots }.values
+
+/** The survey records behind [SurveyPhotos.confirmed]: a planned spot's counted photo, with a file name the drone reported. */
+fun confirmedPhotos(mission: Mission?, session: ScanSession?, progress: MissionProgress?, records: List<SurveyRecord>): List<SurveyRecord> {
+    val spots = photoSpots(mission, session) ?: return emptyList()
+    val files = records.filter { it.kind == CaptureKind.PHOTO && it.droneFiles.isNotEmpty() }.sortedBy { it.epochMs }
+    return photoTimes(spots, session, progress).mapNotNull { t ->
+        val i = files.binarySearchBy(t) { it.epochMs }.let { if (it >= 0) it else -it - 1 }
+        listOfNotNull(files.getOrNull(i - 1), files.getOrNull(i)).minByOrNull { abs(it.epochMs - t) }?.takeIf { abs(it.epochMs - t) <= SAME_PHOTO_MS }
+    }
+}
+
+/** [records] null: survey saving is off, so there is nothing to check files against. */
+fun surveyPhotos(mission: Mission?, session: ScanSession?, progress: MissionProgress?, records: List<SurveyRecord>?): SurveyPhotos {
+    val spots = photoSpots(mission, session) ?: return SurveyPhotos(null, null, null)
+    return SurveyPhotos(spots.size, photoTimes(spots, session, progress).size, records?.let { confirmedPhotos(mission, session, progress, it).size })
+}
+
+/** The areas the plan set out to photograph: a mission's grids, or a plain scan's own area. Lines and orbits have none. */
+private fun plannedAreas(mission: Mission?, session: ScanSession?): List<List<LatLon>> =
+    if (mission != null) mission.items.filter { it.type == "grid" }.mapNotNull { (MissionFormat.shapeOf(it) as? MissionShape.Area)?.ring }
+    else listOfNotNull(session?.plan?.area)
+
+/**
+ * [base] with what the Survey map adds: the open mission's power lines, and the ground its confirmed photos cover (each photo's
+ * own footprint, worked out from the drone's position, tilt and zoom as it was taken, on level ground). A photo with no
+ * footprint, or one cut off towards the horizon, covers nothing here.
+ */
+@Composable
+fun surveyMapData(app: AppState, base: ScanMapData?): ScanMapData? {
+    val open by app.missions.open.collectAsState()
+    val sessionId by app.missions.sessionId.collectAsState()
+    val savedProgress by app.missions.progress.collectAsState()
+    val session by app.scan.session.collectAsState()
+    val records by app.survey.records.collectAsState()
+    val s = session
+    val mission = open?.mission?.takeIf { s == null || s.id == sessionId }
+    val progress = savedProgress?.takeIf { mission != null }
+    // whose evidence it is: another mission's is never shown while the new one is worked out
+    val owner: Any? = mission ?: s?.id
+    val evidence by produceState<Pair<Any?, PhotoEvidence>?>(null, owner, s?.done, progress, records) {
+        value = withContext(Dispatchers.Default) {
+            owner to photoEvidence(plannedAreas(mission, s), confirmedPhotos(mission, s, progress, records)
+                .filter { r -> r.footprintClipped != true && r.footprint.size >= 3 && r.footprint.all { it.valid } }.map { it.footprint })
+        }
+    }
+    val wires = remember(open) { open?.mission?.powerLines.orEmpty().map { it.points } }
+    // points being tapped out in the builder have no photos yet
+    val shown = evidence?.takeIf { it.first == owner && base?.labels?.isEmpty() == true }?.second
+    return remember(base, shown, wires) { base?.copy(evidence = shown, wires = wires) }
 }
 
 /** The plan's passes when it is made of lines, else null (then progress is counted in spots). */
@@ -231,9 +293,9 @@ fun SurveyPanel35(
 ) = ChromeFont {
     val p = LocalPalette.current
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = "tnum")) {
-        Column(modifier.fillMaxWidth().background(p.surface).padding(horizontal = 8.dp, vertical = 6.dp).testTag("survey-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // the words scroll if they must; the buttons never leave
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier.fillMaxWidth().background(p.surface).padding(horizontal = 8.dp, vertical = 6.dp).testTag("survey-mission-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // the least needed lines go when there isn't room; the buttons never leave
+            LinesThatFit(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 if (r == null) Text("No mission open. Open one to see its route and progress here.", color = p.secondary, fontSize = 13.sp)
                 else SurveyWords(r)
             }
@@ -251,15 +313,25 @@ fun SurveyPanel35(
     }
 }
 
+/** Lines under each other, whole or not at all: while they are too tall together, the one with the highest [layoutId] goes. */
+@Composable
+private fun LinesThatFit(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { ms, c ->
+    val gap = 3.dp.roundToPx()
+    var kept = ms.map { (it.layoutId as? Int ?: 0) to it.measure(Constraints(minWidth = c.minWidth, maxWidth = c.maxWidth)) }
+    fun height() = kept.sumOf { it.second.height } + gap * (kept.size - 1).coerceAtLeast(0)
+    while (kept.size > 1 && height() > c.maxHeight) { val least = kept.maxBy { it.first }; kept = kept.filter { it !== least } }
+    layout(c.maxWidth, height().coerceIn(c.minHeight, c.maxHeight)) { var y = 0; for ((_, l) in kept) { l.placeRelative(0, y); y += l.height + gap } }
+}
+
 @Composable
 private fun SurveyWords(r: SurveyReadout) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().layoutId(4), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         CutText(r.title, Modifier.weight(1f), color = p.survey, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(r.kind, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
     val planned = r.planned?.takeIf { it > 0 }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().layoutId(0), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         FitText(r.progress, p.text, 18f, Modifier.weight(1f), minSp = 13f, wrap = true)
         if (planned != null) Row(Modifier.testTag("survey-photos").semantics(mergeDescendants = true) {
             contentDescription = "${r.confirmed ?: "Unknown number"} of $planned planned photos have a file on the drone, ${r.done ?: "unknown number"} taken"
@@ -270,27 +342,27 @@ private fun SurveyWords(r: SurveyReadout) {
     }
     if (planned != null) {
         // pale: taken; tan: taken and its file reported
-        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(DsTokens.Radius.track)).background(p.holdTrack)) {
+        Box(Modifier.layoutId(1).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(DsTokens.Radius.track)).background(p.holdTrack)) {
             for ((n, color) in listOf((r.done ?: 0) to p.edge, (r.confirmed ?: 0) to p.survey))
                 Box(Modifier.fillMaxWidth((n.toFloat() / planned).coerceIn(0f, 1f)).fillMaxHeight().background(color))
         }
         val taken = r.done
         when {
             taken == null || taken == 0 -> {}
-            r.confirmed == null -> SurveyNote("$taken taken · files not checked, survey saving is off")
-            taken > r.confirmed -> SurveyNote("$taken taken · ${taken - r.confirmed} with no file reported")
+            r.confirmed == null -> SurveyNote("$taken taken · files not checked, survey saving is off", 3)
+            taken > r.confirmed -> SurveyNote("$taken taken · ${taken - r.confirmed} with no file reported", 3)
         }
     }
-    if (r.nextTurn == null) SurveyNote("Next turn unavailable")
-    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (r.nextTurn == null) SurveyNote("Next turn unavailable", 2)
+    else Row(Modifier.fillMaxWidth().layoutId(2), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Next turn", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text(r.nextTurn, Modifier.weight(1f).testTag("survey-turn"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End)
     }
-    if (r.note != null) SurveyNote(r.note)
+    if (r.note != null) SurveyNote(r.note, 5)
 }
 
 @Composable
-private fun SurveyNote(text: String) = Text(text, color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private fun SurveyNote(text: String, rank: Int) = Text(text, Modifier.layoutId(rank), color = LocalPalette.current.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun PanelButton(label: String, sub: String?, icon: ImageVector?, fill: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) {
@@ -304,4 +376,29 @@ private fun PanelButton(label: String, sub: String?, icon: ImageVector?, fill: C
             if (sub != null) FitText(sub, ink, 11f, minSp = 9f, wrap = true)
         }
     }
+}
+
+/** What the Survey map's lines and fills mean, in the map's own colours. Shown only: taps go through to the map. */
+@Composable
+fun MapLegend(modifier: Modifier) = ChromeFont {
+    val p = LocalPalette.current
+    val look = SurveyMapLook
+    Column(modifier.clip(RoundedCornerShape(DsTokens.Radius.button)).background(p.base.copy(alpha = 0.88f)).padding(horizontal = 8.dp, vertical = 5.dp).testTag("map-legend"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LegendRow("Flown") { drawLine(look.flown, Offset(0f, center.y), Offset(size.width, center.y), 3.dp.toPx()) }
+        LegendRow("Planned") {
+            drawLine(look.planned, Offset(0f, center.y), Offset(size.width, center.y), 2.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+        }
+        LegendRow("Confirmed photos") { drawRect(look.confirmed.copy(alpha = look.CONFIRMED_ALPHA)) }
+        LegendRow("No confirmed photo") {
+            var x = -size.height
+            while (x < size.width) { drawLine(look.unknown, Offset(x, size.height), Offset(x + size.height, 0f), 1.2.dp.toPx()); x += 6.dp.toPx() }
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(text: String, draw: DrawScope.() -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Canvas(Modifier.size(22.dp, 10.dp).clipToBounds(), draw)
+    Text(text, color = LocalPalette.current.text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
 }
