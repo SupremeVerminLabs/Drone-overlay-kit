@@ -101,7 +101,9 @@ class CockpitTest {
         for (auto in tf) for (quick in tf) for (landing in tf) for (home in tf) for (linked in tf) {
             // written as a table of its own, not the same "when" again
             val want = if (auto || quick) StopKind.AUTOMATION else if (!linked) null else mapOf(
-                (false to false) to null, (true to false) to StopKind.LANDING, (false to true) to StopKind.RETURN, (true to true) to StopKind.LANDING,
+                (false to false) to null, (true to false) to StopKind.LANDING, (false to true) to StopKind.RETURN, 
+                // a return home coming down reports both: ending the return is what stops it
+                (true to true) to StopKind.RETURN,
             )[landing to home]
             assertEquals("auto=$auto quick=$quick landing=$landing home=$home linked=$linked", want, StopSlots.of(auto, quick, landing, home, linked))
             n++

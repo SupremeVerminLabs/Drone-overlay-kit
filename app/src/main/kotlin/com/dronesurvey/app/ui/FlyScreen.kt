@@ -771,6 +771,8 @@ private fun FlyScreenBody(app: AppState) {
         storageProblem.let { it == null || storageDismissed == it.sinceMs } && FlyZones.nextToAcknowledge(zv, ackedZones) == null
     // the one Stop slot: what is running now, in the order automation, landing, return home
     val stopKind = com.dronesurvey.core.StopSlots.of(sticksView.stopShown, quick.active, t.landing, t.goingHome, t.connected)
+    // also between the legs of a one-tap mission, where its Stop shows and nothing moves yet
+    NoKeyboardWhile(quick.active) { toast("No typing while the mission runs: the keyboard would cover its stop button.") }
     val onStopSlot: () -> Unit = {
         when (stopKind) {
             com.dronesurvey.core.StopKind.AUTOMATION -> {

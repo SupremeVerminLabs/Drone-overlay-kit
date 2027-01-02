@@ -36,8 +36,11 @@ Both views share the edges:
 
 1. Automation: automated sticks that may be moving the drone or whose release isn't confirmed, and a one-tap mission in any
    phase, including the stops between its legs.
-2. A landing, while the drone is linked.
-3. A return home, while the drone is linked.
+2. A return home, while the drone is linked. It comes before a landing because a return that is coming down reports both, and
+   ending the return is what stops it.
+3. A landing, while the drone is linked.
+
+Whenever the slot names something else, a landing or return that is running has its own red Stop in the left column as before.
 
 ## Where everything went
 
