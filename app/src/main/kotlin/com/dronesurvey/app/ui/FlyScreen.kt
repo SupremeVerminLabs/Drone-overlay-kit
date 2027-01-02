@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,7 +76,9 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.foundation.layout.Spacer
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.DjiSupport
@@ -127,23 +130,6 @@ private class Notice(val text: String, val atMs: Long)
 /** A queued routine message is dropped if the lane hasn't been free for this long. */
 private const val NOTICE_STALE_MS = 6000L
 
-/** The flight column's layout (pack 07): the corner preview's height and whether the map's Lidar / Layers row fits. */
-private class LeftColumn(val previewH: Dp, val lidarRow: Boolean)
-
-/**
- * How the flight column shares its height: the flight actions keep their places, the map's Lidar / Layers row gives way
- * first, then the corner preview shrinks (74 dp down to 40), so no safety action ever moves for them (notes/01-flight.md).
- */
-private fun leftColumn(screenH: Dp, warn: Boolean, actions: Int, mapMain: Boolean): LeftColumn {
-    val top = Pack07.STATUS_H + (if (warn) Pack07.WARNING_H else 0.dp) + 6.dp
-    val h = if (warn) Pack07.ACTION_H_WARN else Pack07.ACTION_H
-    val gap = if (warn) Pack07.ACTION_GAP_WARN else Pack07.ACTION_GAP
-    val actionsBottom = top + h * actions + gap * (actions - 1).coerceAtLeast(0)
-    val previewBottom = screenH - Pack07.EDGE - Pack07.BOTTOM_H - Pack07.EDGE
-    val withRow = previewBottom - (actionsBottom + 6.dp + Pack07.ACTION_H_WARN + 6.dp)
-    return if (mapMain && withRow >= Pack07.PREVIEW_MIN_H) LeftColumn(minOf(Pack07.PREVIEW_H, withRow), true)
-    else LeftColumn(minOf(Pack07.PREVIEW_H, previewBottom - actionsBottom - 6.dp).coerceAtLeast(Pack07.PREVIEW_MIN_H), false)
-}
 
 /** How many flight actions the column shows now (two, or three while the drone waits for a landing confirmation). */
 /**
@@ -154,8 +140,12 @@ private val cameraSheets = setOf(Sheet.NONE, Sheet.CAMERA, Sheet.MEASURE, Sheet.
     Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE)
 private fun railFolds(sheet: Sheet, confirming: Boolean) = !confirming && sheet !in cameraSheets
 
-private fun flightActionCount(t: Telemetry, switching: Boolean): Int =
-    if (!switching && t.connected && t.stateFresh && t.flying && t.landingConfirmationNeeded) 3 else 2
+private fun flightActionCount(t: Telemetry, switching: Boolean): Int = when {
+    switching || !t.connected || !t.stateFresh -> if (!switching && !t.connected && !t.flying) 1 else 2
+    !t.flying -> 1
+    t.landingConfirmationNeeded -> 3
+    else -> 2
+}
 
 /**
  * The one flying screen (pack 07, after pack 01): status bar on top with DJI Fly, Missions and Menu, a full-width warning
@@ -526,6 +516,8 @@ private fun FlyScreenBody(app: AppState) {
         // reason) when there is no estimate in the air or the flight data has stopped (core/ReturnGauge.kt; drawing only)
         if (settings.cockpit) v.copy(ret = com.dronesurvey.core.ReturnGaugeModel.of(shown, v.home)) else v
     }
+    // the battery and when to turn back are one reading, in every view (core/ReturnGauge.kt: the gauge's own figures, nothing added)
+    val returnGauge = com.dronesurvey.core.ReturnGaugeModel.of(shown, gaugeValues.home)
     SideEffect {
         if (t.connected && t.stateFresh && !settings.demo) lastKnownWarnings = liveWarnings.filter { it.severity != Severity.INFO }
         if (t.connected && t.position != null) { lastPos = t.position; lastYaw = t.aircraftYawDeg }
@@ -764,16 +756,41 @@ private fun FlyScreenBody(app: AppState) {
 
     // the screen's size, for the full-screen map's open part (viewPadding)
     var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val edges = cockpitEdges(with(androidx.compose.ui.platform.LocalDensity.current) { rootSize.width.toDp() })
+    var viewOpen by remember { mutableStateOf(false) }
+    // the tilt keys, zoom choices and camera settings: open until they've been left alone for a while
+    var adjustOpen by remember { mutableStateOf(false) }
+    var adjustUse by remember { mutableStateOf(0) }
+    LaunchedEffect(adjustOpen, adjustUse) { if (adjustOpen) { delay(ADJUST_MS); adjustOpen = false } }
+    LaunchedEffect(sheet, confirm != null, mapMain, clean) { viewOpen = false; if (confirm != null || mapMain || clean) adjustOpen = false }
+    // the Survey view's right side (live camera and the mission) gives its room to any panel; the menu drawer lies over it
+    val surveyPane = mapMain && !clean && (sheet == Sheet.NONE || sheet == Sheet.MENU) && confirm == null && unlockZone == null && !showAllWarnings &&
+        !cleanExplainOpen && lowBattery == null && (handoffStep == null || handoffDismissed == handoffStep) &&
+        storageProblem.let { it == null || storageDismissed == it.sinceMs } && FlyZones.nextToAcknowledge(zv, ackedZones) == null
+    // the one Stop slot: what is running now, in the order automation, landing, return home
+    val stopKind = com.dronesurvey.core.StopSlots.of(sticksView.stopShown, quick.active, t.landing, t.goingHome, t.connected)
+    val onStopSlot: () -> Unit = {
+        when (stopKind) {
+            com.dronesurvey.core.StopKind.AUTOMATION -> if (quick.active) app.quickStart.stop() else app.sticks.stop()
+            com.dronesurvey.core.StopKind.LANDING -> stopNow(FlightAction.CANCEL_LANDING)
+            com.dronesurvey.core.StopKind.RETURN -> stopNow(FlightAction.CANCEL_RETURN_HOME)
+            null -> Unit
+        }
+    }
     Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val col = leftColumn(maxHeight, sorted.isNotEmpty(), flightActionCount(t, switching) + (if (legStopShown) 1 else 0), mapMain)
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching))
+            val paneW = (maxWidth * Cockpit.SURVEY_PANEL)
             // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
-            val previewMod = Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + Pack07.EDGE)
-                .size(Pack07.COLUMN_W, col.previewH).graphicsLayer { alpha = if (clean) 0f else 1f }
-                .clip(RoundedCornerShape(8.dp)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
+            val previewMod = (if (surveyPane) Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).size(paneW - edges.right - 8.dp, surveyVideoH(maxHeight))
+                else Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left, bottom = Cockpit.TELEMETRY_H + Cockpit.GAP)
+                    .size(Cockpit.INSET_W, col.insetH))
+                .graphicsLayer { alpha = if (clean) 0f else 1f }.clip(RoundedCornerShape(8.dp))
+            if (surveyPane) Box(Modifier.align(Alignment.CenterEnd).zIndex(1f).fillMaxHeight().width(paneW).background(p.base).pointerInput(Unit) { detectTapGestures { } })
             // Both views stay alive; only their size and stacking change when swapped, so the map and video don't restart.
-            Box((if (mapMain) Modifier.fillMaxSize() else previewMod.align(Alignment.BottomStart)).zIndex(if (mapMain) 0f else 2f)) {
+            Box((if (mapMain) Modifier.fillMaxSize() else previewMod).zIndex(if (mapMain) 0f else 2f)) {
                 MapPanel(Modifier.fillMaxSize(), settings.map, t, footprint, track, kmlFiles, viewCone = viewCone,
                     tfrs = tfrSaved?.value.orEmpty(), planes = planesNow,
                     otherDrones = dronesNow, trafficRings = airContacts.associate { it.key to it.colorHex },
@@ -804,14 +821,14 @@ private fun FlyScreenBody(app: AppState) {
                     onPointTapped = if (builderOnMap && fieldTap == com.dronesurvey.app.fork.FieldTap.POINTS) ({ n: String ->
                         n.toIntOrNull()?.let { app.fieldMissions.select(it - 1) }; Unit
                     }) else null)
-                if (!mapMain && !clean) PreviewTap("pip-map", "Show the map full screen", if (switching || !t.connected) "Last map" else "Map") { mapMain = true }
+                if (!mapMain && !clean) ThumbFrame(if (switching || !t.connected) "Last map" else "Map", "pip-map", "Show the map full screen") { mapMain = true }
             }
-            Box((if (mapMain) previewMod.align(Alignment.BottomStart) else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
+            Box((if (mapMain) previewMod else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
                 VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins + trafficPins, zoneLines = zoneLines,
                     view = view,
-                    hudTop = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp,
+                    hudTop = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.HIT + Cockpit.GAP else 0.dp) + 6.dp,
                     tiltDeg = t.gimbalPitchDeg, tiltReported = t.gimbalPitchReported, aglM = groundPose?.heightM,
                     onPinTap = { pin ->
                         if (confirm == null && com.dronesurvey.core.Airports.isAirportPin(pin)) { airportSel = pin.id; sheet = Sheet.AIRPORT }
@@ -828,13 +845,15 @@ private fun FlyScreenBody(app: AppState) {
                             settings.map.takeoffAboveGroundM, settings.demo, toast)
                     })
                 PhotoFlash(Modifier.matchParentSize(), flash)
-                if (mapMain && !clean) PreviewTap("pip-video", "Show the video full screen", "Video") { mapMain = false }
+                // under the open menu drawer the thumbnail takes no taps
+                if (mapMain && !clean && !(surveyPane && sheet == Sheet.MENU)) ThumbFrame("Camera", "pip-video", "Show the video full screen") { mapMain = false }
             }
         }
 
         // demo mode: a yellow edge round the whole screen, so a pretend flight never looks like a real one (pack 01 frame 8)
-        if (settings.demo) Box(Modifier.fillMaxSize().zIndex(4f).border(3.dp, p.demo))
+        if (settings.demo) Box(Modifier.fillMaxSize().zIndex(5.5f).border(3.dp, p.demo))
 
+        if (!clean) CockpitBands(Modifier.zIndex(4.5f))
         // ---- everything drawn over the views keeps clear of the camera cutout ----
         BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f).windowInsetsPadding(WindowInsets.displayCutout).testTag("flight-overlays")) {
             val screenH = maxHeight
@@ -844,18 +863,15 @@ private fun FlyScreenBody(app: AppState) {
             val sp = storageProblem
             val storagePanel = sp != null && storageDismissed != sp.sinceMs && confirm == null && sheet == Sheet.NONE && !showAllWarnings
             val zoneNotice = FlyZones.nextToAcknowledge(zv, ackedZones)
-            // ---- the pack 07 rectangles (tokens-07 geometryDp), measured from the edges they belong to ----
-            val bandBottom = Pack07.STATUS_H + if (warn) Pack07.WARNING_H else 0.dp
-            val centreTop = bandBottom + 6.dp                                   // 54, or 90 with a warning
-            val railTop = bandBottom + if (warn) 4.dp else 6.dp                 // 54, or 88 with a warning
-            val bottomRowTop = maxHeight - Pack07.EDGE - Pack07.BOTTOM_H        // 304 on the reference screen
-            val centreBottom = bottomRowTop - Pack07.EDGE                       // 296
-            val railOff = railFolds(sheet, confirm != null)
-            val centreEnd = if (railOff) Pack07.EDGE else Pack07.EDGE + Pack07.RAIL_W + Pack07.EDGE  // right margin of the centre
-            val centreW = maxWidth - Pack07.CENTRE_LEFT - centreEnd
-            val col = leftColumn(maxHeight, warn, flightActionCount(t, switching) + (if (legStopShown) 1 else 0), mapMain)
-            val actionH = if (warn) Pack07.ACTION_H_WARN else Pack07.ACTION_H
-            val actionGap = if (warn) Pack07.ACTION_GAP_WARN else Pack07.ACTION_GAP
+            // ---- where things go (ui/CockpitHost.kt), measured from the edges they belong to ----
+            val centreTop = Cockpit.STATUS_H + (if (warn) Cockpit.HIT + Cockpit.GAP else 0.dp) + 6.dp    // 54, or 108 with a warning
+            val centreBottom = maxHeight - Cockpit.TELEMETRY_H - 6.dp                                     // 296 on the test phone
+            val railOff = mapMain || railFolds(sheet, confirm != null)
+            val paneW = maxWidth * Cockpit.SURVEY_PANEL
+            val centreLeft = edges.left + (if (surveyPane) Cockpit.ACTION_W else Cockpit.INSET_W) + 8.dp
+            val centreEnd = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp
+            val centreW = maxWidth - centreLeft - centreEnd
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching))
             // in Survey view the heading tape sits at the top of the centre, so the notices start under it
             val tapeShift = if (view.survey && !mapMain) 40.dp else 0.dp
             val handoffShown = handoffStep != null && handoffDismissed != handoffStep && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
@@ -868,35 +884,29 @@ private fun FlyScreenBody(app: AppState) {
             if (clean) CleanExitLayer(Modifier.fillMaxSize(), onStandard = { pickView(com.dronesurvey.core.VideoView.STANDARD) },
                 onSurvey = { pickView(com.dronesurvey.core.VideoView.SURVEY) })
 
-            Column(Modifier.fillMaxWidth()) {
-                if (!clean) StatusBar07(shown, status, settings.demo, handoff, menuOpen = sheet == Sheet.MENU, missionsOpen = sheet in missionSheets,
-                    onDetails = {
-                        if (sheet == Sheet.FLIGHT_DETAILS) sheet = Sheet.NONE
-                        else if (centreFree && lowBattery == null && !legStopShown && !scanGuiding) sheet = Sheet.FLIGHT_DETAILS
-                    }, media = if (shown.stateFresh && cam.linked) capacity(cam, t.cameraMode == CameraMode.PHOTO) else null,
-                    onDjiFly = ::openDjiFly, onMissions = onMissions) {
-                    // a confirm panel stays on top; Menu waits until it is closed
-                    if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
-                } else Spacer(Modifier.height(Pack07.STATUS_H))
-                // a one-line summary; tapping it lists every warning on its own row, with its action as a 48 dp button
-                if (banner != null) Banner(banner, sorted.drop(1), showAllWarnings, warningAction(banner)?.first, onAccept = { app.acceptWarning(banner) }) { showAllWarnings = !showAllWarnings }
+            if (!clean) CockpitStatus(shown, status, settings.demo, handoff, returnGauge,
+                if (shown.stateFresh && cam.linked) capacity(cam, t.cameraMode == CameraMode.PHOTO) else null, sheet == Sheet.MENU, edges.left, edges.right,
+                onDetails = {
+                    if (sheet == Sheet.FLIGHT_DETAILS) sheet = Sheet.NONE
+                    else if (centreFree && lowBattery == null && !legStopShown && !scanGuiding) sheet = Sheet.FLIGHT_DETAILS
+                }) {
+                // a confirm panel stays on top; Menu waits until it is closed
+                if (confirm == null) sheet = if (sheet == Sheet.MENU) Sheet.NONE else Sheet.MENU
             }
-            // Clean keeps the battery, REC and LIVE in sight (frame 03)
-            if (clean) Row(Modifier.align(Alignment.TopEnd).padding(top = Pack07.EDGE, end = Pack07.EDGE).testTag("clean-status"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val bat = if (t.connected) t.batteryPct else null
-                StatusPill(DsIcons.Battery, bat?.let { "$it%" } ?: "—", batteryColor(p, bat))
-                if (t.connected && t.recording) RecPill(t.recordingSec)
-                if (liveState.streaming) LiveBadge()
-            }
-
+            // the top warning in one line; a tap lists every warning on its own row, with its action and Accept as 48 dp buttons
+            if (banner != null) WarningPill(banner.text, banner.severity, warningMore(sorted.drop(1), warningAction(banner)?.first, showAllWarnings), showAllWarnings,
+                Modifier.padding(start = edges.left + Cockpit.ACTION_W + 8.dp, top = Cockpit.STATUS_H + 6.dp, end = if (surveyPane) paneW + 6.dp else edges.right)
+                    .align(if (surveyPane) Alignment.TopStart else Alignment.TopCenter).zIndex(2f).arKeepOut(arKeep)) { showAllWarnings = !showAllWarnings }
+            // Clean keeps the battery with its return mark, REC and LIVE in sight
+            if (clean) CleanStatus(shown, returnGauge, liveState.streaming, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = edges.right))
             // ---- flight column (left): Land / Return home, or Take off; a third control when it's needed ----
             // with the Flight instruments on, a button's second line says what became of its last command (sent, accepted,
             // refused, no answer, not seen), only while the button still sends that command; the buttons, holds and places
             // are unchanged
             fun fbLine(button: FlightAction, usual: String): String =
                 if (settings.cockpit) com.dronesurvey.core.CommandFeedbacks.line(cmdFeedback, button) ?: usual else usual
-            Column(Modifier.padding(start = Pack07.EDGE, top = centreTop), verticalArrangement = Arrangement.spacedBy(actionGap)) {
+            val actionH = Cockpit.HIT
+            Column(Modifier.padding(start = edges.left, top = Cockpit.STATUS_H + Cockpit.GAP), verticalArrangement = Arrangement.spacedBy(Cockpit.GAP)) {
                 val noData = switching || !t.connected || !t.stateFresh
                 when {
                     // no live flight data (switching back from DJI Fly, or the flight controller hasn't reported): nothing is offered
@@ -906,20 +916,19 @@ private fun FlyScreenBody(app: AppState) {
                     }
                     !t.flying -> {
                         ActionButton("Take off", if (t.connected) fbLine(FlightAction.TAKEOFF, "Hold 1 s") else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
-                        ActionButton("Return home", "Unavailable", DsIcons.Home, actionH, enabled = false) {}
                     }
                     else -> {
-                        if (t.landing) ActionButton("Stop landing", fbLine(FlightAction.CANCEL_LANDING, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
+                        // what is running is stopped from the Stop slot, so its own button here only says so
+                        if (t.landing) ActionButton("Land", "Landing now", DsIcons.Land, actionH, enabled = false) {}
                         else ActionButton("Land", fbLine(FlightAction.LAND, "Hold 1 s"), DsIcons.Land, actionH) { ask(FlightAction.LAND) }
-                        if (t.goingHome) ActionButton("Stop return home", fbLine(FlightAction.CANCEL_RETURN_HOME, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+                        if (t.goingHome) ActionButton("Return home", "Returning now", DsIcons.Home, actionH, enabled = false) {}
                         else ActionButton("Return home", fbLine(FlightAction.RETURN_HOME, "Hold 1 s"), DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
                         if (t.landingConfirmationNeeded) ActionButton("Confirm landing", "Hold 1 s", DsIcons.Check, actionH, style = ActionStyle.CONFIRM) { ask(FlightAction.CONFIRM_LANDING) }
                     }
                 }
-                // pack 07 frame 41: while a leg may move, Stop leg is the column's third control (the same immediate cancel as its bar)
-                if (legStopShown) ActionButton("Stop leg", "Tap to stop", DsIcons.StopSign, actionH, Modifier.testTag("leg-stop-left"), style = ActionStyle.STOP) { app.sticks.stop() }
+
                 // on the big map: one tap for lidar, and the layers panel, above the corner preview (frame 06); they give way to the preview
-                if (mapMain && col.lidarRow && !clean) Row(Modifier.padding(top = 6.dp - actionGap), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (surveyPane) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val lidarOn = settings.map.lidarOn.isNotEmpty()
                     MapToggle(DsIcons.Terrain, if (lidarOn) "Lidar" else "Lidar", lidarOn, if (lidarOn) "Turn lidar layers off" else "Turn on lidar hillshade") {
                         if (confirm == null) app.settings.update { it.copy(map = it.map.copy(lidarOn = if (lidarOn) emptyMap() else mapOf("lidar:multi" to 0.6f))) }
@@ -929,65 +938,40 @@ private fun FlyScreenBody(app: AppState) {
             }
 
             if (!clean) {
-                // ---- right rail: tilt scale, tilt keys, camera keys (frame 01) ----
-                if (!railOff) Row(Modifier.align(Alignment.TopEnd).padding(end = Pack07.EDGE, top = railTop), horizontalArrangement = Arrangement.spacedBy(Pack07.RAIL_GAP)) {
-                    val on = t.connected
-                    val upLimit = if (on) t.gimbalUpLimitDeg else lastUpLimit
-                    TiltScale(if (on && shown.stateFresh) t.gimbalPitchDeg else null, t.gimbalPitchReported, upLimit)
-                    RailColumn(Pack07.TILT_KEYS_W) {
-                        RailCell(DsIcons.Up, null, "Tilt camera up", Pack07.TILT_KEYS_W, enabled = on) { pitchTo(pitchNow + 10) }
-                        RailDivider()
-                        RailCell(DsIcons.Level, "Level", "Level the camera", Pack07.TILT_KEYS_W, enabled = on) { pitchTo(0.0) }
-                        RailDivider()
-                        RailCell(DsIcons.Down, null, "Tilt camera down", Pack07.TILT_KEYS_W, enabled = on) { pitchTo(pitchNow - 10) }
-                        RailDivider()
-                        RailCell(DsIcons.Nadir, "−90°", "Point camera straight down", Pack07.TILT_KEYS_W, enabled = on) { pitchTo(-90.0) }
-                    }
-                    RailColumn(Pack07.CAMERA_KEYS_W) {
-                        val photo = t.cameraMode == CameraMode.PHOTO
-                        RailCell(if (photo) DsIcons.Camera else DsIcons.Video, if (!on) "—" else if (photo) "Photo" else "Video",
-                            if (photo) "Photo mode, tap for video" else "Video mode, tap for photo", Pack07.CAMERA_KEYS_W, enabled = on && !t.recording && !t.shootingTimed) {
-                            app.companion.mainActed(); source.setCameraMode(if (photo) CameraMode.VIDEO else CameraMode.PHOTO, toast)
-                        }
-                        RailDivider()
-                        RailShutter(photo, t.recording || (photo && t.shootingTimed), on) { pressShutter() }
-                        RailDivider()
-                        // the camera tile (pack 06, 60 x 48 dp for a glove): the format only; a tap opens the camera settings
-                        CameraTile(cam, photo, t.shootingTimed, CameraBook.summary(cam, t.cameraMode), open = sheet == Sheet.CAMERA && cameraTab != 2, enabled = on) {
-                            if (confirm == null) { cameraTab = 0; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA }
-                        }
-                        RailDivider()
-                        val ev = (cam.live?.ev ?: cam[CamKey.EV])?.let { "EV " + com.dronesurvey.core.CamLabels.ev(it) }
-                        RailCell(DsIcons.Exposure, if (!on) "—" else ev ?: "EV —", "Exposure" + (ev?.let { ", $it" } ?: "") + ", opens exposure settings",
-                            Pack07.CAMERA_KEYS_W, Modifier.testTag("camera-exposure"), enabled = on) {
-                            if (confirm == null) { cameraTab = 2; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA }
-                        }
-                    }
-                }
-                // ---- the zoom source above the zoom strip; one line when the rail moves down for a warning ----
-                val compactSource = railTop + Pack07.RAIL_H + 4.dp + Pack07.SOURCE_H > bottomRowTop - 4.dp
-                if (!railOff) ZoomSource(cam, t.connected, videoSeen || settings.demo, compactSource,
-                    Modifier.align(Alignment.BottomEnd).padding(end = Pack07.EDGE, bottom = Pack07.EDGE + Pack07.BOTTOM_H + 4.dp)
-                        .height(if (compactSource) Pack07.SOURCE_H_LINE else Pack07.SOURCE_H))
+                // ---- camera rail (right): tilt and zoom readings open the adjust keys beside it ----
+                val on = t.connected
+                if (!railOff && !viewOpen) CameraRail(t, cam, shown.stateFresh, if (on && shown.stateFresh) t.gimbalPitchDeg else null, if (on) t.gimbalUpLimitDeg else lastUpLimit, adjustOpen,
+                    Modifier.align(Alignment.TopEnd).padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).arKeepOut(arKeep), centreBottom - Cockpit.STATUS_H - 6.dp,
+                    onAdjust = { adjustOpen = !adjustOpen },
+                    onMode = { app.companion.mainActed(); source.setCameraMode(if (t.cameraMode == CameraMode.PHOTO) CameraMode.VIDEO else CameraMode.PHOTO, toast) },
+                    onShutter = { pressShutter() },
+                    onExposure = { if (confirm == null) { cameraTab = 2; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } })
+                if (!railOff && !viewOpen && adjustOpen) AdjustFlyout(t, cam, videoSeen || settings.demo, on, sheet == Sheet.CAMERA && cameraTab != 2,
+                    Modifier.align(Alignment.BottomEnd).padding(end = edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).zIndex(2f).arKeepOut(arKeep),
+                    onTilt = { adjustUse++; pitchTo(when (it) { TiltStep.UP -> pitchNow + 10; TiltStep.LEVEL -> 0.0; TiltStep.DOWN -> pitchNow - 10; TiltStep.NADIR -> -90.0 }) },
+                    onZoom = { z -> adjustUse++; app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) },
+                    onCamera = { if (confirm == null) { adjustOpen = false; cameraTab = 0; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } },
+                    onClose = { adjustOpen = false })
 
-                // ---- bottom row: view switch, the five readings, zoom ----
-                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Pack07.EDGE, end = Pack07.EDGE, bottom = Pack07.EDGE),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    ViewSwitch(view, svs = scopeOn, onScope = {
-                        if (scopeOn) scopeOn=false
+                // ---- bottom strip: Stop, the five readings, which view ----
+                TelemetryStrip(shown, { StopSlot(stopSlotState(stopKind, sticksView, quick, stopSending), Modifier, onStopSlot) },
+                    { ViewSelector(if (mapMain) "Survey" else if (scopeOn) "SVS" else if (view == com.dronesurvey.core.VideoView.SYNTHETIC) "Fog" else "Camera",
+                        if (mapMain) FlightIcons.Map else DsIcons.Camera, mapMain, viewOpen, Modifier) { viewOpen = !viewOpen } },
+                    edges.left, edges.right, Modifier.align(Alignment.BottomStart))
+                if (viewOpen) ViewChoices(viewChoices(view, mapMain, scopeOn,
+                    onMap = { viewOpen = false; scopeOn = false; mapMain = true },
+                    onPick = { v -> viewOpen = false; mapMain = false; pickView(v) },
+                    onScope = {
+                        viewOpen = false
+                        if (scopeOn) scopeOn = false
                         else if (centreFree && !legStopShown && !scanGuiding && lowBattery == null && !t.landing && !t.goingHome && !t.landingConfirmationNeeded) {
-                            pickView(com.dronesurvey.core.VideoView.STANDARD)
-                            mapMain=false
-                            scopeOn=true
+                            pickView(com.dronesurvey.core.VideoView.STANDARD); mapMain = false; scopeOn = true
                         } else toast("Finish the current action before opening SVS.")
-                    }) { v -> pickView(v) }
-                    Spacer(Modifier.width(Pack07.ROW_GAP))
-                    TelemetryRow(shown, Modifier.weight(1f))
-                    Spacer(Modifier.width(Pack07.EDGE))
-                    if (!railOff) ZoomStrip(cam, t.connected && cam.linked) { z -> app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) }
-                }
+                    }), Modifier.align(Alignment.BottomEnd).padding(end = edges.right, bottom = Cockpit.TELEMETRY_H + 6.dp).heightIn(max = centreBottom - Cockpit.STATUS_H - 6.dp).zIndex(3f).arKeepOut(arKeep)) { viewOpen = false }
+            } else if (stopKind != null) {
+                // Clean: the slot shows, in its usual place, only while there is something to stop
+                StopSlot(stopSlotState(stopKind, sticksView, quick, stopSending), Modifier.align(Alignment.BottomStart).padding(start = edges.left, bottom = 5.dp), onStopSlot)
             }
-
             // ---- missions (pack 07, ui/mission): what the route slot above the flight readings shows. A running leg's bar, the
             // fly-by-hand approach to spot 1, then the route bar (a plain scan keeps its guide card); the strip and chips give way ----
             val tapping = builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE
@@ -1017,7 +1001,7 @@ private fun FlyScreenBody(app: AppState) {
             if (scopeVisible) {
                 val room = centreBottom - centreTop - (if (settings.demo) 32.dp else 0.dp)
                 WoodlandDash(app, shown, settings.demo, Modifier.align(Alignment.BottomStart)
-                    .padding(start=Pack07.CENTRE_LEFT, bottom=maxHeight-centreBottom).width(centreW), room.coerceAtLeast(0.dp),
+                    .padding(start=centreLeft, bottom=maxHeight-centreBottom).width(centreW), room.coerceAtLeast(0.dp),
                     onMap = { scopeOn=false; mapMain=true; sheet=Sheet.LAYERS },
                     onSave = { pt, label ->
                         if (com.dronesurvey.core.AirReadings.of(app.telemetry.value, app.telemetryAgeMs())?.position != null) {
@@ -1034,7 +1018,7 @@ private fun FlyScreenBody(app: AppState) {
             val quickChip = missionOpen != null && !missionRunning && ss == null && !routeSlotBusy && !sticksView.active && confirm == null && sheet == Sheet.NONE &&
                 !tapping && !clean && centreFree && !scopeVisible && !stripShown && !surveyGuideShown && !t.landing && !t.goingHome
             if (stripShown || surveyGuideShown) {
-                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = centreLeft, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways(), contentAlignment = Alignment.BottomCenter) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // shown, not t: the watchdog marks state stale when reports stop arriving, so a dropped link never stays green
                         if (surveyGuideShown) GuideCard(app, shown, Modifier.widthIn(max = 520.dp))
@@ -1045,7 +1029,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // a return or landing in progress says so in the lower centre (frame 09), beside its Stop in the flight column
             if ((t.goingHome || t.landing) && t.connected && centreFree && !clean && !stripShown && !routeSlotBusy) {
-                Box(Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = centreLeft, bottom = maxHeight - centreBottom).width(centreW), contentAlignment = Alignment.BottomCenter) {
                     Row(Modifier.height(40.dp).arKeepOut(arKeep).clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.94f)).border(1.5.dp, p.border, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp).testTag("progress-chip").coverAlways(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(if (t.goingHome) DsIcons.Home else DsIcons.Land, null, Modifier.size(20.dp), tint = p.text)
@@ -1063,7 +1047,7 @@ private fun FlyScreenBody(app: AppState) {
                 // distance from the drone, or from the phone when no drone is linked
                 val fromPhone = t.position == null && phoneFix != null
                 val pos = t.position ?: phoneFix?.position
-                Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop + tapeShift + Pack07.TOAST_H + 6.dp).width(centreW), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.padding(start = centreLeft, top = centreTop + tapeShift + Pack07.TOAST_H + 6.dp).width(centreW), contentAlignment = Alignment.TopCenter) {
                     Row(Modifier.height(36.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.92f))
                         .border(1.5.dp, p.accent, RoundedCornerShape(6.dp)).clickable { target = null }.coverAlways().semantics { contentDescription = "Target ${tg.first}, tap to clear" }
                         .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1079,7 +1063,7 @@ private fun FlyScreenBody(app: AppState) {
 
             // demo label (pack 01 frame 8), at the top right of the centre so the toast lane stays free; kept in Clean
             if (settings.demo && (centreFree || clean)) {
-                Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) Pack07.EDGE else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
+                Box(Modifier.align(Alignment.TopEnd).padding(end = if (clean) edges.right else centreEnd, top = if (clean) centreTop else centreTop + tapeShift)
                     .arKeepOut(arKeep).coverAlways().clip(RoundedCornerShape(6.dp)).background(p.demo).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     ChromeFont { Text("DEMO / SIMULATED FLIGHT", color = p.onLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
                 }
@@ -1088,7 +1072,7 @@ private fun FlyScreenBody(app: AppState) {
             // the drone's own low-battery return home (read only): its countdown, then Cancel return home through the flight
             // column's Stop return home path; at the top of the centre, clear of Return home, Stop, Land and the battery
             val lb = lowBattery
-            if (lb != null && confirm == null) Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
+            if (lb != null && confirm == null) Box(Modifier.padding(start = centreLeft, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
                 com.dronesurvey.app.fork.LowBatteryBanner(Modifier.fillMaxWidth().arKeepOut(arKeep), lb, onHide = {
                     lowBatteryHidden = lb.kind; app.noteAccepted("Low-battery panel hidden: ${lb.title}")
                 }) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
@@ -1096,9 +1080,9 @@ private fun FlyScreenBody(app: AppState) {
             LaunchedEffect(lb?.kind) { if (lb != null && confirm == null && sheet != Sheet.SAFETY) sheet = Sheet.NONE }
 
             // the builder's point editing over the map: what a tap does at the top of the centre, its actions in the route slot
-            val routeSlot = Modifier.align(Alignment.BottomStart).padding(start = Pack07.CENTRE_LEFT, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways()
+            val routeSlot = Modifier.align(Alignment.BottomStart).padding(start = centreLeft, bottom = maxHeight - centreBottom).width(centreW).arKeepOut(arKeep).coverAlways()
             if (tapping && confirm == null) {
-                Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
+                Box(Modifier.padding(start = centreLeft, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
                     com.dronesurvey.app.ui.mission.FieldTapHint(Modifier, app.fieldMissions, mui)
                 }
                 com.dronesurvey.app.ui.mission.FieldPointBar(routeSlot, app.fieldMissions, mui, onDone = {})
@@ -1109,7 +1093,7 @@ private fun FlyScreenBody(app: AppState) {
             val partSpot = ss?.targetSpot?.index
             if (missionRunning && partMission != null && partMission.parts.isNotEmpty() && partSpot != null && lb == null && confirm == null &&
                 sheet == Sheet.NONE && !tapping) {
-                Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
+                Box(Modifier.padding(start = centreLeft, top = centreTop).width(centreW), contentAlignment = Alignment.TopStart) {
                     val part = partMission.partOf(partSpot)
                     com.dronesurvey.app.ui.mission.PartChip(part.index, partMission.parts.size,
                         Modifier.clip(RoundedCornerShape(7.dp)).background(p.surface.copy(alpha = 0.9f)).testTag("route-part-chip"))
@@ -1160,7 +1144,7 @@ private fun FlyScreenBody(app: AppState) {
             }
             // while a confirmation (landing) has the screen, the guide steps aside and a small chip keeps the count
             if (ss != null && scanGuiding && confirm != null) {
-                Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.padding(start = centreLeft, top = centreTop).width(centreW), contentAlignment = Alignment.TopCenter) {
                     com.dronesurvey.app.fork.ScanPausedChip(Modifier, ss)
                 }
             }
@@ -1178,7 +1162,7 @@ private fun FlyScreenBody(app: AppState) {
                 val lowerBusy = stripShown || routeSlotBusy || quickChip || t.goingHome || t.landing
                 // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
-                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) maxHeight - Pack07.EDGE * 2 - Pack07.BOTTOM_H - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
+                val gaugeBottom = minOf(centreBottom - if (lowerBusy) 96.dp else 0.dp, if (sticksUp) centreBottom - com.dronesurvey.app.fork.SCREEN_STICKS_TALL - 6.dp else maxHeight)
                 val leftTop = centreTop + tapeShift + Pack07.TOAST_H + 6.dp + if (target != null) 42.dp else 0.dp
                 val rightTop = centreTop + tapeShift + (if (settings.demo) 34.dp else 0.dp) +
                     (if (!mapMain && t.connected && histogram != null) 60.dp else 0.dp)
@@ -1188,18 +1172,18 @@ private fun FlyScreenBody(app: AppState) {
                 // the 3D obstacle sensor card (Menu > Aircraft > Obstacle sensors, off by default) takes the top of the left column
                 val obstacleCard = obstacleCardShown(settings.obstacles3d, t) && gaugeBottom - leftTop >= ObstacleUi.CARD_H
                 val gaugesTop = if (obstacleCard) leftTop + ObstacleUi.CARD_H + FlightGaugesUi.GAP else leftTop
-                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = Pack07.CENTRE_LEFT, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
+                if (obstacleCard) ObstacleCard(t, Modifier.padding(start = centreLeft, top = leftTop).arKeepOut(arKeep)) { sheet = Sheet.OBSTACLES }
                 // the flight instruments (Camera overlays › Flight instruments, off by default) take the right column's room: its
                 // gauges move under the left column's where they fit, and the left column (home battery first) keeps its place
                 val cockpitOn = settings.cockpit
                 val (leftGauges, rightGauges) = splitGauges(settings.hudOff, gaugeValues, gaugeBottom - gaugesTop, if (cockpitOn) 0.dp else rightBottom - rightTop)
-                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = Pack07.CENTRE_LEFT, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
+                GaugeColumn(leftGauges, gaugeValues, Modifier.padding(start = centreLeft, top = gaugesTop).arKeepOut(arKeep).testTag("hud-left"))
                 GaugeColumn(rightGauges, gaugeValues, Modifier.align(Alignment.TopEnd).padding(end = centreEnd, top = rightTop).arKeepOut(arKeep).testTag("hud-right"), rank = 1)
                 if (cockpitOn) {
                     // between the left column and the voice note button, under the demo label and histogram, above the lower slot
                     // (route cards, survey strip, on-screen sticks): clear of the warning band, the flight buttons and the rail
                     val leftShown = leftGauges.isNotEmpty() || obstacleCard
-                    val cockpitStart = Pack07.CENTRE_LEFT + if (leftShown) maxOf(FlightGaugesUi.W, ObstacleUi.CARD_W) + Pack07.ROW_GAP else 0.dp
+                    val cockpitStart = centreLeft + if (leftShown) maxOf(FlightGaugesUi.W, ObstacleUi.CARD_W) + Pack07.ROW_GAP else 0.dp
                     val cockpitEnd = centreEnd + if (noteShown) 65.dp + Pack07.ROW_GAP else 0.dp
                     val cockpitW = maxWidth - cockpitStart - cockpitEnd
                     val cockpitH = gaugeBottom - rightTop
@@ -1239,16 +1223,20 @@ private fun FlyScreenBody(app: AppState) {
             }
             shownNotice?.let { msg ->
                 // beside the demo label, never under it
-                if (laneFree) ToastLane(msg, Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop + tapeShift).arKeepOut(arKeep)
+                if (laneFree) ToastLane(msg, Modifier.padding(start = centreLeft, top = centreTop + tapeShift).arKeepOut(arKeep)
                     .widthIn(max = if (settings.demo) (centreW - 200.dp).coerceAtLeast(Pack07.TOAST_W) else minOf(456.dp, centreW)))
             }
 
             // ---- the middle: the open panel, between the flight column and the rail, above the bottom row ----
             val centreH = centreBottom - centreTop
-            Box(Modifier.padding(start = Pack07.CENTRE_LEFT, top = centreTop, end = centreEnd, bottom = maxHeight - centreBottom).fillMaxSize()
+            val usableW = maxWidth
+            // the drawer hangs from the right edge, over the Survey view's side panel
+            val panelEnd = if (surveyPane && sheet == Sheet.MENU) edges.right else centreEnd
+            Box(Modifier.padding(start = centreLeft, top = centreTop, end = panelEnd, bottom = maxHeight - centreBottom).fillMaxSize()
                 .zIndex(if (confirm != null) 1f else 0f).onGloballyPositioned { val r = it.boundsInRoot(); if (arArea != r) arArea = r }.testTag("view-centre"),
-                contentAlignment = if (confirm != null) Alignment.BottomCenter else Alignment.TopCenter) {
+                contentAlignment = if (confirm != null) Alignment.BottomCenter else if (sheet == Sheet.MENU) Alignment.TopEnd else Alignment.TopCenter) {
                 val panel = Modifier.fillMaxWidth().heightIn(max = centreH).arKeepOut(arKeep)
+                val drawerW = drawerWidth(usableW, androidx.compose.ui.platform.LocalDensity.current.fontScale)
                 // freezes the picture on screen with the drone's state at that moment (inspection notes, measuring)
                 val freezeNow: ((Freeze) -> Unit) -> Unit = { then ->
                     // the drone's state is taken with the picture, so marks are placed from where the camera was looking then
@@ -1360,7 +1348,8 @@ private fun FlyScreenBody(app: AppState) {
                         onCamera = { cameraTab=2; sheet=Sheet.CAMERA },
                         onLayers = { mapMain=true; sheet=Sheet.LAYERS },
                         onSpots = { sheet=Sheet.KML }, onClose = { sheet=Sheet.NONE })
-                    Sheet.MENU -> MenuPanel(panel, settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
+                    Sheet.MENU -> MenuPanel(Modifier.width(drawerW).heightIn(max = centreH).arKeepOut(arKeep), settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
+                        viewKey = if (mapMain) "survey" else "camera", onDjiFly = ::openDjiFly,
                         acceptedWarnings = acceptedCount, onShowAccepted = { app.warningAcks.value = emptyMap(); sheet = Sheet.NONE },
                         onLayers = { sheet = Sheet.LAYERS }, onKml = { sheet = Sheet.KML },
                         onToggleAr = { app.settings.update { it.copy(arPins = !it.arPins) } },
@@ -1715,15 +1704,15 @@ private fun FlyScreenBody(app: AppState) {
         // flight): bottom corners of the centre, above the numbers strip so height and speed stay readable, greyed until the
         // guard tracks
         if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
-            Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = Pack07.CENTRE_LEFT, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
-            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = Pack07.RAIL_W + Pack07.EDGE * 2, bottom = Pack07.EDGE * 2 + Pack07.BOTTOM_H).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left + Cockpit.INSET_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
         ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
         // the chip sits over the top of a sheet: hidden while the sheet it opens is already showing
         if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(start = Pack07.CENTRE_LEFT, top = Pack07.STATUS_H + (if (sorted.isNotEmpty()) Pack07.WARNING_H else 0.dp) + 6.dp),
+                .padding(start = edges.left + Cockpit.INSET_W + 8.dp, top = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) 54.dp else 0.dp) + 6.dp),
             onCamera = { app.companion.cameraButton() },
             onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
@@ -1755,60 +1744,6 @@ private fun OfflineSheet(app: AppState, baseId: String, at: LatLon?, blocked: Bo
  */
 @Composable
 private fun OwnMethod(content: @Composable () -> Unit) = content()
-
-/** Tap target over the corner preview: the whole thumbnail is one target, with its name and the expand hint (pack 07 frame 01). */
-/**
- * The sheets that work on a picture frozen from the video (inspection notes, Full survey mode and its Measure view).
- * Kept out of FlyScreenBody, whose layout lambda is at the JVM's 64 KB limit for one method.
- */
-@Composable
-private fun PictureSheets(panel: Modifier, app: AppState, scope: CoroutineScope, sheet: MutableState<Sheet>, freeze: MutableState<Freeze?>,
-                          checkFirst: MutableState<Boolean>, fromHub: MutableState<Boolean>, canGrab: Boolean, grabbing: Boolean,
-                          toast: (String) -> Unit, freezeNow: ((Freeze) -> Unit) -> Unit, onCloseHub: () -> Unit) {
-    when (sheet.value) {
-        Sheet.INSPECT -> InspectionPanel(panel, app, grabbing, canGrab = canGrab,
-            onMark = { freezeNow { f -> freeze.value = f; sheet.value = Sheet.INSPECT_MARK } }, onClose = onCloseHub, toast = toast)
-        Sheet.INSPECT_MARK -> {
-            val f = freeze.value
-            if (f == null) LaunchedEffect(Unit) { sheet.value = Sheet.INSPECT }
-            else MarkProblemView(panel, f, onSave = { box, note -> saveProblem(app, scope, f, box, note, toast); freeze.value = null; sheet.value = Sheet.INSPECT },
-                onCancel = { freeze.value = null; sheet.value = Sheet.INSPECT })
-        }
-        Sheet.FULL_SURVEY -> FullSurveyPanel(panel, app, canMeasure = canGrab && !grabbing, grabbing = grabbing, toast = toast, onOpen = { tool ->
-            checkFirst.value = tool == SurveyTool.FIELD_CHECK
-            fromHub.value = true
-            if (tool == SurveyTool.MEASURE) { freezeNow { f -> freeze.value = f; sheet.value = Sheet.MEASURE }; return@FullSurveyPanel }
-            sheet.value = when (tool) {
-                SurveyTool.MEASURE -> Sheet.MEASURE
-                SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES, SurveyTool.PDF, SurveyTool.TESTS -> Sheet.FULL_SURVEY
-                SurveyTool.RECORDS, SurveyTool.FIELD_CHECK -> Sheet.SURVEY
-                SurveyTool.INSPECT -> Sheet.INSPECT
-                SurveyTool.LOGGING -> Sheet.SURVEY_LOGGING
-                SurveyTool.VOICE -> Sheet.KML
-                SurveyTool.BY_DISTANCE -> { app.missions.clearMessage(); Sheet.MISSION }
-            }
-        }, onClose = { sheet.value = Sheet.NONE })
-        Sheet.MEASURE -> {
-            val f = freeze.value
-            if (f == null) LaunchedEffect(Unit) { onCloseHub() }
-            else MeasureView(panel, app, f, onAgain = { freezeNow { n -> freeze.value = n } }, toast = toast,
-                onClose = { freeze.value = null; onCloseHub() })
-        }
-        else -> {}
-    }
-}
-
-@Composable
-private fun PreviewTap(tag: String, description: String, label: String, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Box(Modifier.fillMaxSize().testTag(tag).semantics { contentDescription = description }.clickable(onClick = onClick)) {
-        Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).background(p.base.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
-            Icon(DsIcons.Expand, null, Modifier.size(16.dp), tint = p.text)
-        }
-        ChromeFont { Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart).clip(RoundedCornerShape(topEnd = 6.dp)).background(p.base.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 2.dp)) }
-    }
-}
 
 /** A map button in the flight column (Lidar, Layers; frame 06): 65 x 48 dp, icon over its name, accent while on. */
 @Composable
@@ -1909,40 +1844,33 @@ const val REMOTE_BUSY = "remotebusy"
 /** Key of the warning shown while Android hasn't let this app use the plugged-in remote yet. */
 const val REMOTE_ALLOW = "remoteallow"
 
-/**
- * The top warning (pack 01 frame 11, pack 06 frames 15 and 25): icon, level and the text on a 44 dp band (two lines at most),
- * a summary only; a tap always opens the full list, even for one warning.
- * The right end says what a tap shows: "+N more" (or "+N DJI notices"), or the name of the top warning's action. The
- * actions themselves are 48 dp buttons in the expanded list, never squeezed into this line.
- */
-@Composable
-private fun Banner(w: Warning, rest: List<Warning>, expanded: Boolean, actionName: String?, onAccept: () -> Unit, onToggle: () -> Unit) {
-    val p = LocalPalette.current
-    val bg = severityColor(p, w.severity)
-    val fg = if (w.severity == Severity.CAUTION) p.onLight else p.text
-    // always opens: a single long warning cut short on the band can be read in full in the list
-    val canExpand = true
-    Row(Modifier.fillMaxWidth().height(Pack07.WARNING_H).background(bg).clickable(enabled = canExpand, onClick = onToggle)
-        .semantics { if (canExpand) contentDescription = if (expanded) "Hide the warning list" else "Show every warning and its action" }
-        .padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(if (w.severity == Severity.INFO) DsIcons.Info else DsIcons.Warn, null, Modifier.size(20.dp), tint = fg)
-        Text(w.severity.name, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 64.dp))
-        com.dronesurvey.app.ui.CutText(w.text, color = fg, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        val more = when {
-            expanded -> "Less"
-            rest.isNotEmpty() && rest.all { it.key.startsWith("zone:") } -> "+${rest.size} DJI notice" + if (rest.size == 1) "" else "s"
-            rest.isNotEmpty() -> "+${rest.size} more"
-            actionName != null -> "$actionName ›"
-            else -> "›"
-        }
-        if (more != null) Text(more, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        // accepts the top warning: it hides until it gets more serious or changes, and the flight log notes it
-        Box(Modifier.fillMaxHeight().padding(vertical = 4.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(6.dp)).border(1.5.dp, fg, RoundedCornerShape(6.dp))
-            .clickable(onClick = onAccept).testTag("warning-accept").semantics { contentDescription = "Accept this warning and hide it" }
-            .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-            Text("Accept", color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-        }
-    }
+/** The warning pill's right end: how many more there are, or what its tap offers. */
+private fun warningMore(rest: List<Warning>, actionName: String?, expanded: Boolean): String = when {
+    expanded -> "Less"
+    rest.isNotEmpty() && rest.all { it.key.startsWith("zone:") } -> "+${rest.size} DJI notice" + if (rest.size == 1) "" else "s"
+    rest.isNotEmpty() -> "+${rest.size} more"
+    actionName != null -> actionName
+    else -> "Open"
+}
+
+/** The Survey view's live camera: as tall as leaves the mission its room. */
+private fun surveyVideoH(screenH: Dp): Dp = (screenH - Cockpit.STATUS_H - Cockpit.TELEMETRY_H - 148.dp).coerceIn(72.dp, 150.dp)
+
+/** How long the adjust keys stay open with no tap. */
+private const val ADJUST_MS = 12_000L
+
+/** The view selector's list. A view is drawing only: none of these sends anything to the drone or its camera. */
+private fun viewChoices(view: com.dronesurvey.core.VideoView, map: Boolean, scope: Boolean, onMap: () -> Unit, onPick: (com.dronesurvey.core.VideoView) -> Unit,
+                        onScope: () -> Unit): List<ViewChoice> {
+    val cam = !map && !scope
+    val v = com.dronesurvey.core.VideoView.STANDARD; val survey = com.dronesurvey.core.VideoView.SURVEY; val clean = com.dronesurvey.core.VideoView.CLEAN
+    return listOf(
+        ViewChoice("Camera", "Picture first, map in the corner", DsIcons.Camera, cam && view == v, "video-view-STANDARD") { onPick(v) },
+        ViewChoice("Survey", "Map first, camera and mission beside it", FlightIcons.Map, map, "view-map", onMap),
+        ViewChoice("Survey aids", "Heading and tilt lines on the picture", DsIcons.Survey, cam && view == survey, "video-view-SURVEY") { onPick(survey) },
+        ViewChoice("Clean", "Only flight buttons, battery and warnings", DsIcons.Video, cam && view == clean, "video-view-CLEAN") { onPick(clean) },
+        ViewChoice("SVS", "Synthetic terrain and aircraft attitude", DsIcons.Terrain, scope, "video-view-SVS", onScope),
+    )
 }
 
 /**
@@ -1988,28 +1916,6 @@ private fun WarningList(all: List<Warning>, accepted: Int, modifier: Modifier, a
                     DsButton("Accept", null, Modifier.weight(1f).testTag("warning-row-accept"), style = BtnStyle.QUIET, width = null) { onAccept(w) }
                 }
             }
-        }
-    }
-}
-
-/**
- * The camera tile in the rail (pack 06 frames 15, 27; pack 07 frame 01): the zoom over a short format ("1x" over "4K 30"),
- * 60 x 48 dp for a glove. The full summary and the mode go to TalkBack; a tap opens the camera settings, as in DJI Fly.
- */
-@Composable
-private fun CameraTile(cam: CameraState, photo: Boolean, timed: Boolean, summary: String, open: Boolean, enabled: Boolean = true, onClick: () -> Unit) = ChromeFont {
-    val p = LocalPalette.current
-    val mode = when { timed -> "TIMED"; photo -> "PHOTO"; else -> "VIDEO" }
-    val short = if (timed) "TIMED" else summary.substringBefore(" · ").ifEmpty { mode }
-    Box(Modifier.width(Pack07.CAMERA_KEYS_W).height(Pack07.RAIL_CELL).clip(RoundedCornerShape(6.dp))
-        .border(1.5.dp, if (open) p.accent else Color.Transparent, RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick)
-        .testTag("camera-settings").semantics(mergeDescendants = true) { contentDescription = "Camera settings, " + mode.lowercase() + (if (summary.isNotEmpty()) ", $summary" else "") }
-        .padding(horizontal = 2.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center) {
-        if (enabled) CameraTileText(cam, short)
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(DsIcons.Settings, null, Modifier.size(19.dp), tint = p.disabledText)
-            Text("—", color = p.disabledText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
