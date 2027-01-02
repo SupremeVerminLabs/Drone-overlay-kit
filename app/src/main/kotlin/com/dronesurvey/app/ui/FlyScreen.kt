@@ -760,7 +760,7 @@ private fun FlyScreenBody(app: AppState) {
     var adjustOpen by remember { mutableStateOf(false) }
     var adjustUse by remember { mutableStateOf(0) }
     LaunchedEffect(adjustOpen, adjustUse) { if (adjustOpen) { delay(ADJUST_MS); adjustOpen = false } }
-    LaunchedEffect(sheet, confirm != null, mapMain, clean) { viewOpen = false; if (confirm != null || mapMain || clean) adjustOpen = false }
+    LaunchedEffect(sheet, confirm != null, mapMain, clean) { viewOpen = false; adjustOpen = false }
     // the Survey view's right side (live camera and the mission) gives its room to any panel; the menu drawer lies over it
     val surveyPane = mapMain && !clean && (sheet == Sheet.NONE || sheet == Sheet.MENU) && confirm == null && unlockZone == null && !showAllWarnings &&
         !cleanExplainOpen && lowBattery == null && (handoffStep == null || handoffDismissed == handoffStep) &&
@@ -944,8 +944,12 @@ private fun FlyScreenBody(app: AppState) {
                     onMode = { app.companion.mainActed(); source.setCameraMode(if (t.cameraMode == CameraMode.PHOTO) CameraMode.VIDEO else CameraMode.PHOTO, toast) },
                     onShutter = { pressShutter() },
                     onExposure = { if (confirm == null) { cameraTab = 2; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } })
-                if (!railOff && !viewOpen && adjustOpen) AdjustFlyout(t, cam, videoSeen || settings.demo, on, sheet == Sheet.CAMERA && cameraTab != 2,
-                    Modifier.align(Alignment.BottomEnd).padding(end = edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).zIndex(2f).arKeepOut(arKeep),
+                // on the map too, the zoom in use stays on screen: on the live picture beside the map, opening the same keys
+                if (surveyPane && sheet == Sheet.NONE && !viewOpen) CockpitText { ZoomNow(cam, on && cam.linked, adjustOpen,
+                    Modifier.align(Alignment.TopEnd).padding(end = edges.right + 4.dp, top = Cockpit.STATUS_H + 10.dp).size(Cockpit.KEYS_W, Cockpit.HIT)
+                        .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f))) { adjustOpen = !adjustOpen } }
+                if ((!railOff || surveyPane && sheet == Sheet.NONE) && !viewOpen && adjustOpen) AdjustFlyout(t, cam, videoSeen || settings.demo, on, sheet == Sheet.CAMERA && cameraTab != 2,
+                    Modifier.align(Alignment.BottomEnd).padding(end = if (surveyPane) paneW + 6.dp else edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).zIndex(2f).arKeepOut(arKeep),
                     onTilt = { adjustUse++; pitchTo(when (it) { TiltStep.UP -> pitchNow + 10; TiltStep.LEVEL -> 0.0; TiltStep.DOWN -> pitchNow - 10; TiltStep.NADIR -> -90.0 }) },
                     onZoom = { z -> adjustUse++; app.companion.mainActed(); source.setCameraSetting(CamKey.ZOOM, z, toast) },
                     onCamera = { if (confirm == null) { adjustOpen = false; cameraTab = 0; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } },

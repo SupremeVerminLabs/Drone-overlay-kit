@@ -37,6 +37,7 @@ internal object Ds {
 
     /** Stops the old AppState's demo drone and coroutines and forgets it. Call with no activity open. */
     fun resetApp() {
+        com.dronesurvey.app.ui.MenuPlace.reset()
         val old = appOrNull() ?: return
         runCatching { (field(old, "demo").get(old) as DemoDrone?)?.stop() }
         runCatching { old.scope.cancel() }

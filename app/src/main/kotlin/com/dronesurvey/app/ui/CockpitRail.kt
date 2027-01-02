@@ -99,7 +99,7 @@ private fun adjustSaid(open: Boolean) = if (open) ", close tilt and zoom" else "
  * is), "Checking" while the drone hasn't confirmed a zoom, "Refused" after it turned one down. Opens the flyout.
  */
 @Composable
-private fun ZoomNow(cam: CameraState, linked: Boolean, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun ZoomNow(cam: CameraState, linked: Boolean, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     val pending = cam.zoom.pending.takeIf { linked }
     val value = if (!linked) "—" else if (pending != null) CamLabels.label(CamKey.ZOOM, pending) else ZoomFlow.label(cam)

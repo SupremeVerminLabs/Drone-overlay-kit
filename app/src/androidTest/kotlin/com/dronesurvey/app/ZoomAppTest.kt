@@ -49,9 +49,12 @@ class ZoomAppTest : DemoAppTestBase() {
             if (v == "CLEAN") waitFor("the zoom hidden in the fully clean view") { !exists("zoom-now") && !exists("zoom-bar") }
             else waitFor("the zoom cell in the $v video view") { exists("zoom-now") }
         }
-        // the Survey map gives the camera a small picture beside it: one tap on that is the camera view with its zoom
+        // Vermin: the zoom stays on screen on the map as well (build 145), here on the live picture beside it
         tap("pip-map")
-        waitFor("the live picture beside the map") { exists("pip-video") }
+        waitFor("the zoom on the live picture beside the map") { exists("pip-video") && exists("zoom-now") }
+        openAdjust()
+        waitFor("one tap opens the zoom buttons on the map") { exists("zoom-4") }
+        closeAdjust()
         Ds.shot("zoom_0_map")
         tap("pip-video")
         waitFor("the zoom cell one tap from the map") { exists("zoom-now") }
