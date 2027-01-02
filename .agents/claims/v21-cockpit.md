@@ -17,7 +17,11 @@ paths:
   - app/src/main/kotlin/com/dronesurvey/app/ui/CockpitRail.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/FlightShell.kt
   - app/src/main/kotlin/com/dronesurvey/app/ui/ReturnGaugeUi.kt
+  - app/src/androidTest/kotlin/com/dronesurvey/app/** (not the files other claims name)
+  - core/src/main/kotlin/com/dronesurvey/core/Cockpit.kt
+  - docs/COCKPIT.md
+  - app/src/main/kotlin/com/dronesurvey/app/ui/ArLayersPanel.kt    # two words, free again once 291 merges
 started: 2027-01-02T00:56Z
-heartbeat: 2027-01-02T02:06Z
+heartbeat: 2027-01-02T03:52Z
 ttl: 12h
 pr: 291
