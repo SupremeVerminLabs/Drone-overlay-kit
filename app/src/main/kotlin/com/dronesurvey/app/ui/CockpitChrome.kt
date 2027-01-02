@@ -140,7 +140,9 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
     // the room left for the identity and what may give way
     var room = w - placed.values.sumOf { it.width + gap }
     val wanted = identity.maxIntrinsicWidth(h)
-    room -= wanted
+    // the flight time and the rest come before a long mode's last letters, which its "…" chip shows in full
+    val least = minOf(wanted, 176.dp.roundToPx())
+    room -= least
     for (o in StripItem.OPTIONAL) {
         val pl = (items[o] ?: continue).measure(loose)
         // in order: once one doesn't fit, the less important ones after it don't slip in either
@@ -148,7 +150,7 @@ private fun StripLayout(modifier: Modifier, content: @Composable () -> Unit) = L
         placed[o] = pl; room -= pl.width + gap
     }
     // still too long with nothing left to drop: the drone's name shortens (readable in full by its "…" chip)
-    placed[StripItem.IDENTITY] = identity.measure(Constraints(maxWidth = (wanted + minOf(room, 0)).coerceAtLeast(Cockpit.HIT.roundToPx()), maxHeight = h))
+    placed[StripItem.IDENTITY] = identity.measure(Constraints(maxWidth = minOf(wanted, least + room).coerceAtLeast(Cockpit.HIT.roundToPx()), maxHeight = h))
     layout(w, h) {
         var x = 0
         for (i in StripItem.LEFT) placed[i]?.let { it.placeRelative(x, (h - it.height) / 2); x += it.width + gap }
@@ -315,19 +317,21 @@ class ViewChoice(val label: String, val note: String, val icon: ImageVector, val
 fun ViewChoices(items: List<ViewChoice>, modifier: Modifier, onClose: () -> Unit) = CockpitText {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
-    Column(modifier.width(230.dp).clip(shape).background(p.surface.copy(alpha = 0.97f)).border(p.controlBorder, p.border, shape).swallowTaps().testTag("view-choices")
-        .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 1.dp)) {
-        for (v in items) {
-            val fg = if (v.on) p.accent else p.text
-            Row(Modifier.fillMaxWidth().heightIn(min = Cockpit.HIT).clip(RoundedCornerShape(8.dp)).background(if (v.on) p.selected else Color.Transparent)
-                .clickable { v.onPick(); onClose() }.testTag(v.tag).semantics { role = Role.RadioButton; selected = v.on }
-                .padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(v.icon, null, Modifier.size(20.dp), tint = fg)
-                Column(Modifier.padding(horizontal = 9.dp).weight(1f)) {
-                    Text(v.label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (v.note.isNotEmpty()) Text(v.note, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.width(344.dp).clip(shape).background(p.surface.copy(alpha = 0.97f)).border(p.controlBorder, p.border, shape).swallowTaps().testTag("view-choices")
+        .padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in items.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (v in row) {
+                val fg = if (v.on) p.accent else p.text
+                Row(Modifier.weight(1f).heightIn(min = Cockpit.HIT).clip(RoundedCornerShape(8.dp)).background(if (v.on) p.selected else Color.Transparent)
+                    .clickable { v.onPick(); onClose() }.testTag(v.tag).semantics { role = Role.RadioButton; selected = v.on }
+                    .padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(v.icon, null, Modifier.size(20.dp), tint = fg)
+                    Column(Modifier.padding(start = 9.dp).weight(1f)) {
+                        Text(v.label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        if (v.note.isNotEmpty()) Text(v.note, color = p.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (v.on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = fg)
                 }
-                if (v.on) Icon(DsIcons.Check, null, Modifier.size(16.dp), tint = fg) else Spacer(Modifier.width(16.dp))
             }
         }
     }

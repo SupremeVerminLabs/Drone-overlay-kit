@@ -367,6 +367,8 @@ fun LayersPanel(
     /** Phone maps from the planner (docs/PHONE_MAP.md); [onOpenMap] null hides the section. */
     phoneMaps: List<com.dronesurvey.app.data.PhoneMap> = emptyList(), phoneMapMessage: String? = null, onOpenMap: (() -> Unit)? = null,
     onMapVisible: (String, Boolean) -> Unit = { _, _ -> }, onShowMap: (String) -> Unit = {}, onRemoveMap: (String) -> Unit = {},
+    /** Declutter for both views, and the radio record's line (ui/OverlaysUi.kt). */
+    overlays: OverlayControls? = null,
     onClose: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -468,6 +470,7 @@ fun LayersPanel(
                 }
             }
             else -> {
+                if (overlays != null) DeclutterRow(overlays)
                 PanelRow(null, "Camera footprint", "What the camera sees and which way it faces", checked = s.showFootprint) { onChange(s.copy(showFootprint = !s.showFootprint)) }
                 Gap(6.dp)
                 // a deck or rooftop launch: GPS height is too rough to tell a few metres, so the pilot sets it
@@ -496,6 +499,24 @@ fun LayersPanel(
                     Text("Zone drawing on the map is off. DJI alerts and flight limits remain in effect.", color = p.caution, fontSize = 13.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.testTag("layers-zones-hidden"))
                     if (onViewZones != null) { Gap(4.dp); PanelRow(DsIcons.Warn, "View DJI zones", "The list of zones nearby and DJI's messages", onClick = onViewZones) }
+                }
+                Gap(6.dp)
+                // what the map draws only: the checks, the feeds and every warning carry on
+                PanelRow(null, "Airports", "Points, not zones · the list has no runway ends", checked = s.showAirports,
+                    modifier = Modifier.testTag("layers-airports")) { onChange(s.copy(showAirports = !s.showAirports)) }
+                Gap(6.dp)
+                PanelRow(null, "Temporary restrictions", "FAA notices · one the drone is in or near stays drawn", checked = s.showTfrs,
+                    modifier = Modifier.testTag("layers-tfrs")) { onChange(s.copy(showTfrs = !s.showTfrs)) }
+                Gap(6.dp)
+                PanelRow(null, "Aircraft reports", "Shows or hides only · the plane check carries on, and close ones stay drawn", checked = s.showPlanes,
+                    modifier = Modifier.testTag("layers-planes")) { onChange(s.copy(showPlanes = !s.showPlanes)) }
+                Gap(6.dp)
+                PanelRow(null, "Drone reports", DRONES_NOTE, checked = s.showDrones,
+                    modifier = Modifier.testTag("layers-drones")) { onChange(s.copy(showDrones = !s.showDrones)) }
+                if (overlays?.radio != null) {
+                    Gap(6.dp)
+                    PanelRow(null, "Weak link here before", if (s.showWeakLink) overlays.radio.history.line else "From this phone's own flight records", checked = s.showWeakLink,
+                        modifier = Modifier.testTag("layers-weak")) { onChange(s.copy(showWeakLink = !s.showWeakLink)) }
                 }
                 Gap(6.dp)
                 PanelRow(null, "Keep the drone in the middle", checked = s.follow) { onChange(s.copy(follow = !s.follow)) }

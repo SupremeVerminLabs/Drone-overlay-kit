@@ -89,6 +89,8 @@ class CameraSettingsAppTest : DemoAppTestBase() {
 
         // close: the readout and histogram draw over the video
         desc("Close").performClick(); compose.waitForIdle()
+        // the histogram draws in the Details view; the plain camera view stays clear
+        showDetails()
         waitFor("histogram over the video") { runCatching { tag("histogram").assertExists() }.isSuccess }
         openAdjust()
         waitFor("exposure readout in the adjust flyout") { runCatching { tag("camera-readout").assertExists() }.isSuccess }

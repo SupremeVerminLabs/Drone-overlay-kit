@@ -55,7 +55,9 @@ class AirTrafficTest {
         val c = list.single()
         assertTrue(c.drone)
         assertEquals(AirTraffic.DANGER, c.colorHex)
-        assertTrue(c.detail, c.detail.startsWith("98 ft above"))
+        // its own height is from its own take-off: said as that, never set against ours
+        assertTrue(c.detail, c.detail.startsWith("262 ft up by its own reading"))
+        assertFalse(c.heightKnown)
         assertEquals(80.0, c.heightAboveHomeM, 0.01)
         val pin = AirTraffic.pins(list).single()
         assertTrue(AirTraffic.isTrafficPin(pin) && AirTraffic.isDronePin(pin))
@@ -79,5 +81,96 @@ class AirTrafficTest {
         assertEquals("SN-NAN", d.id)
         assertEquals("Wi-Fi Aware", d.via)
         assertEquals(200.0, Geo.distanceM(here, d.pos!!), 1.0)
+    }
+
+    private fun contacts(vararg p: Plane, sense: AirSense? = null, rid: List<RidDrone> = emptyList(), ground: Double? = 100.0) =
+        AirTraffic.contacts(p.toList(), sense, rid, here, 50.0, ground, now)
+
+    @Test fun freshThenFadingThenNoLongerPlaced() {
+        fun at(age: Long?) = contacts(plane("a1", 3_000.0, 1_000).copy(atMs = age?.let { now - it })).single()
+        val fresh = at(4_000)
+        assertFalse(fresh.stale); assertEquals(1f, fresh.opacity); assertTrue(fresh.detail, fresh.detail.endsWith("ADS-B, 4 s old"))
+        val old = at(35_000)
+        assertTrue(old.stale); assertTrue("${old.opacity}", old.opacity in 0.3f..0.7f); assertTrue(old.detail, old.detail.endsWith("35 s old"))
+        // past its limit it is still a report, with its age, but has no mark any more
+        val gone = at(50_000)
+        assertEquals(0f, gone.opacity); assertTrue(AirTraffic.pins(listOf(gone)).isEmpty())
+        val unknown = at(null)
+        assertTrue(unknown.stale); assertTrue(unknown.opacity < 1f); assertTrue(unknown.detail, unknown.detail.endsWith("age unknown"))
+    }
+
+    @Test fun theFeedsOwnDelayCountsInAPlanesAge() {
+        val saved = Saved(listOf(plane("a1", 3_000.0, 1_000).copy(ageSec = 6.0)), here, now - 10_000)
+        assertEquals(now - 16_000, Traffic.online(saved, now).single().atMs)
+        assertTrue(Traffic.online(saved, now + 60_000).isEmpty())
+        assertTrue(Traffic.online(null, now).isEmpty())
+    }
+
+    @Test fun onlyAGpsHeightIsSetAgainstOurs() {
+        val body = { extra: String -> """{"ac":[{"hex":"a1","lat":34.0,"lon":-117.98,"seen_pos":1$extra}]}""" }
+        fun one(extra: String) = contacts(Traffic.parse(body(extra))!!.single())
+            .single()
+        val gps = one(""","alt_geom":1000,"alt_baro":900""")
+        assertTrue(gps.heightKnown); assertEquals(HeightRef.GPS, gps.heightRef)
+        for ((extra, ref, words) in listOf(
+            Triple(""","alt_baro":900""", HeightRef.PRESSURE, "pressure height 900 ft"),
+            Triple(""","alt_geom":1000,"alt_baro":4000""", HeightRef.CONFLICT, "its height reports disagree"),
+            Triple("", HeightRef.NONE, "height unknown"))) {
+            val c = one(extra)
+            assertEquals(ref, c.heightRef); assertFalse(c.heightKnown)
+            assertTrue(c.detail, c.detail.startsWith(words)); assertFalse(c.detail, "above" in c.detail)
+            assertEquals("the mark sits level with our drone", 50.0, c.heightAboveHomeM, 0.01)
+            // an unknown height never makes it less urgent
+            assertTrue(c.urgency >= Urgency.CAUTION)
+        }
+    }
+
+    @Test fun aKindOnlyWhenTheSourceSaysSo() {
+        fun kind(category: String?) = contacts(plane("a1", 3_000.0, 1_000).copy(category = category)).single()
+        assertEquals(ContactKind.PLANE, kind("A1").kind)
+        assertEquals(ContactKind.HELICOPTER, kind("A7").kind)
+        assertEquals("Helicopter Na1", kind("A7").name)
+        for (c in listOf(null, "A0", "B2", "C1")) { assertEquals(ContactKind.UNKNOWN, kind(c).kind); assertEquals("Aircraft Na1", kind(c).name) }
+        assertEquals("A7", Traffic.parse("""{"ac":[{"hex":"a1","lat":34.0,"lon":-118.0,"category":"A7"}]}""")!!.single().category)
+        assertEquals(ContactKind.UNKNOWN, AirTraffic.kind(RidDrone("k", uaType = 9)))
+        assertEquals(ContactKind.DRONE, AirTraffic.kind(RidDrone("k")))
+    }
+
+    @Test fun directionOnlyHasNoPlaceAndNoDistance() {
+        val a = AirSense(3, listOf(AirSensePlane("def456", 3, "EAST", null, null), AirSensePlane(null, null, null, null, null)), now - 2_000)
+        val c = contacts(sense = a).single()
+        assertTrue(c.bearingOnly); assertEquals(null, c.distanceM); assertEquals(90.0, c.bearingDeg, 0.01)
+        assertEquals(Urgency.DANGER, c.urgency)
+        assertTrue(c.detail, c.detail.startsWith("direction only"))
+        val pin = AirTraffic.pins(listOf(c)).single()
+        assertFalse(pin.rangeKnown); assertEquals(90.0, Geo.bearingDeg(here, pin.position), 0.5)
+        // the feed has the same aircraft with a place: one contact, the one with the place
+        assertEquals(listOf(false), contacts(plane("def456", 3_000.0, 1_000), sense = a).map { it.bearingOnly })
+    }
+
+    @Test fun remoteIdAloneIsADroneWithItsOwnPositionsAge() {
+        val d = RidDrone("aa", id = "SN1", pos = Geo.fromEastNorth(here, 400.0, 0.0), lastMs = now, posMs = now - 30_000)
+        val c = contacts(rid = listOf(d)).single()
+        assertEquals("Remote ID", c.source); assertEquals(ContactKind.DRONE, c.kind); assertEquals(30_000L, c.ageMs)
+        assertTrue(c.stale); assertEquals(HeightRef.NONE, c.heightRef)
+        // a plane reported at the very same place stays its own contact: closeness alone never joins two reports
+        assertEquals(2, contacts(plane("a1", 400.0, 1_000), rid = listOf(d)).size)
+        // and the time of the position survives a later message that has none
+        val t = RidTracker()
+        val msg = RemoteId.encode("SN2", d.pos!!, 60.0, 200.0, 5.0, 90.0, null, 1)
+        t.onBluetooth("k", msg, now - 20_000)
+        t.onBluetooth("k", byteArrayOf(RemoteId.APP_CODE.toByte(), 2) + msg.copyOfRange(5, 5 + RemoteId.MSG), now)
+        val heard = t.drones(now).single()
+        assertEquals(now, heard.lastMs); assertEquals(now - 20_000, heard.posMs); assertEquals(HeightRef.GPS, heard.altRef)
+    }
+
+    @Test fun closeAircraftStayWhateverTheSwitchesSay() {
+        val near = plane("near", 1_000.0, 1_000); val far = plane("far", 7_000.0, 1_000)
+        val rid = listOf(RidDrone("r1", id = "close", pos = Geo.fromEastNorth(here, 100.0, 0.0), lastMs = now), RidDrone("r2", id = "off", pos = Geo.fromEastNorth(here, 500.0, 0.0), lastMs = now))
+        val all = contacts(near, far, rid = rid)
+        assertEquals(setOf(Urgency.DANGER), all.take(2).map { it.urgency }.toSet())
+        assertEquals(4, AirTraffic.drawn(all, planes = true, drones = true).size)
+        assertEquals(setOf("plane:near", "rid:r1"), AirTraffic.drawn(all, planes = false, drones = false).map { it.key }.toSet())
+        assertEquals(setOf("plane:near", "plane:far", "rid:r1"), AirTraffic.drawn(all, planes = true, drones = false).map { it.key }.toSet())
     }
 }

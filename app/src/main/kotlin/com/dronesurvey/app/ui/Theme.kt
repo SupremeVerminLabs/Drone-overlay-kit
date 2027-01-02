@@ -204,6 +204,8 @@ object Cockpit {
     val STATUS_H = 48.dp
     val TELEMETRY_H = 58.dp
     val HIT = 48.dp
+    /** What a warning takes under the status strip: its 48 dp pill, 1 dp above and below. Panels start right after it. */
+    val WARN_BAND = 50.dp
     val GAP = 6.dp
     val ACTION_W = 136.dp
     val INSET_W = 174.dp

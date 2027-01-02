@@ -158,6 +158,56 @@ object FlightTrackCsv {
     fun exportName(startEpochMs: Long, zone: ZoneId): String =
         "DroneSurvey-" + DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss").withZone(zone).format(Instant.ofEpochMilli(startEpochMs)) + "_v2.csv"
 
+    /** Further than this from [links]'s place, a track isn't read past its first point. */
+    private const val LINKS_NEAR_M = 2_000.0
+    /** The pilot's position is believed only this close to the home point, which the drone's own GPS recorded. */
+    private const val PILOT_HOME_M = 100.0
+
+    /**
+     * The link records in one saved track, one a second, for a controller near [near]: the seconds in the air with the pilot's
+     * position, the drone's and at least one direction of the link. Anything missing leaves that second out.
+     */
+    fun links(lines: Sequence<String>, startEpochMs: Long, near: LatLon): List<PastLink> {
+        val out = ArrayList<PastLink>()
+        var col: Map<String, Int>? = null
+        var n = 0
+        for (line in lines) {
+            val c = col
+            if (c == null) { col = cells(line.trimEnd()).withIndex().associate { it.value to it.index }; continue }
+            if (n++ % 5 != 0) continue
+            val v = cells(line.trimEnd())
+            fun s(k: String) = c[k]?.let { v.getOrNull(it) }?.takeIf { it.isNotEmpty() }
+            fun at(la: String, lo: String) = s(la)?.toDoubleOrNull()?.let { a -> s(lo)?.toDoubleOrNull()?.let { b -> LatLon(a, b) } }?.takeIf { it.valid }
+            val pilot = at("pilot_latitude", "pilot_longitude") ?: continue
+            if (Geo.distanceM(pilot, near) > LINKS_NEAR_M) return out
+            val home = at("home_latitude", "home_longitude") ?: continue
+            val drone = at("latitude", "longitude") ?: continue
+            val pct = RadioLive.pct(s("uplinkSignalQuality")?.toIntOrNull(), s("downlinkSignalQuality")?.toIntOrNull()) ?: continue
+            val t = s("time(millisecond)")?.toLongOrNull() ?: continue
+            val type = s("dronetype") ?: continue
+            if (s("isflying") != "1" || Geo.distanceM(pilot, home) > PILOT_HOME_M || Geo.distanceM(pilot, drone) < 20.0) continue
+            out += PastLink(startEpochMs, startEpochMs + t, pilot, drone, pct, type, s("linkBand"))
+        }
+        return out
+    }
+
+    /** One CSV line's cells, as [SurveyRecords.csvCell] writes them. */
+    private fun cells(line: String): List<String> {
+        val out = ArrayList<String>(); val b = StringBuilder()
+        var quoted = false; var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                quoted && ch == '"' && line.getOrNull(i + 1) == '"' -> { b.append('"'); i++ }
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> { out += b.toString(); b.setLength(0) }
+                else -> b.append(ch)
+            }
+            i++
+        }
+        return out + b.toString()
+    }
+
     private fun f(d: Double?, decimals: Int) = d?.takeIf { it.isFinite() }?.let { SurveyRecords.fmt(it, decimals) } ?: ""
     private fun i(v: Int?) = v?.toString() ?: ""
     private fun b(v: Boolean) = if (v) "1" else "0"

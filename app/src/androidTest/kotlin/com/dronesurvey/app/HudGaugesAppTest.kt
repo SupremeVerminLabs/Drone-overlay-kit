@@ -25,7 +25,7 @@ class HudGaugesAppTest : DemoAppTestBase() {
     private fun waitTag(tag: String, ms: Long = 15_000) = runCatching { compose.waitUntil(ms) { tagged(tag).isNotEmpty() } }.isSuccess
 
     @Test fun gaugesShowInFlightAndEachSwitchHidesItsOwn() {
-        val s = launch()
+        val s = launch(); showDetails()
         // a pretend 5 m/s west wind (under the demo Air 2's warning line), hovering still so the lean gives a reading
         Ds.withSim { it.windMs = 5.0; it.windFromDeg = 270.0; it.holdHere() }
         compose.waitUntil(25_000) { Ds.app().windAloft.value != null }

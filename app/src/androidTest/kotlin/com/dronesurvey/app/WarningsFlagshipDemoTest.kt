@@ -29,6 +29,7 @@ class WarningsFlagshipDemoTest : DemoAppTestBase() {
 
     @Test fun returnStripFeedbackAndWarningSources() {
         val sc = launch()
+        showDetails()   // the gauge cards show in the Details view
         val app = Ds.app()
         check(!app.settings.settings.value.cockpit) { "the flight instruments are on before the pilot turns them on" }
         compose.waitUntil(15_000) { tagged("hud-home_battery").isNotEmpty() }
