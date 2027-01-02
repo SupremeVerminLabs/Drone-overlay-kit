@@ -8,7 +8,7 @@ Then turn the photos into 3D models, overhead pictures, contours and volumes on 
 
 It costs nothing, has no subscription, no account and no "pro" tier. It's open source under the MIT licence.
 
-![The DroneSurvey flight screen in demo mode: battery with the charge to turn back at, Land and Return home, map inset, height, footprint and range cards clear of the centre cross, camera controls on the right, and the Stop slot and numbers along the bottom](docs/images/phone-flight-screen.jpg)
+![The DroneSurvey camera view in demo mode: an unobstructed picture with Land and Return home, the map inset and the camera controls at the edges, and status and flight numbers along the top and bottom](docs/images/phone-flight-screen.jpg)
 
 ## Why it exists
 
