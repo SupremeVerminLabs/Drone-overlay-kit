@@ -8,7 +8,7 @@ Then turn the photos into 3D models, overhead pictures, contours and volumes on 
 
 It costs nothing, has no subscription, no account and no "pro" tier. It's open source under the MIT licence.
 
-![The DroneSurvey flight screen in demo mode: Land and Return home buttons, battery-to-home and height cards, camera footprint, gimbal and camera controls, and the numbers strip](docs/images/phone-flight-screen.jpg)
+![The DroneSurvey flight screen in demo mode: battery with the charge to turn back at, Land and Return home, map inset, height, footprint and range cards clear of the centre cross, camera controls on the right, and the Stop slot and numbers along the bottom](docs/images/phone-flight-screen.jpg)
 
 ## Why it exists
 
@@ -87,8 +87,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight screen:** live camera picture, take off, land and return home (each behind a one-second hold), photo and
   video, gimbal tilt, zoom, camera settings, and height, distance, speed, climb, heading, battery, GPS, signal and flight
   time. You fly with the remote's sticks as normal.
-- **Menu in nine groups:** Missions, Layers, Camera, Safety, Inspect, Share, Aircraft, Records and Settings, all on one page;
-  the group you opened last is outlined ([picture](docs/images/phone-menu-groups.jpg)).
+- **Two views of one flight:** Camera puts the picture first with the map in the corner; Survey puts the map first with the live
+  picture and the mission beside it ([picture](docs/images/phone-cockpit-survey.jpg)). One fixed Stop slot names what it stops
+  ([picture](docs/images/phone-cockpit-stop.jpg)). What each control became: [docs/COCKPIT.md](docs/COCKPIT.md).
+- **Menu in nine groups:** Missions, Layers, Camera, Safety, Inspect, Share, Aircraft, Records and Settings, in a drawer that
+  leaves the picture and the flight buttons clear; it opens where you left it ([picture](docs/images/phone-menu-groups.jpg)).
 - **First run (new installs only):** pick your drone or DEMO, tick each safety item on its own (stored with its version
   and time), pair the remote, and a short tour of the flying screen drawn from made-up numbers. Existing installs skip it.
 - **Flight gauges:** battery needed to get home, height above the lidar ground with a 400 ft mark, camera footprint size,

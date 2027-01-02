@@ -1190,7 +1190,8 @@ private fun FlyScreenBody(app: AppState) {
 
             // ---- flight gauges (Menu > Camera > Camera overlays): two small columns at the sides of the centre, under the
             // toast lane on the left and under the demo label and histogram on the right, stopping short of the lower slot ----
-            if (!clean && centreFree && !scopeVisible && lb == null && !tapping) {
+            // not in the synthetic (fog) view: its ground warnings are read across the middle and must not be covered
+            if (!clean && !(synthOn && !mapMain) && centreFree && !scopeVisible && lb == null && !tapping) {
                 val lowerBusy = stripShown || routeSlotBusy || quickChip || t.goingHome || t.landing
                 // the on-screen sticks (bottom corners of the centre, above the numbers strip) keep their room too
                 val sticksUp = com.dronesurvey.app.fork.screenSticksShown(sticksView)
