@@ -862,6 +862,12 @@ K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new o
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
+## The phone's keyboard and the stop buttons (demo first, then DJI's simulator, props off)
+
+KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
+     sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
+     sight and work. What you had typed is still in the field.
+
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
 DM1. **Detected:** connect the drone. The status says "Connected to DJI Air 2S" (or Mini SE, Mavic 2 Pro, Mavic 2 Zoom), not
