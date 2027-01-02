@@ -193,14 +193,15 @@ object StopSlots {
      * is unconfirmed whether the sticks are off ([Authority.UNKNOWN]). [quickRunning]: a one-tap mission in any phase,
      * including the stops between its legs, where nothing moves but the next leg starts by itself.
      *
-     * Automation comes first and doesn't need a link: stopping it also ends what the app would do next. A landing comes before a
-     * return because a return ends in one. Null when nothing is running: the slot then does nothing.
+     * Automation comes first and doesn't need a link: stopping it also ends what the app would do next. A return comes before a
+     * landing: while a return home is coming down, both are reported and ending the return is what stops it. Null when nothing is
+     * running: the slot then does nothing. The flight column offers the landing's or return's own stop whenever this names another.
      */
     fun of(automationStop: Boolean, quickRunning: Boolean, landing: Boolean, goingHome: Boolean, connected: Boolean): StopKind? = when {
         automationStop || quickRunning -> StopKind.AUTOMATION
         !connected -> null
-        landing -> StopKind.LANDING
         goingHome -> StopKind.RETURN
+        landing -> StopKind.LANDING
         else -> null
     }
 }

@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.foundation.layout.Spacer
 import com.dronesurvey.app.AppState
@@ -754,13 +755,15 @@ private fun FlyScreenBody(app: AppState) {
 
     // the screen's size, for the full-screen map's open part (viewPadding)
     var rootSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val edges = cockpitEdges(with(androidx.compose.ui.platform.LocalDensity.current) { rootSize.width.toDp() })
+    val rootW = with(androidx.compose.ui.platform.LocalDensity.current) { rootSize.width.toDp() }
+    val edges = cockpitEdges(rootW)
+    val surveyPaneW = (rootW - edges.cutLeft - edges.cutRight).coerceAtLeast(0.dp) * Cockpit.SURVEY_PANEL
     var viewOpen by remember { mutableStateOf(false) }
     // the tilt keys, zoom choices and camera settings: open until they've been left alone for a while
     var adjustOpen by remember { mutableStateOf(false) }
     var adjustUse by remember { mutableStateOf(0) }
     LaunchedEffect(adjustOpen, adjustUse) { if (adjustOpen) { delay(ADJUST_MS); adjustOpen = false } }
-    LaunchedEffect(sheet, confirm != null, mapMain, clean) { viewOpen = false; adjustOpen = false }
+    LaunchedEffect(sheet, confirm != null, mapMain, clean, lowBattery?.kind, showAllWarnings) { viewOpen = false; adjustOpen = false }
     // the Survey view's right side (live camera and the mission) gives its room to any panel; the menu drawer lies over it
     val surveyPane = mapMain && !clean && (sheet == Sheet.NONE || sheet == Sheet.MENU) && confirm == null && unlockZone == null && !showAllWarnings &&
         !cleanExplainOpen && lowBattery == null && (handoffStep == null || handoffDismissed == handoffStep) &&
@@ -769,7 +772,10 @@ private fun FlyScreenBody(app: AppState) {
     val stopKind = com.dronesurvey.core.StopSlots.of(sticksView.stopShown, quick.active, t.landing, t.goingHome, t.connected)
     val onStopSlot: () -> Unit = {
         when (stopKind) {
-            com.dronesurvey.core.StopKind.AUTOMATION -> if (quick.active) app.quickStart.stop() else app.sticks.stop()
+            com.dronesurvey.core.StopKind.AUTOMATION -> {
+                if (quick.active) app.quickStart.stop()
+                if (sticksView.stopShown || !quick.active) app.sticks.stop()
+            }
             com.dronesurvey.core.StopKind.LANDING -> stopNow(FlightAction.CANCEL_LANDING)
             com.dronesurvey.core.StopKind.RETURN -> stopNow(FlightAction.CANCEL_RETURN_HOME)
             null -> Unit
@@ -779,7 +785,7 @@ private fun FlyScreenBody(app: AppState) {
     Box(Modifier.fillMaxSize().background(p.base).onSizeChanged { rootSize = it }) {
         // ---- the two views: one full screen, the other as the corner preview in the flight column ----
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val col = cockpitColumn(maxHeight, flightActionCount(t, switching))
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0)
             val paneW = (maxWidth - edges.cutLeft - edges.cutRight) * Cockpit.SURVEY_PANEL
             // in Clean the preview is hidden (drawn at zero alpha, border included) but stays alive, so nothing restarts
             val previewMod = (if (surveyPane) Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.displayCutout)
@@ -870,7 +876,7 @@ private fun FlyScreenBody(app: AppState) {
             val centreLeft = edges.left + (if (surveyPane) Cockpit.ACTION_W else Cockpit.INSET_W) + 8.dp
             val centreEnd = if (surveyPane) paneW + 6.dp else if (railOff) edges.right else edges.right + Cockpit.RAIL_W + 8.dp
             val centreW = maxWidth - centreLeft - centreEnd
-            val col = cockpitColumn(maxHeight, flightActionCount(t, switching))
+            val col = cockpitColumn(maxHeight, flightActionCount(t, switching) + if (mapMain && flightActionCount(t, switching) <= 2) 1 else 0)
             // in Survey view the heading tape sits at the top of the centre, so the notices start under it
             val tapeShift = if (view.survey && !mapMain) 40.dp else 0.dp
             val handoffShown = handoffStep != null && handoffDismissed != handoffStep && confirm == null && sheet == Sheet.NONE && !showAllWarnings &&
@@ -917,17 +923,20 @@ private fun FlyScreenBody(app: AppState) {
                         ActionButton("Take off", if (t.connected) fbLine(FlightAction.TAKEOFF, "Hold 1 s") else "Unavailable", DsIcons.Takeoff, actionH, enabled = t.connected) { ask(FlightAction.TAKEOFF) }
                     }
                     else -> {
-                        // what is running is stopped from the Stop slot, so its own button here only says so
-                        if (t.landing) ActionButton("Land", "Landing now", DsIcons.Land, actionH, enabled = false) {}
+                        // what is running is stopped from the Stop slot, so its own button here only says so; while the slot is
+                        // taken by something else (automated sticks, or a return that is landing), the stop is here as before
+                        if (t.landing && stopKind != com.dronesurvey.core.StopKind.LANDING) ActionButton("Stop landing", fbLine(FlightAction.CANCEL_LANDING, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_LANDING) }
+                        else if (t.landing) ActionButton("Land", "Landing now", DsIcons.Land, actionH, enabled = false) {}
                         else ActionButton("Land", fbLine(FlightAction.LAND, "Hold 1 s"), DsIcons.Land, actionH) { ask(FlightAction.LAND) }
-                        if (t.goingHome) ActionButton("Return home", "Returning now", DsIcons.Home, actionH, enabled = false) {}
+                        if (t.goingHome && stopKind != com.dronesurvey.core.StopKind.RETURN) ActionButton("Stop return home", fbLine(FlightAction.CANCEL_RETURN_HOME, "Tap to stop"), DsIcons.StopSign, actionH, style = ActionStyle.STOP, enabled = !stopSending) { stopNow(FlightAction.CANCEL_RETURN_HOME) }
+                        else if (t.goingHome) ActionButton("Return home", "Returning now", DsIcons.Home, actionH, enabled = false) {}
                         else ActionButton("Return home", fbLine(FlightAction.RETURN_HOME, "Hold 1 s"), DsIcons.Home, actionH) { ask(FlightAction.RETURN_HOME) }
                         if (t.landingConfirmationNeeded) ActionButton("Confirm landing", "Hold 1 s", DsIcons.Check, actionH, style = ActionStyle.CONFIRM) { ask(FlightAction.CONFIRM_LANDING) }
                     }
                 }
 
                 // on the big map: one tap for lidar, and the layers panel, above the corner preview (frame 06); they give way to the preview
-                if (surveyPane) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (surveyPane || mapMain && !clean && flightActionCount(t, switching) <= 2) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val lidarOn = settings.map.lidarOn.isNotEmpty()
                     MapToggle(DsIcons.Terrain, if (lidarOn) "Lidar" else "Lidar", lidarOn, if (lidarOn) "Turn lidar layers off" else "Turn on lidar hillshade") {
                         if (confirm == null) app.settings.update { it.copy(map = it.map.copy(lidarOn = if (lidarOn) emptyMap() else mapOf("lidar:multi" to 0.6f))) }
@@ -941,14 +950,20 @@ private fun FlyScreenBody(app: AppState) {
                 val on = t.connected
                 if (!railOff && !viewOpen) CameraRail(t, cam, shown.stateFresh, if (on && shown.stateFresh) t.gimbalPitchDeg else null, if (on) t.gimbalUpLimitDeg else lastUpLimit, adjustOpen,
                     Modifier.align(Alignment.TopEnd).padding(end = edges.right, top = Cockpit.STATUS_H + 6.dp).arKeepOut(arKeep), centreBottom - Cockpit.STATUS_H - 6.dp,
-                    onAdjust = { adjustOpen = !adjustOpen },
+                    onAdjust = { if (confirm == null) adjustOpen = !adjustOpen },
                     onMode = { app.companion.mainActed(); source.setCameraMode(if (t.cameraMode == CameraMode.PHOTO) CameraMode.VIDEO else CameraMode.PHOTO, toast) },
                     onShutter = { pressShutter() },
                     onExposure = { if (confirm == null) { cameraTab = 2; sheet = if (sheet == Sheet.CAMERA) Sheet.NONE else Sheet.CAMERA } })
-                // on the map too, the zoom in use stays on screen: on the live picture beside the map, opening the same keys
-                if (surveyPane && sheet == Sheet.NONE && !viewOpen) CockpitText { ZoomNow(cam, on && cam.linked, adjustOpen,
-                    Modifier.align(Alignment.TopEnd).padding(end = edges.right + 4.dp, top = Cockpit.STATUS_H + 10.dp).size(Cockpit.KEYS_W, Cockpit.HIT)
-                        .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f))) { adjustOpen = !adjustOpen } }
+                // on the map too, the zoom in use and the shutter stay on screen: on the live picture beside the map, the same keys
+                if (surveyPane && sheet == Sheet.NONE && !viewOpen) CockpitText {
+                    Column(Modifier.align(Alignment.TopEnd).padding(end = edges.right + 4.dp, top = Cockpit.STATUS_H + 8.dp).width(Cockpit.KEYS_W)
+                        .clip(RoundedCornerShape(8.dp)).background(p.base.copy(alpha = 0.88f)).testTag("survey-camera-keys")) {
+                        val photo = t.cameraMode == CameraMode.PHOTO
+                        ZoomNow(cam, on && cam.linked, adjustOpen, Modifier.height(Cockpit.HIT)) { if (confirm == null) adjustOpen = !adjustOpen }
+                        RailDivider()
+                        RailShutter(photo, t.recording || (photo && t.shootingTimed), on) { pressShutter() }
+                    }
+                }
                 if ((!railOff || surveyPane && sheet == Sheet.NONE) && !viewOpen && adjustOpen) AdjustFlyout(t, cam, videoSeen || settings.demo, on, sheet == Sheet.CAMERA && cameraTab != 2,
                     Modifier.align(Alignment.BottomEnd).padding(end = if (surveyPane) paneW + 6.dp else edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).zIndex(2f).arKeepOut(arKeep),
                     onTilt = { adjustUse++; pitchTo(when (it) { TiltStep.UP -> pitchNow + 10; TiltStep.LEVEL -> 0.0; TiltStep.DOWN -> pitchNow - 10; TiltStep.NADIR -> -90.0 }) },
@@ -959,11 +974,12 @@ private fun FlyScreenBody(app: AppState) {
                 // ---- bottom strip: Stop, the five readings, which view ----
                 TelemetryStrip(shown, { StopSlot(stopSlotState(stopKind, sticksView, quick, stopSending), Modifier, onStopSlot) },
                     { ViewSelector(if (mapMain) "Survey" else if (scopeOn) "SVS" else if (view == com.dronesurvey.core.VideoView.SYNTHETIC) "Fog" else "Camera",
-                        if (mapMain) FlightIcons.Map else DsIcons.Camera, mapMain, viewOpen, Modifier) { viewOpen = !viewOpen } },
+                        if (mapMain) FlightIcons.Map else DsIcons.Camera, mapMain, viewOpen, Modifier) { if (confirm == null) viewOpen = !viewOpen } },
                     edges.left, edges.right, Modifier.align(Alignment.BottomStart))
                 if (viewOpen) ViewChoices(viewChoices(view, mapMain, scopeOn,
                     onMap = { viewOpen = false; scopeOn = false; mapMain = true },
-                    onPick = { v -> viewOpen = false; mapMain = false; pickView(v) },
+                    // Clean explains itself first and leaves the map only once that is answered
+                    onPick = { v -> viewOpen = false; if (v != com.dronesurvey.core.VideoView.CLEAN) mapMain = false; pickView(v) },
                     onScope = {
                         viewOpen = false
                         if (scopeOn) scopeOn = false
@@ -1710,15 +1726,15 @@ private fun FlyScreenBody(app: AppState) {
         // (the Automated sticks panel shows the same countdown, sticks and STOP itself, so the overlay waits while it is open)
         // (a running leg's own bar carries Stop in the route slot instead, so the two never stack; the warning, a stop in progress
         // and an unconfirmed release keep this overlay)
-        if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(8f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 92.dp).arKeepOut(arKeep),
+        if ((sheet != Sheet.STICKS || confirm != null) && !(com.dronesurvey.app.ui.mission.legBarShown(sticksView) && confirm == null && sheet == Sheet.NONE)) com.dronesurvey.app.fork.SticksOverlay(sticksView, Modifier.align(Alignment.TopCenter).zIndex(8f).windowInsetsPadding(WindowInsets.displayCutout).padding(top = if (sorted.isNotEmpty()) 104.dp else 92.dp).arKeepOut(arKeep),
             onStop = { app.sticks.stop() }, onOpen = { if (confirm == null) sheet = Sheet.STICKS })
 
         // on-screen sticks (default off; they fly the demo drone, DJI's simulator or a real drone in the air, untested in real
         // flight): bottom corners of the centre, above the numbers strip so height and speed stay readable, greyed until the
         // guard tracks
         if (sheet != Sheet.STICKS && confirm == null) com.dronesurvey.app.fork.ScreenStickPair(sticksView,
-            Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left + Cockpit.INSET_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
-            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomStart).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(start = edges.left + (if (surveyPane) Cockpit.ACTION_W else Cockpit.INSET_W) + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
+            Modifier.align(Alignment.BottomEnd).zIndex(7f).windowInsetsPadding(WindowInsets.displayCutout).padding(end = if (surveyPane) surveyPaneW + 6.dp else edges.right + Cockpit.RAIL_W + 8.dp, bottom = Cockpit.TELEMETRY_H + 6.dp).arKeepOut(arKeep),
         ) { app.sticks.screenSticks(it) }
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)

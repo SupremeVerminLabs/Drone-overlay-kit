@@ -56,12 +56,12 @@ fun cockpitColumn(screenH: Dp, actions: Int): CockpitColumn {
     return CockpitColumn(minOf(Cockpit.INSET_H, screenH - Cockpit.TELEMETRY_H - Cockpit.GAP * 2 - bottom).coerceAtLeast(Cockpit.HIT), bottom)
 }
 
-/** The strips' backgrounds run the whole width of the glass, behind the cutout too; what is on them keeps clear of it. */
+/** Neither strip lets a tap through to the map or picture: a second tap on Stop must not open something there. The strips' backgrounds run the whole width of the glass, behind the cutout too; what is on them keeps clear of it. */
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.CockpitBands(modifier: Modifier) {
     val p = LocalPalette.current
-    Box(modifier.align(Alignment.TopStart).fillMaxWidth().height(Cockpit.STATUS_H).background(p.base))
-    Box(modifier.align(Alignment.BottomStart).fillMaxWidth().height(Cockpit.TELEMETRY_H).background(p.base))
+    Box(modifier.align(Alignment.TopStart).fillMaxWidth().height(Cockpit.STATUS_H).background(p.base).swallowTaps())
+    Box(modifier.align(Alignment.BottomStart).fillMaxWidth().height(Cockpit.TELEMETRY_H).background(p.base).swallowTaps())
 }
 
 /** What the Stop slot says for [kind]; null while nothing automated is running (the slot then has no tap at all). */
