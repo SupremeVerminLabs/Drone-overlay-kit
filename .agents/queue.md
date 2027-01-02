@@ -88,6 +88,17 @@ paths: claim once designed
 task: local, read-only, per model and firmware, with sample counts and "not enough evidence"; optional planner comparison that changes no
   default. An automated in-air check is NOT queued: it needs its own review and Vermin's explicit yes.
 
+## Q24 Real Mavic Air 2: mission-start hold fills, then resets with nothing (reserved: w1, DEFERRED, before Q23)
+for: w1
+paths: claim when started (mission/QuickStartUi, FlyScreen start card, Components hold control, fork/QuickStart,
+  fork/AutoSticks, core MissionQuickStart, AutoSticks, StickAuthority: FLIGHT)
+task: Vermin's Jan 2 field report: the separate Take off works; holding the combined Start mission bar fills, then resets
+  with no countdown, command or error. Investigate in his order (hold gesture cancel/recomposition/multitouch, callback
+  fires once, every early return, ground-only checks after manual takeoff, virtual stick enable/authority/SDK errors,
+  state reset by telemetry). Add a persistent start diagnostic; regression tests with fast telemetry and multitouch;
+  reproduce with simulation and mocked SDK callbacks before another powered flight. Remove only blockers shown false.
+  Starts after current and reset-pending board work is done.
+
 ## Q23 Automatic mission startup audit and departure redesign (reserved: w1, DEFERRED)
 for: w1
 paths: claim when started (fork/QuickStart, fork/AutoSticks, fork/MissionFeatures, FlyScreen, mission/QuickStartUi,
