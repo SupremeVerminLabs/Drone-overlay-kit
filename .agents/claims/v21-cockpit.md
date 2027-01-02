@@ -22,6 +22,6 @@ paths:
   - docs/COCKPIT.md
   - app/src/main/kotlin/com/dronesurvey/app/ui/ArLayersPanel.kt    # two words, free again once 291 merges
 started: 2027-01-02T00:56Z
-heartbeat: 2027-01-02T03:52Z
+heartbeat: 2027-01-02T04:58Z
 ttl: 12h
 pr: 291
