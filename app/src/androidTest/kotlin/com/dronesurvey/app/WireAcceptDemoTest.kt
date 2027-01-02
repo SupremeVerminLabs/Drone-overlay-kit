@@ -92,7 +92,7 @@ class WireAcceptDemoTest {
         Thread.sleep(6000)
         val home = demoHome()
         Ds.app().missions.openText(underMission(home), "Under the wire.dsmission")
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.waitUntil(10_000) { hasTag("wire-accept") }
         assertTrue(has("BYPASS: Spot 1 to spot 2 flies under Power line (12 kV)"))
         compose.onNodeWithTag("mission-start", useUnmergedTree = true).assertIsNotEnabled()

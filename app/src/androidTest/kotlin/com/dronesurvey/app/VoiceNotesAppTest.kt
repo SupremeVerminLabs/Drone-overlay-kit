@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.data.VoiceCapture
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.VoiceNotes
 import java.io.File
 import org.junit.Test
@@ -62,7 +63,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
 
     @Test fun voice_note_is_pinned_where_the_camera_points() {
         val mic = FakeMic()
-        launch()
+        launch(); showDetails()
         val app = Ds.app()
         app.voiceNotes.capture = { mic }
         app.voiceNotes.needsMicPermission = false
@@ -116,8 +117,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
         check((app.voiceNotes.dir.listFiles()?.size ?: 0) == files) { "a thrown-away note left its audio file" }
 
         // KML / KMZ files lists it with a play button
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.LAYERS)
         button("KML / KMZ files").performClick(); compose.waitForIdle()
         waitFor("voice note listed") { tagShown("voice-note-play-0") }
         tag("voice-note-play-0").performScrollTo(); compose.waitForIdle()
@@ -129,7 +129,7 @@ class VoiceNotesAppTest : DemoAppTestBase() {
 
     /** A phone whose storage can't be written: the note ends at once while Note is still held, nothing is pinned, no file is left. */
     @Test fun voice_note_that_cannot_be_written_is_not_pinned() {
-        launch()
+        launch(); showDetails()
         val app = Ds.app()
         app.voiceNotes.capture = {
             object : VoiceCapture {

@@ -3,7 +3,12 @@ package com.dronesurvey.core
 /** One pin ready to draw over the video: where it is, how high, and what to call it. */
 data class ArPin(val id: String, val name: String, val position: LatLon, val heightAboveHomeM: Double, val heightKnown: Boolean, val colorHex: String?,
                  /** A second label line (planes and drones: height against ours, heading this way); null for the usual one. */
-                 val detail: String? = null)
+                 val detail: String? = null,
+                 /** Aircraft only: its mark, and how much it has faded with age (1 is fresh). */
+                 val kind: ContactKind? = null, val opacity: Float = 1f,
+                 val urgency: Urgency = Urgency.CALM,
+                 /** False when only its direction is known: [position] is then just a point that way, and no distance is shown. */
+                 val rangeKnown: Boolean = true)
 
 /** A pin placed on the live picture. */
 data class PlacedPin(val pin: ArPin, val screen: ScreenPoint)
@@ -43,6 +48,9 @@ object ArPins {
     fun place(pose: CameraPose, fov: Fov, pins: List<ArPin>, maxRangeM: Double = 5000.0): List<PlacedPin> =
         pins.mapNotNull { p -> ArProjection.project(pose, fov, p.position, p.heightAboveHomeM)?.takeIf { it.distanceM <= maxRangeM }?.let { PlacedPin(p, it) } }
             .sortedByDescending { it.screen.distanceM }
+
+    /** How many of [pins] are behind the camera, where no mark or edge arrow can show them. */
+    fun behind(pose: CameraPose, fov: Fov, pins: List<ArPin>): Int = pins.count { ArProjection.project(pose, fov, it.position, it.heightAboveHomeM) == null }
 
     /** Every placemark becomes one pin at its anchor point. */
     fun fromDocument(docId: String, doc: KmlDocument, ground: (LatLon) -> Double?, homeGroundM: Double?): List<ArPin> =

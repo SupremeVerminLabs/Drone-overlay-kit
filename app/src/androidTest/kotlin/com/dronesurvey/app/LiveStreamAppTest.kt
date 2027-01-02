@@ -23,7 +23,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.drone.DjiDrone
-import com.dronesurvey.app.ui.StatusBar07
+import com.dronesurvey.app.ui.MenuCategory
+import com.dronesurvey.app.ui.CockpitStatus
 import com.dronesurvey.core.LiveStreamState
 import com.dronesurvey.core.Telemetry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,9 +41,7 @@ class LiveStreamAppTest : DemoAppTestBase() {
 
     @Test fun addressIsCheckedAndTheDemoDroneDoesntStream() {
         launch()
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-live").performScrollTo().performClick()
+        openMenuTool(MenuCategory.SHARE, "menu-live")
         compose.waitUntil(10_000) { shown("live-panel") }; compose.waitForIdle()
         check(has("Not streaming.")) { "the panel didn't start as not streaming" }
         Ds.shot("live_1_empty")
@@ -77,8 +76,7 @@ class LiveStreamAppTest : DemoAppTestBase() {
                 Ds.shot("live_4_badge_$view")
             }
             Ds.app().settings.update { it.copy(videoView = "STANDARD") }; compose.waitForIdle()
-            button("Menu").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
+            openMenu(MenuCategory.SHARE)
             check(has("Streaming now")) { "the menu doesn't say it is streaming" }
             compose.onNodeWithTag("menu-live").performScrollTo().performClick()
             compose.waitUntil(10_000) { shown("live-panel") }; compose.waitForIdle()
@@ -103,8 +101,9 @@ class LiveBadgeNarrowTest {
         compose.setContent {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 CompositionLocalProvider(LocalDensity provides Density(constraints.maxWidth / 640f, 1.3f)) {
-                    StatusBar07(Telemetry(connected = true, stateFresh = true, modelName = "Mavic Air 2", batteryPct = 100, recording = true, recordingSec = 754),
-                        "", false, null, false, false, onDjiFly = {}, onMissions = {}, onMenu = {})
+                    CockpitStatus(Telemetry(connected = true, stateFresh = true, modelName = "Mavic Air 2", batteryPct = 100, recording = true, recordingSec = 754),
+                        "", demo = false, handoff = null, returnGauge = null, media = null, menuOpen = false, edgeStart = 0.dp, edgeEnd = 0.dp,
+                        onDetails = {}, onMenu = {})
                 }
             }
         }

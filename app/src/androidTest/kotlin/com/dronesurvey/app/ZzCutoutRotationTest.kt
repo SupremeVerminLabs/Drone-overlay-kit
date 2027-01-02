@@ -4,9 +4,11 @@ import android.content.pm.ActivityInfo
 import android.hardware.display.DisplayManager
 import android.view.Display
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,14 +119,7 @@ class ZzCutoutRotationTest : DemoAppTestBase() {
             val where = "U02 $label $name"
             val win = window(s)
             val loc = windowOnScreen(s)
-            // cutout rectangles on the screen: from the display, and from the window's insets moved to screen coordinates
-            val cutouts = mutableListOf<Rect>()
-            s.onActivity { a ->
-                a.display?.cutout?.boundingRects?.forEach { r -> cutouts += Rect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat()) }
-                a.window.decorView.rootWindowInsets?.displayCutout?.boundingRects?.forEach { r ->
-                    cutouts += Rect((r.left + loc[0]).toFloat(), (r.top + loc[1]).toFloat(), (r.right + loc[0]).toFloat(), (r.bottom + loc[1]).toFloat())
-                }
-            }
+            val cutouts = cutoutsOnScreen(s)
             Ds.log("$where: window ${win.width}x${win.height} at ${loc[0]},${loc[1]} on screen; cutouts $cutouts")
             if (ov != null) check(cutouts.isNotEmpty()) { "$where: no cutout reported in this rotation" }
             val ts = railTargets() + holdTargets("confirm landing") + listOfNotNull(target("warning banner", banner()))
@@ -136,6 +131,53 @@ class ZzCutoutRotationTest : DemoAppTestBase() {
             }
             Ds.shot("u02_${label}_$name")
         }
+        button("Cancel").performClick(); walkSettle()
+        cockpitCase(s, ov != null, label)
     }
 
+    /** Cutout rectangles on the screen: from the display, and from the window's insets moved to screen coordinates. */
+    private fun cutoutsOnScreen(s: ActivityScenario<MainActivity>): List<Rect> {
+        val loc = windowOnScreen(s)
+        val cutouts = mutableListOf<Rect>()
+        s.onActivity { a ->
+            a.display?.cutout?.boundingRects?.forEach { r -> cutouts += Rect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat()) }
+            a.window.decorView.rootWindowInsets?.displayCutout?.boundingRects?.forEach { r ->
+                cutouts += Rect((r.left + loc[0]).toFloat(), (r.top + loc[1]).toFloat(), (r.right + loc[0]).toFloat(), (r.bottom + loc[1]).toFloat())
+            }
+        }
+        return cutouts
+    }
+
+    /** Left to right along each edge of the cockpit, the same whichever way the phone is turned. */
+    private val topRow = listOf("flight-details", "battery-return", "top-menu")
+    private val bottomRow = listOf("stop-slot", "tele-Height", "tele-To home", "tele-Speed", "tele-Climb", "tele-Heading", "view-selector")
+
+    /** The cockpit's own views in both rotations: nothing to tap under the cutout, 48 dp targets that don't overlap, the same order. */
+    private fun cockpitCase(s: ActivityScenario<MainActivity>, cutoutExpected: Boolean, label: String) {
+        for ((orientation, name) in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE to "landscape", ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE to "reverse")) {
+            rotate(s, orientation)
+            val loc = windowOnScreen(s); val cutouts = cutoutsOnScreen(s)
+            if (cutoutExpected) check(cutouts.isNotEmpty()) { "U02 cockpit $name: no cutout reported in this rotation" }
+            fun look(view: String, extra: List<String>) {
+                val where = "U02 cockpit $label $name, $view"
+                checkTargets(where)
+                for (n in touchTargets()) {
+                    val b = n.boundsInWindow.translate(loc[0].toFloat(), loc[1].toFloat())
+                    for (c in cutouts) check(!b.overlaps(c)) { "$where: '${tagOrText(n)}' $b is under the camera cutout $c" }
+                }
+                for (row in listOf(topRow, bottomRow, extra)) {
+                    val missing = row.filter { tagBox(it) == null }
+                    check(missing.isEmpty()) { "$where: $missing not on screen" }
+                    val order = (row - missing.toSet()).sortedBy { tagBox(it)!!.left }
+                    check(order == row - missing.toSet()) { "$where: from the left it is $order, not $row" }
+                }
+                Ds.shot("u02_cockpit_${label}_${name}_$view")
+            }
+            look("camera", listOf("pip-map", "tilt-scale", "zoom-now"))
+            openMenuGroups(); look("drawer", listOf("pip-map", "menu-panel")); closeMenu()
+            compose.onNodeWithTag("pip-map").performClick(); compose.waitUntil(10_000) { tagUp("pip-video") }; walkSettle()
+            look("survey", emptyList())
+            compose.onNodeWithTag("pip-video").performClick(); compose.waitUntil(10_000) { tagUp("pip-map") }; walkSettle()
+        }
+    }
 }

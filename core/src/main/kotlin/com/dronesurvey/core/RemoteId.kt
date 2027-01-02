@@ -12,6 +12,8 @@ data class RidDrone(
     val key: String, val id: String? = null, val uaType: Int? = null, val pos: LatLon? = null, val altM: Double? = null,
     val heightM: Double? = null, val speedMs: Double? = null, val trackDeg: Double? = null, val operator: LatLon? = null,
     val operatorId: String? = null, val lastMs: Long = 0, val via: String = "Bluetooth",
+    /** What [altM] is measured from, and when [pos] was last sent ([lastMs] is any message); null when not known. */
+    val altRef: HeightRef = HeightRef.GPS, val posMs: Long? = null,
 )
 
 /** A drone seen from ours: how far, which way, and whether it is probably ours (its broadcast sits where our drone is). */
@@ -67,23 +69,31 @@ object RemoteId {
             if (b.size < at + 3 || u8(b, at + 1) != MSG) return null
             val count = u8(b, at + 2)
             if (count == 0 || b.size < at + 3 + count * MSG) return null
-            return (0 until count).fold(d) { acc, k -> one(acc, b, at + 3 + k * MSG) }.copy(lastMs = nowMs)
+            return (0 until count).fold(d) { acc, k -> one(acc, b, at + 3 + k * MSG, nowMs) }.copy(lastMs = nowMs)
         }
         if (b.size < at + MSG) return null
-        return one(d, b, at).copy(lastMs = nowMs)
+        return one(d, b, at, nowMs).copy(lastMs = nowMs)
     }
 
-    private fun one(d: RidDrone, b: ByteArray, s: Int): RidDrone = when (u8(b, s) shr 4) {
+    private fun one(d: RidDrone, b: ByteArray, s: Int, nowMs: Long): RidDrone = when (u8(b, s) shr 4) {
         0 -> d.copy(uaType = u8(b, s + 1) and 0xF, id = text(b, s + 2, 20) ?: d.id)
         1 -> {
             val f = u8(b, s + 1)
             val dir = u8(b, s + 2) + if (f and 2 != 0) 180 else 0
             val sp = u8(b, s + 3)
+            val pressure = alt(b, s + 13); val gps = alt(b, s + 15)
             d.copy(
                 trackDeg = dir.takeIf { it < 360 }?.toDouble(),
                 speedMs = sp.takeIf { it != 255 }?.let { if (f and 1 == 0) it * 0.25 else it * 0.75 + 63.75 },
                 pos = latLon(b, s + 5),
-                altM = alt(b, s + 15) ?: alt(b, s + 13),
+                posMs = nowMs,
+                altM = gps ?: pressure,
+                altRef = when {
+                    gps == null && pressure == null -> HeightRef.NONE
+                    gps == null -> HeightRef.PRESSURE
+                    pressure != null && abs(gps - pressure) > 450 -> HeightRef.CONFLICT
+                    else -> HeightRef.GPS
+                },
                 heightM = alt(b, s + 17),
             )
         }

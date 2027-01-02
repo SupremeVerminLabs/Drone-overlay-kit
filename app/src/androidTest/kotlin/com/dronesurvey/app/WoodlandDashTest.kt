@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 class WoodlandDashTest : DemoAppTestBase() {
     @Test fun inspectUsesOnlyDemoTerrainAndKeepsFlightActions() {
         launch()
-        compose.onNodeWithTag("video-view-SVS").performClick()
+        pickView("video-view-SVS")
         compose.onNodeWithTag("woodland-scope").assertIsDisplayed()
         val t0 = System.currentTimeMillis()
         // wait for a ground sample to inspect (Inspect turns on), not for the live "SIM ..." title: that shows only while the
@@ -37,7 +37,7 @@ class WoodlandDashTest : DemoAppTestBase() {
         compose.onNodeWithText("Save pin", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("telemetry-strip").assertIsDisplayed()
         compose.onNodeWithText("Resume", useUnmergedTree = true).performClick()
-        compose.onNodeWithTag("video-view-STANDARD").performClick()
+        pickView("video-view-STANDARD")
         compose.onNodeWithTag("woodland-scope").assertDoesNotExist()
         compose.onNodeWithTag("flight-details").performClick()
         compose.onNodeWithText("Flight status").assertIsDisplayed()

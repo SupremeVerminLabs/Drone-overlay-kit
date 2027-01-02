@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.dronesurvey.app.ui.MenuCategory
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -61,10 +62,9 @@ class DemoModeTest {
         Thread.sleep(9000)   // tiles load over the network
         compose.waitForIdle()
         shot("2_map_footprint")
-        compose.onNodeWithText("Menu").performClick()
-        compose.waitForIdle(); Thread.sleep(800)
+        compose.openMenuGroups(); Thread.sleep(800)
         shot("3_menu")
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        compose.openMenu(MenuCategory.LAYERS)
         compose.onNodeWithText("Map layers").performClick()
         compose.waitForIdle(); Thread.sleep(800)
         shot("4_layers")
@@ -75,23 +75,17 @@ class DemoModeTest {
         compose.waitForIdle()
 
         // bright-sun colours (pack 01 frame 26), then back to the day colours
-        compose.onNodeWithText("Menu").performClick()
-        compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()   // Settings
+        compose.openMenu(MenuCategory.SETTINGS)
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
         compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithContentDescription("Close").performClick()
-        compose.waitForIdle(); Thread.sleep(800)
+        compose.closeMenu(); Thread.sleep(800)
         shot("4c_bright_sun")
-        compose.onNodeWithText("Menu").performClick()
-        compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-settings").performClick(); compose.waitForIdle()
+        compose.openMenu(MenuCategory.SETTINGS)
         compose.onNodeWithText("Bright-sun colours").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Close").performClick()
-        compose.waitForIdle()
+        compose.closeMenu()
 
-        // the demo drone answers the flight buttons: hold to return home, and the button turns into Stop return home
-        holdConfirm("Return home", "Hold to return home", until = "Stop return home", failShot = "5_failed_return_home")
+        // the demo drone answers the flight buttons: hold to return home, and the stop slot turns into Cancel return
+        holdConfirm("Return home", "Hold to return home", until = "Cancel return", failShot = "5_failed_return_home")
         Thread.sleep(3000)
         shot("5_return_home")
         compose.onNodeWithText("Demo: return home", substring = true, useUnmergedTree = true).assertExists()
@@ -100,10 +94,10 @@ class DemoModeTest {
         // again if it already landed) so there's a Land button to press
         fun has(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         // (it can also touch down while the stop is being held, so either Return home or Take off counts as the answer)
-        // pack 07: Stop return home is an immediate tap (it only stops a movement); starting one still needs the hold
-        if (has("Stop return home")) {
-            compose.onNodeWithText("Stop return home").performClick()
-            compose.waitUntil(8000) { has("Return home") || has("Take off") }
+        // Cancel return is an immediate tap (it only stops a movement); starting one still needs the hold
+        if (compose.tagUp("stop-return")) {
+            compose.onNodeWithTag("stop-return", useUnmergedTree = true).performClick()
+            compose.waitUntil(8000) { !compose.tagUp("stop-return") && (has("Return home") || has("Take off")) }
         }
         if (has("Take off")) holdConfirm("Take off", "Hold to take off", until = "Land", timeoutMs = 20_000, failShot = "6_failed_takeoff")
 
@@ -120,10 +114,9 @@ class DemoModeTest {
 
         // the other screens, for the record
         for ((item, name, cat) in listOf(Triple("KML / KMZ files", "9_kml", "layers"), Triple("Safety notes", "10_safety", "safety"), Triple("About", "11_about", "settings"))) {
-            compose.onNodeWithText("Menu").performClick()
-            compose.waitForIdle(); Thread.sleep(600)
-            compose.onNodeWithTag("menu-cat-$cat").performClick(); compose.waitForIdle()
-            compose.onNodeWithText(item).performClick()
+            compose.openMenu(MenuCategory.valueOf(cat.uppercase()))
+            // further down a long group the row may be on the drawer's next page
+            compose.onNodeWithText(item).let { n -> runCatching { n.performScrollTo() }; n.performClick() }
             compose.waitForIdle(); Thread.sleep(800)
             shot(name)
             compose.onNodeWithContentDescription("Close").performClick()

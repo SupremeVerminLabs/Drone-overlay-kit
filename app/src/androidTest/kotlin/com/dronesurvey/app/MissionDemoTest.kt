@@ -72,7 +72,7 @@ class MissionDemoTest {
      */
     @Test fun scanFromPlannerIsGroundOnlyAndOpensTheScanner() {
         Thread.sleep(6000)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         if (Ds.app().telemetry.value.flying) {
             compose.onNodeWithTag("mission-scan", useUnmergedTree = true).performClick(); idle()
             assertTrue("the scanner opened in the air", !hasTag("qr-scan-panel"))
@@ -115,7 +115,7 @@ class MissionDemoTest {
             val t0 = System.currentTimeMillis()
             while (app.missions.open.value?.checked != true && System.currentTimeMillis() - t0 < 10_000) Thread.sleep(200)
             assertTrue("received mission didn't open: ${app.missions.message.value}", app.missions.open.value?.checked == true)
-            compose.onNodeWithTag("top-missions").performClick(); idle()
+            compose.openMissions()
             compose.waitUntil(8_000) { hasTag("received-save") || hasTag("mission-start") }
             assertTrue("no received step; source: ${textOf("mission-source")}", hasTag("received-save"))
             assertTrue("source: ${textOf("mission-source")}", textOf("mission-source") == "Received from planner · Checked")
@@ -139,7 +139,7 @@ class MissionDemoTest {
         }
         compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
         // pack 07: Missions on the top bar (Menu › Missions › Open mission leads to the same sheet)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.onNodeWithTag("mission-panel").assertExists()
         // pack 07 frame 17: the Windows plan import comes first
         compose.onNodeWithTag("mission-pick", useUnmergedTree = true).assertExists()
@@ -204,7 +204,7 @@ class MissionDemoTest {
     @Test fun sampleMissionPartsLibraryAndResume() {
         Thread.sleep(6000)
         val app = Ds.app()
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.onNodeWithTag("mission-sample", useUnmergedTree = true).performClick()
         compose.waitUntil(10_000) { has("Demo sample mission") }
         idle(800)
@@ -226,7 +226,7 @@ class MissionDemoTest {
         compose.waitUntil(6_000) { app.missions.progress.value?.doneCount == 3 }
         compose.runOnUiThread { app.scan.end() }
         idle(800)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.waitUntil(6_000) { has("Done: spots 1–3 of 5") && hasTag("progress-resume") }
         assertTrue("part states after progress", textOf("part-state-0") == "Done" && textOf("part-state-1") == "Review")
         // the main button itself carries on from the progress
@@ -250,7 +250,7 @@ class MissionDemoTest {
         // start from a part instead, then clear the progress
         compose.runOnUiThread { app.scan.end() }
         idle(600)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.onNodeWithTag("part-start-0", useUnmergedTree = true).performScrollTo().performClick(); idle(1500)
         compose.waitUntil(6_000) { has("Spot 1 of 5") }
         compose.runOnUiThread { app.scan.end() }
@@ -266,7 +266,7 @@ class MissionDemoTest {
         }
         compose.waitUntil(5_000) { !app.telemetry.value.flying }
         idle(600)
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         compose.onNodeWithTag("mission-library", useUnmergedTree = true).performScrollTo().performClick(); idle()
         assertTrue("library lists the sample", has("Demo sample mission") && hasTag("library-saved-mark") && has("Demo · Opened"))
         shot("dl4_library")

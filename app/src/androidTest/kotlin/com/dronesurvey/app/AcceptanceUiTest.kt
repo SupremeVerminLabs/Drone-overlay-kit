@@ -2,6 +2,7 @@ package com.dronesurvey.app
 
 import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,7 +35,7 @@ class AcceptanceUiTest : DemoAppTestBase() {
         check(abs(wDp - 780f) <= 2f && abs(hDp - 360f) <= 2f) { "U01 needs a 780x360 dp window; this one is ${wDp}x$hDp dp" }
 
         landingRequestWithTwoWarnings()
-        compose.onNode(hasText("+1 more", substring = true)).performClick()
+        openWarnings()
         compose.waitUntil(5_000) { has("Warnings (2)") }
         compose.waitForIdle()
         Ds.shot("u01_1_expanded_warnings")
@@ -83,7 +84,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
             checkInsideAndUnclipped(rail, win, "U03")
             checkNoOverlap(rail, "U03")
             checkReadable("battery", battery(), "U03")
-            for (l in listOf("Confirm landing", "Land", "Return home", "DANGER")) checkReadable(l, text(l), "U03")
+            for (l in listOf("Confirm landing", "Land", "Return home")) checkReadable(l, text(l), "U03")
+            checkWarningReadable("U03")
             // the numbers along the bottom are shown in full at the real font size, not capped and not cut off sideways
             for (l in listOf("Height", "To home", "Speed", "Climb", "Heading")) checkReadable("$l value", compose.onNodeWithTag("tele-$l", useUnmergedTree = true), "U03")
             checkNoTextCutVertically("U03")
@@ -107,10 +109,18 @@ class AcceptanceUiTest : DemoAppTestBase() {
         assertNoProblems("U03")
     }
 
+    /** The pill shows the level as shape and colour; the list behind it spells it out, whole. */
+    private fun checkWarningReadable(where: String) {
+        check(warningUp()) { "$where: no warning pill" }
+        openWarnings()
+        checkReadable("DANGER", compose.onNode(hasText("DANGER") and hasAnyAncestor(hasTestTag("warning-list")), useUnmergedTree = true), where)
+        closeWarnings()
+    }
+
     // ---------------------------------------------------------------- U03b
 
     // Android's largest font (200%): the flight screen's fixed-size controls stop growing at 1.3x (ChromeFont), so the top
-    // bar's buttons, Land, Return home, the landing action, the banner and the numbers along the bottom still show in full.
+    // bar's Menu, Land, Return home, the landing action, the warning and the numbers along the bottom still show in full.
     @Test fun u03b_largestFont() {
         Ds.shell("settings put system font_scale 2.0")
         try {
@@ -121,7 +131,7 @@ class AcceptanceUiTest : DemoAppTestBase() {
             Ds.log("U03b font scale in the activity: $scale")
             check(abs(scale - 2.0f) < 0.01f) { "U03b: the activity runs at font scale $scale, not 2.0, so this test didn't test the largest font" }
             Ds.shot("u03b_0_largest_font")
-            for (l in listOf("DJI Fly", "Missions", "Menu", "Land", "Return home")) checkReadable(l, text(l), "U03b")
+            for (l in listOf("Menu", "Land", "Return home")) checkReadable(l, text(l), "U03b")
             for (l in listOf("Height", "To home", "Speed", "Climb", "Heading")) checkReadable("$l value", compose.onNodeWithTag("tele-$l", useUnmergedTree = true), "U03b")
             check(runCatching { compose.onNodeWithTag("status-time", useUnmergedTree = true).assertIsDisplayed() }.isSuccess) { "U03b: the flight time left the status bar" }
             val holds = compose.onAllNodesWithText("Hold 1 s", useUnmergedTree = true).fetchSemanticsNodes().size
@@ -133,7 +143,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
             checkInsideAndUnclipped(rail, win, "U03b")
             checkNoOverlap(rail, "U03b")
             checkReadable("battery", battery(), "U03b")
-            for (l in listOf("Confirm landing", "Land", "Return home", "DANGER")) checkReadable(l, text(l), "U03b")
+            for (l in listOf("Confirm landing", "Land", "Return home")) checkReadable(l, text(l), "U03b")
+            checkWarningReadable("U03b")
             checkNoTextCutVertically("U03b")
             if (problems.isNotEmpty()) dumpTree()
         } finally {
@@ -151,11 +162,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
         landingRequestWithTwoWarnings()
         val win = window(s)
         fun controls() = railTargets() + listOfNotNull(
-            target("warning banner", banner()),
-            target("Tilt camera up", desc("Tilt camera up")),
-            target("Point camera straight down", desc("Point camera straight down")),
-            target("shutter", desc("Start recording")),
-            target("Menu", button("Menu")),
+            target("warning pill", banner()),
+            target("Menu", compose.onNodeWithTag("top-menu")),
             // the whole numbers strip (its labels may shorten, so it is found by its tag, not by the word HEIGHT)
             target("telemetry strip", compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true)),
         )
@@ -169,7 +177,7 @@ class AcceptanceUiTest : DemoAppTestBase() {
             }
             Ds.shot(if (tag == "pip-map") "u04_1_video_main" else "u04_2_map_main")
             val inset = target("inset ($tag)", compose.onNodeWithTag(tag)) ?: continue
-            val others = controls()
+            val others = controls() + if (tag == "pip-map") listOfNotNull(target("tilt reading", compose.onNodeWithTag("tilt-scale")), target("shutter", desc("Start recording"))) else emptyList()
             checkInsideAndUnclipped(listOf(inset) + others, win, where)
             for (o in others) check(!inset.full.overlaps(o.full)) { "$where: the inset ${inset.full} overlaps ${o.name} ${o.full}" }
         }
@@ -194,8 +202,8 @@ class AcceptanceUiTest : DemoAppTestBase() {
         check(has("Demo mode: this goes to the pretend drone only.")) { "D01: the confirm panel doesn't say the command goes to the pretend drone" }
         Ds.shot("d01_1_confirm")
         holdBar("Hold to return home")
-        runCatching { compose.waitUntil(10_000) { has("Stop return home") } }
-        check(has("Stop return home")) { "D01: the demo drone did not answer Return home" }
+        runCatching { compose.waitUntil(10_000) { tagUp("stop-return") } }
+        check(tagUp("stop-return") && has("Cancel return")) { "D01: the demo drone did not answer Return home" }
         check(Ds.simPhase().name.startsWith("RTH")) { "D01: demo phase is ${Ds.simPhase()}, not return home" }
         check(Ds.app().source.value === demo) { "D01: the screen's drone changed during the command" }
         check(DjiDrone.telemetry.value == djiBefore) { "D01: DjiDrone's state changed: ${DjiDrone.telemetry.value}" }

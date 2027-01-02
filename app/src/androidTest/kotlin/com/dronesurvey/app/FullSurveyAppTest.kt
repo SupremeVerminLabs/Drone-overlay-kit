@@ -113,10 +113,8 @@ class FullSurveyAppTest : DemoAppTestBase() {
         val back = com.dronesurvey.core.SurveyRecords.fromJson(line)
         check(back?.photoNumber == 1 && back.tags == first.tags) { "saved line: $line" }
 
-        // Survey records, opened from Full survey mode, finds them by tag and shows the place in MGRS
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-full-survey").performScrollTo().performClick(); compose.waitForIdle()
+        // Survey records, opened from Full survey mode, finds them by tag and shows the place in MGRS; the menu reopens where it was
+        compose.openMenuTool(com.dronesurvey.app.ui.MenuCategory.MISSIONS, "menu-full-survey")
         compose.onNodeWithTag("fs-tool-records").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("search shows") { tagShown("survey-search") }
         compose.onNodeWithTag("survey-search").performTextInput("tag:roof P-002")

@@ -516,7 +516,9 @@ fun PagedColumn(
     // The page height, set by the outer layout just before it measures the inner one. The inner layout stacks the pages
     // (each [page height] tall) inside its own bounds, and the outer one shows one page of it, like a scroll view moved a
     // whole page at a time: everything stays inside its parent, so tests and TalkBack find the rows of every page.
-    val hold = remember { intArrayOf(androidx.compose.ui.unit.Constraints.Infinity) }
+    // State, not a plain array: when only the height changes (a strip or warning comes or goes) the inner layout's own
+    // constraints are the same, so it would keep the old page height and the pages would show cut through.
+    val hold = remember { androidx.compose.runtime.mutableIntStateOf(androidx.compose.ui.unit.Constraints.Infinity) }
     val inner: @Composable () -> Unit = { androidx.compose.ui.layout.Layout(content) { ms, c ->
         val inf = androidx.compose.ui.unit.Constraints.Infinity
         val g = gap.roundToPx()
@@ -525,7 +527,7 @@ fun PagedColumn(
         val isGap = { i: Int -> slots[i]?.gap == true }
         val isKeep = { i: Int -> slots[i]?.keep == true }
         val maxW = c.maxWidth
-        val maxH = hold[0]
+        val maxH = hold.intValue
         if (maxH == inf || maxW == inf) {
             // nothing limits the height: a plain column
             val pl = ms.map { it.measure(androidx.compose.ui.unit.Constraints(maxWidth = maxW)) }
@@ -604,7 +606,7 @@ fun PagedColumn(
     } }
     androidx.compose.ui.layout.Layout(inner, paged) { m, c ->
         val inf = androidx.compose.ui.unit.Constraints.Infinity
-        hold[0] = c.maxHeight
+        hold.intValue = c.maxHeight
         val p = m[0].measure(androidx.compose.ui.unit.Constraints(minWidth = c.minWidth, maxWidth = c.maxWidth))
         val pages = last[0].coerceAtLeast(1)
         val shown = page.coerceIn(0, pages - 1)

@@ -92,4 +92,34 @@ class CockpitTest {
         assertEquals("Back: no reading", p.detail)
         assertNull(p.sectors.first { it.sensor.dir == SensorDir.BACK }.nearestM)
     }
+
+    // ---------------------------------------------------------------- the stop slot
+
+    @Test fun stopSlotForEveryCombination() {
+        val tf = listOf(false, true)
+        var n = 0
+        for (auto in tf) for (quick in tf) for (landing in tf) for (home in tf) for (linked in tf) {
+            // written as a table of its own, not the same "when" again
+            val want = if (auto || quick) StopKind.AUTOMATION else if (!linked) null else mapOf(
+                (false to false) to null, (true to false) to StopKind.LANDING, (false to true) to StopKind.RETURN, 
+                // a return home coming down reports both: ending the return is what stops it
+                (true to true) to StopKind.RETURN,
+            )[landing to home]
+            assertEquals("auto=$auto quick=$quick landing=$landing home=$home linked=$linked", want, StopSlots.of(auto, quick, landing, home, linked))
+            n++
+        }
+        assertEquals(32, n)
+    }
+
+    @Test fun stopSlotKeepsAutomationBetweenLegsAndWithoutALink() {
+        // waiting at a spot of a one-tap mission: no stick command is out, but the next leg starts by itself
+        assertEquals(StopKind.AUTOMATION, StopSlots.of(automationStop = false, quickRunning = true, landing = false, goingHome = false, connected = true))
+        // its own take-off or a landing report doesn't turn the button into another command
+        assertEquals(StopKind.AUTOMATION, StopSlots.of(automationStop = false, quickRunning = true, landing = true, goingHome = true, connected = true))
+        // control unconfirmed after the link dropped: still there to press
+        assertEquals(StopKind.AUTOMATION, StopSlots.of(automationStop = true, quickRunning = false, landing = false, goingHome = false, connected = false))
+        // a landing or return last seen before the link dropped can't be cancelled from here
+        assertNull(StopSlots.of(automationStop = false, quickRunning = false, landing = true, goingHome = true, connected = false))
+        assertNull(StopSlots.of(automationStop = false, quickRunning = false, landing = false, goingHome = false, connected = true))
+    }
 }

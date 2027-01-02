@@ -6,6 +6,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.data.WebCheck
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LatLon
@@ -25,9 +26,7 @@ class AirWarningsAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun waitFor(tag: String) { compose.waitUntil(10_000) { shown(tag) }; compose.waitForIdle() }
     private fun menu(item: String) {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-safety").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.SAFETY, item)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -88,6 +87,7 @@ class AirWarningsAppTest : DemoAppTestBase() {
         samples()
         compose.waitForIdle(); Ds.shot("air_5_map")
         Ds.log("air banner: tfr=${has("Temporary flight restriction", substring = true)} plane=${has("N123AB", substring = true)}")
+        check(warningUp()) { "no warning on the map view with a restriction and a plane nearby" }
         assertNoProblems("air warnings")
     }
 }

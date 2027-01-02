@@ -1,11 +1,13 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -18,9 +20,7 @@ class ArOverlaysAppTest : DemoAppTestBase() {
     private fun tagged(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
 
     private fun openOverlays() {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
+        openMenuTool(MenuCategory.CAMERA, "menu-ar-layers")
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
     }
 
@@ -49,16 +49,16 @@ class ArOverlaysAppTest : DemoAppTestBase() {
         }
     }
 
-    // pack 07: the view switch is in the bottom row (one tap each); Clean is explained once, keeps the flight actions, the
+    // pack 07: the view selector at the bottom right lists the views; Clean is explained once, keeps the flight actions, the
     // warnings, battery and REC, and a tap on the left half of the picture goes back to Standard (right half: Survey)
     @Test fun videoViewSurveyAndCleanAndTiltAboveLevel() {
         launch()
         val app = Ds.app()
         try {
-            compose.onNodeWithTag("video-view-SURVEY").performClick(); compose.waitForIdle()
-            check(app.settings.settings.value.videoView == "SURVEY") { "the Survey segment didn't select the survey view" }
+            pickView("video-view-SURVEY")
+            check(app.settings.settings.value.videoView == "SURVEY") { "the survey aids row didn't select the survey view" }
             Ds.shot("ar4_survey_view")
-            compose.onNodeWithTag("video-view-CLEAN").performClick(); compose.waitForIdle()
+            pickView("video-view-CLEAN")
             // the first time, the way back is explained before Clean opens
             compose.waitUntil(5_000) { tagged("clean-explain-ok").isNotEmpty() }
             check(app.settings.settings.value.videoView == "SURVEY") { "Clean opened before its explanation was confirmed" }
@@ -66,8 +66,8 @@ class ArOverlaysAppTest : DemoAppTestBase() {
             compose.onNodeWithTag("clean-explain-ok").performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "CLEAN") { "confirming the explanation didn't select the clean view" }
             Ds.shot("ar5_clean_view")
-            // Clean: no rail, no bottom row, no top bar; flight actions, battery and the demo marking stay
-            check(tagged("view-switch").isEmpty() && tagged("zoom-bar").isEmpty() && tagged("tilt-scale").isEmpty()) { "Clean still shows the view switch, zoom or tilt" }
+            // Clean: no rail, no flyout, no list of views; flight actions, battery and the demo marking stay
+            check(listOf("view-choices", "rail-adjust", "zoom-bar", "zoom-now", "tilt-scale").none { tagUp(it) }) { "Clean still shows the list of views, zoom or tilt" }
             check(has("Land") || has("Take off")) { "Clean hides the flight actions" }
             check(tagged("clean-status").isNotEmpty()) { "Clean hides the battery" }
             check(has("DEMO / SIMULATED FLIGHT")) { "Clean hides the demo marking" }
@@ -75,12 +75,13 @@ class ArOverlaysAppTest : DemoAppTestBase() {
             compose.onNodeWithTag("clean-exit-left").performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "STANDARD") { "a tap on the left half didn't go back to Standard" }
             // second time: straight in, and the right half goes to Survey
-            compose.onNodeWithTag("video-view-CLEAN").performClick(); compose.waitForIdle()
+            pickView("video-view-CLEAN")
             check(app.settings.settings.value.videoView == "CLEAN") { "Clean wasn't direct the second time" }
             compose.onNodeWithTag("clean-exit-right").performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "SURVEY") { "a tap on the right half didn't go to Survey" }
-            compose.onNodeWithTag("video-view-STANDARD").performClick(); compose.waitForIdle()
+            pickView("video-view-STANDARD")
             // the demo gimbal goes above level now: level, then two taps up; the tilt scale shows the value
+            openAdjust()
             compose.onNodeWithContentDescription("Level the camera").performClick()
             compose.waitUntil(5_000) { (Ds.demoDrone().telemetry.value.gimbalPitchDeg ?: -1.0) == 0.0 }
             compose.onNodeWithContentDescription("Tilt camera up").performClick(); compose.waitForIdle()
@@ -107,25 +108,28 @@ class ArOverlaysAppTest : DemoAppTestBase() {
     }
 
     // the synthetic view (docs/SYNTHETIC_VIEW.md): picked in Camera overlays, says it is drawn from map data, steps its strength
-    // with a tap on its label, and shows on the Survey segment as "Fog". Drawing only: nothing is sent to the demo drone.
+    // with a tap on its label, and shows on the view selector as "Fog". Drawing only: nothing is sent to the demo drone.
     @Test fun syntheticViewFromCameraOverlays() {
         launch()
         val app = Ds.app()
         try {
             openOverlays()
-            compose.onNodeWithTag("ar-synthetic").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("ar-synthetic").performScrollTo().performClick(); compose.waitForIdle()
             check(app.settings.settings.value.videoView == "SYNTHETIC") { "the Synthetic ground switch didn't select the synthetic view" }
             check(tagged("ar-synthetic-strength").isNotEmpty()) { "the strength row didn't show with the synthetic view on" }
             compose.onNodeWithContentDescription("Close").performClick(); compose.waitForIdle()
-            compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() }
-            check(has("drawn from map data, not the camera", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
-            check(has("Fog")) { "the view switch doesn't show the synthetic view on its Survey segment" }
+            runCatching { compose.waitUntil(10_000) { tagged("synthetic-label").isNotEmpty() } }.onFailure {
+                Ds.shot("ar8_failed")
+                throw AssertionError("no synthetic label: view ${app.settings.settings.value.videoView}, overlays panel open ${tagged("ar-layers").isNotEmpty()}", it)
+            }
+            check(compose.onAllNodes(hasContentDescription("drawn from map data, not the camera", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && has("Map data, no trees", substring = true)) { "the synthetic view doesn't say it is drawn from map data" }
+            check(has("Fog")) { "the view selector doesn't say the synthetic view is on" }
             Ds.shot("ar8_synthetic_view")
             compose.onNodeWithTag("synthetic-label").performClick(); compose.waitForIdle()
             check(app.settings.settings.value.syntheticOpacity == 100) { "a tap on the label didn't step from 70% to Full (now ${app.settings.settings.value.syntheticOpacity})" }
             compose.waitForIdle()
             Ds.shot("ar9_synthetic_full")
-            compose.onNodeWithTag("video-view-STANDARD").performClick(); compose.waitForIdle()
+            pickView("video-view-STANDARD")
             check(app.settings.settings.value.videoView == "STANDARD") { "Fly didn't leave the synthetic view" }
             check(tagged("synthetic-label").isEmpty()) { "the synthetic label stayed after leaving the view" }
         } finally {

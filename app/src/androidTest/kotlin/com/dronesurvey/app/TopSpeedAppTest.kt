@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.AutoSpeed
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.Units
@@ -26,8 +27,7 @@ class TopSpeedAppTest : DemoAppTestBase() {
             Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420")
             Thread.sleep(2000)
             launch()
-            compose.onNodeWithTag("top-menu").performClick(); walkSettle()
-            compose.onNodeWithTag("menu-cat-missions").performClick(); walkSettle()
+            openMenu(MenuCategory.MISSIONS)
             compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick(); walkSettle()
             holdBar("Hold to turn on"); walkSettle()
             compose.waitUntil(10_000) { has("Top speed for automated flight") }

@@ -77,7 +77,7 @@ class KeyboardStopTest : DemoAppTestBase() {
         val typed = compose.onNodeWithTag(field).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
         check(typed == "Hillside") { "the move lost the typed text: '$typed'" }
 
-        // the drone's own return home, with its one-tap stop in the flight column
+        // the drone's own return home, with its one-tap stop in the stop slot
         tap(field); waitFor("the keyboard to come up again") { keyboard(s) }
         Ds.withSim { sim -> Ds.field(sim, "phase").set(sim, DemoSim.Phase.RTH_CLIMB) }
         waitFor("the keyboard to go when the drone returns home") { app.telemetry.value.goingHome && !keyboard(s) }
@@ -85,7 +85,8 @@ class KeyboardStopTest : DemoAppTestBase() {
         Thread.sleep(1_500); compose.waitForIdle()
         check(!keyboard(s)) { "the keyboard came back during the return home" }
         Ds.shot("stop_2_return_home")
-        checkWhole("Stop return home", button("Stop return home")); button("Stop return home").performClick()
+        val cancel = compose.onNodeWithTag("stop-return", useUnmergedTree = true)
+        checkWhole("Cancel return", cancel); cancel.performClick()
         waitFor("the return home to stop") { !app.telemetry.value.goingHome }
 
         // nothing to stop any more: typing works again

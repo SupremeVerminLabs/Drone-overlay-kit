@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -67,10 +68,7 @@ class ScreenSticksDemoTest {
     }
 
     private fun openPanel() {
-        compose.onNodeWithText("Menu").performClick()
-        compose.waitForIdle(); Thread.sleep(500)
-        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-sticks", useUnmergedTree = true).performScrollTo().performClick()
+        compose.openMenuTool(MenuCategory.MISSIONS, "menu-sticks")
         compose.waitForIdle(); Thread.sleep(800)
     }
 
