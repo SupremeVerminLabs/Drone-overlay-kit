@@ -115,7 +115,8 @@ class DemoModeTest {
         // the other screens, for the record
         for ((item, name, cat) in listOf(Triple("KML / KMZ files", "9_kml", "layers"), Triple("Safety notes", "10_safety", "safety"), Triple("About", "11_about", "settings"))) {
             compose.openMenu(MenuCategory.valueOf(cat.uppercase()))
-            compose.onNodeWithText(item).performClick()
+            // further down a long group the row may be on the drawer's next page
+            compose.onNodeWithText(item).let { n -> runCatching { n.performScrollTo() }; n.performClick() }
             compose.waitForIdle(); Thread.sleep(800)
             shot(name)
             compose.onNodeWithContentDescription("Close").performClick()

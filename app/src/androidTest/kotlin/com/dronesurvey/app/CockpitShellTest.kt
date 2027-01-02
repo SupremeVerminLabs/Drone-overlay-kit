@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.ui.MenuCategory
@@ -37,16 +36,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CockpitShellTest : DemoAppTestBase() {
     private fun nodes(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
-    private fun full(n: SemanticsNode) = Rect(n.positionInWindow, n.size.toSize())
-    private fun rect(tag: String): Rect? = nodes(tag).firstOrNull()?.let(::full)
-    private fun dp(px: Float) = px / compose.density.density
-    private fun placed(n: SemanticsNode) = generateSequence(n.layoutInfo) { it.parentInfo }.all { it.isPlaced }
-    private fun label(n: SemanticsNode) = (n.config.getOrNull(SemanticsProperties.TestTag) ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-        ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: "unnamed")
     private fun enabled(n: SemanticsNode) = SemanticsActions.OnClick in n.config && SemanticsProperties.Disabled !in n.config
-
-    private fun same(a: Rect?, b: Rect?) = a != null && b != null &&
-        abs(a.left - b.left) <= 1f && abs(a.top - b.top) <= 1f && abs(a.right - b.right) <= 1f && abs(a.bottom - b.bottom) <= 1f
 
     private fun atFont(scale: String, block: () -> Unit) {
         Ds.shell("settings put system font_scale $scale"); Thread.sleep(1500)
@@ -64,9 +54,9 @@ class CockpitShellTest : DemoAppTestBase() {
         openMenuGroups()
         Ds.shot("shell_03_drawer")
         val drawer = target("drawer", compose.onNodeWithTag("menu-panel"))!!
-        val usable = rect("flight-overlays")!!
+        val usable = tagBox("flight-overlays")!!
         val share = drawer.full.width / usable.width
-        Ds.log("SHELL drawer ${dp(drawer.full.width)} dp of ${dp(usable.width)} usable = ${"%.3f".format(share)}")
+        Ds.log("SHELL drawer ${inDp(drawer.full.width)} dp of ${inDp(usable.width)} usable = ${"%.3f".format(share)}")
         check(share <= 0.42f) { "the drawer takes ${"%.1f".format(share * 100)}% of the usable width, over 42%" }
         check(drawer.full.left > reticle) { "the drawer (from x ${drawer.full.left}) covers the reticle at $reticle" }
         val groups = MenuCategory.entries.mapNotNull { target(it.label, compose.onNodeWithTag(it.tag)) }
@@ -80,7 +70,7 @@ class CockpitShellTest : DemoAppTestBase() {
         for (k in keep) check(!k.full.overlaps(drawer.full)) { "the drawer ${drawer.full} covers ${k.name} ${k.full}" }
         for (c in MenuCategory.entries) {
             openMenu(c)
-            val rows = compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("menu-panel"))).fetchSemanticsNodes().filter { label(it) != "menu-back" }
+            val rows = compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("menu-panel"))).fetchSemanticsNodes().filter { tagOrText(it) != "menu-back" }
             check(rows.isNotEmpty() && tagUp("menu-back")) { "${c.label} doesn't open its tools with a way back" }
             if (c == MenuCategory.MISSIONS) Ds.shot("shell_04_group")
         }
@@ -97,13 +87,13 @@ class CockpitShellTest : DemoAppTestBase() {
         val s = launch()
         Ds.withSim { it.cameraMode = CameraMode.VIDEO }
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Start recording")).fetchSemanticsNodes().isNotEmpty() }
-        val shutter = full(desc("Start recording").fetchSemanticsNode()).center
+        val shutter = boxOf(desc("Start recording").fetchSemanticsNode()).center
         openAdjust()
         openMenuGroups()
         for (tag in listOf("tilt-scale", "zoom-now", "camera-exposure", "camera-settings", "zoom-bar", "rail-adjust"))
-            check(nodes(tag).none { placed(it) && enabled(it) }) { "$tag still takes taps under the open drawer" }
+            check(nodes(tag).none { onPage(it) && enabled(it) }) { "$tag still takes taps under the open drawer" }
         for (d in listOf("Start recording", "Video mode, tap for photo", "Tilt camera up", "Level the camera", "Tilt camera down", "Point camera straight down", "Zoom 4x"))
-            check(compose.onAllNodes(hasContentDescription(d, substring = true)).fetchSemanticsNodes().none { placed(it) && enabled(it) }) { "'$d' still takes taps under the open drawer" }
+            check(compose.onAllNodes(hasContentDescription(d, substring = true)).fetchSemanticsNodes().none { onPage(it) && enabled(it) }) { "'$d' still takes taps under the open drawer" }
         val before = Ds.app().telemetry.value
         val loc = windowOnScreen(s)
         Ds.shell("input tap ${(loc[0] + shutter.x).toInt()} ${(loc[1] + shutter.y).toInt()}")
@@ -129,11 +119,11 @@ class CockpitShellTest : DemoAppTestBase() {
 
     /** The slot is where and as big as [at], whole, and offers [tag] and no other way to stop. */
     private fun slotActive(tag: String, at: Rect?, where: String) {
-        check(same(rect("stop-slot"), at)) { "$where: the stop slot moved or changed size: ${rect("stop-slot")}, was $at" }
+        check(sameBox(tagBox("stop-slot"), at)) { "$where: the stop slot moved or changed size: ${tagBox("stop-slot")}, was $at" }
         check(slotTags.filter { tagUp(it) } == listOf(tag)) { "$where: the slot offers ${slotTags.filter { tagUp(it) }}, not just $tag" }
         target("$where: $tag", compose.onNodeWithTag(tag, useUnmergedTree = true))?.let { t ->
             checkInsideAndUnclipped(listOf(t), window(scenario!!), where)
-            check(dp(t.full.width) >= 47.5f && dp(t.full.height) >= 47.5f) { "$where: $tag is ${dp(t.full.width)} x ${dp(t.full.height)} dp" }
+            check(inDp(t.full.width) >= 47.5f && inDp(t.full.height) >= 47.5f) { "$where: $tag is ${inDp(t.full.width)} x ${inDp(t.full.height)} dp" }
         }
         check(inSlot().count { enabled(it) } == 1) { "$where: ${inSlot().count { enabled(it) }} things to tap in the stop slot" }
     }
@@ -166,8 +156,8 @@ class CockpitShellTest : DemoAppTestBase() {
         launch()
         compose.waitForIdle()
         slotIdle("nothing running")
-        val at = rect("stop-slot")
-        check(at != null && dp(at.width) >= 47.5f && dp(at.height) >= 47.5f) { "the idle slot is $at" }
+        val at = tagBox("stop-slot")
+        check(at != null && inDp(at.width) >= 47.5f && inDp(at.height) >= 47.5f) { "the idle slot is $at" }
 
         startLanding(); slotActive("stop-landing", at, "landing"); Ds.shot("shell_09_cancel_landing")
         stopsTheLanding("landing")
@@ -208,7 +198,7 @@ class CockpitShellTest : DemoAppTestBase() {
         Ds.withSim { it.cameraMode = CameraMode.PHOTO }
         compose.waitUntil(5_000) { Ds.app().telemetry.value.cameraMode == CameraMode.PHOTO }
         compose.waitForIdle()
-        val at = rect("stop-slot")
+        val at = tagBox("stop-slot")
         val photos = Ds.app().survey.records.value.size
         startLanding()
         compose.mainClock.autoAdvance = false
@@ -233,7 +223,7 @@ class CockpitShellTest : DemoAppTestBase() {
     @Test fun landingAndReturnStartWithAHoldAndEndWithOneTap() {
         launch()
         Ds.withSim { Ds.field(it, "height").set(it, 60.0) }
-        slotIdle("before"); val at = rect("stop-slot")
+        slotIdle("before"); val at = tagBox("stop-slot")
 
         button("Land").performClick()
         compose.waitUntil(5_000) { has("Hold to land", substring = true) }
@@ -349,28 +339,6 @@ class CockpitShellTest : DemoAppTestBase() {
 
     // ---------------------------------------------------------------- touch targets
 
-    /**
-     * Everything that takes a tap is at least 48 x 48 dp and lies over nothing else that does. Left out: layers as big as the
-     * picture (Clean's way back, the picture itself), and rows a scrolling list has cut at its edge.
-     */
-    private fun checkTargets(where: String) {
-        val win = window(scenario!!)
-        val all = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter { placed(it) && !it.boundsInWindow.isEmpty }
-            .filter { it.size.width * it.size.height < win.width * win.height * 0.35f }
-        check(all.size >= 6) { "$where: only ${all.size} touch targets found" }
-        for (n in all) {
-            val r = full(n); val vis = n.boundsInWindow
-            if (insideScroller(n) && (vis.height < r.height - 1.5f || vis.width < r.width - 1.5f)) continue
-            check(dp(r.width) >= 47.5f && dp(r.height) >= 47.5f) { "$where: '${label(n)}' is ${"%.1f".format(dp(r.width))} x ${"%.1f".format(dp(r.height))} dp, under 48 x 48" }
-        }
-        fun related(a: SemanticsNode, b: SemanticsNode) = generateSequence(a.parent) { it.parent }.any { it.id == b.id } || generateSequence(b.parent) { it.parent }.any { it.id == a.id }
-        for (i in all.indices) for (j in i + 1 until all.size) {
-            val a = all[i].boundsInWindow; val b = all[j].boundsInWindow
-            val x = a.intersect(b)
-            if (x.width > 1.5f && x.height > 1.5f && !related(all[i], all[j])) check(false) { "$where: '${label(all[i])}' $a and '${label(all[j])}' $b overlap" }
-        }
-    }
-
     private fun targetsAt(scale: String) = atFont(scale) {
         launch(); compose.waitForIdle(); Thread.sleep(800)
         val t = scale.replace('.', '_')
@@ -380,7 +348,7 @@ class CockpitShellTest : DemoAppTestBase() {
         checkTargets("drawer, font $scale"); checkNoTextCutVertically("drawer, font $scale")
         if (scale != "1.0") Ds.shot("shell_font${t}_drawer")
         // whatever the drawer gives up at a large font, it never lies over the stop slot or the flight actions
-        val drawer = rect("menu-panel")
+        val drawer = tagBox("menu-panel")
         for (k in listOfNotNull(target("stop slot", compose.onNodeWithTag("stop-slot", useUnmergedTree = true)), target("Land", button("Land")), target("Return home", button("Return home"))))
             check(drawer != null && !drawer.overlaps(k.full)) { "font $scale: the drawer $drawer covers ${k.name} ${k.full}" }
         closeMenu()
@@ -434,17 +402,17 @@ class CockpitShellTest : DemoAppTestBase() {
         val s = launch()
         Ds.withSim { it.holdHere() }
         compose.waitForIdle()
-        val land = full(button("Land").fetchSemanticsNode())
+        val land = boxOf(button("Land").fetchSemanticsNode())
         landingRequestWithTwoWarnings()
         val win = window(s)
         val pill = target("warning pill", banner())
         if (pill != null) {
             checkInsideAndUnclipped(listOf(pill), win, "pill")
-            check(dp(pill.full.height) in 47.5f..60f && pill.full.width < win.width * 0.75f) { "the warning is ${dp(pill.full.width)} x ${dp(pill.full.height)} dp, not a pill" }
+            check(inDp(pill.full.height) in 47.5f..60f && pill.full.width < win.width * 0.75f) { "the warning is ${inDp(pill.full.width)} x ${inDp(pill.full.height)} dp, not a pill" }
             val others = railTargets() + listOfNotNull(target("Menu", compose.onNodeWithTag("top-menu")), target("tilt reading", compose.onNodeWithTag("tilt-scale")))
             for (o in others) check(!o.full.overlaps(pill.full)) { "the pill ${pill.full} covers ${o.name} ${o.full}" }
         }
-        check(same(full(button("Land").fetchSemanticsNode()), land)) { "the flight actions moved when a warning came up" }
+        check(sameBox(boxOf(button("Land").fetchSemanticsNode()), land)) { "the flight actions moved when a warning came up" }
         check(!tagUp("warning-list") && !tagUp("warning-row-accept") && !tagUp("warning-accept")) { "a warning can be accepted without opening the list" }
         openWarnings()
         check(has("Warnings (2)") && nodes("warning-row").size == 2) { "the list doesn't show both warnings" }
