@@ -95,7 +95,7 @@ internal fun ComposeTestRule.openMissions() = openMenuTool(MenuCategory.MISSIONS
 
 /** The flyout with the tilt keys, zoom choices, zoom source and camera settings; the tilt reading and the zoom cell open it. */
 internal fun ComposeTestRule.openAdjust() {
-    if (!tagUp("rail-adjust")) { onNodeWithTag("tilt-scale").performClick(); settle() }
+    if (!tagUp("rail-adjust")) { onNodeWithTag("zoom-now").performClick(); settle() }
     waitUntil(5_000) { tagUp("rail-adjust") }
 }
 
