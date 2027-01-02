@@ -83,3 +83,12 @@ class StartTimelineTest {
         assertTrue(r.attempt!!.endByPilot)
     }
 }
+
+class StartEndKindTest {
+    @Test fun pilotEndsAreThePilotsOwnActionsOnly() {
+        listOf("You moved the sticks. You're flying.", "You pressed pause on the remote. You're flying.", "Stopped. You're flying.",
+            "You moved the flight mode switch.", "Automated sticks were turned off.").forEach { assertTrue(it, MissionStartup.byPilot(it)) }
+        listOf("The link to the remote and drone went quiet, so the app can't tell if you took over. You're flying.", AutoStickGuard.MOVE_A_STICK,
+            "Take-off refused: x", "The drone didn't take off.", "Switched between demo and the real drone.", null).forEach { assertFalse("$it", MissionStartup.byPilot(it)) }
+    }
+}

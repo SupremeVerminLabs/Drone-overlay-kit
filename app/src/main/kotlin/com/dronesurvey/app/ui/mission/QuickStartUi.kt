@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,11 +29,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.fork.QuickView
+import com.dronesurvey.app.fork.StartRecord
+import com.dronesurvey.app.ui.StartDiagnosticNote
+import com.dronesurvey.app.ui.StartDiagnosticPage
+import com.dronesurvey.app.ui.startClock
 import com.dronesurvey.app.ui.Gap
 import com.dronesurvey.app.ui.HoldBar
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.core.FlightFeel
+import com.dronesurvey.core.HoldEvent
 import com.dronesurvey.core.HoldGate
+import com.dronesurvey.core.MissionStartup
+import com.dronesurvey.core.StartupFacts
 import com.dronesurvey.core.Mission
 import com.dronesurvey.core.MissionQuickStart
 import com.dronesurvey.core.MissionResume
@@ -90,6 +98,13 @@ fun QuickStartSheet(
     /** The mission's own warnings and the take-off's weather and airspace notes: shown, and accepted by the hold. */
     warnings: List<String>,
     onStart: () -> String?, onReview: () -> Unit, onClose: () -> Unit,
+    /** The start timeline (fork/QuickStart.kt's record): shown as the persistent diagnostic. Null leaves it off. */
+    record: StartRecord? = null,
+    /** The mission's route is running (the pilot may be flying it by the guide). */
+    routeRunning: Boolean = false,
+    /** The hold bar's starts, fires and cancels, for the timeline. */
+    onHold: ((HoldEvent) -> Unit)? = null,
+    exportTimeline: () -> String = { "" },
 ) {
     val p = LocalPalette.current
     val all = (plan.blockers + blockers).distinct()
@@ -98,15 +113,41 @@ fun QuickStartSheet(
     val gate = remember { HoldGate() }
     // why the last hold didn't start it: stays until the next hold, a pop-up alone was missed on the real drone
     var refused by remember { mutableStateOf<String?>(null) }
-    MSheet("Start mission", onClose, modifier.testTag("quick-panel"), icon = MIcons.Play, tag = if (flying) "IN FLIGHT" else "ON THE GROUND",
+    var details by remember { mutableStateOf(false) }
+    val diag = record?.let { r ->
+        MissionStartup.diagnostic(StartupFacts(missionOpen = true, routeRunning = routeRunning, cardOpen = true, cardBlocker = all.firstOrNull(),
+            observation = r.observation, attempt = r.attempt, lastHold = r.hold), ::startClock)
+    }
+    // shown once there's something to say: a hold, an attempt
+    val diagShown = diag != null && record != null && (record.attempt != null || record.hold?.event is HoldEvent.Cancelled)
+    MSheet(if (details) "Start diagnostic" else "Start mission", if (details) ({ details = false }) else onClose, modifier.testTag("quick-panel"),
+        icon = MIcons.Play, tag = if (flying) "IN FLIGHT" else "ON THE GROUND", pageKey = details,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MButton("Review", Modifier.weight(1f).testTag("quick-review"), kind = MKind.OUTLINE, icon = MIcons.Route, onClick = onReview)
-                HoldBar(if (flying) "Hold to start · 1 s" else "Hold to take off and start · 1 s", gate, all, Modifier.weight(2f).testTag("quick-start"),
-                    enabled = all.isEmpty()) { onStart().let { refused = it; gate.result(it) } }
+                if (details) MButton("Back", Modifier.weight(1f).testTag("diag-back"), kind = MKind.OUTLINE, icon = MIcons.Left) { details = false }
+                else {
+                    MButton("Review", Modifier.weight(1f).testTag("quick-review"), kind = MKind.OUTLINE, icon = MIcons.Route, onClick = onReview)
+                    HoldBar(if (flying) "Hold to start · 1 s" else "Hold to take off and start · 1 s", gate, all, Modifier.weight(2f).testTag("quick-start"),
+                        enabled = all.isEmpty(), onHold = onHold) { onStart().let { refused = it; gate.result(it) } }
+                }
             }
         }) {
-        refused?.let { MNote("It didn't start. Nothing was sent to the drone.", it, Modifier.testTag("quick-refused"), tone = MTone.CAUTION, icon = MIcons.Triangle); Gap(6.dp) }
+        if (details && diag != null) StartDiagnosticPage(diag, record?.entries.orEmpty(), exportTimeline)
+        else QuickStartBody(m, plan, flying, feel, topMs, all, notes, showNotes, { showNotes = it },
+            note = {
+                if (diagShown && diag != null) { StartDiagnosticNote(diag) { details = true }; Gap(6.dp) }
+                else refused?.let { MNote("It didn't start. Nothing was sent to the drone.", it, Modifier.testTag("quick-refused"), tone = MTone.CAUTION, icon = MIcons.Triangle); Gap(6.dp) }
+            })
+    }
+}
+
+/** The card's own content under its diagnostic [note]: name, numbers, what it will do, blockers and warnings. */
+@Composable
+private fun ColumnScope.QuickStartBody(m: Mission, plan: QuickStartPlan, flying: Boolean, feel: FlightFeel, topMs: Double, all: List<String>, notes: List<String>,
+                           showNotes: Boolean, setShowNotes: (Boolean) -> Unit, note: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    run {
+        note()
         com.dronesurvey.app.ui.CutText(m.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("quick-name"))
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             MStatCol("To start", Units.distance(plan.distanceM), Modifier.weight(1f), tag = "quick-distance")
@@ -126,11 +167,11 @@ fun QuickStartSheet(
         }
         if (notes.isNotEmpty()) {
             Gap(6.dp)
-            val more: (@Composable () -> Unit)? = if (notes.size > 1) { { MButton("Show all", Modifier.testTag("quick-warnings-all"), kind = MKind.OUTLINE) { showNotes = true } } } else null
+            val more: (@Composable () -> Unit)? = if (notes.size > 1) { { MButton("Show all", Modifier.testTag("quick-warnings-all"), kind = MKind.OUTLINE) { setShowNotes(true) } } } else null
             if (!showNotes) MNote("${notes.size} warning${if (notes.size == 1) "" else "s"} · holding Start accepts ${if (notes.size == 1) "it" else "them"}", notes.first(),
                 Modifier.testTag("quick-warnings"), tone = MTone.CAUTION, icon = MIcons.Triangle, trailing = more)
             else MNote("${notes.size} warnings", notes.joinToString("\n"), Modifier.testTag("quick-warnings"), tone = MTone.CAUTION, icon = MIcons.Triangle,
-                trailing = { MButton("Less", Modifier.testTag("quick-warnings-less"), kind = MKind.OUTLINE) { showNotes = false } })
+                trailing = { MButton("Less", Modifier.testTag("quick-warnings-less"), kind = MKind.OUTLINE) { setShowNotes(false) } })
         }
         Gap(6.dp)
         Text("STOP, any stick, pause or return home ends it and hands you control.", color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)

@@ -215,6 +215,11 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
   planned height, flies across to above the start, comes down onto it and flies the whole mission, taking each planned photo,
   with no more presses. STOP, a touch of the sticks, pause or return home ends it and the drone hovers. Not flown on a real
   drone yet ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md#one-tap-mission-start-jan-1)).
+- **Start diagnostic:** the Start mission card keeps what the last hold and start did: whether the hold was accepted or
+  cancelled (and why), what blocked it, DJI's answers, the countdown, whether the drone confirmed virtual sticks on or read
+  them back off, and where the mission stands, plus a time-stamped timeline kept on the phone that can be copied without
+  places or times of day. It only says you have the sticks when a read-back shows it. Demo-tested only
+  ([docs/START_DIAGNOSTIC.md](docs/START_DIAGNOSTIC.md)).
 - **Routes into the ground are refused:** if a mission goes below the ground, or within 3 ft of it, one-tap start and automated
   legs won't fly it, and the review says where. It only knows bare ground heights, not trees, buildings or wires
   ([docs/AUTO_STICKS.md](docs/AUTO_STICKS.md)).

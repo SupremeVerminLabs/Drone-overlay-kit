@@ -1674,6 +1674,7 @@ private fun FlyScreenBody(app: AppState) {
                             val warnings = listOfNotNull("The last run stopped: ${sticksView.reason ?: "Stopped."} Holding Start clears that.".takeIf { sticksView.auth == com.dronesurvey.core.Authority.LOCKED }) +
                                 com.dronesurvey.core.MissionCheck.warnings(o.mission, t.home?.takeIf { t.homeSet && t.connected && it.valid }, t.model.takeIf { t.connected }) +
                                 (if (!t.flying) takeoffWarnings(check, weather, air) else emptyList())
+                            val startRecord by app.quickStart.record.collectAsState()
                             com.dronesurvey.app.ui.mission.QuickStartSheet(panel, o.mission, plan, t.flying, feel, top, blockers, warnings,
                                 onStart = {
                                     // holding Start accepts every warning on the card: the flight log notes each one
@@ -1681,7 +1682,9 @@ private fun FlyScreenBody(app: AppState) {
                                     app.companion.mainActed()
                                     app.quickStart.start().also { e -> if (e == null) { sheet = Sheet.NONE } else toast(e) }
                                 },
-                                onReview = { app.missions.clearMessage(); sheet = Sheet.MISSION }, onClose = { sheet = Sheet.NONE })
+                                onReview = { app.missions.clearMessage(); sheet = Sheet.MISSION }, onClose = { sheet = Sheet.NONE },
+                                // the persistent start diagnostic and timeline (docs/START_DIAGNOSTIC.md)
+                                record = startRecord, routeRunning = missionRunning, onHold = app.quickStart::holdEvent, exportTimeline = app.quickStart::exportTimeline)
                         }
                     }
                     Sheet.LEG -> {

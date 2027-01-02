@@ -68,6 +68,14 @@ object MissionStartup {
     const val NOTHING_SENT = "Nothing was sent to the drone."
     const val SEE_PAUSE = "If the sticks don't respond, press the remote's pause button."
 
+    /**
+     * Whether a run's end [why] was the pilot's own doing (STOP, a stick, pause, return home, the mode switch, arming or turning
+     * automation off themselves), as opposed to a fault or a check. A quiet link is never counted as the pilot's.
+     */
+    fun byPilot(why: String?): Boolean = why != null && PILOT_ENDS.any { why.startsWith(it) }
+
+    private val PILOT_ENDS = listOf("You pressed ", "You moved ", "Stopped. You're flying.", "You armed automated sticks yourself.", "Automated sticks were turned off.")
+
     fun derive(f: StartupFacts): StartupStatus? {
         val a = f.attempt
         val o = f.observation

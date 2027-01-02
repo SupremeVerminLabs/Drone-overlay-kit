@@ -105,8 +105,11 @@ class StartRecorder(private val maxEntries: Int = 400) {
     var lastHold: HoldRecord? = null; private set
     var lastObservation: StartObservation? = null; private set
     private var count = 0
+    /** Goes up with every line added, so a screen can tell the timeline changed without comparing it. */
+    var version = 0; private set
 
     private fun add(atMs: Long, wallMs: Long, text: String) {
+        version++
         lines.addLast(StartEntry(atMs, wallMs, attempt?.number ?: 0, text))
         while (lines.size > maxEntries) lines.removeFirst()
     }
