@@ -687,6 +687,5 @@ dialog.gkey menu { display: flex; gap: 8px; justify-content: flex-end; padding: 
   .rail .tab-count:not(:empty) { position: absolute; top: 6px; right: 8px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--warning); color: var(--ink); font-size: 12px; line-height: 20px; text-align: center; }
   .rail .tab-count:not(:empty)::before { content: none; }
   #btn-send-head { display: inline-flex; height: 46px; }
-  #btn-flight3d { display: none; }
   .profile:not(.collapsed) { height: clamp(220px, 23vh, 250px); }
 }

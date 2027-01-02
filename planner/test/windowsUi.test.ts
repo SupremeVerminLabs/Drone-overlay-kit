@@ -18,4 +18,8 @@ describe("planner look", () => {
     expect(targets.length).toBeGreaterThan(0);
     for (const id of targets) expect(all).toMatch(new RegExp(`id="${id}"|\\.id="${id}"`));
   });
+
+  it("keeps the 3D view button in the top bar at every window size", () => {
+    expect(read("src/ui/styles.css")).not.toMatch(/#btn-flight3d[^{}]*\{[^}]*display:\s*none/);
+  });
 });
