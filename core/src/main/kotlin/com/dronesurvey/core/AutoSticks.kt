@@ -470,6 +470,9 @@ class AutoStickGuard(
         }
         // second phone sticks: a weak or silent stick link hands straight back to the remote (a stop, not a fault)
         if (active && motion is Motion.Remote) RemoteSticks.linkProblem(i.remotePct)?.let { handBack(it, nowMs); return out() }
+        // the remote's own stick reports stopped: the app couldn't see the pilot take over, so it ends like a touched stick. Last, so
+        // no other reason is hidden, and only while virtual sticks are wanted on: a release already under way is never restarted
+        if (virtualSticksWanted && (i.pilotAgeMs ?: Long.MAX_VALUE) > PILOT_SILENT_MS) { revoke(REMOTE_SILENT, nowMs); return out() }
 
         // 3. qualified confirmations and the run itself
         when (auth) {
@@ -566,7 +569,7 @@ class AutoStickGuard(
 
     /** The command for this tick: only TRACK may be nonzero; NEUTRAL and BRAKE send zero; nothing else sends. */
     private fun out(): StickOutput {
-        val vs = auth == Authority.ENABLING || auth == Authority.NEUTRAL || auth == Authority.TRACK || auth == Authority.BRAKE
+        val vs = virtualSticksWanted
         val send = when (auth) {
             Authority.NEUTRAL, Authority.BRAKE -> StickCommand.ZERO
             Authority.TRACK -> guarded(requested ?: StickCommand.ZERO, lastT)
@@ -584,6 +587,8 @@ class AutoStickGuard(
 
     // ---------------- helpers ----------------
 
+    private val virtualSticksWanted: Boolean
+        get() = auth == Authority.ENABLING || auth == Authority.NEUTRAL || auth == Authority.TRACK || auth == Authority.BRAKE
     private var lastT: Telemetry = Telemetry()
     private var lastIn: StickInput? = null
     /** The photo the line asked for on this tick, handed out once by [out]. */
@@ -803,6 +808,7 @@ class AutoStickGuard(
 
     companion object {
         private const val NOT_FLYING = "The drone isn't flying."
+        private const val REMOTE_SILENT = "The remote's stick reports stopped, so the app can't see you take over."
         private val RUN = setOf(Authority.WARN, Authority.ENABLING, Authority.NEUTRAL, Authority.TRACK, Authority.BRAKE)
         const val COUNTDOWN_MS = 5_000L
         const val WEAK_LINK_MS = 5_000L
@@ -817,6 +823,11 @@ class AutoStickGuard(
         const val STALE_MS = 1_000L
         const val FAILSAFE_FRESH_MS = 15_000L
         const val PILOT_FRESH_MS = 1_000L
+        /**
+         * No stick report from the remote for this long stops a run: the app couldn't see the pilot take over. Twice what a start
+         * needs ([PILOT_FRESH_MS]), so one late report never stops a run. Proposed, not measured on a real remote.
+         */
+        const val PILOT_SILENT_MS = 2_000L
         /** Virtual sticks read back off within this to arm, start or clear. */
         const val OFF_FRESH_MS = 6_000L
         const val ARM_TIMEOUT_MS = 180_000L
