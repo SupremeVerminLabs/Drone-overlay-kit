@@ -27,8 +27,8 @@ import com.dronesurvey.core.StopKind
  * to the flight screen, which calls the same handlers as before.
  */
 
-/** Side clearance inside the phone's own cutout padding, left and right. */
-class CockpitEdges(val left: Dp, val right: Dp)
+/** Side clearance inside the phone's own cutout padding, left and right; [cutLeft] and [cutRight] are that padding. */
+class CockpitEdges(val left: Dp, val right: Dp, val cutLeft: Dp, val cutRight: Dp)
 
 /**
  * The larger of the phone's cutout and the design's own edge on each side; the design's wide edge goes to the cutout's side, so
@@ -45,7 +45,7 @@ internal fun cockpitEdges(screenW: Dp, cutLeft: Dp, cutRight: Dp): CockpitEdges 
     val near = if (roomy) Cockpit.EDGE_LEFT else Cockpit.EDGE_NARROW
     val far = if (roomy) Cockpit.EDGE_RIGHT else Cockpit.EDGE_NARROW
     val flipped = cutRight > cutLeft
-    return CockpitEdges(((if (flipped) far else near) - cutLeft).coerceAtLeast(4.dp), ((if (flipped) near else far) - cutRight).coerceAtLeast(4.dp))
+    return CockpitEdges(((if (flipped) far else near) - cutLeft).coerceAtLeast(4.dp), ((if (flipped) near else far) - cutRight).coerceAtLeast(4.dp), cutLeft, cutRight)
 }
 
 /** The left column: where the map inset (or nothing, on the map) goes under [actions] flight buttons that never move. */
