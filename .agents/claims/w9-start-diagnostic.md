@@ -11,6 +11,6 @@ paths:
   - core/src/test/**/MissionStartup*Test.kt, StartTimeline*Test.kt, app/src/androidTest/**/StartDiagnostic*Test.kt, StartHold*Test.kt
   - docs/START_DIAGNOSTIC.md (new)
 started: 2027-01-02T19:19Z
-heartbeat: 2027-01-02T19:27Z
+heartbeat: 2027-01-02T19:42Z
 ttl: 8h
-pr:
+pr: 303
