@@ -168,6 +168,8 @@ fun AirspacePanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Uni
 @Composable
 fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: DroneModel, onWeather: () -> Unit, onAirspace: () -> Unit, onClose: () -> Unit,
     onTfr: () -> Unit = {}, onTraffic: () -> Unit = {}, onSensors: () -> Unit = {}) {
+    var flightCheck by remember { mutableStateOf(false) }
+    if (flightCheck) { FlightCheckPanel(modifier, app, onClose = { flightCheck = false }); return }
     RefreshOnOpen(app)
     WantTraffic(app)
     val p = LocalPalette.current
@@ -197,6 +199,8 @@ fun ChecklistPanel(modifier: Modifier, app: AppState, t: Telemetry, model: Drone
             } else CheckRow(i, word, tag, ticks, app, onWeather, onAirspace, onTfr, onTraffic, onSensors)
             Gap(6.dp)
         }
+        PanelRow(DsIcons.Checklist, "Flight check", "Watch the drone on the ground, motors off. Not part of this list.", Modifier.testTag("check-flight-check")) { flightCheck = true }
+        Gap(6.dp)
         Line("Advice only. It never blocks take-off. Ticks and accepted rows clear when you take off.", p.secondary, 12)
     }
 }

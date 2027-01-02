@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -56,6 +57,11 @@ class AppState(private val context: Context) {
     val sites = com.dronesurvey.app.data.SiteStore(context)
     /** docs/FLIGHT_TESTS.md as built into the app, with the pilot's answers (Full survey mode › Flight tests). */
     val flightTests = com.dronesurvey.app.data.FlightTestStore(context)
+    /** Saved flight checks (Menu › Aircraft › Flight check), and the note taken of a stretch flown by hand. Both only watch. */
+    val flightChecks = com.dronesurvey.app.data.FlightCheckStore(context)
+    val flownNote = com.dronesurvey.app.data.FlownNote(this)
+    /** The last photo on this link: its shutter's answer and its file, for the ground check. */
+    val photoProof = MutableStateFlow(com.dronesurvey.core.PhotoProof())
     /** Problems marked on stills from the video, with a box and a note, for the inspection report. On the phone only. */
     val inspections = com.dronesurvey.app.data.InspectionNotes(context)
     val weather = com.dronesurvey.app.data.WebCheck(context, "weather", com.dronesurvey.core.FlightWeather::parse) { com.dronesurvey.app.data.WebCheck.get(com.dronesurvey.core.FlightWeather.url(it)) }
@@ -305,8 +311,13 @@ class AppState(private val context: Context) {
             while (isActive) { tracks.tick(telemetry.value, telemetryAgeMs(), survey.ground, phoneGps.fix.value?.position); delay(com.dronesurvey.core.TrackRecorder.INTERVAL_MS) }
         }
         scope.launch { telemetry.map { it.home to it.position }.collect { (h, p) -> kml.setReference(h, p) } }
+        // a photo from before this link, or from another drone, proves nothing about this one
+        scope.launch { telemetry.map { it.connected to it.modelName }.distinctUntilChanged().collect { photoProof.value = com.dronesurvey.core.PhotoProof() } }
         // the drone's file name for each capture, matched to its survey record
-        scope.launch { mediaFiles.collect { f -> survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor()) } }
+        scope.launch { mediaFiles.collect { f ->
+            if (f.kind == com.dronesurvey.core.SurveyRecords.FileKind.PHOTO) photoProof.value = photoProof.value.file(android.os.SystemClock.elapsedRealtime())
+            survey.onMediaFile(f, telemetry.value, _source.value is DemoDrone, cameraSetting(), settings.settings.value.surveySave, zoomFactor())
+        } }
         // survey samples for video clips: watches the camera's recording state a few times a second (never commands it)
         scope.launch {
             while (isActive) {
@@ -386,8 +397,10 @@ class AppState(private val context: Context) {
     fun clearTrack() { _track.value = emptyList() }
 
     /** Logs a photo, or a video start or stop, that just went through, with the telemetry of this moment. Null when survey saving is off. */
-    fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord? =
-        if (!settings.settings.value.surveySave) null else survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting(), zoomFactor())
+    fun recordCapture(kind: com.dronesurvey.core.CaptureKind): com.dronesurvey.core.SurveyRecord? {
+        if (kind == com.dronesurvey.core.CaptureKind.PHOTO) photoProof.value = photoProof.value.shutter(android.os.SystemClock.elapsedRealtime())
+        return if (!settings.settings.value.surveySave) null else survey.capture(kind, telemetry.value, _source.value is DemoDrone, cameraSetting(), zoomFactor())
+    }
 
     /**
      * How old the drone's telemetry is, for the survey log and strip: the demo drone publishes continuously; the real one
