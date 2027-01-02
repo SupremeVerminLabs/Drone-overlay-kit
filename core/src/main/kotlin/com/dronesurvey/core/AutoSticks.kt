@@ -7,8 +7,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Automated sticks (feature fork, pre-alpha): the app may move the drone with DJI's virtual sticks for one short, reviewed
- * leg at a time, after a 5-second warning, and gives control back at the first doubt.
+ * Automated sticks (feature fork, pre-alpha): the app may move the drone with DJI's virtual sticks for one reviewed run at
+ * a time ([Motion]), after a 5-second warning, and gives control back at the first doubt. A one-tap mission's later legs follow
+ * its one hold and one warning ([AutoStickGuard.continueLeg]), until the pilot touches the remote between two of them.
  *
  * Pure rules, no SDK calls. Since Astra pack 05 the states follow its state contract ([Authority], [AuthorityContract]):
  * one serialized owner, every lockout latched separately from the on/off switch, release confirmed by reading the mode back,
@@ -27,8 +28,8 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
 
     /**
      * Kept inside [maxH] across (limited as a whole, not per axis) and DJI's limits up and down and for turns. Callers pass the
-     * cap that applies: the pilot's Top speed for legs and runs, [MAX_HORIZONTAL_MS] for second phone sticks and moves, never
-     * more than [CEILING_MS].
+     * cap that applies: the guard's own last cap is the pilot's Top speed for every run, second phone sticks included (more only
+     * for Fight wind, less for the obstacle slowdown), never more than [CEILING_MS]. [MAX_HORIZONTAL_MS] is only the default.
      */
     fun clamped(maxH: Double = MAX_HORIZONTAL_MS): StickCommand {
         val cap = maxH.coerceIn(0.0, CEILING_MS)
@@ -52,13 +53,14 @@ data class StickCommand(val forwardMs: Double = 0.0, val rightMs: Double = 0.0, 
     companion object {
         val ZERO = StickCommand()
         /**
-         * About 6.7 mph: the cap wherever no fresh obstacle sensor reading covers the way the drone moves, for second phone sticks
-         * and moves, and for drones without front sensors. Faster only up to the pilot's top speed (core/AutoSpeed.kt).
+         * About 6.7 mph: the most for a drone the app has no figures for, and the cap when no top speed is given. With the pilot's
+         * obstacle slowdown on (off by default), also the cap wherever no fresh sensor reading covers the way the drone moves, and
+         * the slowdown never goes below it. Otherwise the pilot's top speed is the cap, sensors or not (core/AutoSpeed.kt).
          */
         const val MAX_HORIZONTAL_MS = 3.0
         /** About 34 mph: DJI's own virtual stick limit, the most any command may ask for. The drone's flight mode limits it further. */
         const val CEILING_MS = 15.0
-        /** DJI's virtual stick limits up and down, and for turns. Planned climbs and turns stay gentler (LegSupervisor). */
+        /** DJI's virtual stick limits up and down, and for turns. Full on-screen and second phone sticks reach them, and so do Sport feel's turns. */
         const val MAX_VERTICAL_MS = 4.0
         const val MAX_YAW_DEG_S = 100.0
         private fun fin(v: Double) = if (v.isFinite()) v else 0.0
@@ -263,6 +265,11 @@ class AutoStickGuard(
     var limitNote: String? = null; private set
     /** Fault lockouts since the drone was last seen on the ground; the second means land first. */
     var locksSinceLanding = 0; private set
+    /**
+     * Why the pilot took the drone since the last leg ended ([MissionQuickStart.takenOver]), or null. Kept until a new start hold:
+     * it only makes [continueLeg] refuse. A leg started by hand isn't affected, the pilot may fly between those.
+     */
+    var takenOver: String? = null; private set
 
     private var stateSince = 0L
     private var armedSince = 0L
@@ -341,12 +348,13 @@ class AutoStickGuard(
     /**
      * A one-tap mission's next leg (core/MissionQuickStart.kt), straight after the last one was captured: the pilot's one hold
      * and 5-second warning covered the whole mission, so it arms and starts with no second warning. Only from [Authority.CAPTURED],
-     * only for a leg, and only when every start check passes now (the arming battery level aside: automation still stops at
+     * only for a leg, never once the pilot took the drone since that capture ([takenOver]), and only when every start check passes now (the arming battery level aside: automation still stops at
      * [STOP_BATTERY]). The checks run again as the warning ends, as for any start.
      */
     fun continueLeg(m: Motion.Leg, nowMs: Long, i: StickInput): String? {
         if (!enabled) return "Automated sticks are off."
         if (auth != Authority.CAPTURED) return if (auth.latched) "Locked." else "The last leg hasn't finished."
+        takenOver?.let { return it }
         (readiness(i, forStart = true, m = m) ?: motionBlock(m, i))?.let { return it }
         armedFor = null
         event(AuthEvent.armHoldReady, nowMs)
@@ -356,7 +364,7 @@ class AutoStickGuard(
     }
 
     private fun begin(m: Motion, nowMs: Long, warnMs: Long) {
-        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null
+        motion = m; legStep = null; requested = null; filtered = null; handMovedAt = 0L; limitNote = null; takenOver = null
         warnForMs = warnMs
         epoch++
         event(AuthEvent.startHoldValid, nowMs)
@@ -431,6 +439,7 @@ class AutoStickGuard(
     fun tick(i: StickInput, nowMs: Long): StickOutput {
         val t = i.t
         lastT = t; lastIn = i
+        if (takenOver == null && (auth == Authority.ARRIVED || auth == Authority.CAPTURED)) takenOver = MissionQuickStart.takenOver(i)
         // a fresh view of the same kind of drone on the ground, motors off, virtual sticks read back off: a ground reset
         if (t.connected && t.stateFresh && stateFresh(i) && !t.flying && !t.motorsOn && (i.offVerifiedAgeMs ?: Long.MAX_VALUE) <= OFF_FRESH_MS) {
             locksSinceLanding = 0
@@ -612,7 +621,10 @@ class AutoStickGuard(
         note = "$why Control is back on the remote."
     }
 
-    /** Never push down near the ground or up past the height limit; the move just stops climbing or sinking there. */
+    /**
+     * Never push up past the height limit (the move just stops climbing there), nor down without a height reading. There is no
+     * floor: with a height reading nothing here stops a descent near the ground. Then the speed cap across.
+     */
     private fun guarded(c: StickCommand, t: Telemetry): StickCommand {
         var up = c.upMs
         val h = t.heightM
@@ -817,7 +829,7 @@ class AutoStickGuard(
         const val STOP_BATTERY = 35
         const val MIN_GPS_START = 4
         const val MIN_GPS_RUNNING = 3
-        /** About 16 ft above takeoff. Moves never push down below this. */
+        /** 400 ft above takeoff. Moves never push up past this. There is no lowest height (no floor since Dec 31). */
         const val MAX_HEIGHT_M = FlightSafety.LEGAL_HEIGHT_M
         /** A stick moved more than this (33 of 660) counts as the pilot taking over (spec S8). */
         const val PILOT_DEADBAND = 0.05

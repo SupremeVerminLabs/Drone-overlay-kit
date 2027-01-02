@@ -5,7 +5,7 @@ Astra's pack 08 part 3 (companion, frames M1-M7, S1-S8, C08, C09, `tokens-08-com
 
 ## Main phone
 
-- **M1-M3 (Menu › Tools › Second phone).** Built as the centre sheet, like every other menu page, not as a full-screen
+- **M1-M3 (Menu › Share › Second phone).** Built as the centre sheet, like every other menu page, not as a full-screen
   page with a "‹ Tools" header. M1, M2 and M3b are the same sheet in three states: not sharing, waiting (QR, address,
   code and the three modes), connected (camera holder, delay and frame rate, Change mode, Stop sharing). M3's larger
   ground layout is not separate: the connected sheet is the same on the ground and in flight.
@@ -55,4 +55,4 @@ Astra's pack 08 part 3 (companion, frames M1-M7, S1-S8, C08, C09, `tokens-08-com
 - A sender-labelled pin shape on the main map and AR view (M5) — today pins use the My spots style.
 - The full-screen ground versions of M2 / M3 and their "‹ Tools" header.
 - Bright-sun versions are not separate layouts: every piece takes its colours from the app's palette, which switches
-  with Menu › App › Bright-sun colours.
+  with Menu › Settings › Bright-sun colours.

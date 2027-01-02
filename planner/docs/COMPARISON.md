@@ -123,7 +123,7 @@ Links below have the form `https://github.com/<owner>/<repo>/blob/<rev>/<path>#L
 - Disposition: **adopt the idea** (ranked #7).
 
 **Low-altitude opt-in** ([low_altitude_controller.py L1-L37](https://github.com/dronnix-io/FlyPath/blob/0e313adf204ec2762bf2f02f9a42cb06a298006c/low_altitude_controller.py#L1-L37)): below each mode's minimum height (30 m mapping, 10 m orbit) the pilot must accept responsibility once and confirm again on every export.
-- Ours: the hard floor is the drone app's 5 m.
+- Ours: the planner never sets a spot lower than 5 m by itself and warns under it. The drone app has had no floor since Dec 31.
 - Disposition: **adopt the pattern** for our obstacle "Override". It fits the "explicit pilot approval" rule.
 
 **Corridor planner** ([corridor_geometry.py L63-L105](https://github.com/dronnix-io/FlyPath/blob/0e313adf204ec2762bf2f02f9a42cb06a298006c/corridor_geometry.py#L63-L105)): parallel passes offset across a centre line.

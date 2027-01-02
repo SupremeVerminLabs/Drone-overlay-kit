@@ -13,7 +13,7 @@ paths:
   - docs/MISSION_FORMAT.md
   - planner/docs/MISSION_FORMAT.md
 started: 2027-01-01T06:27Z
-heartbeat: 2027-01-01T06:43Z
-ttl: 6h
+heartbeat: 2027-01-02T01:15Z
+ttl: 12h
 pr: 275
 note: coordinated by v13 (msgs to v13)

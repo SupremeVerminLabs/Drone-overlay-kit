@@ -36,7 +36,7 @@ class SecondPhoneVideoDemoTest : DemoAppTestBase() {
             launch()
             val app = Ds.app()
             button("Menu").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
             compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); compose.waitForIdle()
             waitFor("Second phone panel") { tagged("companion-panel").isNotEmpty() }
             compose.onNodeWithTag("companion-start").performClick()

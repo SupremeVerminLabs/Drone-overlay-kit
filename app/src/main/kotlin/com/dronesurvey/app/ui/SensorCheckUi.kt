@@ -1,10 +1,16 @@
 package com.dronesurvey.app.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,10 +21,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
@@ -34,16 +44,16 @@ import com.dronesurvey.core.HoverCheck
 import com.dronesurvey.core.SensorCheck
 import com.dronesurvey.core.SensorRow
 import com.dronesurvey.core.Sharpness
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.coroutines.resume
 
 /**
- * Menu › Flight › Sensor check (core/SensorHealth.kt): what the compass, IMU, GPS, downward sensor and gimbal report, the
+ * Menu › Aircraft › Sensor check (core/SensorHealth.kt): what the compass, IMU, GPS, downward sensor and gimbal report, the
  * hover check in the air, DJI's calibrations, and the gimbal check that tilts the camera and watches the picture. Advice
  * only: nothing here blocks anything. Calibrations go only through DJI's own calls, on the ground, after the pilot taps Start.
  */
@@ -81,7 +91,9 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         }
     }
 
-    CenterPanel("Sensor check", onClose, modifier.testTag("sensor-panel")) {
+    var tab by remember { mutableIntStateOf(0) }
+    // four tabs, so each reads whole on a phone at large text (Vermin, Jan 1: no scrolling to see a single module)
+    CenterPanel("Sensor check", onClose, modifier.testTag("sensor-panel"), pageKey = if (hover != null) -1 else tab) {
         // while the hover check runs, only its prompt and buttons show, so the pilot sees them at a glance
         val running = hover
         if (running != null) {
@@ -94,6 +106,20 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             }
             SLine("You fly; the app only watches. Keep the drone in sight and clear of obstacles.", p.secondary, 12)
         } else {
+        Row(Modifier.panelTop(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Now", "Hover", "Calibrate", "Gimbal").forEachIndexed { i, label ->
+                val on = tab == i
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) p.accent else p.raised.copy(alpha = 0.6f))
+                        .selectable(selected = on, role = Role.Tab) { tab = i }.padding(horizontal = 4.dp, vertical = 4.dp)
+                        .testTag("sensor-tab-${label.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = if (on) p.onLight else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
+            }
+        }
+        Gap(8.dp)
+        when (tab) {
+        0 -> {
         // ---- what it means ----
         for (r in SensorCheck.readiness(rows, hoverDone)) {
             SLine("${r.what}: ${readyWord(r.health)}", healthColor(p, r.health), bold = true, modifier = Modifier.testTag("sensor-ready-${r.what.lowercase().replace(' ', '-')}"))
@@ -106,14 +132,15 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
         for (r in rows) {
             SensorRowView(r, Modifier.testTag("sensor-row-${r.key}"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("sensor-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c } }
-                if (r.gimbalHelp) DsButton("Check the gimbal", null, Modifier.testTag("sensor-gimbal-help-${r.key}"), style = BtnStyle.QUIET, width = 170.dp, enabled = gimbalBusy == null) { runGimbal() }
+                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("sensor-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c; tab = 2 } }
+                if (r.gimbalHelp) DsButton("Check the gimbal", null, Modifier.testTag("sensor-gimbal-help-${r.key}"), style = BtnStyle.QUIET, width = 170.dp, enabled = gimbalBusy == null) { tab = 3; runGimbal() }
             }
             Gap(4.dp)
         }
+        }
 
         // ---- the hover check ----
-        Gap(8.dp)
+        1 -> {
         SLine("In the air: hover check", bold = true, size = 15)
         run {
             SLine("10 s hovering still, ${com.dronesurvey.core.Units.ft(HoverCheck.MIN_HEIGHT_M)} up or higher, then 5 s flying straight forward. It checks the drone holds its place " +
@@ -127,12 +154,13 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             SLine("Last hover check", p.secondary, 12, bold = true)
             for (r in res) {
                 SensorRowView(r, Modifier.testTag("hover-row-${r.key}"))
-                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("hover-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c } }
+                r.fix?.takeIf { r.health != Health.OK }?.let { c -> DsButton(c.label, null, Modifier.testTag("hover-fix-${r.key}"), style = BtnStyle.QUIET, width = 250.dp) { confirm = c; tab = 2 } }
             }
+        }
         }
 
         // ---- calibrations, through DJI's own calls ----
-        Gap(8.dp)
+        2 -> {
         SLine("Calibrate", bold = true, size = 15)
         val c = confirm
         if (c != null) {
@@ -165,10 +193,11 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             SLine("Vision sensors: DJI's SDK has no calibration call for them, so the app can't start one. On the Air 2, Air 2S and Mavic 2, DJI Assistant 2 " +
                 "on a computer does it. Wiping the sensor windows fixes most warnings.", p.secondary, 12, modifier = Modifier.testTag("calib-vision"))
         }
+        }
 
         // ---- the gimbal ----
-        Gap(8.dp)
-        SLine("Gimbal", bold = true, size = 15)
+        else -> {
+        rows.firstOrNull { it.key == "gimbal" }?.let { SensorRowView(it, Modifier.testTag("gimbal-now")) }
         SLine("The app tilts the camera 20° and back, and watches what the gimbal reports and what the picture does.", p.secondary, 12)
         DsButton(gimbalBusy ?: "Check the gimbal", null, Modifier.testTag("gimbal-check"), style = BtnStyle.ACCENT, width = 220.dp,
             enabled = gimbalBusy == null && t.connected) { runGimbal() }
@@ -189,6 +218,8 @@ fun SensorCheckPanel(modifier: Modifier, app: AppState, takeoffAboveGroundM: Dou
             PanelRow(null, "Try a gimbal fault", "Demo drone: the gimbal won't move", Modifier.testTag("demo-gimbal-fault"), checked = stuck) {
                 stuck = !stuck; d.demoGimbalFault(stuck); gimbalResult = null
             }
+        }
+        }
         }
         Gap(6.dp)
         SLine("Advice only: it never blocks take-off or any button. DJI's own checks and limits still apply.", p.secondary, 12)

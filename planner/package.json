@@ -1,7 +1,7 @@
 {
   "name": "dronesurvey-planner",
   "productName": "DroneSurvey Planner",
-  "version": "0.12.10",
+  "version": "0.13.1",
   "description": "Mission planner for the DroneSurvey drone app. Plans only; never connects to a drone.",
   "author": "SupremeVerminLabs",
   "license": "MIT",

@@ -16,7 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Inspection notes in demo mode: Menu › Tools › Inspection notes, Mark a problem freezes the demo's drawn picture, a drag
+ * Inspection notes in demo mode: Menu › Inspect › Inspection notes, Mark a problem freezes the demo's drawn picture, a drag
  * draws the box, a note is typed, Save places the box's middle on the ground and pins it to My spots; then the report is
  * written with both problems, their stills and the map. Evidence for the app's side only: the demo picture is drawn, so
  * nothing here shows how a real drone's video still looks or how close a real place lands.
@@ -56,7 +56,7 @@ class InspectionAppTest : DemoAppTestBase() {
         compose.waitForIdle()
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-inspect").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-inspect").performScrollTo().performClick(); compose.waitForIdle()
         waitFor("Inspection notes opens empty") { tagShown("inspect-panel") && tagShown("inspect-empty") }
         Ds.shot("inspect_1_empty")

@@ -8,7 +8,7 @@ works with no signal.
 
 1. Planner: **Models**, open a built version that has the overhead picture, then **Export › Phone map › Save phone map…**.
 2. Copy the `.dsmap` to the phone (USB, or cloud storage the phone's file picker can see).
-3. App: **Menu › Map layers › Background › Open phone map**, pick the file. It shows at once and the map moves to it.
+3. App: **Menu › Layers › Map layers › Background › Open phone map**, pick the file. It shows at once and the map moves to it.
    Each map has its own switch, **Show** (move the map there) and **Remove**. Maps stay after the app restarts.
 
 ## The file

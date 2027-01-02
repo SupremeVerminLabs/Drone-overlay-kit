@@ -11,11 +11,11 @@ checks below. Do them in order, in an open field, with the DJI Fly app installed
    **Assets** and tap **DroneSurvey-latest.apk**.
 3. Uninstall any older DroneSurvey first (each build has its own signing key until the optional signing secret is set),
    then open the downloaded file and allow the install.
-4. Menu › About should say "DJI app key: included in this build".
+4. Menu › Settings › About should say "DJI app key: included in this build".
 
 ## Practice in demo mode (no drone needed)
 
-Menu › Demo mode. The pretend drone circles home at 60 m and answers the buttons; nothing is sent anywhere.
+Menu › Settings › Demo mode. The pretend drone circles home at 60 m and answers the buttons; nothing is sent anywhere.
 
 - **Land:** hold to confirm. It descends, stops about 0.6 m up and shows **Confirm landing**; hold that and it touches down.
 - **Take off:** hold to confirm. It climbs to 1.2 m, hovers a few seconds, then climbs back to its circle.
@@ -24,7 +24,7 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 - **Camera:** Photo mode flashes the screen; Video mode's REC button counts up.
 - **Map:** tap the small map to make it big, drag it, then tap **Re-center on drone**. The arrow by "To home" in the
   bottom strip points the way home relative to the drone's nose.
-- **AR pins:** Menu › KML / KMZ files › add one with pins near you; they show on the pretend camera view and the map.
+- **AR pins:** Menu › Layers › KML / KMZ files › add one with pins near you; they show on the pretend camera view and the map.
 
 ## On the bench (propellers OFF)
 
@@ -37,15 +37,15 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 4a. **Tilt above level:** press Level, then ▲. On a Mavic Air 2 each press tilts 10° up to +24°, on a Mini 2 up to +20°;
    the first press past level switches on DJI's upward tilt (no extra prompt). One more ▲ at the top says the limit. If it
    says the gimbal can't tilt above level, note the drone and firmware. Check DJI Fly afterwards still tilts as usual.
-4b. **Video views:** Menu › Camera overlays › Video view. Survey: the heading box matches the top bar heading, the horizon
+4b. **Video views:** Menu › Camera › Camera overlays › Video view. Survey: the heading box matches the top bar heading, the horizon
    line sits on the real horizon when you tilt (± a few degrees), TILT follows the wheel. Clean: nothing over the picture
    but the buttons and warnings. Put it back to Standard.
-4c. **Synthetic view (fog view):** Menu › Camera overlays › Synthetic ground. With signal, the grid and ridge line appear
+4c. **Synthetic view (fog view):** Menu › Camera › Camera overlays › Synthetic ground. With signal, the grid and ridge line appear
    within a few seconds; the ridges should line up with the real skyline when you pan and tilt (± a few degrees). Tap the
    SYNTHETIC label: 70% › Full › 40%. In Full the video is hidden behind the drawing. Turn off Wi-Fi and data, pan to a
    new direction: ground that wasn't loaded shows orange hatching, never plain ground. Open a planner mission that crosses a
    power line: the line shows in orange with a label saying how far its top is above or below the drone. Fly leaves it.
-5. **DJI simulator:** Menu › DJI simulator. Take off and land in the simulator; the motors must stay off. Restart the drone after.
+5. **DJI simulator:** Menu › Settings › DJI simulator. Take off and land in the simulator; the motors must stay off. Restart the drone after.
 6. **Back button:** with the simulator flying, press back once: a message asks for a second press instead of closing the app.
 
 ## First flight (low, slow, close)
@@ -69,7 +69,7 @@ Menu › Demo mode. The pretend drone circles home at 60 m and answers the butto
 15. On the bench, open a mission whose planner marked a crossing **under by bypass** (an estimated wire height): the
     review shows a red "BYPASS" line first among the power lines, and in the fog view the line's label starts "BYPASS: est.
     wire" with a red edge near it, and stays on screen with the phone's largest font size. In demo mode, fly the demo drone past that crossing, land, and open
-    Menu › Flight log: that flight lists "Under ... on an estimated wire height (bypass)" once, with the time and place.
+    Menu › Records › Flight log: that flight lists "Under ... on an estimated wire height (bypass)" once, with the time and place.
     Don't fly a real bypass under a line to test this.
 
 ## Switching between DJI Fly and DroneSurvey
@@ -121,13 +121,13 @@ Try it on the bench first (propellers off, drone on, simulator off), then in a h
 17. **Lidar layers:** switch on a hillshade and the 10 ft contours near home.
 18. **Weak signal / low battery warnings** show up as you'd expect (don't push these on purpose).
 
-If anything fails, note the step number, what the screen showed, and the build number from Menu › About.
+If anything fails, note the step number, what the screen showed, and the build number from Menu › Settings › About.
 
 ## Pack 02 acceptance checks that need the drone (Mavic Air 2 first, then Mini 2)
 
 These are the parts of Astra's 23 acceptance tests that the emulator can't show (see [ACCEPTANCE.md](ACCEPTANCE.md)).
 Do them on the bench first: **propellers off**, drone on a table, RC-N1 plugged into the phone, DJI Fly installed. Do each
-on the **Mavic Air 2** first; repeat on the Mini 2 only after the Air 2 passes. Note the build number (Menu › About) with
+on the **Mavic Air 2** first; repeat on the Mini 2 only after the Air 2 passes. Note the build number (Menu › Settings › About) with
 every result.
 
 B1. **Cutout and both rotations (U02):** on the S22+, rotate the phone both ways in landscape. Nothing you need (battery,
@@ -141,7 +141,7 @@ B4. **Telemetry without video (C02):** with the link up, cover the drone's camer
     black, and whether a banner says video is back before a picture appears.
 B5. **Gimbal angle reported (Air 2):** tilt with the remote's wheel. If the gimbal number follows the wheel, the Air 2
     reports its pitch and the footprint/AR use it. If it stays put, note it (that's the Mini 2 firmware gap).
-B6. **Hold and the drone's answer (H02, H05):** in the DJI simulator (Menu › DJI simulator, props off), hold Take off.
+B6. **Hold and the drone's answer (H02, H05):** in the DJI simulator (Menu › Settings › DJI simulator, props off), hold Take off.
     The bar fires once; the panel waits for the drone's answer, then closes. If the drone ever refuses a command (for
     example Land while it is already landing), the panel must show DJI's reason and send nothing again by itself. Don't
     force a refusal on purpose.
@@ -205,7 +205,7 @@ K9. **While recording:** start a recording; mode, resolution and format rows say
 
 ## Survey log (bench, propellers OFF, then one short hover; Mavic Air 2 first, then Mini 2)
 
-Every photo, and every video start and stop, taken with this app's shutter gets a record on the phone (Menu › Survey records; saving and the strip are in Menu ›
+Every photo, and every video start and stop, taken with this app's shutter gets a record on the phone (Menu › Records › Survey records; saving and the strip are in Menu ›
 Survey logging):
 time, drone position and heights, camera heading and tilt, where the middle of the picture meets the ground, GPS, and the
 drone's file name. Nothing below has run on a real drone yet.
@@ -244,7 +244,7 @@ One hold can also fly through several waypoints. To really get one leg at a time
 through waypoint ...", that hold covers more than one leg (the in-between spots the planner adds to long stretches do this
 too): don't hold, and change the plan first.
 
-M1. **Open a planner mission (bench, props off):** Menu › Open mission › pick the .dsmission file saved from the planner.
+M1. **Open a planner mission (bench, props off):** Menu › Missions › Open mission › pick the .dsmission file saved from the planner.
     The review lists its warnings, legs and takeoff; nothing moves. Close it and open it again: same review.
 M1b. **Scan from planner (bench, props off, no drone needed):** planner › File › Send to phone; phone on the same Wi-Fi
     (or the PC's hotspot): Missions › **Scan from planner**. The first time, Android asks for the camera: allow it. Point at
@@ -273,9 +273,9 @@ M2. **Takeoff check:** with the drone powered at the planned takeoff, the review
     it offers Fly to spot 1 by hand or a takeoff shift. Pick neither and check nothing is sent.
 M3. **Route on screen:** Start the route. The map shows the takeoff, the route and the next spot; the lead-to-spot card
     sits at the bottom. Fly by hand to spot 1: the card counts down the distance and height.
-M4. **New mission:** Menu › New mission › Waypoint mission, tap three points, review, save. The saved file opens in the
+M4. **New mission:** Menu › Missions › New mission › Waypoint mission, tap three points, review, save. The saved file opens in the
     same review.
-M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Automated sticks › hold to turn on, arm, start
+M5. **Automated sticks, one leg, low and close:** only after M1 to M4. Menu › Missions › Automated sticks › hold to turn on, arm, start
     one leg at 15 m with nothing nearby. Touch the sticks during the warning: it must cancel. Touch them during the leg: it
     must stop and give the drone back. Press the remote's pause button: same.
 M6. **Field mission on a slope, no false "Takeoff moved":** on a hillside, make a New field mission with the takeoff where
@@ -312,7 +312,7 @@ D5. **Points of interest and planning zones (demo, then bench):** the Demo sampl
 D6. **Turn-and-shoot spots (demo):** a planner panorama or inspection point gives spots in one place. On the second of
     them the route bar says "Turn in place to N°" and the leg review says the drone only turns. In demo, the leg turns the
     demo drone without moving it; touching the sticks stops it as with any leg.
-D7. **Low battery (demo, then a real flight with a nearly flat battery, close and low):** demo: take off, Menu › Flight ›
+D7. **Low battery (demo, then a real flight with a nearly flat battery, close and low):** demo: take off, Menu › Settings ›
     **Try low battery**. A banner at the top of the centre says "Low battery: returning home in 10 s" and counts down, and
     the phone says it aloud; Return home, Stop, Land and the battery stay visible. After the countdown the demo drone flies
     home and the banner offers **Cancel return home**, which is the same as the flight column's Stop return home. On the real
@@ -390,7 +390,7 @@ A review copy (.dsreview, docs/REVIEW_PACKAGE.md) is made in the planner's Model
 only: it has no mission or flight controls and nothing in it changes the drone. These checks need no flight; do them in demo
 mode first, then with the real drone on the bench, propellers OFF.
 
-M1. **Open it:** Menu › Tools › Models (or Missions › Models) › Open review copy, pick the .dsreview. The first screen shows
+M1. **Open it:** Menu › Records › Models (or Missions › Models) › Open review copy, pick the .dsreview. The first screen shows
     the name, who made it and when, "Read-only", the layer list, the scale line, and "Location included / Keep this copy
     private" when the copy says where it is. Feet and acres show only for an approximate or surveyed copy (approximate says
     "About"); a local copy says "Local scale: shape only, no feet or distances" and shows no feet anywhere, including no
@@ -408,7 +408,7 @@ M4. **Compare:** with two or more lined-up layers, drag the divider across the p
 M5. **Bad files:** a .dsmission, a random zip, a copy from a newer planner ("Update the app"), a copy over 200 MB. Each gives
     one plain message on the Models sheet and the app stays as it was. A copy with one damaged layer opens with "Some layers
     couldn't be read" naming it.
-M6. **Ground only (demo drone, then real drone on the bench, props off):** with the demo drone flying, Menu › Models and
+M6. **Ground only (demo drone, then real drone on the bench, props off):** with the demo drone flying, Menu › Records › Models and
     Missions › Models say "Models open on the ground only. Land first." and nothing opens. Open Models on the ground, then take
     off (demo) or start the motors (bench, props off): Models closes at once with "Models closed: the drone isn't on the
     ground", back to the flight screen, nothing moves. A file picked after take-off is refused the same way.
@@ -417,7 +417,7 @@ M7. **Never covers the flight controls:** while Models is open on the ground, Re
 
 ## Airdata track (demo first, then one short flight)
 
-A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Flight log › the flight › Save track saves a file ending _v2.csv.
+A1. **Demo:** demo mode, take off, circle a minute, land. Menu › Records › Flight log › the flight › Save track saves a file ending _v2.csv.
 A2. **Battery data (answers whether the drone reports it):** after a real flight, open that CSV. Note which of currentVoltage,
     currentCurrent, batteryTemperature(c) and Battery_Cell1 to Battery_Cell3 have numbers, for the Mini 2 and for the Air 2.
 A3. **Airdata:** upload the CSV on Airdata's manual upload page; note whether it is accepted and the charts look right.
@@ -493,7 +493,7 @@ H9. **Oblique pass (planner grid with oblique passes):** the card asks for the p
 
 ## After-landing field check (demo first, then one short survey)
 
-F1. **Demo:** set the camera to Photo and the gimbal to Down, take eight photos, then Menu › Tools › Survey records ›
+F1. **Demo:** set the camera to Photo and the gimbal to Down, take eight photos, then Menu › Records › Survey records ›
     Field check. It shows the share of the area two or more sharp photos cover and the spots to reshoot. **Check photos
     for blur** reads the pretend previews: DEMO_0004 and DEMO_0008 come back as blurred. **Pin reshoot spots** adds them
     to My spots, so they show on the map and as AR pins.
@@ -510,10 +510,10 @@ F5. **Never flies:** the check refuses while flying, sends only the playback and
 
 ## Temporary restrictions and nearby planes (on the ground first, then one short flight)
 
-R1. **Temporary restrictions:** Menu › Flight › Temporary restrictions. It says Unknown, None within a mile, or names a TFR, with
+R1. **Temporary restrictions:** Menu › Safety › Temporary restrictions. It says Unknown, None within a mile, or names a TFR, with
     "Checked … ago". Where tfr.faa.gov shows a TFR within about 30 miles, an orange dashed shape is on the map in the same place.
 R2. **Airplane mode:** with no signal it says Unknown (or keeps the last answer with its age), never "none".
-R3. **Nearby planes:** Menu › Flight › Nearby planes lists planes with distance, direction and height; near an airport, compare
+R3. **Nearby planes:** Menu › Safety › Nearby planes lists planes with distance, direction and height; near an airport, compare
     with a flight-tracking site. Yellow dots show on the map while the screen is open.
 R4. **Take-off hold:** the hold shows a "Temporary restrictions:" and a "Planes:" line; the hold bar works exactly as before.
 R5. **AirSense (Air 2 only):** the planes screen says either "no reports from the drone yet" or gives AirSense's level. Note which:
@@ -536,7 +536,7 @@ W5. **Sun:** an hour before sunset, the checklist's "Sun for mapping" row should
 
 ## Inspection notes (demo first, then one hover over something you can walk to)
 
-I1. **Demo:** Menu › Tools › Inspection notes › Mark problem. The demo's drawn picture freezes; drag a box below its
+I1. **Demo:** Menu › Inspect › Inspection notes › Mark problem. The demo's drawn picture freezes; drag a box below its
     horizon, type a note, Save. The toast gives "likely within"; the note shows in the list and as "Problem 1" in My spots.
 I2. **Real drone, still quality:** hover over a roof or a fence at 20 to 30 m and mark something small. In Open (the report), the
     still should be sharp enough to see what was boxed (it is the live video at 1280 px, not the full photo).
@@ -550,7 +550,7 @@ I6. **Never flies:** marking only reads the picture and the drone's state; the d
 
 ## On-screen sticks (demo, then DJI's simulator; never a real flight yet)
 
-J1. **Demo:** Menu › Flight › Automated sticks › turn on › On-screen sticks on › arm › Screen sticks › hold to start. After the
+J1. **Demo:** Menu › Missions › Automated sticks › turn on › On-screen sticks on › arm › Screen sticks › hold to start. After the
     5-second warning the two sticks turn from grey to white. Push the right stick forward: the demo drone moves forward and
     LAST SENT shows "fwd". Let go: it holds still.
 J2. **Simulator (Mini 2, then Air 2):** the same, with DJI's simulator on. Each direction alone, half and full stick. Note whether
@@ -562,7 +562,7 @@ J5. **Idle:** leave both sticks alone 20 s: it brakes and hands back.
 ## Flight gauges (demo first, then one short flight)
 
 G1. **Demo:** in flight the left side of the centre shows Home battery and Above ground, the right side Footprint and (after
-    5 s of hovering) Wind. Menu › Camera overlays › Flight gauges turns each off on its own.
+    5 s of hovering) Wind. Menu › Camera › Camera overlays › Flight gauges turns each off on its own.
 G2. **Home battery:** on a real drone the card should say DJI and match DJI's own "battery needed" figure once the drone sends
     it. If it says EST, note the estimate against the battery used flying home; the figures in FlightGauges.kt are guesses.
 G3. **Above ground:** over a slope, compare the card with the height DJI Fly or a laser rangefinder gives. Without lidar
@@ -580,7 +580,7 @@ G7. **Home point on the video:** fly out 100 m and turn to face the take-off spo
 
 The app only listens to DJI's obstacle readings; it never changes DJI's braking or avoidance settings.
 
-O1. **Does the Air 2 send them?** Drone on, props off, on a table. Menu › Flight › Obstacle sensors. Hold a hand 1 m in front of
+O1. **Does the Air 2 send them?** Drone on, props off, on a table. Menu › Aircraft › Obstacle sensors. Hold a hand 1 m in front of
     the nose: Front should read about 1 m and a red slice appear ahead. If Front stays "no reading from the drone yet", the SDK
     isn't passing them to this app; note it.
 O2. **Which source:** the app prefers DJI's 1-degree perception data and falls back to the older sectors. With the hand moving
@@ -604,7 +604,7 @@ O6. **Flight screen card:** turn on "Show on the flight screen"; the small 3D dr
 
 ## Other drones from Remote ID (on the ground first, then one short flight; needs a second Remote ID drone or broadcast module)
 
-D1. **Switch:** Menu › Flight › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
+D1. **Switch:** Menu › Safety › Other drones says "Not listening." until Listen for Remote ID is pressed. The first time, Android
     asks for Nearby devices and Location; after a no, the screen says how to allow it in Android's settings.
 D2. **Another drone:** with a friend's Remote ID drone (or a broadcast module) powered on nearby, it is listed with its ID,
     distance and direction, Bluetooth or Wi-Fi, and its pilot's place. Pink dot on the map, dashed line to the pilot. Note which
@@ -645,14 +645,14 @@ P4. **Interference:** fly once past a known Wi-Fi spot or cell mast. Note whethe
 
 ## Game controller buttons (on the ground, then one short flight)
 
-K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with the phone. Menu › App › Game controller lists its buttons.
+K1. **Pair:** pair a Bluetooth game controller (Xbox, 8BitDo or similar) with the phone. Menu › Settings › Game controller lists its buttons.
 K2. **Camera:** A takes a photo (or starts / stops video), B switches photo / video, X levels the camera, Y points it straight
     down, D-pad up / down tilts 10°, LB / RB zoom. Note any controller whose D-pad does nothing.
 K3. **Never flies:** no button moves the drone; the remote's sticks, Return home and Stop work as usual.
 
 ## Clip subtitles (one short video; demo first)
 
-T1. **Export:** Menu › Tools › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
+T1. **Export:** Menu › Records › Survey records › a video clip › Export clip › Subtitles › Save a copy. Name the file like the
     video (DJI_0042.MP4 → DJI_0042.srt) and copy both to a computer.
 T2. **Line-up:** open the video in VLC: each second shows height, speed, heading and tilt, and the time. Note any offset
     between the subtitles and the picture (the clip log starts when the app sees the camera recording).
@@ -660,7 +660,7 @@ T3. **Private:** without "Include precise location" the subtitles hold no coordi
 
 ## Live stream (on the ground first, then one short flight; needs mobile data or Wi-Fi on the phone)
 
-L1. **Address:** Menu › Tools › Live stream. Paste a YouTube (or own server) rtmp:// address with the stream key; the field is
+L1. **Address:** Menu › Share › Live stream. Paste a YouTube (or own server) rtmp:// address with the stream key; the field is
     dotted and "Sends to" hides all but the key's last 4 characters. Start stays grey for a non-rtmp address.
 L2. **Start:** with the drone connected and video on screen, Start streaming. The panel says "Live to …" with kbps and fps
     within a few seconds, and the stream shows on the service (note the delay). Note what DJI code comes back if it fails.
@@ -669,7 +669,7 @@ L4. **In flight:** fly a few minutes; the stream keeps going, flying is unchange
     stream stopped. Stop streaming ends it on the service too.
 L5. **Badge:** while streaming, a red LIVE badge stays in the top bar in Standard, Survey and Clean, over open panels, and beside REC
     while recording, with the battery still showing. It goes within a few seconds of the stream stopping. Landed, switch demo mode on while streaming:
-    the badge stays, and Menu › Tools › Live stream still stops it.
+    the badge stays, and Menu › Share › Live stream still stops it.
 
 ## Photo hints in the planner (after a flight; nothing is sent to the drone)
 
@@ -707,7 +707,7 @@ M3. **Watching only:** in QGroundControl try Arm, Takeoff or a mission upload: n
 
 ## Battery power (demo first, then one short flight on each drone)
 
-E1. **Demo:** Menu › Flight › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
+E1. **Demo:** Menu › Aircraft › Battery power says Off until Turn on. Then live watts (about 30 W hovering, made-up demo figures),
     volts × amps, a graph of the flight, energy used, average and peak, Wh per minute and Wh per mile (and per km) after 328 ft of flying.
 E2. **Mavic Air 2:** on the ground with motors off, then hovering, then flying fast: write down the watts shown. Hovering should
     be roughly 60 to 80 W (a 40 Wh pack lasting about 30 min). If the panel says the drone isn't sending its current, note it.
@@ -736,7 +736,7 @@ CR6. **By hand, outdoors:** One leg is no longer refused in the air: holding to 
 
 ## Sensor check (demo first, then on the ground, then one hover; Mavic Air 2 first, then Mini 2)
 
-C1. **Demo:** Menu › Flight › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
+C1. **Demo:** Menu › Aircraft › Sensor check. Survey reads ready, Automated sticks asks for a hover check. Calibrate compass ›
     Start walks through "turn it level", "nose down", "Compass calibrated". Check the gimbal says Moves normally; turn on
     Try a gimbal fault and check again: Stuck or blocked, and the banner shows the gimbal warning with Accept.
 C2. **Readings (ground, each drone):** note what Compass, IMU, Downward sensor and Gimbal say with the drone on open ground,
@@ -759,7 +759,7 @@ C8. **Roll trim:** with the camera level and the horizon in view, Roll +0.1° a 
 
 ## Full survey mode: job info, photo numbers, tags, place formats (on the ground, then one short flight)
 
-S1. **Ground:** Menu › Tools › Full survey mode › Job: type a project and job number. Take two photos from the app: the
+S1. **Ground:** Menu › Missions › Full survey mode › Job: type a project and job number. Take two photos from the app: the
     message after each starts P-001, then P-002, and Survey records shows the numbers and the job in each photo's details.
 S2. **Tags:** Tags tab, light two tags, take a photo and a short video: both records carry the tags; turn the tags off and the
     next photo has none. Search Survey records with "tag:" and the tag name.
@@ -844,7 +844,7 @@ X4. **Phone record:** fly (or skip with the demo drone) a few spots of a sent mi
 
 ## Local data mode (on the ground, phone on Wi-Fi or mobile data)
 
-L1. **Switch:** Menu › App › Local data mode on. The caption says "DJI's SDK still talks to DJI"; LOCAL DATA shows in the
+L1. **Switch:** Menu › Settings › Local data mode on. The caption says "DJI's SDK still talks to DJI"; LOCAL DATA shows in the
     top bar when there's room. Close and reopen the app: it's still on.
 L2. **Nothing fetched:** Flight weather, Airspace, Temporary restrictions and Nearby planes › Check again each say "… is off:
     Local data mode is on", never "Is there internet?". Live stream's Start stays grey with the same kind of line, and About ›
@@ -855,21 +855,23 @@ L3. **DJI untouched, then off again:** with the drone connected, DJI's fly zones
 
 ## Maintenance records (on the ground, after a few real flights; nothing is sent to the drone)
 
-K1. **Totals:** Menu › Flight › Flight log, Aircraft at the top. Each drone you flew (demo flights left out) shows its flights,
+K1. **Totals:** Menu › Records › Flight log, Aircraft at the top. Each drone you flew (demo flights left out) shows its flights,
     hours in the air and distance flown. Compare the hours with the flight list and with DJI Fly's own flight record.
 K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new ones. Its line restarts at 0.0 h and gives
     today's date; the other parts keep counting. Close and reopen the app: the date is still there.
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
-## Typing with the phone's keyboard up (on the ground; nothing is sent to the drone)
+## Typing with the phone's keyboard up (on the ground, then demo and DJI's simulator with props off)
 
-KB1. **Every field shows:** Menu › Tools › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
+KB1. **Every field shows:** Menu › Missions › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
      Survey PDF and a flight test's note. The field stays in sight above the keyboard, and so does a button beside it (Add). Note the
      phone, its text size and any field the keyboard covers.
 KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
-KB3. **Demo, STOP:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in sight
-     and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in sight.
+     With a warning showing, the line you type is enough: on a short screen the whole field doesn't fit between the warning and the keyboard.
+KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
+     sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
+     sight and work. What you had typed is still in the field.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
@@ -961,7 +963,7 @@ RT5. **Obstacle stop (Mavic Air 2, simulator, props off):** hold a board 10 ft i
 
 Both phones on the same app build. Note each result and how long the join took.
 
-E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Tools › Second phone › Start sharing (allow Bluetooth
+E1. **Same Wi-Fi:** both phones on one home Wi-Fi. Main phone: Menu › Share › Second phone › Start sharing (allow Bluetooth
     and Nearby devices). Second phone: Join a phone. The main phone shows up within about 5 s as "Same Wi-Fi". Tap
     Join: the main phone shows "<phone> wants to join" with Allow / Decline. Allow: video and numbers appear.
 E2. **Remembered:** Leave on the second phone, then open Join a main phone again. It joins straight away with no Allow.
@@ -1041,3 +1043,11 @@ QS3. **Simulator:** during the climb, the crossing, a photo and the gap between 
      STOP on the bar. Each one ends it, the drone hovers and control is back on the remote at once.
 QS4. **Real drone (open field, nothing within 300 ft, start 300 ft away, route at 100 ft):** one run, thumbs on the sticks.
      Note that the photo at each stop saves before it moves on, and the time and battery against the card's.
+QS5. **Simulator, props off: take over at a photo stop.** While the drone waits at a photo stop (a spot with a long hover is
+     easiest), push a stick and let go. The mission ends at once with "You moved the sticks. You're flying.", and a minute later
+     the drone still hasn't moved by itself. Again with the remote's pause button, its return-home button and the mode switch.
+QS6. **Simulator, props off: STOP at a photo stop.** STOP is on screen the whole time the drone waits. Press it with no panel
+     open, with the menu open, and in the Automated sticks panel. Each one ends the mission and the next leg never starts.
+QS7. **Simulator, props off: before the first leg.** Start from the ground and touch a stick during take-off, then (again) while
+     the bar says Getting ready. The mission ends. Note what the drone does: DJI's take-off should finish and hover.
+QS8. **Simulator, props off: leaving.** At a photo stop switch to another app and straight back. The mission has ended.

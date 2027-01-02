@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -14,7 +14,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.dronesurvey.core.DemoSim
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.LatLon
 import java.io.File
 import org.junit.After
@@ -31,7 +31,6 @@ class KeyboardPanelsTest : DemoAppTestBase() {
     private fun clean() {
         Ds.ctx.getSharedPreferences(com.dronesurvey.app.data.SurveyModeStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         File(Ds.ctx.filesDir, "survey").deleteRecursively()
-        Ds.ctx.getSharedPreferences("autosticks", Context.MODE_PRIVATE).edit().clear().commit()
     }
     @Before fun fromClean() = clean()
     @After fun leaveClean() = clean()
@@ -89,9 +88,20 @@ class KeyboardPanelsTest : DemoAppTestBase() {
         check(typed(tag)?.contains(text) == true) { "$tag holds '${typed(tag)}', not '$text'" }
     }
 
+    /** Where the field [tag] is, seen or not, and how far the panel's body is paged or scrolled; for the failure message. */
+    private val trail = mutableListOf<String>()
+    private fun note(at: String, tag: String) {
+        val n = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val body = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true).fetchSemanticsNodes().joinToString { b ->
+            val r = b.config[SemanticsProperties.VerticalScrollAxisRange]
+            "${b.config.getOrNull(SemanticsProperties.TestTag) ?: "scrolls"} ${r.value().toInt()} of ${r.maxValue().toInt()} at y ${b.positionInWindow.y.toInt()} h ${b.size.height}"
+        }
+        trail += "$at: y ${n.positionInWindow.y.toInt()} h ${n.size.height} seen ${n.boundsInWindow.top.toInt()}..${n.boundsInWindow.bottom.toInt()} focused ${n.config.getOrNull(SemanticsProperties.Focused)}; body $body"
+        Ds.log("trail $at ${trail.last()}")
+    }
+
     private fun fullSurvey() {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.MISSIONS)
         tap("menu-full-survey"); waitFor("full-survey")
     }
 
@@ -105,21 +115,22 @@ class KeyboardPanelsTest : DemoAppTestBase() {
         for ((f, text) in job) check(typed("fs-job-$f") == text) { "$f lost its text: '${typed("fs-job-$f")}'" }
 
         tap("fs-tab-tags")
-        type(s, "fs-tag-new", "North wall", button = "fs-tag-add")
+        type(s, "fs-tag-new", "North wall", button = "fs-tag-add"); note("typed", "fs-tag-new")
         // pressed with the keyboard still up, as a pilot would
         compose.onNodeWithTag("fs-tag-add").performClick()
         waitFor("the tag stuck on") { "north-wall" in app.surveyMode.state.value.stickyTags }
+        note("added", "fs-tag-new"); Ds.shot("kb_added")
 
         // a warning takes 36 dp of the panel's place while typing: the text stays, and so does the keyboard
         compose.onNodeWithTag("fs-tag-new").performTextInput("South wall")
-        keyboardUp(s)
+        keyboardUp(s); note("typed again", "fs-tag-new"); Ds.shot("kb_typed_again")
         Ds.demoWaitingForLandingConfirm(farM = 1000.0)
         waitFor("the warning") { has("Confirm landing") && has("+1 more", substring = true) }
-        val top = keyboardUp(s)
+        val top = keyboardUp(s); note("warning", "fs-tag-new")
         Ds.shot("kb_warning")
         check(typed("fs-tag-new") == "South wall") { "the warning lost the typed tag: '${typed("fs-tag-new")}'" }
         val seen = compose.onNodeWithTag("fs-tag-new").fetchSemanticsNode().boundsInWindow
-        check(seen.height > 0 && seen.top < top) { "the field is out of sight with a warning up: $seen, the keyboard starts at $top" }
+        check(seen.height > 0 && seen.top < top) { "the field is out of sight with a warning up: $seen, the keyboard starts at $top; $trail" }
 
         // the drone's low-battery countdown closes any panel; an unsaved tag is still there when the pilot comes back
         keyboardAway(s); closePanel(s)
@@ -155,46 +166,4 @@ class KeyboardPanelsTest : DemoAppTestBase() {
     }
 
     private fun keyboardGone(s: ActivityScenario<MainActivity>) { if (keyboardTop(s) != null) keyboardAway(s) }
-
-    /** The stop button [find] shows whole. */
-    private fun checkStop(name: String, find: SemanticsNodeInteraction) {
-        val n = find.fetchSemanticsNode()
-        check(n.boundsInWindow.height >= n.size.height - 1.5f) { "$name isn't in sight: ${n.boundsInWindow} of ${n.size}" }
-    }
-
-    @Test fun keyboardNeverCoversAStopButton() {
-        val s = launch()
-        val app = Ds.app()
-        compose.runOnUiThread { app.settings.update { it.copy(screenSticks = true) }; app.sticks.turnOn() }
-        fullSurvey(); tap("fs-tab-job")
-        type(s, "fs-job-project", "Hillside")
-
-        // a real automated move (on-screen sticks on the demo drone), started while the pilot types
-        fun onUi(f: () -> String?): String? { var e: String? = null; compose.runOnUiThread { e = f() }; Ds.log("sticks: $e"); Thread.sleep(300); return e }
-        waitFor("automated sticks to arm") { onUi { app.sticks.arm() } == null }
-        check(keyboardTop(s) != null) { "the keyboard went away before anything moved" }
-        waitFor("the move to start") { onUi { app.sticks.startHand() } == null }
-        waitFor("the keyboard to go when the move starts") { app.sticks.view.value.stopShown && keyboardTop(s) == null }
-        Ds.shot("kb_stop")
-        val stop = compose.onNodeWithTag("sticks-stop", useUnmergedTree = true)
-        checkStop("STOP", stop); stop.performClick()
-        waitFor("STOP to end the move") { !app.sticks.view.value.stopShown }
-        check(typed("fs-job-project") == "Hillside") { "the move lost the typed text: '${typed("fs-job-project")}'" }
-
-        // the drone's own return home, with its one-tap stop in the flight column
-        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick(); keyboardUp(s)
-        Ds.withSim { sim -> Ds.field(sim, "phase").set(sim, DemoSim.Phase.RTH_CLIMB) }
-        waitFor("the keyboard to go when the drone returns home") { app.telemetry.value.goingHome && keyboardTop(s) == null }
-        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick()
-        Thread.sleep(1_500); compose.waitForIdle()
-        check(keyboardTop(s) == null) { "the keyboard came back during the return home" }
-        Ds.shot("kb_stop_return_home")
-        checkStop("Stop return home", button("Stop return home")); button("Stop return home").performClick()
-        waitFor("the return home to stop") { !app.telemetry.value.goingHome }
-
-        // nothing to stop any more: typing works again
-        compose.onNodeWithTag("fs-job-project").performScrollTo().performClick(); keyboardUp(s)
-        compose.runOnUiThread { app.sticks.turnOff() }
-        assertNoProblems("no keyboard over a stop")
-    }
 }

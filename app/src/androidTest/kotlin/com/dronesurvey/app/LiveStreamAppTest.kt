@@ -41,7 +41,7 @@ class LiveStreamAppTest : DemoAppTestBase() {
     @Test fun addressIsCheckedAndTheDemoDroneDoesntStream() {
         launch()
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-live").performScrollTo().performClick()
         compose.waitUntil(10_000) { shown("live-panel") }; compose.waitForIdle()
         check(has("Not streaming.")) { "the panel didn't start as not streaming" }
@@ -78,7 +78,7 @@ class LiveStreamAppTest : DemoAppTestBase() {
             }
             Ds.app().settings.update { it.copy(videoView = "STANDARD") }; compose.waitForIdle()
             button("Menu").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-cat-tools").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
             check(has("Streaming now")) { "the menu doesn't say it is streaming" }
             compose.onNodeWithTag("menu-live").performScrollTo().performClick()
             compose.waitUntil(10_000) { shown("live-panel") }; compose.waitForIdle()

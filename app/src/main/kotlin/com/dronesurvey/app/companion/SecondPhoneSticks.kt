@@ -89,7 +89,7 @@ fun SticksAskPanel(modifier: Modifier, from: String, askAt: Long, pct: Int?, rea
         Text("After the 5 second warning $from flies with its two sticks, up to your top speed, through the usual automated-sticks checks. " +
             "Your sticks, pause, STOP, Stop on the second phone, either app leaving the screen, or the link under ${RemoteSticks.HANDBACK_PCT} % " +
             "hand control straight back to your remote.", color = p.secondary, fontSize = 12.sp)
-        if (!sticksOn) Text("Turn on automated sticks first: Menu › Flight › Automated sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (!sticksOn) Text("Turn on automated sticks first: Menu › Missions › Automated sticks.", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(if (real) "Real drone: untested in real flight. Keep your thumbs on the sticks." else "Demo drone.",
             color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }

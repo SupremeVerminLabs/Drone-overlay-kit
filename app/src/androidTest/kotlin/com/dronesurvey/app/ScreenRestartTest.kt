@@ -24,7 +24,7 @@ class ScreenRestartTest : DemoAppTestBase() {
 
     private fun open(item: String, panel: String) {
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-safety").performClick(); compose.waitForIdle()
         compose.onNodeWithTag(item).performScrollTo().performClick()
         compose.waitUntil(10_000) { shown(panel) }
     }

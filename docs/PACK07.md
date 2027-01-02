@@ -34,7 +34,7 @@ never the main `latest` release. Merged into main on Dec 26, 2026 on Vermin's "M
   DJI simulator when a real drone is linked), App (Bright-sun colours, Going offline, About). Not built because the app has
   no such feature yet: Site marks, Measure, 3D results, text sizing, diagnostic export, flight records. The menu always
   opens on Map & AR.
-- **Missions button** opens the existing Open mission panel (the same as Menu > Tools > Open mission, which leads on to
+- **Missions button** opens the existing Open mission panel (the same as Menu > Missions > Open mission, which leads on to
   New mission). `onMissions` in FlyScreen is the one place to swap in the missions worker's new sheet.
 - **Clean view** is explained once before first entry (a sheet with Go to Clean / Cancel, remembered in settings), then
   left half → Standard, right half → Survey, Back → Standard, and two named TalkBack actions. Entering Clean shows the

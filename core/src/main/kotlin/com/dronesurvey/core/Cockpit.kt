@@ -122,7 +122,7 @@ object Cockpit {
 
 /**
  * The proximity ring (pack 13, Cockpit 01-02): what the drone's horizontal obstacle sensors report, in the drone's own frame.
- * Read from the same data as Menu › Flight › Obstacle sensors ([Obstacles]); nothing is inferred. A drone with no horizontal
+ * Read from the same data as Menu › Aircraft › Obstacle sensors ([Obstacles]); nothing is inferred. A drone with no horizontal
  * sensors the app reads (Mini 2, Mini SE, unknown drones) shows [ProximityState.UNSUPPORTED] and no bands; a sensor with no
  * recent reading is drawn as unknown, never as clear. Display only: DJI's own braking and avoidance are unchanged (and DJI
  * turns them off in Sport mode and under virtual sticks).

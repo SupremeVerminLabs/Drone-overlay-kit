@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +51,7 @@ private val INNER_PAGES = setOf(SurveyTool.GCP, SurveyTool.NAV, SurveyTool.SITES
 enum class FullSurveyTab(val label: String) { TOOLS("Tools"), JOB("Job"), TAGS("Tags"), PLACES("Places"), GUIDE("Revisit") }
 
 /**
- * Full survey mode (Menu › Tools › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
+ * Full survey mode (Menu › Missions › Full survey mode): every survey tool in one place, plus FieldSurveyCamera's survey info
  * (project, job number, surveyor, organisation, with photo numbers P-001 and on), sticky field tags for the next captures
  * and the way places are written (decimal, DMS, DDM, UTM, MGRS / USNG, Maidenhead). Everything here is the phone's own
  * bookkeeping: nothing is sent to the drone, and the drone's own files are untouched.
@@ -112,14 +113,16 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, grabbing: Boolean, onOp
     Text(line, color = LocalPalette.current.secondary, fontSize = 12.sp, modifier = Modifier.testTag("fs-summary"))
     Gap(8.dp)
     val first by app.surveyMode.firstView.collectAsState()
-    PanelRow(DsIcons.Camera, "Measure on picture", when {
-        grabbing -> "Taking the picture…"
-        !canMeasure -> "Needs the live picture"
-        first != null -> "First view saved · freeze the second"
-        else -> "Freeze the picture: height, distance, two-view fix"
-    }, Modifier.testTag("fs-tool-measure"), enabled = canMeasure) { onOpen(SurveyTool.MEASURE) }
-    Gap(6.dp)
-    for ((tool, title, sub) in listOf(
+    val night = app.surveyMode.night.collectAsState().value && !app.settings.settings.collectAsState().value.brightSun
+    data class ToolRow(val icon: ImageVector?, val title: String, val sub: String, val tag: String, val enabled: Boolean = true, val checked: Boolean? = null, val onClick: () -> Unit)
+    val rows = listOf(
+        ToolRow(DsIcons.Camera, "Measure on picture", when {
+            grabbing -> "Taking the picture…"
+            !canMeasure -> "Needs the live picture"
+            first != null -> "First view saved · freeze the second"
+            else -> "Freeze the picture: height, distance, two-view fix"
+        }, "fs-tool-measure", enabled = canMeasure) { onOpen(SurveyTool.MEASURE) },
+    ) + listOf(
         Triple(SurveyTool.RECORDS, "Survey records", if (photos == 0) "Where each photo was taken; search by number or tag" else "$photos photos · search by number or tag"),
         Triple(SurveyTool.FIELD_CHECK, "Field check", "After landing: blur and coverage gaps"),
         Triple(SurveyTool.SITES, "Sites", app.sites.sites.value.size.let { if (it == 0) "Group a place's photos over visits; mine form" else "$it site${if (it == 1) "" else "s"}" }),
@@ -130,16 +133,16 @@ private fun ToolsTab(app: AppState, canMeasure: Boolean, grabbing: Boolean, onOp
         Triple(SurveyTool.LOGGING, "Survey logging", "What is saved for each photo and clip"),
         Triple(SurveyTool.VOICE, "Voice notes", "Hold Note on the flying screen; play them in KML / KMZ files"),
         Triple(SurveyTool.BY_DISTANCE, "Photos by distance", "Fly a scan's lines by hand: the camera button on its route bar"),
-    )) {
-        PanelRow(null, title, sub, Modifier.testTag("fs-tool-${tool.name.lowercase()}")) { onOpen(tool) }
-        Gap(6.dp)
+    ).map { (tool, title, sub) -> ToolRow(null, title, sub, "fs-tool-${tool.name.lowercase()}") { onOpen(tool) } } + listOf(
+        // also in Menu › Settings, beside Bright-sun colours; turning it on turns Bright-sun off
+        ToolRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", "fs-night", checked = night) { setNightColours(app, !night) },
+        ToolRow(DsIcons.Checklist, "Flight tests", "Tick off FLIGHT_TESTS.md's checks, share the results", "fs-tool-tests") { onOpen(SurveyTool.TESTS) },
+    )
+    // two to a line, so the thirteen tools read in a few pages at large text (Vermin, Jan 1: no scrolling to see a module)
+    PanelPairs(rows.size, gap = 6.dp) { i ->
+        val r = rows[i]
+        PanelRow(r.icon, r.title, r.sub, Modifier.weight(1f).testTag(r.tag), checked = r.checked, enabled = r.enabled, onClick = r.onClick)
     }
-    val night = app.surveyMode.night.collectAsState().value && !app.settings.settings.collectAsState().value.brightSun
-    // also in Menu › App, beside Bright-sun colours; turning it on turns Bright-sun off
-    PanelRow(DsIcons.Sun, "Night colours", "Red on black for the whole app", Modifier.testTag("fs-night"), checked = night) { setNightColours(app, !night) }
-    Gap(6.dp)
-    PanelRow(DsIcons.Checklist, "Flight tests", "Tick off FLIGHT_TESTS.md's checks, share the results", Modifier.testTag("fs-tool-tests")) { onOpen(SurveyTool.TESTS) }
-    Gap(6.dp)
     Text("Tap to locate: press and hold a spot on the live picture to pin it in My spots.", color = LocalPalette.current.secondary, fontSize = 12.sp)
 }
 
@@ -158,13 +161,14 @@ private fun JobTab(app: AppState) {
         else "Next photo: " + SurveyMode.label(SurveyMode.nextNumber(records, s.job.project)) + " in " + s.job.project.ifBlank { "this job" },
         color = if (s.job.isEmpty) p.secondary else p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("fs-next-number"))
     Gap(6.dp)
-    for ((label, value, set) in listOf<Triple<String, String, (String) -> Unit>>(
+    val fields = listOf<Triple<String, String, (String) -> Unit>>(
         Triple("Project", project, { v: String -> project = v }), Triple("Job number", job, { v: String -> job = v }),
         Triple("Surveyor", surveyor, { v: String -> surveyor = v }), Triple("Organisation", org, { v: String -> org = v }),
-    )) {
-        OutlinedTextField(value, { set(it.take(com.dronesurvey.core.SurveyJob.MAX)); save() }, Modifier.fillMaxWidth().testTag("fs-job-" + label.lowercase().replace(' ', '-')),
+    )
+    PanelPairs(fields.size, gap = 4.dp) { i ->
+        val (label, value, set) = fields[i]
+        OutlinedTextField(value, { set(it.take(com.dronesurvey.core.SurveyJob.MAX)); save() }, Modifier.weight(1f).testTag("fs-job-" + label.lowercase().replace(' ', '-')),
             singleLine = true, label = { Text(label) })
-        Gap(4.dp)
     }
     Text("Numbers count up per project and are never reused. Videos and clips get the lines but no number.", color = p.secondary, fontSize = 12.sp)
 }
@@ -218,10 +222,11 @@ private fun PlacesTab(app: AppState) {
     Text("How places are written in the survey records, tap to locate and inspection notes. Exports keep decimal degrees.",
         color = p.secondary, fontSize = 12.sp)
     Gap(6.dp)
-    for (m in CoordMode.entries) {
+    val modes = CoordMode.entries
+    PanelPairs(modes.size, gap = 6.dp) { i ->
+        val m = modes[i]
         PanelRow(null, m.label, here?.let { CoordFormat.format(m, it) } ?: "Example: " + CoordFormat.format(m, 38.9071, -120.8388),
-            Modifier.testTag("fs-coord-${m.id}"), checked = s.coordMode == m) { app.surveyMode.setCoordMode(m) }
-        Gap(6.dp)
+            Modifier.weight(1f).testTag("fs-coord-${m.id}"), checked = s.coordMode == m) { app.surveyMode.setCoordMode(m) }
     }
     Text("UTM and MGRS use the standard zones and switch to decimal degrees near the poles (beyond 84° N and 80° S).",
         color = p.secondary, fontSize = 12.sp)

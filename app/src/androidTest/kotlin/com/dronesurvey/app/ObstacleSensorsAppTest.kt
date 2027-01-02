@@ -11,7 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Menu > Flight > Obstacle sensors on the demo drone (laid out like a Mavic Air 2): the 3D drone with its front and back cones,
+ * Menu > Aircraft > Obstacle sensors on the demo drone (laid out like a Mavic Air 2): the 3D drone with its front and back cones,
  * the demo tree and wall, a line per sensor, turning by drag, and the off-by-default switch that puts the small card on the
  * flight screen, inside the window and clear of the flight buttons and gauges. Demo mode only.
  */
@@ -28,7 +28,7 @@ class ObstacleSensorsAppTest : DemoAppTestBase() {
         compose.waitUntil(15_000) { app.telemetry.value.obstacles != null }
 
         button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-flight").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("menu-cat-aircraft").performClick(); compose.waitForIdle()
         compose.onNodeWithTag("menu-obstacles").performScrollTo().performClick(); compose.waitForIdle()
         check(waitTag("obstacle-panel")) { "Obstacle sensors panel didn't open" }
         check(waitTag("obstacle-3d")) { "no 3D drone in the panel" }

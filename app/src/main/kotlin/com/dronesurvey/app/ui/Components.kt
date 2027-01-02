@@ -156,6 +156,28 @@ fun CenterPanel(
     }
 }
 
+/**
+ * While [on] (a one-tap stop is showing: STOP, Stop leg, Stop return home or Stop landing), puts the keyboard away whenever it
+ * comes up, whatever panel the field is in: the stops sit lower than the keyboard's top edge. What was typed stays in its
+ * field. [onClosed] is told each time.
+ */
+@Composable
+fun NoKeyboardWhile(on: Boolean, onClosed: () -> Unit = {}) {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val closed by rememberUpdatedState(onClosed)
+    LaunchedEffect(on) {
+        var told = false
+        while (on) {
+            val up = ime.getBottom(density) > 0
+            if (up) { focus.clearFocus(); if (!told) closed() }
+            told = up
+            kotlinx.coroutines.delay(100)
+        }
+    }
+}
+
 /** Page state of a panel body that pages instead of scrolling ([CenterPanel], the mission sheets, Going offline). */
 class PanelPages {
     var page by mutableStateOf(0)
@@ -213,28 +235,6 @@ private fun Modifier.aboveKeyboard(pg: PanelPages): Modifier = composed {
             at.field = if (f == null || !f.isAttached || panel == null || !panel.isAttached) null else panel.localBoundingBoxOf(f, clipBounds = false)
             if (at.field != null && f != null && ime.getBottom(density) > 0) pg.showPageOf(f)
         }
-}
-
-/**
- * While [on] (a one-tap stop is showing: STOP, Stop leg, Stop return home or Stop landing), puts the keyboard away whenever it
- * comes up, whatever panel the field is in: the stops sit lower than the keyboard's top edge. What was typed stays in its
- * field. [onClosed] is told each time.
- */
-@Composable
-fun NoKeyboardWhile(on: Boolean, onClosed: () -> Unit = {}) {
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
-    val focus = LocalFocusManager.current
-    val closed by rememberUpdatedState(onClosed)
-    LaunchedEffect(on) {
-        var told = false
-        while (on) {
-            val up = ime.getBottom(density) > 0
-            if (up) { focus.clearFocus(); if (!told) closed() }
-            told = up
-            kotlinx.coroutines.delay(100)
-        }
-    }
 }
 
 private val drafts = HashMap<String, androidx.compose.runtime.MutableState<String>>()

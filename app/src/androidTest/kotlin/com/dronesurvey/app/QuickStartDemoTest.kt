@@ -106,9 +106,11 @@ class QuickStartDemoTest : DemoAppTestBase() {
                 val t = app.telemetry.value
                 val p = t.position
                 if (p != null && Geo.distanceM(p, away) > 20.0 && Geo.distanceM(p, m.route[0].position) > 20.0 && (t.heightM ?: 0.0) < 30.0) lowCross = true
-                check(app.quickStart.view.value.phase == QuickView.Phase.FLYING) { "the run ended early: ${app.quickStart.view.value.line}" }
+                // said at once: this check only notes a problem, and the waits below would hide which leg it was
+                if (app.quickStart.view.value.phase != QuickView.Phase.FLYING) throw AssertionError("the run ended before spot 1: ${app.quickStart.view.value.line}; ${t.flightMode}, ${t.heightM} m")
                 Thread.sleep(200)
             }
+            if (0 !in done()) throw AssertionError("spot 1 wasn't done in 3 minutes: ${app.quickStart.view.value}")
             check(0 in done()) { "spot 1's photo wasn't taken on arrival: ${app.quickStart.view.value.line}; ${app.sticks.view.value.auth}" }
             check(!lowCross) { "the drone went across below the transit height" }
             // spot 2 follows by itself, no hold
