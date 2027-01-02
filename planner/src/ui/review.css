@@ -1,5 +1,5 @@
 /* Review before saving (pack 07 P05), and the Ground heights / review boundary blocks. */
-.review-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(4, 10, 16, 0.62); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.review-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .review-overlay[hidden] { display: none; }
 .review-dialog {
   background: var(--surface); border: var(--bw-strong) solid var(--border); border-radius: 12px; width: min(1086px, 96%); max-height: min(730px, 94%);

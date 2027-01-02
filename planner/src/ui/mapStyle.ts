@@ -115,10 +115,10 @@ export function style(): StyleSpecification {
         "circle-stroke-width": 1.5,
       },
     },
-    // A loaded ground model's edge (File › Load ground model…): thin dashed teal.
+    // A loaded ground model's edge (File › Load ground model…): thin dashed blue.
     {
       id: "groundmodel-line", type: "line", source: "groundmodel",
-      paint: { "line-color": "#80deea", "line-width": 1.5, "line-dasharray": [4, 3], "line-opacity": 0.85 },
+      paint: { "line-color": "#9bc3d5", "line-width": 1.5, "line-dasharray": [4, 3], "line-opacity": 0.85 },
     },
     // The pilot's own zones (core/zones.ts). Told apart by more than colour: a no-fly zone is filled and dashed, a
     // keep-in zone is an unfilled solid double-width line, and each carries a text label (ui/map.ts).
@@ -130,18 +130,23 @@ export function style(): StyleSpecification {
       id: "zone-line", type: "line", source: "zones",
       layout: { "line-join": "round" },
       paint: {
-        "line-color": ["case", ["==", ["get", "kind"], "noFly"], "#ff8a80", "#69f0ae"],
+        "line-color": ["case", ["==", ["get", "kind"], "noFly"], "#ff8a80", "#ACC5BE"],
         "line-width": ["case", ["get", "hit"], 4, ["==", ["get", "kind"], "keepIn"], 3, 2],
         "line-dasharray": ["case", ["==", ["get", "kind"], "noFly"], ["literal", [2, 1.5]], ["literal", [1, 0]]],
       },
     },
     {
       id: "plan-fill", type: "fill", source: "plan", filter: ["==", ["geometry-type"], "Polygon"],
-      paint: { "fill-color": "#19dfff", "fill-opacity": ["case", ["get", "sel"], 0.16, 0.08] },
+      paint: { "fill-color": "#B9C1BD", "fill-opacity": ["case", ["get", "sel"], 0.16, 0.08] },
+    },
+    {
+      // The shape's edge is dashed and the route solid, each on a dark casing, so both read over pale roofs, snow and dark woods.
+      id: "plan-casing", type: "line", source: "plan", filter: ["in", ["get", "kind"], ["literal", ["area", "orbit"]]],
+      paint: { "line-color": "#0E1011", "line-width": ["case", ["get", "sel"], 5, 3.8], "line-opacity": 0.55 },
     },
     {
       id: "plan-outline", type: "line", source: "plan", filter: ["in", ["get", "kind"], ["literal", ["area", "orbit"]]],
-      paint: { "line-color": "#19dfff", "line-width": ["case", ["get", "sel"], 3, 1.8] },
+      paint: { "line-color": "#B9C1BD", "line-width": ["case", ["get", "sel"], 2.5, 1.8], "line-dasharray": [2, 1.5] },
     },
     {
       id: "plan-standoff", type: "line", source: "plan", filter: ["==", ["get", "kind"], "standoff"],
@@ -155,23 +160,28 @@ export function style(): StyleSpecification {
     {
       id: "plan-patrol", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol"],
       layout: { "line-join": "round", "line-cap": "round" },
-      // Wide and under the route line, so the flown route stays visible on top with a purple edge either side.
-      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8 },
+      // Wide and under the route line, so the flown route stays visible on top with a taupe edge either side.
+      paint: { "line-color": ["case", ["get", "sel"], "#DFD1C3", "#A99581"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8 },
     },
     {
       id: "plan-patrol-close", type: "line", source: "plan", filter: ["==", ["get", "kind"], "patrol-close"],
-      paint: { "line-color": ["case", ["get", "sel"], "#e1bee7", "#ce93d8"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8, "line-dasharray": [1.2, 1] },
+      paint: { "line-color": ["case", ["get", "sel"], "#DFD1C3", "#A99581"], "line-width": ["case", ["get", "sel"], 9, 7], "line-opacity": 0.8, "line-dasharray": [1.2, 1] },
+    },
+    {
+      id: "route-casing", type: "line", source: "route", filter: ["in", ["get", "kind"], ["literal", ["leg", "takeoff"]]],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#0E1011", "line-width": ["case", ["get", "sel"], 6.5, 5.5], "line-opacity": 0.75 },
     },
     {
       id: "route-takeoff", type: "line", source: "route", filter: ["==", ["get", "kind"], "takeoff"],
-      paint: { "line-color": "#ffda47", "line-width": 2.5, "line-opacity": 0.9 },
+      paint: { "line-color": "#F4F5F5", "line-width": 2.5, "line-opacity": 0.9 },
     },
     {
       id: "route-line", type: "line", source: "route", filter: ["==", ["get", "kind"], "leg"],
       layout: { "line-join": "round", "line-cap": "round" },
       // Split by battery: each part after the first in its own colour (part labels on the map say which is which).
       paint: {
-        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#80d8ff", 2, "#ff80ab", 3, "#ccff90", "#ffda47"],
+        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#9BC3D5", 2, "#D4AE94", 3, "#A9CDB8", "#F4F5F5"],
         "line-width": ["case", ["get", "sel"], 3.5, 2.5],
       },
     },
@@ -179,7 +189,7 @@ export function style(): StyleSpecification {
       // Start from spot (planner display only): the route before the picked start, dashed in its part's colour.
       id: "route-flown", type: "line", source: "route", filter: ["==", ["get", "kind"], "flown"],
       paint: {
-        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#80d8ff", 2, "#ff80ab", 3, "#ccff90", "#ffda47"],
+        "line-color": ["match", ["%", ["coalesce", ["get", "part"], 0], 4], 1, "#9BC3D5", 2, "#D4AE94", 3, "#A9CDB8", "#F4F5F5"],
         "line-width": 2.5, "line-opacity": 0.7, "line-dasharray": [2, 2],
       },
     },
@@ -217,11 +227,11 @@ export function style(): StyleSpecification {
     // Playback: the camera's ground footprint at the current moment (ui/playback.ts).
     {
       id: "sim-footprint-fill", type: "fill", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
-      paint: { "fill-color": "#4dd0e1", "fill-opacity": 0.18 },
+      paint: { "fill-color": "#d9c8b7", "fill-opacity": 0.18 },
     },
     {
       id: "sim-footprint-line", type: "line", source: "sim", filter: ["==", ["get", "kind"], "footprint"],
-      paint: { "line-color": "#4dd0e1", "line-width": 1.5, "line-dasharray": ["case", ["get", "clipped"], ["literal", [2, 2]], ["literal", [1, 0]]] },
+      paint: { "line-color": "#d9c8b7", "line-width": 1.5, "line-dasharray": ["case", ["get", "clipped"], ["literal", [2, 2]], ["literal", [1, 0]]] },
     },
     // Edit previews (before Apply): aim lines to a camera target, where moved points would go, and the target itself.
     {
@@ -260,11 +270,11 @@ export function style(): StyleSpecification {
     {
       id: "focus-line", type: "line", source: "focus", filter: ["==", ["geometry-type"], "LineString"],
       layout: { "line-cap": "round" },
-      paint: { "line-color": "#ffae49", "line-width": 5, "line-dasharray": [1.4, 1.2] },
+      paint: { "line-color": "#FFC15C", "line-width": 5, "line-dasharray": [1.4, 1.2] },
     },
     {
       id: "focus-point", type: "circle", source: "focus", filter: ["==", ["geometry-type"], "Point"],
-      paint: { "circle-radius": 20, "circle-color": "rgba(255,174,73,0.12)", "circle-stroke-color": "#ffae49", "circle-stroke-width": 2.5 },
+      paint: { "circle-radius": 20, "circle-color": "rgba(255,174,73,0.12)", "circle-stroke-color": "#FFC15C", "circle-stroke-width": 2.5 },
     },
   );
   return { version: 8, sources, layers };

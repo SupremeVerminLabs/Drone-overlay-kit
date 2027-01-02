@@ -1,7 +1,7 @@
 /* Above-obstacles mode (pack 07 tokens). Unknown obstacle heights use the danger colour with hatching, never a colour
    that reads as OK; assumed heights use the warning colour, dashed. */
-:root { --surface-model: #d7a8ff; }
-:root[data-theme="sun"] { --surface-model: #7a2fc0; }
+:root { --surface-model: #D9A877; }
+:root[data-theme="sun"] { --surface-model: #FFCF9E; }
 .surface-only[hidden], #surface-assume[hidden], .surface-card[hidden] { display: none !important; }
 .surface-note { margin-top: 2px; }
 .surface-card { margin: 10px 0 6px; padding-top: 6px; border-top: 1px solid var(--divider); }

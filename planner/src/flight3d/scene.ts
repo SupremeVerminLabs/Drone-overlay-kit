@@ -143,8 +143,8 @@ export class World {
     this.lens.fov = (2 * Math.atan(tanV) * 180) / Math.PI;
     this.lens.aspect = tanH / tanV;
     this.lens.updateProjectionMatrix();
-    this.scene.background = new T.Color(0x0b1b29);
-    this.scene.fog = new T.FogExp2(0x102638, 0.00065);
+    this.scene.background = new T.Color(0x121415);
+    this.scene.fog = new T.FogExp2(0x1b1d1f, 0.00065);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
     this.renderer.autoClear = false;
     root.prepend(this.renderer.domElement);
@@ -282,7 +282,7 @@ export class World {
     const low = heights.reduce((a, h) => Math.min(a, h), Infinity),
       span = Math.max(20, heights.reduce((a, h) => Math.max(a, h), -Infinity) - low);
     for (const h of heights) {
-      const c = new T.Color(0x164047).lerp(new T.Color(0x7b9b65), (h - low) / span);
+      const c = new T.Color(0x2b3836).lerp(new T.Color(0x8f9e86), (h - low) / span);
       colors.push(c.r, c.g, c.b);
     }
     const geo = new T.BufferGeometry();
@@ -324,7 +324,7 @@ export class World {
         new T.LineBasicMaterial({ color: 0xb5dbc1, opacity: 0.28, transparent: true }),
       ),
     );
-    const grid = new T.GridHelper(width, 36, 0x608aa5, 0x29455b);
+    const grid = new T.GridHelper(width, 36, 0x7a8183, 0x42474a);
     grid.position.set(this.origin.x, Math.min(-2, low - 1), this.origin.z);
     this.grid.add(grid);
     this.dirty = true;
@@ -474,14 +474,14 @@ export class World {
     clear(this.routes);
     this.dots = [];
     const r = Math.max(0.28, this.size / 630);
-    ribbon(this.routes, base, 0x87bcff, r * 0.85);
+    ribbon(this.routes, base, 0x9bc3d5, r * 0.85);
     for (const zone of zoneLines) line(this.routes, zone.map(vec), 0xff866f);
     line(this.routes, pins.map(vec), 0xffbd69, 0.94);
-    ribbon(this.routes, curve, 0x57ffe0, r);
+    ribbon(this.routes, curve, 0xd9c8b7, r);
     pins.forEach((p, i) => {
       const v = vec(p),
         g = sample(p.x, p.y).ground;
-      const color = active === i ? 0xffbf59 : 0x80ffed;
+      const color = active === i ? 0xffbf59 : 0xf4f5f5;
       const dot = new T.Mesh(
         new T.SphereGeometry(r * (active === i ? 6 : 4), 12, 10),
         new T.MeshBasicMaterial({ color }),
@@ -621,7 +621,7 @@ export class World {
     if (pts.length > 1) add(new T.Line(new T.BufferGeometry().setFromPoints([...pts.map(v), ...(closed ? [v(pts[0])] : [])]), look(0xffd27a)));
     if (vertical && pts.length === 2) {
       const [a, b] = pts[0].z >= pts[1].z ? pts : [pts[1], pts[0]];
-      add(new T.Line(new T.BufferGeometry().setFromPoints([v(a), v({ x: a.x, y: a.y, z: b.z })]), look(0x65f4d5)));
+      add(new T.Line(new T.BufferGeometry().setFromPoints([v(a), v({ x: a.x, y: a.y, z: b.z })]), look(0xb9c1bd)));
     }
     const r = Math.max(0.4, this.size / 450);
     for (const p of pts) {
@@ -680,7 +680,7 @@ export class World {
     r.setScissorTest(true);
     r.setScissor(x, y, iw, ih);
     r.setViewport(x, y, iw, ih);
-    r.setClearColor(0x162e42);
+    r.setClearColor(0x1b1d1f);
     r.clear();
     r.render(this.scene, this.lens);
     r.setScissorTest(false);

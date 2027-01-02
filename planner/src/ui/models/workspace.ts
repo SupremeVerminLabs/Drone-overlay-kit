@@ -307,7 +307,7 @@ export class ModelsWorkspace {
     const span = Math.max(1, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     const s = (c.width - 30) / span, cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
     for (const p of pos) {
-      g.fillStyle = p.included ? "#5fd0a0" : "#666";
+      g.fillStyle = p.included ? "#ACC5BE" : "#666";
       g.beginPath(); g.arc(c.width / 2 + (p.x - cx) * s, c.height / 2 - (p.y - cy) * s, 3, 0, Math.PI * 2); g.fill();
     }
     g.fillStyle = "#aab"; g.font = "12px sans-serif"; g.fillText("N ↑", 8, 16);

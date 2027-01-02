@@ -90,7 +90,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
     d = document.createElement("dialog");
   d.id = "flight3d";
   d.innerHTML = `
-  <header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#65f4d5" stroke-width="2"><path d="M2 13 16 5l14 8-14 8zM2 19l14 8 14-8M16 21v6"/><circle cx="16" cy="13" r="2"/></svg>
+  <header><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#B6A593" stroke-width="2"><path d="M2 13 16 5l14 8-14 8zM2 19l14 8 14-8M16 21v6"/><circle cx="16" cy="13" r="2"/></svg>
   <b>Flight studio</b><small id="context3"></small><i></i><span id="pad3"></span><button id="help3">Controls</button><button id="close3" aria-label="Close studio">✕</button></header>
   <section><div id="stage3">
   <div class="tools3"><button id="overview3">Overview</button><button id="camera3">Camera</button><button id="fit3">Fit route</button></div>
@@ -99,7 +99,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
   <p>W / S &nbsp; Forward / back<br>A / D &nbsp; Strafe &nbsp; · &nbsp; R / F &nbsp; Rise / fall<br>Q / E &nbsp; Turn &nbsp; · &nbsp; ↑ / ↓ &nbsp; Tilt<br>Shift &nbsp; Fast travel &nbsp; · &nbsp; Space &nbsp; Pin</p>
   <b>Standard gamepad</b><p>Press a button, then release to activate.<br>Left stick &nbsp; Turn / altitude<br>Right stick &nbsp; Strafe / travel<br>LB / RB &nbsp; Tilt down / up &nbsp; · &nbsp; RT &nbsp; Fast<br>A &nbsp; Pin &nbsp; · &nbsp; B &nbsp; Undo &nbsp; · &nbsp; X &nbsp; Record &nbsp; · &nbsp; Y &nbsp; View</p>
   Drag to orbit, right-drag to pan, scroll to zoom toward the mouse. The view follows the drone as you fly. Click a tree, building, line or tower for its height. Double-click to add a pin there at your current height. Record samples travel and angle changes. Select a pin, adjust and press Update to revise it. Click the view to resume keyboard flight.</div>
-  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span class="key3">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#8abaff">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲</span> Not near the line　<span style="color:#ffd07a">━ Camera view</span></div>
+  <div class="hud3"><small id="land3"></small><div id="read3"></div><div id="coords3"></div><span style="color:#d9c8b7">━ Smoothed</span>　<span style="color:#ffbf69">━ Pins</span>　<span style="color:#9bc3d5">━ Plan</span>　<span style="color:#ff9384">━ Zones</span>　<span style="color:#ff5fd2">━ Hidden from you</span><br><span style="color:#5fbf60">▲ Clear</span>　<span style="color:#ffc04a">▲ Close</span>　<span style="color:#ff5b4a">▲ Line below top</span>　<span style="color:#3f8f55">▲</span> Not near the line　<span style="color:#ffd07a">━ Camera view</span></div>
   </div>
   <aside><div class="tabs3" role="tablist"><button role="tab" id="tabflight3" aria-selected="true">Flight</button><button role="tab" id="tabsignal3" aria-selected="false">Signal range</button></div>
   <div id="panesignal3" role="tabpanel" hidden><small>SIGNAL RANGE · ESTIMATE</small>
@@ -223,7 +223,7 @@ export function openStudio(o: Options): { reload(): void } | undefined {
       "coords",
       `E ${pose.x.toFixed(1)}　N ${pose.y.toFixed(1)} m　·　${margin == null ? "No height data" : (pose.h - margin).toFixed(1) + " m over " + (sample.top != null ? "surface" : "ground")}`,
     );
-    el("coords").style.color = margin != null && pose.h <= margin ? "#ff8875" : "#bdd2df";
+    el("coords").style.color = margin != null && pose.h <= margin ? "#ff8875" : "#C7CBCC";
     const eye = eyeAt();
     const by = eye && grid ? blocked(grid, eye, pose) : null;
     if (by) el("coords").append(`　·　Hidden from you by ${BY[by]}`);
