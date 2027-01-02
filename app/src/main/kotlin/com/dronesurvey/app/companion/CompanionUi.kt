@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.ui.DsIcons
@@ -86,7 +85,7 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                    onCamera: () -> Unit, onReviewPath: () -> Unit, onJoin: () -> Unit, onClose: () -> Unit,
                    onPicture: (com.dronesurvey.core.PictureMode) -> Unit = {}, onMoves: (Boolean) -> Unit = {}, onReviewMove: () -> Unit = {},
                    onSticks: (Boolean) -> Unit = {}, onReviewSticks: () -> Unit = {},
-                   onAnswer: (Boolean) -> Unit = {}, onForget: () -> Unit = {}) {
+                   onAnswer: (Boolean) -> Unit = {}, onForget: () -> Unit = {}, onRevoke: (() -> Unit)? = null) {
     val p = LocalPalette.current
     // Bluetooth (so phones nearby find this one) and Nearby devices (its own Wi-Fi) are asked for at Start sharing; a no
     // only turns that way off, the QR and code still work
@@ -185,6 +184,11 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
                 SticksRows(v.sticksAllowed, onSticks)
             }
             else -> {
+                // what the joined phone may do now, and the one way to end all of it
+                val role = v.role()
+                Text(role, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("companion-role"))
+                if (onRevoke != null && role != WATCHING) SpButton("Revoke: back to watching only", DsIcons.Hand, Modifier.fillMaxWidth().testTag("companion-revoke"),
+                    kind = SpKind.TINTED, onClick = onRevoke)
                 // M3b: compact controls while connected (also in flight)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     com.dronesurvey.app.ui.CutText("Camera holder · " + if (v.holder == CameraHolder.SECOND) "Second phone · ${v.peer}" else "This phone",
@@ -210,6 +214,10 @@ fun CompanionPanel(modifier: Modifier, v: HostView, onStart: () -> Unit, onStop:
         }
     }
 }
+
+/** What the joined phone may do now, in the pilot's words (core GuestAssist). */
+internal fun HostView.role(): String = com.dronesurvey.core.GuestAssist.role(mode, holder, movesAllowed, sticksAllowed, false)
+private val WATCHING = com.dronesurvey.core.GuestAssist.role(CompanionMode.VIEW, CameraHolder.MAIN, false, false, false)
 
 /** The pilot's switch for co-pilot moves: off whenever sharing starts. */
 @Composable
@@ -403,42 +411,49 @@ private fun PathThumb(points: List<LatLon>, modifier: Modifier) {
 // ------------------------------------------------------------------------------------------------- flying screen chip (M4)
 
 /**
- * M4 / M4b: "2nd phone · Watching" in the flying screen's centre column; while the second phone holds the camera it turns
- * yellow, with "Tap to take camera back" beside it. A waiting path turns it into the way to the review card. The second
- * phone's camera ask or latest suggestion shows here as one quiet line with "Give camera control" beside it; nothing else
- * of it goes over the video. [onCamera] takes the camera back, or gives it.
+ * M4 / M4b: the sharing sign on the flying screen, up the whole time this phone shares: which phone watches and what it may do,
+ * or what it asks for right now. Yellow while it holds the camera. A tap opens what it asks for, else the Second phone panel.
+ * Beside it, one button: take the camera back, give it when asked, or Revoke ([onRevoke]) while it may do more than watch.
+ * Nothing else of the second phone goes over the video. [onCamera] takes the camera back, or gives it.
  */
 @Composable
-fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onOpen: () -> Unit) {
+fun CompanionChip(v: HostView, modifier: Modifier, onCamera: () -> Unit, onRevoke: (() -> Unit)? = null, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    if (v.peer == null && v.asking == null) return
+    if (!v.sharing && v.peer == null && v.asking == null) return
     val shape = RoundedCornerShape(8.dp)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val second = v.holder == CameraHolder.SECOND
+        val dark = p.base.copy(alpha = 0.9f)
         val (text, fill, fg, border) = when {
-            v.asking != null -> Quad4("${v.asking} asks to join", p.base.copy(alpha = 0.9f), p.accent, p.accent)
-            v.sticksAskAt != null -> Quad4("2nd phone asks for the sticks", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
-            v.move != null -> Quad4("2nd phone asks: ${v.move.request.label}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
-            second -> Quad4("2nd phone has the camera", HOLDER_SECOND, Color(0xFF06141D), HOLDER_SECOND)
-            v.mode.camera && v.cameraAsked -> Quad4("2nd phone asks for the camera", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
-            v.mode.camera && v.suggestion != null -> Quad4("2nd phone suggests: ${v.suggestion}", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
-            v.path != null -> Quad4("2nd phone · Path suggested", p.base.copy(alpha = 0.9f), SuggestPurple, SuggestPurple)
-            else -> Quad4("2nd phone · Watching", p.base.copy(alpha = 0.9f), p.accent, p.accent)
+            v.asking != null -> Quad4("${v.asking} asks to join", dark, p.accent, p.accent)
+            v.peer == null -> Quad4("Nobody has joined", dark, p.text, p.border)
+            v.sticksAskAt != null -> Quad4("Asks for the sticks", dark, SuggestPurple, SuggestPurple)
+            v.move != null -> Quad4("Asks: ${v.move.request.label}", dark, SuggestPurple, SuggestPurple)
+            second -> Quad4(v.role(), HOLDER_SECOND, p.onBright, HOLDER_SECOND)
+            v.mode.camera && v.cameraAsked -> Quad4("Asks for the camera", dark, SuggestPurple, SuggestPurple)
+            v.mode.camera && v.suggestion != null -> Quad4("Suggests: ${v.suggestion}", dark, SuggestPurple, SuggestPurple)
+            v.path != null -> Quad4("Suggests a path", dark, SuggestPurple, SuggestPurple)
+            else -> Quad4(v.role(), dark, p.accent, p.accent)
         }
-        Row(Modifier.width(230.dp).height(32.dp).clip(shape).background(fill).border(1.5.dp, border, shape).clickable(onClick = onOpen).padding(horizontal = 10.dp)
+        Row(Modifier.width(210.dp).height(48.dp).clip(shape).background(fill).border(1.5.dp, border, shape).clickable(onClick = onOpen).padding(horizontal = 10.dp)
             .testTag("companion-chip"), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(17.dp), tint = fg)
-            com.dronesurvey.app.ui.CutText(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            Icon(if (second) DsIcons.Video else SpIcons.Phone, null, Modifier.size(18.dp), tint = fg)
+            Column(Modifier.padding(start = 8.dp)) {
+                com.dronesurvey.app.ui.FitText("Sharing" + (v.peer?.let { " · $it" } ?: ""), if (second) fg else p.text, 12f, minSp = 8f)
+                com.dronesurvey.app.ui.FitText(text, fg, 14f, minSp = 9f, wrap = true)
+            }
         }
-        if (!second && v.mode.camera && (v.cameraAsked || v.suggestion != null)) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f))
-            .border(1.5.dp, SuggestPurple, shape).clickable(onClick = onCamera).padding(horizontal = 10.dp).testTag("companion-chip-give"), verticalAlignment = Alignment.CenterVertically) {
-            Icon(DsIcons.Video, null, Modifier.size(17.dp), tint = p.text)
-            Text("Give camera control", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        val (word, tag, act) = when {
+            v.peer == null -> Triple(null, "", {})
+            !second && v.mode.camera && (v.cameraAsked || v.suggestion != null) -> Triple("Give camera control", "companion-chip-give", onCamera)
+            onRevoke != null && v.role() != WATCHING -> Triple("Revoke", "companion-chip-revoke", onRevoke)
+            second -> Triple("Take camera back", "companion-chip-takeback", onCamera)
+            else -> Triple(null, "", {})
         }
-        if (second) Row(Modifier.height(32.dp).clip(shape).background(p.base.copy(alpha = 0.9f)).border(1.5.dp, p.border, shape).clickable(onClick = onCamera)
-            .padding(horizontal = 10.dp).testTag("companion-chip-takeback"), verticalAlignment = Alignment.CenterVertically) {
-            Icon(DsIcons.Hand, null, Modifier.size(17.dp), tint = p.text)
-            Text("Tap to take camera back", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        if (word != null) Row(Modifier.height(48.dp).clip(shape).background(dark).border(1.5.dp, if (tag == "companion-chip-give") SuggestPurple else p.border, shape)
+            .clickable(onClick = act).padding(horizontal = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (tag == "companion-chip-give") DsIcons.Video else DsIcons.Hand, null, Modifier.size(18.dp), tint = p.text)
+            Text(word, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -448,24 +463,33 @@ private data class Quad4(val text: String, val fill: Color, val fg: Color, val b
 // ------------------------------------------------------------------------------------------------------- asked-for move
 
 /**
- * The card for a short move the second phone asked for. Hold to fly: automated sticks arm if needed and start the usual
- * 5 second warning; the remote's sticks or STOP end it. Decline tells the second phone.
+ * The card for a short move the second phone asked for: who, which way and how far with an arrow, and how long it stays valid.
+ * Hold to fly: it's checked against where the drone is now, automated sticks arm if needed and start the usual 5 second warning;
+ * the remote's sticks or STOP end it. Decline tells the second phone.
  */
 @Composable
 fun MoveAskPanel(modifier: Modifier, a: MoveAsk, onFly: () -> String?, onDecline: () -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val gate = remember(a.request.id) { HoldGate() }
+    val left = (a.leftMs(rememberNow()) + 999) / 1000
     PagedSheet("${a.request.from} asks: ${a.request.label}", onClose, modifier.testTag("companion-move-card"), icon = null, tag = "MOVE", tagColor = SuggestPurple,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SpButton("Decline", null, Modifier.weight(1f).testTag("companion-move-decline"), onClick = onDecline)
-                com.dronesurvey.app.ui.HoldBar("Hold to fly", gate, a.request.id, Modifier.weight(1.8f).testTag("companion-move-fly")) { gate.result(onFly()) }
+                com.dronesurvey.app.ui.HoldBar("Hold to fly", gate, a.request.id, Modifier.weight(1.8f).testTag("companion-move-fly"), enabled = left > 0) { gate.result(onFly()) }
             }
         }) {
-        Text(if (a.request.dir.turn) "Turns in place." else "The nose stays where it is.", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            MoveArrow(a.request.dir, Modifier.size(72.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(com.dronesurvey.core.GuestAssist.frame(a.request.dir) + ".", color = p.text, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
+                Text(if (left > 0) "Valid for $left s, then it's gone." else "Too old to fly.", color = if (left > 5) p.text else p.caution, fontSize = 13.sp, lineHeight = 16.sp,
+                    modifier = Modifier.testTag("companion-move-left"))
+                Text("Needs automated sticks on.", color = p.caution, fontSize = 12.sp, lineHeight = 15.sp)
+            }
+        }
+        Text(com.dronesurvey.app.fork.NO_BRAKE, color = p.caution, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Text("Worked out from where the drone is when you hold. Flies at ${Units.mph(CoPilot.SPEED_MS)} after the 5 second warning. Your sticks, STOP, or Stop on the second phone end it.",
-            color = p.secondary, fontSize = 12.sp)
-        Text(com.dronesurvey.app.fork.NO_BRAKE, color = p.caution, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text("Needs automated sticks on.", color = p.caution, fontSize = 12.sp)
+            color = p.secondary, fontSize = 12.sp, lineHeight = 15.sp)
     }
 }

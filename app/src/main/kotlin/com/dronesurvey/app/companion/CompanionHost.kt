@@ -16,7 +16,11 @@ import com.dronesurvey.core.CompanionFrame
 import com.dronesurvey.core.CompanionMode
 import com.dronesurvey.core.CompanionWire
 import com.dronesurvey.core.CoPilot
+import com.dronesurvey.core.GuestAssist
+import com.dronesurvey.core.MoveDesk
+import com.dronesurvey.core.MoveFollow
 import com.dronesurvey.core.MoveRequest
+import com.dronesurvey.core.MoveStep
 import com.dronesurvey.core.DroneModel
 import com.dronesurvey.core.FieldDraft
 import com.dronesurvey.core.FieldMode
@@ -71,8 +75,11 @@ data class PathReview(
     val progress: String? = null,
 )
 
-/** A short move the second phone asked for, waiting for the pilot's hold or Decline. [atMs] is elapsed realtime. */
-data class MoveAsk(val request: MoveRequest, val atMs: Long)
+/** A short move the second phone asked for, waiting for the pilot's hold or Decline. [atMs]: when it was asked, elapsed realtime. */
+data class MoveAsk(val request: MoveRequest, val atMs: Long) {
+    /** How long the pilot still has to answer. */
+    fun leftMs(nowMs: Long): Long = CoPilot.REQUEST_TTL_MS - (nowMs - atMs)
+}
 
 /** What the main phone's Second phone panel shows. */
 data class HostView(
@@ -321,7 +328,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 val steps = ZoomFlow.options(cam).map { it.id }
                 send(l, TelemetryWire.encode(t, cam[CamKey.ZOOM], steps, System.currentTimeMillis(), cam.zoom.crop,
                     auto = app.sticks.runningLabel(), moves = _view.value.movesAllowed))
-                _view.value.move?.let { a -> if (SystemClock.elapsedRealtime() - a.atMs > CoPilot.REQUEST_TTL_MS) declineMove("The pilot didn't fly it within ${CoPilot.REQUEST_TTL_MS / 1000} s.") }
+                expireMove()
+                followMove()
                 sticksState(l)
                 if (n++ % 5 == 0) send(l, CompanionWire.msg("ping", "ms" to System.currentTimeMillis()))
                 if (SystemClock.elapsedRealtime() - l.lastRx > CameraHandoff.LINK_TIMEOUT_MS) {
@@ -473,6 +481,8 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
         // nor do its sticks (the stick link's quality would hand back within half a second anyway)
         if (app.sticks.remoteRunning) app.sticks.stop()
         app.sticks.remoteLink.reset(); sentSticks = null
+        // what waited for the pilot is gone; its id stays known, so a late copy after a rejoin never comes up again
+        desk.clear(); following = null
         scope.launch(Dispatchers.IO) {
             if (bye) runCatching { CompanionWire.write(l.out, CompanionWire.msg("bye", "why" to why)) }
             runCatching { l.socket.close() }
@@ -655,6 +665,11 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
                 else toast(l, "Nothing automated is running.")
             }
             "move" -> onMove(l, m)
+            // it can only take back its own request while that waits; an approved move ends with Stop
+            "move_cancel" -> desk.clear(Msg.str(m, "id") ?: return)?.let { r ->
+                _view.update { it.copy(move = null, note = "${l.name} took its request back.", noteSeq = it.noteSeq + 1) }
+                moveState(r.id, MoveStep.WITHDRAWN)
+            }
             "rsticks_ask" -> onSticksAsk(l)
             "rsticks_end" -> {
                 if (app.sticks.remoteRunning) { app.sticks.stop(); note("${l.name} gave the sticks back.") }
@@ -666,20 +681,59 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
 
     // ---------------------------------------------------------------- co-pilot moves
 
-    private fun moveState(id: String, state: String, why: String? = null) = sendAll(CompanionWire.msg("move_state", "id" to id, "state" to state, "why" to why))
+    private val desk = MoveDesk()
+    /** The approved move, followed to its end so the second phone hears how it went. */
+    private var following: MoveFollow? = null
+
+    /** [step] is the exact word (core MoveStep); `state` keeps the three words an older second phone knows. */
+    private fun moveState(id: String, step: MoveStep, why: String? = null, leftMs: Long? = null) {
+        val state = when (step) {
+            MoveStep.REQUESTED, MoveStep.SHOWN -> "received"
+            MoveStep.APPROVED, MoveStep.MOVING, MoveStep.DONE, MoveStep.STOPPED, MoveStep.UNCONFIRMED -> "flying"
+            MoveStep.REFUSED, MoveStep.EXPIRED, MoveStep.REVOKED, MoveStep.WITHDRAWN -> "declined"
+        }
+        sendAll(CompanionWire.msg("move_state", "id" to id, "state" to state, "why" to why, "step" to step.wire, "left" to leftMs))
+    }
 
     private fun onMove(l: Link, m: Map<String, Any?>) {
         val r = CoPilot.fromMsg(m, l.name) ?: return
-        if (!_view.value.movesAllowed) { moveState(r.id, "declined", "The pilot hasn't turned on moves from the second phone."); return }
-        CoPilot.problem(r)?.let { moveState(r.id, "declined", it); return }
-        _view.value.move?.let { old -> moveState(old.request.id, "declined", "A newer move replaced it.") }
-        _view.update { it.copy(move = MoveAsk(r, SystemClock.elapsedRealtime()), note = "${l.name} asks: ${r.label}.", noteSeq = it.noteSeq + 1) }
-        moveState(r.id, "received")
+        val block = if (!onScreen()) "The main phone's app isn't on screen." else GuestAssist.block(_view.value.movesAllowed, app.sticks.runningLabel(), app.telemetry.value)
+        val had = desk.waiting != null
+        when (val a = desk.offer(r, SystemClock.elapsedRealtime(), ageMs(l, m), block)) {
+            MoveDesk.Answer.Repeat -> {}
+            is MoveDesk.Answer.Refused -> moveState(r.id, a.step, a.why)
+            is MoveDesk.Answer.Shown -> {
+                if (!had) desk.waiting?.let { w -> _view.update { it.copy(move = MoveAsk(w.request, w.atMs), note = "${l.name} asks: ${r.label}.", noteSeq = it.noteSeq + 1) } }
+                moveState(r.id, MoveStep.SHOWN, leftMs = a.leftMs)
+            }
+        }
     }
 
-    /** The pilot's switch. Turning it off declines a waiting move; a move already flying is the pilot's to stop. */
+    /** The app is what the pilot sees: a request can't be called shown while DJI Fly or the lock screen is up. */
+    private fun onScreen(): Boolean {
+        val me = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(me)
+        return me.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun expireMove() {
+        val r = desk.expire(SystemClock.elapsedRealtime()) ?: return
+        _view.update { it.copy(move = null) }
+        moveState(r.id, MoveStep.EXPIRED, "The pilot didn't answer within ${CoPilot.REQUEST_TTL_MS / 1000} s.")
+    }
+
+    /** Tells the second phone how the move the pilot approved is going, from the guard's own state. Only reads it. */
+    private fun followMove() {
+        val f = following ?: return
+        val v = app.sticks.view.value
+        val step = f.next(v.auth, app.sticks.nudgeRunning) ?: return
+        moveState(f.id, step, if (step == MoveStep.STOPPED || step == MoveStep.UNCONFIRMED) v.note ?: v.reason else null)
+        if (!step.open) following = null
+    }
+
+    /** The pilot's switch. Turning it off ends a waiting move; a move already flying is the pilot's to stop. */
     fun setMovesAllowed(on: Boolean) {
-        if (!on) declineMove("The pilot turned off moves from the second phone.")
+        if (!on) declineMove("The pilot turned off moves from the second phone.", MoveStep.REVOKED)
         _view.update { it.copy(movesAllowed = on) }
     }
 
@@ -687,21 +741,37 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
      * The pilot's hold on the waiting move: works it out from where the drone is now and hands it to automated sticks, which
      * arm if needed and start the usual 5 second warning. Returns why not, or null.
      */
-    fun flyMove(): String? {
-        val a = _view.value.move ?: return "No move waiting."
+    fun flyMove(id: String): String? {
+        expireMove()
+        // the hold approves the request on the card it was made on: if that one was taken back and another came, nothing flies
+        val a = desk.waiting?.takeIf { it.request.id == id } ?: return "That move isn't waiting any more."
         if (!_view.value.movesAllowed) return "Moves from the second phone are off."
-        if (SystemClock.elapsedRealtime() - a.atMs > CoPilot.REQUEST_TTL_MS) { declineMove("Too old to fly."); return "That request is too old. Ask again." }
         val spec = CoPilot.spec(a.request, app.telemetry.value) ?: return "The drone's position, height or heading isn't known."
         app.sticks.startNudge(spec, a.request.from)?.let { return it }
-        moveState(a.request.id, "flying", "The pilot started it. 5 second warning first.")
+        desk.clear()
+        following = MoveFollow(a.request.id)
+        moveState(a.request.id, MoveStep.APPROVED)
         _view.update { it.copy(move = null) }
         return null
     }
 
-    fun declineMove(why: String = "The pilot declined it.") {
-        val a = _view.value.move ?: return
-        moveState(a.request.id, "declined", why)
+    fun declineMove(why: String = "The pilot declined it.", step: MoveStep = MoveStep.REFUSED) {
+        val r = desk.clear() ?: return
+        moveState(r.id, step, why)
         _view.update { it.copy(move = null) }
+    }
+
+    /**
+     * The pilot's one Revoke: the second phone is back to watching only. Ends what it asked for and any move or sticks run of its
+     * own, takes the camera back and turns its switches off. It can still watch, drop pins, suggest paths and press Stop.
+     */
+    fun revoke() {
+        if (app.sticks.nudgeRunning || app.sticks.remoteRunning) app.sticks.stop()
+        declineMove("The pilot took everything back.", MoveStep.REVOKED)
+        setMovesAllowed(false)
+        setSticksAllowed(false)
+        setMode(CompanionMode.VIEW)
+        note("${_view.value.peer ?: "The second phone"} can only watch now.")
     }
 
     // ---------------------------------------------------------------- second phone sticks

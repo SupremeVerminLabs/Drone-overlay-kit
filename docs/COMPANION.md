@@ -28,6 +28,26 @@ The pilot picks the mode on the main phone. Modes:
 - **Full remote camera**: as Shared camera, plus photo, video start/stop and the photo/video switch. Camera settings
   (ISO, shutter and so on) stay on the main phone.
 
+## What the second phone shows
+
+The video with its age, a small map (its own pins and path, and the drone), who flies, and STOP in one fixed corner stay on screen;
+beside them is one of three pages. It opens on **Watch**, also after the link dropped and came back. On the pin and path pages STOP
+shows while something automated runs.
+
+- **Watch:** drop a pin, suggest a path, and **Ask for the sticks** when the pilot allows that.
+- **Camera:** tilt, zoom and shutter. What the pilot doesn't share is greyed, with the reason in words.
+- **Assist:** one request at a time. Pick forward, back, left or right (or up, down and turns on the second set) and a distance; an
+  arrow shows the way in the drone's own frame, nose up. **Ask pilot** sends it. Picking alone sends nothing. It can't be asked while
+  the picture or the flight numbers are over 3 s old, the drone isn't flying, is returning or landing, or something automated runs.
+
+Each request shows one of: Requested, Shown to the pilot, Approved by the pilot, Moving, Done, Refused, Expired, Revoked, Canceled,
+Stopped early, Not confirmed. "Not confirmed" means this phone never heard how it ended (no answer for 3 s, or the link dropped): ask
+the pilot. Other people's drones, planes and operators are never sent to the second phone.
+
+**The pilot's side.** A sign on the flying screen says "Sharing", the joined phone's name and what it may do now. **Revoke** there
+(or on the Second phone panel) puts it back to watching only: it ends a waiting request and any move or sticks run of its own,
+takes the camera back and turns its switches off.
+
 ## Fixed safety rules
 
 These are enforced on the main phone, never trusted to the second phone:
@@ -37,7 +57,7 @@ These are enforced on the main phone, never trusted to the second phone:
    can only end an automated move, `move`, which waits for the pilot's hold (see "Co-pilot moves"), and the stick frames of
    a sticks session the pilot started with a hold (see "Second phone sticks").
 2. **The pilot gives the camera, once.** Until then the second phone's camera taps (and **Ask pilot for camera**) are
-   only suggestions: the main phone shows one quiet line on its second-phone chip ("2nd phone suggests: tilt to -30°",
+   only suggestions: the main phone shows one quiet line on its second-phone chip ("Suggests: tilt to -30°",
    gone after 8 s) with **Give camera control** beside it, and nothing moves. The pilot can give the camera only while it
    is still: no camera command from the main phone and no gimbal movement for 2 seconds. After that the second phone's
    asks go straight to the drone, except while the pilot is moving the camera (tilt, zoom, photo, video, camera mode or
@@ -151,8 +171,9 @@ Messages (JSON, `t` is the type):
 | both | `ping` / `pong` | every second; `ms` to measure delay |
 | main → 2nd | `toast` | `text` |
 | 2nd → main | `stop_auto` | `ms`: ends the automated move running on the main phone (any mode) |
-| 2nd → main | `move` | `id`, `dir` (`fwd`, `back`, `left`, `right`, `up`, `down`, `tl`, `tr`), `amount` (metres, or degrees for a turn) |
-| main → 2nd | `move_state` | `id`, `state`: `received`, `flying`, `declined`, `why` |
+| 2nd → main | `move` | `id`, `dir` (`fwd`, `back`, `left`, `right`, `up`, `down`, `tl`, `tr`), `amount` (metres, or degrees for a turn), `ms` (sent time) |
+| 2nd → main | `move_cancel` | `id`: takes back this phone's own request while it still waits; it can't touch an approved move |
+| main → 2nd | `move_state` | `id`, `state`: `received`, `flying`, `declined`, `why`; `step` is the exact word (core `MoveStep`), `left` the ms it stays valid. An older app reads only `state` |
 | either | `bye` | `why` |
 
 Unknown messages are ignored. A command that the current mode doesn't allow is answered with a `toast` and dropped.
@@ -272,13 +293,15 @@ the pilot has. It works in every mode, and it is never dropped as late, since en
 back to the remote. With nothing automated running it does nothing.
 
 **Asking for a move.** The pilot turns on Menu › Share › Second phone › **Second phone can ask for short moves**. It is off
-whenever sharing starts. The second phone then gets a **Move** button: forward, back, left or right (1, 2 or 5 m, the nose stays
-where it is), up or down (1 or 3 m), or turn in place (15° or 45°). One request waits at a time; a newer one replaces it.
+whenever sharing starts. The second phone's **Assist** page then works: forward, back, left or right (1, 2 or 5 m, the nose stays
+where it is), up or down (1 or 3 m), or turn in place (15° or 45°). One request waits at a time; another is refused until the
+pilot answers, it's canceled or its 20 s are up. Each id counts once, so a repeated or late copy never comes up again. A request is
+refused while the main phone's app isn't on screen.
 
-On the main phone the second phone chip says "2nd phone asks: ...". Tapping it opens the move card with **Decline** and
-**Hold to fly**. The hold:
+On the main phone the sign says "Asks: ...". Tapping it opens the move card: who asks, the way and distance with an arrow, how
+long it stays valid, **Decline** and **Hold to fly**. The hold:
 
-- works the move out from where the drone is at that moment (a request older than 20 s is dropped);
+- works the move out from where the drone is at that moment (a request older than 20 s is dropped, and the hold counts only for the request on that card);
 - needs automated sticks switched on; it arms them if needed, then starts the usual 5 second warning with beeps;
 - then runs it as one supervised leg (`Motion.Nudge`): at most 1 m/s across and up or down, 20°/s turning, stopping within
   0.5 m; the corridor, progress and time checks of a leg; the 400 ft ceiling (there is no floor: a move down can reach
@@ -292,7 +315,8 @@ drone, DJI's simulator or a real drone in the air: the pilot's hold really moves
 ID, altitude limits, obstacle sensing or return home is changed.
 
 Code: `core/.../CoPilot.kt` (the requests, caps and checks), `Motion.Nudge` in `core/.../AutoSticks.kt`, the leg's new
-`speedCapMs`, `arriveM` and `holdHeading` in `core/.../LegSupervisor.kt`, tests in `core/.../CoPilotTest.kt`.
+`speedCapMs`, `arriveM` and `holdHeading` in `core/.../LegSupervisor.kt`, tests in `core/.../CoPilotTest.kt`. One request at a time, its
+words and the reasons it's off: `core/.../GuestAssist.kt` (tests in `GuestAssistTest.kt`).
 
 ## Second phone sticks
 
@@ -301,8 +325,8 @@ Status: built Dec 30. Tested in the core unit tests (`RemoteSticksTest`) and on 
 (FLIGHT_TESTS.md, "Second phone sticks").
 
 **Turning it on.** On the main phone: Menu › Share › Second phone › **Second phone can ask for the sticks** (off whenever
-sharing starts), and automated sticks switched on. The second phone then gets a **Sticks** button. Pressing it asks the pilot
-and starts sending the sticks' positions, centred, 10 times a second. The main phone's chip says "2nd phone asks for the
+sharing starts), and automated sticks switched on. The second phone's Watch page then gets **Ask for the sticks**. Pressing it asks the pilot
+and starts sending the sticks' positions, centred, 10 times a second. The main phone's sign says "Asks for the
 sticks"; its card shows the link quality and has **Keep them** and **Hold to hand over**. The hold arms automated sticks if
 needed and starts the usual 5 second warning (`Motion.Remote`); after it the second phone's sticks go from grey to live.
 An ask the pilot doesn't answer within 20 s is dropped.
@@ -354,5 +378,6 @@ Code: `core/.../RemoteSticks.kt` (frames, the link meter, the holds), `Motion.Re
   (`CameraHandoff`), the path checks (`PathCheck`). Pure Kotlin, unit-tested.
 - `app/.../companion/CompanionHost.kt`: main phone side (listener, video copy, applying allowed commands).
 - `app/.../companion/CompanionClient.kt`: second phone side.
-- `app/.../companion/CompanionUi.kt`, `CompanionActivity.kt`: the two screens.
+- `app/.../companion/CompanionUi.kt`: the pilot's panel, sign and cards. `CompanionScreen.kt`: joining, the lost link, the pin and
+  path pages. `GuestHome.kt`: Watch, Camera and Assist.
 - `.github/workflows/companion-build.yml`: builds this branch onto the `companion-test` pre-release.
