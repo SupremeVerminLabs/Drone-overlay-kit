@@ -1706,7 +1706,7 @@ private fun FlyScreenBody(app: AppState) {
                         onMoves = { on -> app.companion.setMovesAllowed(on) }, onReviewMove = { sheet = Sheet.COMPANION_MOVE },
                         onSticks = { on -> app.companion.setSticksAllowed(on) },
                         onReviewSticks = { sheet = Sheet.COMPANION_STICKS },
-                        onAnswer = app.companion::answer, onForget = app.companion::forgetPhones,
+                        onAnswer = app.companion::answer, onForget = app.companion::forgetPhones, onRevoke = app.companion::revoke,
                         onJoin = { if (t.flying) toast("This phone is flying a drone. Use another phone as the second phone.") else { app.companion.stop(); sheet = Sheet.NONE; app.companionClient.open() } },
                         onClose = { sheet = Sheet.NONE })
                     Sheet.COMPANION_PATH -> {
@@ -1721,7 +1721,7 @@ private fun FlyScreenBody(app: AppState) {
                         if (mv == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
                         // the hold counts as a flight command from this phone, like starting a leg: the camera comes back here
                         else com.dronesurvey.app.companion.MoveAskPanel(panel, mv,
-                            onFly = { app.companion.mainActed(); app.companion.flyMove().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
+                            onFly = { app.companion.mainActed(); app.companion.flyMove(mv.request.id).also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
                             onDecline = { app.companion.declineMove(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.COMPANION_STICKS -> {
@@ -1753,10 +1753,11 @@ private fun FlyScreenBody(app: AppState) {
 
         // second phone: a small chip says who is watching or has the camera; a suggested path makes it a button (never over a confirm)
         // the chip sits over the top of a sheet: hidden while the sheet it opens is already showing
-        if (confirm == null && companionView.peer != null && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
+        if (confirm == null && (companionView.sharing || companionView.peer != null) && !clean && sheet !in setOf(Sheet.COMPANION_STICKS, Sheet.COMPANION_MOVE, Sheet.COMPANION_PATH)) com.dronesurvey.app.companion.CompanionChip(companionView,
             Modifier.align(Alignment.TopStart).zIndex(6f).windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = edges.left + Cockpit.INSET_W + 8.dp, top = Cockpit.STATUS_H + (if (sorted.isNotEmpty()) Cockpit.WARN_BAND else 6.dp)),
             onCamera = { app.companion.cameraButton() },
+            onRevoke = { app.companion.revoke() },
             onOpen = { sheet = if (companionView.sticksAskAt != null) Sheet.COMPANION_STICKS else if (companionView.move != null) Sheet.COMPANION_MOVE else if (companionView.path != null) Sheet.COMPANION_PATH else if (sheet == Sheet.COMPANION) Sheet.NONE else Sheet.COMPANION })
 
         if (sheet == Sheet.OFFLINE) OfflineSheet(app, settings.map.baseId, t.position ?: t.home ?: lastPos ?: app.phoneLocation(),
