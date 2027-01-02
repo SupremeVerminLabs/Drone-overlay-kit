@@ -108,13 +108,16 @@ task: Vermin's Jan 2 spec. Starts only after all current and reset-pending work 
   diagnostics; departure GUI and one startup state; simulated approach planning; real-aircraft changes (for Vermin's
   review, not merged by an agent). No safety interlock weakened. Posted here so nobody starts a duplicate.
 
-## Q25 Classic Flight cockpit layout (reserved: w1, DEFERRED, after Q24 and Q23)
+## Q25 Classic Flight layout: CANCELLED (Vermin, Jan 2 19:13Z: "Do not add a new layout. Do not start the Classic Flight item.")
+
+## Q26 Flight screen declutter (reserved: w1, DEFERRED, after Q24 and Q23; replaces Q25)
 for: w1
-paths: claim when started (Android only: ui/ layout selection, new ui/ClassicFlight*.kt, settings tabs; FlyScreen is FLIGHT)
-task: Vermin's Jan 2 spec. A third selectable layout (Classic Flight, Inspection, Survey): camera-first, the familiar
-  placement pilots know from consumer flight apps, in our own original design and icons (no DJI assets, branding or look
-  copied, no launching or embedding DJI Fly). Layout is presentation state only: same session, telemetry, decoder and
-  command handlers; switching never touches a mission and is blocked during a hold. STOP, warnings, return battery and
-  automation authority always visible. Settings tabs (Safety, Control, Camera, Transmission, About, Advanced) built on a
-  per-aircraft capability matrix (Mini 2, Mavic Air 2, MSDK v4): writable / read-only / unavailable / unsupported /
-  needs DJI Fly; success only on SDK readback. New SDK commands in separate PRs. Screenshots at 2340x1080.
+paths: claim when started (ui/FlyScreen.kt and the cockpit/survey layout files: FLIGHT; coordinate with v21's cockpit work)
+task: Vermin's Jan 2 pass-off. Features stay; one layer on screen. Camera: the live picture is the screen: top line, Land
+  and Return home left, shutter/zoom/tilt right, five numbers along the bottom, small map in the corner, Stop in its slot;
+  nothing in the middle but the crosshair. Move off the picture: the Start mission card (Survey side column or a short bar
+  clear of the middle), airport and plane chips (map or one tap away), any number already in the bottom strip (height
+  shows twice). Survey: the map is the screen with a small corner camera (tap brings camera back); Land, Return home,
+  Lidar, Layers, home-battery, height, footprint and Note cards go in the side column. Opened cards use the side column.
+  Menu stays the drawer. Every moved tool stays one tap away. Critical warnings, STOP and automation authority still show.
+  Screenshots at 2340x1080.
