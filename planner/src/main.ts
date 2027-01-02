@@ -430,6 +430,10 @@ async function saveCameraCheck(): Promise<void> {
   const elev = elevFn();
   const check = planCameraCheck(pts, p.takeoff, elev, surfaceLoader.model, { ...surfaceOptions(p.settings), hfovDeg: cameraSpec(p.drone).diagonalFovDeg });
   if (!check) { toast("Draw the plan first: the camera check circles its middle."); return; }
+  if (check.roomM < surfaceOptions(p.settings).clearanceM!) {
+    window.alert("The ground or trees around this circle are too high for a camera check: it would pass closer to them than your clearance. Move the takeoff higher up or make the plan smaller.");
+    return;
+  }
   const mission = cameraCheckMission(p, check);
   const zones = airspace.enabled ? airspace.zones : [];
   const c = computeMission(mission, elev, zones, [], knownObstacles(), { status: terrain.status, isFresh: (q) => terrain.isFresh(q) });
