@@ -3,13 +3,15 @@ package com.dronesurvey.app
 import android.content.ComponentName
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,18 +25,18 @@ class ScreenRestartTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun open(item: String, panel: String) {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-safety").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag(item).performScrollTo().performClick()
+        openMenuTool(MenuCategory.SAFETY, item)
         compose.waitUntil(10_000) { shown(panel) }
     }
 
-    /** The view buttons' text sizes (sp): FitText picks them to fit. */
-    private fun fitted(): Map<String, Float> = listOf("Survey", "Clean", "SVS").mapNotNull { t ->
-        val n = compose.onAllNodes(androidx.compose.ui.test.hasText(t), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
-        val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        compose.runOnIdle { n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(out) }
-        out.firstOrNull()?.let { t to it.layoutInput.style.fontSize.value }
+    /** The text sizes (sp) in the view selector, the stop slot and Menu, whose words don't change here: FitText picks them to fit. */
+    private fun fitted(): Map<String, Float> = listOf("view-selector", "stop-slot", "top-menu").flatMap { tag ->
+        val words = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and hasAnyAncestor(hasTestTag(tag))
+        compose.onAllNodes(words, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { n ->
+            val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.runOnIdle { n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(out) }
+            out.firstOrNull()?.let { "$tag ${it.layoutInput.text}" to it.layoutInput.style.fontSize.value }
+        }
     }.toMap()
 
     @Test fun controllerAndTextSizeDontRebuildTheScreen() {
@@ -58,6 +60,7 @@ class ScreenRestartTest : DemoAppTestBase() {
             Ds.shot("restart_1_font")
             // text that is shrunk to fit its place is fitted again, to the same size a freshly opened screen gives it
             val live = fitted()
+            check(live.keys.any { it.startsWith("view-selector") }) { "no text found in the view selector: $live" }
             s.recreate()
             compose.waitUntil(15_000) { shown("tfr-panel") && fitted().size == live.size }
             compose.waitForIdle()

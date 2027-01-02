@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.MenuCategory
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -55,9 +56,7 @@ class InspectionAppTest : DemoAppTestBase() {
         waitFor("camera tilted down") { (app.telemetry.value.gimbalPitchDeg ?: 0.0) < -30 }
         compose.waitForIdle()
 
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-inspect").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-inspect").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.INSPECT, "menu-inspect")
         waitFor("Inspection notes opens empty") { tagShown("inspect-panel") && tagShown("inspect-empty") }
         Ds.shot("inspect_1_empty")
 

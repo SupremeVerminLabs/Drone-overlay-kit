@@ -1,17 +1,19 @@
 package com.dronesurvey.app
 
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Astra pack 07 flight shell, in demo mode: the bottom row (view switch, five readings, zoom), the right rail (tilt scale,
- * tilt keys, camera keys) and the zoom source, the Missions button, the menu's categories, the paged camera settings, the
- * map view's Lidar and Layers in the flight column, and Stop return home as an immediate tap while starting a return still
+ * The flight shell in demo mode: the bottom strip (stop slot, five readings, view selector), the camera rail and its adjust
+ * flyout (tilt keys, zoom, camera settings), Missions in the menu, the menu's categories, the paged camera settings, the
+ * map view's Lidar and Layers in the flight column, and Cancel return as an immediate tap while starting a return still
  * needs its hold. Screenshots ds_p07_*.png. Evidence for the screen only, NOT for anything that talks to a drone.
  */
 @RunWith(AndroidJUnit4::class)
@@ -23,33 +25,47 @@ class Pack07FlightTest : DemoAppTestBase() {
         val s = launch()
         compose.waitForIdle(); Thread.sleep(1500)
         Ds.shot("p07_1_standard")
-        for (tag in listOf("view-switch", "telemetry-strip", "zoom-bar", "zoom-source", "tilt-scale", "tilt-zero", "camera-settings", "camera-exposure", "top-missions", "top-menu"))
-            check(tagged(tag).isNotEmpty()) { "pack 07 piece '$tag' isn't on the flight screen" }
-        // the bottom row's three parts are 48 dp tall and don't overlap; the old floating zoom row over the picture is gone
+        for (tag in listOf("flight-details", "top-menu", "telemetry-strip", "stop-slot", "view-selector", "tilt-scale", "zoom-now", "camera-exposure"))
+            check(tagged(tag).isNotEmpty()) { "'$tag' isn't on the flight screen" }
+        // the top bar keeps two targets; Missions and DJI Fly are in the menu
+        check(tagged("top-missions").isEmpty() && tagged("top-djifly").isEmpty()) { "Missions or DJI Fly is still in the top bar" }
+        // the bottom strip runs the full width, with the stop slot at its left end and the view selector at its right
         val win = window(s)
-        val row = listOfNotNull(target("view switch", compose.onNodeWithTag("view-switch")), target("readings", compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true)),
-            target("zoom strip", compose.onNodeWithTag("zoom-bar")))
-        checkInsideAndUnclipped(row, win, "P07 bottom row")
-        checkNoOverlap(row, "P07 bottom row")
-        for (t in row) check(dp(t.full.height.toInt()) in 46f..50f) { "P07: ${t.name} is ${dp(t.full.height.toInt())} dp tall, not 48" }
+        val strip = target("telemetry strip", compose.onNodeWithTag("telemetry-strip", useUnmergedTree = true))
+        val ends = listOfNotNull(target("stop slot", compose.onNodeWithTag("stop-slot", useUnmergedTree = true)), target("view selector", compose.onNodeWithTag("view-selector")))
+        val values = listOf("Height", "To home", "Speed", "Climb", "Heading").mapNotNull { target("$it value", compose.onNodeWithTag("tele-$it", useUnmergedTree = true)) }
+        checkInsideAndUnclipped(ends + values + listOfNotNull(strip), win, "P07 bottom strip")
+        checkNoOverlap(ends + values, "P07 bottom strip")
+        for (t in ends) check(dp(t.full.height.toInt()) >= 47.5f) { "P07: ${t.name} is ${dp(t.full.height.toInt())} dp tall, under 48" }
+        if (strip != null && ends.size == 2) check(strip.full.width >= win.width * 0.9f && ends[0].full.left < values.minOf { it.full.left } && ends[1].full.right > values.maxOf { it.full.right }) {
+            "P07: the strip ${strip.full} doesn't run from the stop slot ${ends[0].full} to the view selector ${ends[1].full}"
+        }
         checkNoTextCutVertically("P07 standard")
 
-        // Missions on the top bar opens the missions panel
-        compose.onNodeWithTag("top-missions").performClick(); compose.waitForIdle()
+        // the flyout has the rest of the camera controls
+        openAdjust()
+        for (tag in listOf("zoom-bar", "zoom-source", "camera-settings")) check(tagged(tag).isNotEmpty()) { "'$tag' isn't in the adjust flyout" }
+        for (d in listOf("Tilt camera up", "Level the camera", "Tilt camera down", "Point camera straight down"))
+            check(compose.onAllNodes(hasContentDescription(d)).fetchSemanticsNodes().isNotEmpty()) { "'$d' isn't in the adjust flyout" }
+        checkNoTextCutVertically("P07 adjust flyout")
+        closeAdjust()
+
+        // Menu > Missions > Open mission opens the missions panel
+        openMissions()
         compose.waitUntil(5_000) { tagged("mission-panel").isNotEmpty() }
         Ds.shot("p07_2_missions")
-        compose.onNodeWithTag("top-missions").performClick(); compose.waitForIdle()
-        check(tagged("mission-panel").isEmpty()) { "a second tap on Missions didn't close the panel" }
+        desc("Close").performClick(); compose.waitForIdle()
+        check(tagged("mission-panel").isEmpty()) { "Close didn't close the missions panel" }
 
         // Menu: nine groups, each opening its tools; Back or All returns to the nine (MenuGroupsTest walks them all)
-        button("Menu").performClick(); compose.waitForIdle()
-        for (c in com.dronesurvey.app.ui.MenuCategory.entries) check(tagged(c.tag).isNotEmpty()) { "the menu doesn't show ${c.label}" }
+        openMenuGroups()
+        for (c in MenuCategory.entries) check(tagged(c.tag).isNotEmpty()) { "the menu doesn't show ${c.label}" }
         Ds.shot("p07_3_menu")
-        compose.onNodeWithTag("menu-cat-missions").performClick(); compose.waitForIdle()
+        openMenu(MenuCategory.MISSIONS)
         check(tagged("menu-sticks").isNotEmpty() && tagged("menu-mission").isNotEmpty()) { "Missions doesn't list automated sticks and missions" }
         Ds.shot("p07_4_menu_missions")
         checkNoTextCutVertically("P07 menu")
-        desc("Close").performClick(); compose.waitForIdle()
+        closeMenu()
 
         // camera settings: the EV tile opens Exposure; with a warning up the sheet is shorter and pages ("1 OF 2")
         compose.onNodeWithTag("camera-exposure").performClick(); compose.waitForIdle()
@@ -57,7 +73,7 @@ class Pack07FlightTest : DemoAppTestBase() {
         Ds.shot("p07_6_camera_exposure")
         desc("Close").performClick(); compose.waitForIdle()
         landingRequestWithTwoWarnings()
-        compose.onNodeWithTag("camera-settings").performClick(); compose.waitForIdle()
+        openAdjust(); compose.onNodeWithTag("camera-settings").performClick(); compose.waitForIdle()
         compose.waitUntil(5_000) { tagged("camera-panel").isNotEmpty() }
         Thread.sleep(500); compose.waitForIdle()
         Ds.shot("p07_7_camera_paged_with_warning")
@@ -88,13 +104,13 @@ class Pack07FlightTest : DemoAppTestBase() {
         compose.waitUntil(5_000) { has("Hold to return home", substring = true) }
         check(!Ds.simPhase().name.startsWith("RTH")) { "a tap on Return home started the return without the hold" }
         holdBar("Hold to return home")
-        runCatching { compose.waitUntil(10_000) { has("Stop return home") } }
+        runCatching { compose.waitUntil(10_000) { tagUp("stop-return") } }
         check(Ds.simPhase().name.startsWith("RTH")) { "the hold didn't start the demo return (phase ${Ds.simPhase()})" }
         Ds.shot("p07_10_returning_stop")
-        button("Stop return home").performClick()
+        compose.onNodeWithTag("stop-return", useUnmergedTree = true).performClick()
         runCatching { compose.waitUntil(8_000) { !Ds.simPhase().name.startsWith("RTH") } }
-        check(!Ds.simPhase().name.startsWith("RTH") || Ds.simPhase() == DemoSim.Phase.GROUND) { "Stop return home didn't stop the demo return at once (phase ${Ds.simPhase()})" }
-        check(!has("Hold to stop return home", substring = true)) { "Stop return home asked for a hold" }
+        check(!Ds.simPhase().name.startsWith("RTH") || Ds.simPhase() == DemoSim.Phase.GROUND) { "Cancel return didn't stop the demo return at once (phase ${Ds.simPhase()})" }
+        check(!has("Hold to cancel", substring = true) && !has("Hold to stop", substring = true)) { "Cancel return asked for a hold" }
         compose.waitForIdle()
         Ds.shot("p07_11_after_stop")
         assertNoProblems("P07 map and stop")

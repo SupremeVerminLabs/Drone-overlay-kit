@@ -178,3 +178,29 @@ object Proximity {
         }
     }
 }
+
+/** What the flight screen's one Stop button ends. */
+enum class StopKind { AUTOMATION, LANDING, RETURN }
+
+/**
+ * Which operation the fixed stop slot at the bottom left belongs to right now, so it always shows exactly one way to stop, in
+ * one place. It only names the operation: the button calls the same cancel as before, and the drone's own state says whether
+ * it stopped.
+ */
+object StopSlots {
+    /**
+     * [automationStop]: automated sticks may be moving the drone, or may still be in control. Callers also pass true while it
+     * is unconfirmed whether the sticks are off ([Authority.UNKNOWN]). [quickRunning]: a one-tap mission in any phase,
+     * including the stops between its legs, where nothing moves but the next leg starts by itself.
+     *
+     * Automation comes first and doesn't need a link: stopping it also ends what the app would do next. A landing comes before a
+     * return because a return ends in one. Null when nothing is running: the slot then does nothing.
+     */
+    fun of(automationStop: Boolean, quickRunning: Boolean, landing: Boolean, goingHome: Boolean, connected: Boolean): StopKind? = when {
+        automationStop || quickRunning -> StopKind.AUTOMATION
+        !connected -> null
+        landing -> StopKind.LANDING
+        goingHome -> StopKind.RETURN
+        else -> null
+    }
+}

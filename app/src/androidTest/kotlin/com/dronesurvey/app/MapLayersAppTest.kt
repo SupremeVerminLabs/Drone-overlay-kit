@@ -4,7 +4,6 @@ package com.dronesurvey.app
 
 import android.Manifest
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
@@ -21,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.dronesurvey.app.data.SettingsStore
 import com.dronesurvey.app.drone.DemoDrone
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.MapLayers
 import kotlin.math.abs
 import org.junit.After
@@ -87,8 +87,7 @@ class MapLayersAppTest {
         Mk.loadedStyle(map)
         checkMap("app start", map)
 
-        compose.onNodeWithText("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-layers").performClick(); compose.waitForIdle()
+        compose.openMenu(MenuCategory.LAYERS)
         compose.onNodeWithText("Map layers").performClick(); compose.waitForIdle()
         // backgrounds, six changes through the panel
         val order = listOf("base:osm", "base:imagery", "base:opentopo", "base:topo", "base:osm", "base:imagery")

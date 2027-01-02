@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CaptureKind
 import java.io.File
@@ -49,9 +50,7 @@ class FieldCheckAppTest : DemoAppTestBase() {
         }
         check(app.survey.records.value.count { it.footprint.size >= 3 } == 8) { "not every demo photo has a footprint" }
 
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-records").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-survey").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.RECORDS, "menu-survey")
         waitFor("Survey records panel opens") { tagShown("survey-panel") }
         compose.onNodeWithTag("field-check-open").performClick(); compose.waitForIdle()
         waitFor("Field check opens") { tagShown("field-check") }

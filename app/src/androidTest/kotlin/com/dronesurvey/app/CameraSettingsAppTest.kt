@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The camera settings panel in demo mode on the CI emulator: opens from the camera summary under the shutter, every tab
+ * The camera settings panel in demo mode on the CI emulator: opens from the camera summary in the adjust flyout, every tab
  * draws, a change reaches the demo camera, dependent settings follow (slow motion moves the frame rate, ISO waits for Manual),
  * the Mini 2 preview greys what the Mini 2 lacks, and the histogram and readout draw over the video. Screenshots are saved as
  * ds_camera_*.png. Evidence for the screen and the settings rules, NOT for what a real drone's camera accepts.
@@ -38,8 +38,8 @@ class CameraSettingsAppTest : DemoAppTestBase() {
 
     @Test fun camera_settings_panel() {
         launch()
-        tap("camera-settings")
-        waitFor("panel opens from the summary under the shutter") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
+        openAdjust(); tap("camera-settings")
+        waitFor("panel opens from the summary in the adjust flyout") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
         Ds.shot("camera_1_photo")
 
         // photo: Timed shot makes the interval choosable
@@ -88,9 +88,10 @@ class CameraSettingsAppTest : DemoAppTestBase() {
         compose.runOnUiThread { (Ds.appOrNull()!!.source.value as DemoDrone).setCameraSetting(CamKey.HISTOGRAM, CamKey.ON) {} }
 
         // close: the readout and histogram draw over the video
-        tap("camera-settings")
+        desc("Close").performClick(); compose.waitForIdle()
         waitFor("histogram over the video") { runCatching { tag("histogram").assertExists() }.isSuccess }
-        waitFor("exposure readout over the video") { runCatching { tag("camera-readout").assertExists() }.isSuccess }
+        openAdjust()
+        waitFor("exposure readout in the adjust flyout") { runCatching { tag("camera-readout").assertExists() }.isSuccess }
         Ds.shot("camera_6_overlay")
         assertNoProblems("camera_settings_panel")
     }
@@ -106,7 +107,7 @@ class CameraSettingsAppTest : DemoAppTestBase() {
 
     @Test fun air2s_camera_preview() {
         launch()
-        tap("camera-settings")
+        openAdjust(); tap("camera-settings")
         waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
         tap("camtab-MORE")
         for (id in listOf("air2", "mini2", "air_2s", "mini_se", "mavic_2_pro", "mavic_2_zoom", "phantom_4_pro_v2")) tag("campreview-$id").assertExists()
@@ -139,7 +140,7 @@ class CameraSettingsAppTest : DemoAppTestBase() {
             Ds.shell("wm size 1080x2400"); Ds.shell("wm density 420"); Thread.sleep(2000)
             launch()
             check(cam().model == com.dronesurvey.core.DroneModel.MAVIC_AIR_2) { "demo camera starts as the Mavic Air 2, not ${cam().model}" }
-            tap("camera-settings")
+            openAdjust(); tap("camera-settings")
             waitFor("panel opens") { runCatching { tag("camera-panel").assertExists() }.isSuccess }
             tap("camtab-MORE")
             tap("campreview-phantom_4_pro_v2")

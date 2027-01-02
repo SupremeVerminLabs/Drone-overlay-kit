@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.DemoSim
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,9 +20,7 @@ class PreflightAppTest : DemoAppTestBase() {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun waitFor(tag: String) { compose.waitUntil(10_000) { shown(tag) }; compose.waitForIdle() }
     private fun menu(cat: String, item: String) {
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-$cat").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag(item).performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.valueOf(cat.uppercase()), item)
     }
     private val crashReports get() = Ds.app().settings.settings.value.crashReports
 

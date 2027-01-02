@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -27,9 +28,7 @@ class ObstacleSensorsAppTest : DemoAppTestBase() {
         check(tagged("obstacle-card").isEmpty()) { "the obstacle card shows with its switch off" }
         compose.waitUntil(15_000) { app.telemetry.value.obstacles != null }
 
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-aircraft").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-obstacles").performScrollTo().performClick(); compose.waitForIdle()
+        openMenuTool(MenuCategory.AIRCRAFT, "menu-obstacles")
         check(waitTag("obstacle-panel")) { "Obstacle sensors panel didn't open" }
         check(waitTag("obstacle-3d")) { "no 3D drone in the panel" }
         check(has("Front:", substring = true) && has("Back:", substring = true) && has("Down:", substring = true)) { "a sensor line is missing" }

@@ -5,9 +5,9 @@ import android.view.Surface
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.companion.LiveDecoder
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.PairInfo
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,9 +35,7 @@ class SecondPhoneVideoDemoTest : DemoAppTestBase() {
             Thread.sleep(2000)
             launch()
             val app = Ds.app()
-            button("Menu").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-cat-share").performClick(); compose.waitForIdle()
-            compose.onNodeWithTag("menu-companion").performScrollTo().performClick(); compose.waitForIdle()
+            openMenuTool(MenuCategory.SHARE, "menu-companion")
             waitFor("Second phone panel") { tagged("companion-panel").isNotEmpty() }
             compose.onNodeWithTag("companion-start").performClick()
             waitFor("sharing with an address") { app.companion.view.value.pair?.addresses?.isNotEmpty() == true }

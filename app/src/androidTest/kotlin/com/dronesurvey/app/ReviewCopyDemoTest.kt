@@ -90,7 +90,7 @@ class ReviewCopyDemoTest {
     @Test fun reviewCopyOpensOnTheGroundAndClosesOnTakeoff() {
         Thread.sleep(6000)
         val copy = buildCopy()
-        compose.onNodeWithTag("top-missions").performClick(); idle()
+        compose.openMissions()
         if (Ds.app().telemetry.value.flying) {
             tapScrolled("mission-models")
             assertTrue("Models opened in the air", !hasTag("review-panel"))
@@ -101,7 +101,7 @@ class ReviewCopyDemoTest {
         }
         compose.waitUntil(5_000) { !Ds.app().telemetry.value.flying }
         idle(1500)
-        if (!hasTag("mission-models")) { compose.onNodeWithTag("top-missions").performClick(); idle() }
+        if (!hasTag("mission-models")) { compose.openMissions() }
         tapScrolled("mission-models")
         compose.waitUntil(5_000) { hasTag("review-panel") }
         assertTrue(hasTag("review-pick"))

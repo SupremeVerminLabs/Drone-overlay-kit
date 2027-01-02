@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dronesurvey.app.ui.MenuCategory
 import com.dronesurvey.core.CameraMode
 import com.dronesurvey.core.CaptureKind
 import com.dronesurvey.core.DemoSim
@@ -43,7 +44,7 @@ class HudGaugesAppTest : DemoAppTestBase() {
         check(HudGauge.HOME_BATTERY in placed) { "the home battery gauge gave way; it should be the last to go" }
         val cards = placed.mapNotNull { target(it.label, compose.onNodeWithTag(gauge(it), useUnmergedTree = true)) }
         val others = listOfNotNull(target("battery", battery()), target("Land button", button("Land")), target("Return home button", button("Return home")),
-            target("Tilt up key", desc("Tilt camera up")), target("Level key", desc("Level the camera"))) +
+            target("tilt reading", compose.onNodeWithTag("tilt-scale")), target("zoom cell", compose.onNodeWithTag("zoom-now"))) +
             (if (tagged("voice-note").isNotEmpty()) listOfNotNull(target("Voice note button", compose.onNodeWithTag("voice-note", useUnmergedTree = true))) else emptyList())
         checkInsideAndUnclipped(cards, win, "gauges")
         checkNoOverlap(cards + others, "gauges")
@@ -59,9 +60,7 @@ class HudGaugesAppTest : DemoAppTestBase() {
         compose.waitForIdle(); Ds.shot("hud_2_overlap")
 
         // Camera overlays lists a switch for each gauge; Wind off hides only the wind arrow
-        button("Menu").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-cat-camera").performClick(); compose.waitForIdle()
-        compose.onNodeWithTag("menu-ar-layers").performScrollTo().performClick()
+        openMenuTool(MenuCategory.CAMERA, "menu-ar-layers")
         compose.waitUntil(5_000) { tagged("ar-layers").isNotEmpty() }
         compose.onNodeWithTag("hud-switch-wind").performScrollTo(); compose.waitForIdle(); Ds.shot("hud_3_switches")
         compose.onNodeWithTag("hud-switch-wind").performClick(); compose.waitForIdle()
