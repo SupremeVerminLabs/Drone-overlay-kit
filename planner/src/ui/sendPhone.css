@@ -41,7 +41,7 @@
 .send-loop { font-weight: 700; font-variant-numeric: tabular-nums; }
 .send-strip { display: flex; gap: 2px; margin: 10px 0; }
 .send-cell { flex: 1; height: 16px; border: 1px solid var(--line); border-radius: 3px; background: var(--card2); min-width: 3px; }
-.send-cell.on { background: #ffda47; border-color: #ffda47; }
+.send-cell.on { background: #B6A593; border-color: #B6A593; }
 .send-controls { display: flex; gap: 10px; margin: 8px 0; }
 .send-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; flex: 1; }
 .send-controls #send-pause { flex: 1.2; }

@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import com.dronesurvey.app.AppState
 import com.dronesurvey.app.MainActivity
 import com.dronesurvey.core.AircraftRecord
-import com.dronesurvey.core.BatteryRecord
 import com.dronesurvey.core.Flight
 import com.dronesurvey.core.FlightLogFormat
 import com.dronesurvey.core.ServicePart
@@ -74,25 +73,24 @@ fun FlightLogPanel(modifier: Modifier, app: AppState, onMessage: (String?) -> Un
         }) { FlightFacts(f) }
         return
     }
+    val exportAll = { export("DroneSurvey-flights.csv", FlightLogFormat.csv(flights)) }
+    if (batteries) {
+        BatteryBookPanel(modifier, app, onFlights = { batteries = false }, onExport = exportAll.takeIf { flights.isNotEmpty() }, onClose = onClose)
+        return
+    }
     CenterPanel("Flight log", onClose, modifier.testTag("flight-log-panel"), footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(if (batteries) "Show flights" else "Show batteries", null, Modifier.weight(1f), style = BtnStyle.QUIET, width = null) { batteries = !batteries }
-            DsButton("Save all as CSV", null, Modifier.weight(1f), style = BtnStyle.ACCENT, enabled = flights.isNotEmpty(), width = null) { export("DroneSurvey-flights.csv", FlightLogFormat.csv(flights)) }
+            DsButton("Show batteries", null, Modifier.weight(1f), style = BtnStyle.QUIET, width = null) { batteries = true }
+            DsButton("Save all as CSV", null, Modifier.weight(1f), style = BtnStyle.ACCENT, enabled = flights.isNotEmpty(), width = null, onClick = exportAll)
         }
     }) {
         problem?.let { Text(it, color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold); Gap(6.dp) }
-        if (batteries) {
-            val books = FlightLogFormat.batteries(flights)
-            if (books.isEmpty()) Text("No battery history yet. Demo flights don't count.", color = p.secondary, fontSize = 13.sp)
-            for (b in books) { BatteryFacts(b); Gap(10.dp) }
-        } else {
-            AircraftFacts(app, onMessage)
-            if (flights.isEmpty()) Text("No flights yet. Each one is saved here by itself, on this phone only.", color = p.secondary, fontSize = 13.sp)
-            for (x in flights) {
-                PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · still flying, or landing not seen",
-                    Modifier.testTag("flight-row")) { open = x.startMs }
-                Gap(6.dp)
-            }
+        AircraftFacts(app, onMessage)
+        if (flights.isEmpty()) Text("No flights yet. Each one is saved here by itself, on this phone only.", color = p.secondary, fontSize = 13.sp)
+        for (x in flights) {
+            PanelRow(null, time(x.startMs) + if (x.demo) " · Demo" else "", Units.clock(x.durationSec) + " long · " + x.drone + if (x.landed) "" else " · still flying, or landing not seen",
+                Modifier.testTag("flight-row")) { open = x.startMs }
+            Gap(6.dp)
         }
     }
 }
@@ -117,15 +115,6 @@ private fun FlightFacts(f: Flight) {
         Text("Warnings accepted and notes (${f.notes.size})", color = p.caution, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("flight-accepted"))
         for (n in f.notes) Text(n, color = p.secondary, fontSize = 12.sp)
     }
-}
-
-@Composable
-private fun BatteryFacts(b: BatteryRecord) {
-    val p = LocalPalette.current
-    Text(b.serial?.let { "Battery $it" } ?: "Battery number not reported", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
-    Text("${b.flights.size} flight${if (b.flights.size == 1) "" else "s"}, ${Units.clock(b.totalSec)} in the air", color = p.text, fontSize = 13.sp)
-    for (f in b.flights.asReversed()) Text("${time(f.startMs)}: charge cycles ${f.batteryCycles ?: NONE}, life left ${f.batteryLifePct?.let { "$it%" } ?: NONE}, full charge ${f.batteryCapacityMah?.let { "$it mAh" } ?: NONE}",
-        color = p.secondary, fontSize = 12.sp)
 }
 
 /** Matrice-style maintenance record per drone: totals, and flight hours since each part was marked serviced. On the phone only. */

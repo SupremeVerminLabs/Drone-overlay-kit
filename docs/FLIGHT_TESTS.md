@@ -862,11 +862,30 @@ K2. **Mark serviced:** press Mark serviced beside Propellers after fitting new o
 K3. **Check due:** after about 10 h of flying since the mark, Propellers says "check due" in the warning colour. The hours are
     rules of thumb, not DJI figures (DJI publishes none for the Mini 2 or Air 2): note whether they feel too short or too long.
 
+## Battery book (on the ground, drone on, props off; nothing is sent to the drone)
+
+BB1. **Which battery:** put a battery in and open Menu › Records › Flight log › Show batteries. One battery says "in the drone now". Name it,
+     and write the same name on it. While you type, the line you type in and its Save button stay above the phone's keyboard.
+     If the screen says the drone hasn't said which battery is in it, write that down: names and flags can't work on that drone.
+BB2. **Swap:** turn the drone off, put another battery in and turn it on. "In the drone now" moves to the other battery, never stays on the
+     first one. Put the first one back: its name comes back with it.
+BB3. **Flag:** flag the battery in the drone and open the pre-flight checklist. "Your note on this battery: Check" shows your reason under
+     the Battery row, which still shows the charge. Swap to a battery you didn't flag: the row goes.
+BB4. **DJI's figures:** after a flight, note whether charge cycles, life left and full charge are shown or "not reported" (Mini 2 and Air 2).
+
 ## The phone's keyboard and the stop buttons (demo first, then DJI's simulator, props off)
 
 KB3. **STOP stays in sight:** start an automated move and tap a text field in any panel. The keyboard goes away by itself, STOP stays in
      sight and pressing it ends the move. The same while the drone returns home or lands: Stop return home and Stop landing stay in
      sight and work. What you had typed is still in the field.
+
+## Typing with the phone's keyboard up (on the ground, then demo and DJI's simulator with props off)
+
+KB1. **Every field shows:** Menu › Missions › Full survey mode. Type in each field of Job, Tags, Sites, Ground control points, Nav calculator,
+     Survey PDF and a flight test's note. The field stays in sight above the keyboard, and so does a button beside it (Add). Note the
+     phone, its text size and any field the keyboard covers.
+KB2. **Nothing lost:** type half a tag, close the keyboard, open it again, then unplug the remote so a warning shows. The text is still there.
+     With a warning showing, the line you type is enough: on a short screen the whole field doesn't fit between the warning and the keyboard.
 
 ## More drones: Air 2S, Mini SE, Mavic 2 Pro / Zoom (on the ground first, props off, then one short hover)
 
@@ -1046,3 +1065,9 @@ QS6. **Simulator, props off: STOP at a photo stop.** STOP is on screen the whole
 QS7. **Simulator, props off: before the first leg.** Start from the ground and touch a stick during take-off, then (again) while
      the bar says Getting ready. The mission ends. Note what the drone does: DJI's take-off should finish and hover.
 QS8. **Simulator, props off: leaving.** At a photo stop switch to another app and straight back. The mission has ended.
+QS9. **Does the remote keep reporting with hands off? (bench first, props off; each remote)** Do this before any automated run on
+     a real drone: the app stops a run when the remote's stick reports are over 2 seconds old, and DJI doesn't say how often they
+     come. Drone on, Automated sticks turned on, hands off both sticks. Watch "Remote sticks reported, centred" in the control checks
+     for two minutes and note the oldest age it shows; it should stay at "under 1 s ago". Then the same in DJI's simulator with virtual sticks on: an
+     on-screen sticks session, sticks untouched, until it ends by itself after 20 seconds. If it ends sooner with "The remote's stick
+     reports stopped", the remote only reports on change or too slowly: note the remote and the drone, and fly nothing automated on it.

@@ -111,6 +111,19 @@ describe("sticks", () => {
     expect(controllerFor("PHANTOM_4_PRO_V2").style).toBe("p4");
   });
 
+  it("draws an arrow for every small push, the same ones the words name, and none when centred", () => {
+    const arrows = (to: ReturnType<typeof node>, mode: 1 | 2 | 3 = 2) => {
+      const svg = controllerSvg(controllerFor("MAVIC_AIR_2"), sticksAt(timeline([move(0, 10, node(0, 0, 30, 0), to)]), 5), mode);
+      return [...svg.matchAll(/class="push"[^>]*rotate\((\d+) (\d+)/g)].map((m) => `${m[2] === "98" ? "left" : "right"} ${{ 0: "up", 90: "right", 180: "down", 270: "left" }[m[1]]}`);
+    };
+    expect(arrows(node(0, 0, 31, 0))).toEqual(["left up"]);                  // 0.1 m/s climb: the knob moves half a pixel
+    expect(arrows(node(0, 0, 29, 0))).toEqual(["left down"]);
+    expect(arrows(node(1, -1, 30, 0))).toEqual(["right left", "right up"]);
+    expect(arrows(node(1, 0, 30, 0), 1)).toEqual(["left up"]);               // mode 1: forward is on the left stick
+    expect(arrows(node(0, 0, 30.3, 0))).toEqual([]);                         // 0.03 m/s: the words say centred too
+    expect(arrows(node(100, 0, 30, 0))).toEqual([]);                         // 10 m/s: the knob itself is out at the rim
+  });
+
   it("says what the sticks are doing in words", () => {
     const a = node(0, 0, 30, 0), b = node(30, 0, 40, 0);
     expect(stickWords(sticksAt(timeline([move(0, 10, a, b)]), 5))[0]).toBe("forward 3.0 m/s · up 1.0 m/s");
