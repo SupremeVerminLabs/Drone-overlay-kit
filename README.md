@@ -262,7 +262,12 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Planes and drones in AR:** nearby planes (free ADS-B feed and the Air 2's AirSense) and other drones (Remote ID heard
   by the phone over Bluetooth and Wi-Fi) as labelled pins on the live video and rings on the map: callsign or ID, distance,
   height above or below your drone, "heading this way", red when close and amber when nearby. One aircraft heard two ways is
-  drawn once. Warnings only; the drone is never moved. Switch in Camera overlays › Planes and drones.
+  drawn once. Warnings only; the drone is never moved. Switches in Camera overlays and Map layers.
+- **Overlays that stay readable:** every overlay has its own switch for the camera and for the map, and one Declutter hides
+  the optional ones in both until Restore brings back the same set. Power lines, warnings and close aircraft stay. Aircraft
+  get a plane, helicopter or drone mark only when their own report says so, with its source and age, and fade as it gets old;
+  Airspace names who says what and when; and earlier flights from the same spot can show where the link was weak before (a
+  record, never a range).
 - **DJI fly zones** on the map with DJI's own warnings. DJI's limits are never switched off.
 - **Warnings you can accept:** each warning can be accepted for the flight, and accepted ones are listed and logged.
 - **Flight log:** each flight and each battery's history, with CSV, GPX and KML exports and a detailed track for Airdata

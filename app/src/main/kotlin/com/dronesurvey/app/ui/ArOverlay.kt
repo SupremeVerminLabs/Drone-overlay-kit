@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import com.dronesurvey.core.ArDeclutter
 import com.dronesurvey.core.ArLabels
 import com.dronesurvey.core.ArPins
 import com.dronesurvey.core.Airports
@@ -39,7 +40,8 @@ import kotlin.math.tan
 /**
  * KML pins drawn over the drone's live picture. Each pin is placed from the drone's GPS position, height, compass heading and
  * gimbal tilt, so it is only as good as those: expect it to be off by a few degrees, more right after takeoff while the
- * compass settles.
+ * compass settles. Near the reticle at most two pins get a label and the rest are counted (core ArDeclutter); aircraft are drawn
+ * with the mark for what their report says they are, and fade as that report ages.
  */
 @Composable
 fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dronesurvey.core.ArPin>, maxRangeM: Double, drawSyntheticView: Boolean,
@@ -69,7 +71,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         detectTapGestures { pos -> hits.lastOrNull { it.first.contains(pos.x, pos.y) }?.second?.invoke() }
     } else Modifier
     // every pin in the picture, plus edge arrows for the 6 nearest just outside it (more would hide the picture)
-    val edge = all.filter { !it.screen.inView }.sortedBy { it.screen.distanceM }.take(6).toSet()
+    val edge = ArDeclutter.order(all.filter { !it.screen.inView }, target).take(6).toSet()
+    val behind = pose?.let { c -> ArPins.behind(c, fov, extraPins.filter { it.kind != null }) } ?: 0
     val placed = all.filter { it.screen.inView || it in edge }
     // pin labels per Astra pack 01: dark rounded label with a thin border, white stem, coloured dot with a white ring
     val density = androidx.compose.ui.platform.LocalDensity.current.density
@@ -89,6 +92,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
         // a label is drawn only where it covers no control or panel, so it never hides one or peeks out from under it
         // labels already placed count as blocks too, so labels never sit on each other
         val taken = ArrayList<ArLabels.Box>(blocks)
+        // nor does any sit on the centre cross
+        (16f * density).let { r -> taken += ArLabels.Box(w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r) }
         fun free(r: RectF) = ArLabels.free(ArLabels.Box(r.left, r.top, r.right, r.bottom), area, taken)
         // the small corner preview: dots only, no labels or chips (they would cover the whole preview)
         val compact = w < 320f * density
@@ -129,7 +134,8 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
             for (z in zoneLines.filter { it.labelAt != null }.takeLast(3)) {
                 val (lx, ly) = z.labelAt!!
                 val x = (lx * w).toFloat(); val y = (ly * h).toFloat()
-                val t1 = z.category.label + " · Approx."
+                // DJI's own limit, never to be read as the law's
+                val t1 = "DJI " + z.category.label.replaceFirstChar { it.lowercase() } + " · Approx."
                 val t2 = z.name.take(30)
                 val tw = maxOf(label.measureText(t1), small.measureText(t2)) + 20f * density
                 val r = RectF((x - tw / 2).coerceIn(area.left, maxOf(area.left, area.right - tw)), y - 46f * density, 0f, y - 6f * density).also { it.right = it.left + tw }
@@ -143,13 +149,15 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 onZoneTap?.let { cb -> hits += RectF(r).apply { inset(-6f * density, -6f * density) } to { cb(z.zoneId, z.partIndex) } }
             }
         }
-        // pin labels are placed nearest first, so a near pin keeps its label when two would overlap (drawn far first, below)
+        // pin labels are placed in order of urgency, the pilot's pick, then distance, so that one keeps its label when two would
+        // overlap (drawn far first, below); near the reticle only the first two get one
         val d0 = density
         val titles = HashMap<PlacedPin, Pair<String, String?>>()
         val boxes = HashMap<PlacedPin, RectF>()
-        if (!compact) for (p in placed.filter { it.screen.inView }.sortedBy { it.screen.distanceM }) {
+        val plan = ArDeclutter.plan(placed.filter { it.screen.inView }, target, (w / h).toDouble())
+        if (!compact) for (p in plan.labelled) {
             val airport = Airports.isAirportPin(p.pin)
-            val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + "  " + Units.distance(p.screen.distanceM)
+            val title = (if (airport) "✈ " else "") + p.pin.name.take(32) + if (p.pin.rangeKnown) "  " + Units.distance(p.screen.distanceM) else ""
             // an airport with no known height sits on the horizon at its true bearing: say so rather than imply a height
             val sub = p.pin.detail ?: if (p.pin.heightKnown) null else if (airport) "direction only" else "height guessed"
             titles[p] = title to sub
@@ -160,23 +168,37 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 taken += it; boxes[p] = RectF(it.left, it.top, it.right, it.bottom)
             }
         }
+        plan.note?.takeIf { !compact }?.let { t ->
+            val tw = small.measureText(t) + 16f * d0
+            ArLabels.place(w / 2, h / 2, tw, 22f * d0, 24f * d0, area, taken)?.let {
+                taken += it
+                nc.drawRoundRect(RectF(it.left, it.top, it.right, it.bottom), 5f * d0, 5f * d0, box)
+                nc.drawText(t, it.left + 8f * d0, it.top + 15f * d0, small)
+            }
+        }
         var leftCount = 0; var rightCount = 0
         for (p in placed) {
             val color = runCatching { Color(android.graphics.Color.parseColor(p.pin.colorHex ?: "#FF3D00")) }.getOrDefault(Color(0xFFFF3D00))
             if (p.screen.inView) {
                 val x = (p.screen.x * w).toFloat(); val y = (p.screen.y * h).toFloat()
                 val d = density
-                if (compact) { drawCircle(color, 3f * d, Offset(x, y)); drawCircle(Color.White, 3f * d, Offset(x, y), style = Stroke(1f * d)); continue }
+                if (compact) { drawCircle(color.copy(alpha = p.pin.opacity), 3f * d, Offset(x, y)); drawCircle(Color.White, 3f * d, Offset(x, y), style = Stroke(1f * d)); continue }
                 // the picked target gets a mint ring so it stands out from the other pins
                 if (target != null && Geo.distanceM(target, p.pin.position) < 1.0) drawCircle(Color(0xFF70F2DF), 11f * d, Offset(x, y), style = Stroke(2.5f * d))
                 val airport = Airports.isAirportPin(p.pin)
-                val (title, sub) = titles.getValue(p)
+                val (title, sub) = titles[p] ?: ("" to null)
                 val r = boxes[p]
+                val kind = p.pin.kind
                 if (r != null) {
                     val above = r.bottom <= y
                     drawLine(Color.White, Offset(x, y), Offset(x.coerceIn(r.left + 6f * d, r.right - 6f * d), if (above) r.bottom else r.top), 2f * d)
                 }
-                drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d))
+                if (kind != null) {
+                    // the mark fades with the report's age; its label keeps the age in words at full strength
+                    val a = p.pin.opacity
+                    drawCircle(Color(0xFF081522).copy(alpha = 0.8f * a), 12f * d, Offset(x, y)); drawCircle(color.copy(alpha = a), 12f * d, Offset(x, y), style = Stroke(1.5f * d))
+                    AirMarks.draw(nc, kind, x, y, 16f * d, color.copy(alpha = a).toArgb())
+                } else { drawCircle(color, 5f * d, Offset(x, y)); drawCircle(Color.White, 5f * d, Offset(x, y), style = Stroke(1.5f * d)) }
                 if (r == null) continue
                 nc.drawRoundRect(r, 5f * d, 5f * d, box)
                 nc.drawRoundRect(r, 5f * d, 5f * d, if (airport) airportEdge else edgeLine)
@@ -188,10 +210,12 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 // numbers strip, left of centre for pins to the left and right of centre for pins to the right, so they never
                 // cover the flight or camera buttons on the rails.
                 val d = density
-                val left = p.screen.x < 0
+                val left = p.screen.x < 0.5
+                // over or under the picture rather than beside it: the arrow points up or down
+                val tall = if (p.screen.x in 0.0..1.0) (if (p.screen.y < 0) -1 else 1) else 0
                 val i = if (left) leftCount++ else rightCount++
                 if (i >= 2) continue
-                val t = p.pin.name.take(18) + "  " + Units.distance(p.screen.distanceM)
+                val t = p.pin.name.take(18) + if (p.pin.rangeKnown) "  " + Units.distance(p.screen.distanceM) else ""
                 val cw = label.measureText(t) + 40f * d
                 val ch = 28f * d
                 val y = h - 80f * d - i * (ch + 6f * d)
@@ -203,12 +227,25 @@ fun ArOverlay(modifier: Modifier, pose: CameraPose?, fov: Fov, pins: List<com.dr
                 nc.drawRoundRect(r, 6f * d, 6f * d, edgeLine)
                 val ax = if (left) r.left + 14f * d else r.right - 14f * d
                 val path = Path().apply {
-                    if (left) { moveTo(ax - 5 * d, y); lineTo(ax + 4 * d, y - 7 * d); lineTo(ax + 4 * d, y + 7 * d) } else { moveTo(ax + 5 * d, y); lineTo(ax - 4 * d, y - 7 * d); lineTo(ax - 4 * d, y + 7 * d) }
+                    if (tall != 0) { moveTo(ax, y + tall * 6 * d); lineTo(ax - 6 * d, y - tall * 4 * d); lineTo(ax + 6 * d, y - tall * 4 * d) }
+                    else if (left) { moveTo(ax - 5 * d, y); lineTo(ax + 4 * d, y - 7 * d); lineTo(ax + 4 * d, y + 7 * d) } else { moveTo(ax + 5 * d, y); lineTo(ax - 4 * d, y - 7 * d); lineTo(ax - 4 * d, y + 7 * d) }
                     close()
                 }
-                drawPath(path, color)
+                drawPath(path, color.copy(alpha = p.pin.opacity))
                 nc.drawText(t, if (left) r.left + 26f * d else r.left + 12f * d, y + 5f * d, label)
                 onPinTap?.let { cb -> val pin = p.pin; hits += RectF(r).apply { inset(-4f * d, -10f * d) } to { cb(pin) } }
+            }
+        }
+        // nothing can point at what is behind the camera, so it is said: a picture with no marks isn't an empty sky
+        if (behind > 0 && !compact) {
+            val t = "$behind aircraft behind the camera"
+            val tw = small.measureText(t) + 20f * d0
+            for (i in 0..3) {
+                val y = h - 80f * d0 - (maxOf(leftCount, rightCount).coerceAtMost(2) + i) * 34f * d0
+                val r = RectF((w - tw) / 2, y - 12f * d0, (w + tw) / 2, y + 12f * d0)
+                if (!free(r)) continue
+                nc.drawRoundRect(r, 6f * d0, 6f * d0, box); nc.drawText(t, r.left + 10f * d0, y + 4f * d0, small)
+                break
             }
         }
     }
