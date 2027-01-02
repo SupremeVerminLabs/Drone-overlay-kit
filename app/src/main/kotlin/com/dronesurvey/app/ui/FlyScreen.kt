@@ -244,6 +244,8 @@ private fun FlyScreenBody(app: AppState) {
     val cam by source.camera.collectAsState()
     val histogram by source.histogram.collectAsState()
     val phoneFix by app.phoneGps.fix.collectAsState()
+    // the optional overlays of both views, with Declutter and Restore (ui/OverlaysUi.kt)
+    val ov = rememberOverlayControls(app, settings, shown)
     val zv by app.flyZones.collectAsState()
     val surveyRecords by app.survey.records.collectAsState()
     val surveyModeState by app.surveyMode.state.collectAsState()
@@ -404,7 +406,7 @@ private fun FlyScreenBody(app: AppState) {
     val airportData by app.airports.dataset.collectAsState()
     val airportOrigin = t.position ?: phoneFix?.position
     val airportKey = airportOrigin?.let { "%.3f,%.3f".format(java.util.Locale.ROOT, it.lat, it.lon) }
-    LaunchedEffect(airportKey, settings.arAirports) { if (settings.arAirports) app.airports.update(airportOrigin) }
+    LaunchedEffect(airportKey, settings.arAirports || settings.map.showAirports) { if (settings.arAirports || settings.map.showAirports) app.airports.update(airportOrigin) }
     val airportPins = if (settings.arAirports && arPose != null && zoomNow != null) com.dronesurvey.core.Airports.arPins(airportsNear, homeGround, t.heightM) else emptyList()
     // DJI fly-zone boundaries on the video: read-only drawing; needs a reported gimbal tilt and a settled zoom
     val zoneLines = if (settings.arZones && arPose != null && t.gimbalPitchDeg != null && zoomNow != null)
@@ -479,13 +481,13 @@ private fun FlyScreenBody(app: AppState) {
         Traffic.airSenseWarning(t.airSense, airNow),
         if (t.connected) com.dronesurvey.core.RemoteId.warning(otherDrones, t.position, t.heightM, airNow) else null)
     // planes and other drones for the map and the video, merged so one aircraft is drawn once; drawing only (the banner warns)
-    val planesNow = trafficSaved?.takeIf { airNow - it.fetchedMs in 0..Traffic.MAX_AGE_MS }?.value.orEmpty().let { online ->
+    val planesNow = Traffic.online(trafficSaved, airNow).let { online ->
         val demoHome = (t.home?.takeIf { t.homeSet } ?: t.position)?.takeIf { settings.demo && it.valid }
         com.dronesurvey.core.AirTraffic.planes(online + listOfNotNull(demoHome?.let { com.dronesurvey.core.AirTraffic.demoPlane(it, homeGround, airNow) }), t.airSense, t.position, airNow)
     }
     val dronesNow = com.dronesurvey.core.AirTraffic.drones(otherDrones)
     val airContacts = t.position?.takeIf { it.valid }?.let { com.dronesurvey.core.AirTraffic.contacts(planesNow, t.airSense, dronesNow, it, t.heightM, homeGround, airNow) }.orEmpty()
-    val trafficPins = if (settings.arTraffic && arPose != null && zoomNow != null) com.dronesurvey.core.AirTraffic.pins(airContacts) else emptyList()
+    val trafficPins = if (arPose != null && zoomNow != null) com.dronesurvey.core.AirTraffic.pins(com.dronesurvey.core.AirTraffic.drawn(airContacts, settings.arTraffic, settings.arDrones)) else emptyList()
     val windAloft by app.windAloft.collectAsState()
     val savedWeather by app.weather.saved.collectAsState()
     // the sensor check's faults (compass, IMU, gimbal, DJI's diagnostics): warnings only, each can be accepted
@@ -818,7 +820,7 @@ private fun FlyScreenBody(app: AppState) {
                     selectedZone = zoneSel, focus = mapFocus, phoneMaps = phoneMaps,
                     phone = phoneFix?.position, phoneAccuracyM = phoneFix?.accuracyM,
                     onLongPress = { ll -> app.kml.addSpot(ll, "dropped on the map" + if (settings.demo) " (demo)" else ""); toast("Pin added to My spots.") },
-                    airports = if (settings.arAirports) airportsNear else emptyList(),
+                    airports = airportsNear, radio = ov.radio,
                     onAirportTapped = { id -> if (confirm == null) { airportSel = id; sheet = Sheet.AIRPORT } },
                     scan = surveyMapData(app, scanMap),
                     onMapTap = if (builderOnMap && fieldTap != com.dronesurvey.app.fork.FieldTap.NONE) ({ ll: LatLon ->
@@ -837,7 +839,7 @@ private fun FlyScreenBody(app: AppState) {
                 if (!mapMain && !clean) ThumbFrame(if (switching || !t.connected) "Last map" else "Map", "pip-map", "Show the map full screen") { mapMain = true }
             }
             Box((if (mapMain) previewMod else Modifier.fillMaxSize()).zIndex(if (mapMain) 2f else 0f).background(p.base), contentAlignment = Alignment.Center) {
-                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) pins + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
+                VideoArea(t, status, source.hasLiveVideo, videoAspect, { w, h -> videoAspect = w.toFloat() / h; videoSeen = true }, arPose, fov, if (zoomNow != null) (if (settings.arKml) pins else emptyList()) + poiPins + listOfNotNull(scanPin, com.dronesurvey.core.ArPins.homePin(t)) else emptyList(),
                     settings.arPins, settings.arMaxRangeM, settings.demo, switching, small = mapMain, target = target?.second, videoSeen = videoSeen,
                     grid = settings.cameraGrid, airportPins = airportPins + trafficPins, zoneLines = zoneLines,
                     view = view,
@@ -1387,7 +1389,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.FLIGHT_DETAILS -> FlightDetails(panel, shown, cam,
                         onCamera = { cameraTab=2; sheet=Sheet.CAMERA },
                         onLayers = { mapMain=true; sheet=Sheet.LAYERS },
-                        onSpots = { sheet=Sheet.KML }, onClose = { sheet=Sheet.NONE })
+                        onSpots = { sheet=Sheet.KML }, onClose = { sheet=Sheet.NONE }, overlays = ov)
                     Sheet.MENU -> MenuPanel(Modifier.width(drawerW).heightIn(max = centreH).arKeepOut(arKeep), settings.demo, settings.arPins, t.simulatorActive, t.connected, settings.freeRemoteOnLeave, settings.brightSun,
                         viewKey = if (mapMain) "survey" else "camera", onDjiFly = ::openDjiFly,
                         acceptedWarnings = acceptedCount, onShowAccepted = { app.warningAcks.value = emptyMap(); sheet = Sheet.NONE },
@@ -1471,7 +1473,7 @@ private fun FlyScreenBody(app: AppState) {
                         phoneMaps = phoneMaps, phoneMapMessage = phoneMapMessage,
                         onOpenMap = { app.phoneMaps.clearMessage(); com.dronesurvey.app.MainActivity.ownScreenOpen = true; phoneMapPicker.launch(arrayOf("*/*")) },
                         onMapVisible = { id, on -> app.phoneMaps.setVisible(id, on) }, onShowMap = { id -> app.phoneMaps.show(id); sheet = Sheet.NONE },
-                        onRemoveMap = { id -> app.phoneMaps.remove(id) }) { sheet = Sheet.NONE }
+                        onRemoveMap = { id -> app.phoneMaps.remove(id) }, overlays = ov) { sheet = Sheet.NONE }
                     Sheet.AR_LAYERS -> ArLayersPanel(panel, settings.arPins, settings.arAirports, settings.arZones, airportData, airportsNear.size,
                         view = view, onView = { v -> pickView(v) }, synthOpacity = settings.syntheticOpacity, onSynthOpacity = cycleSynthOpacity,
                         onToggleKml = { app.settings.update { it.copy(arPins = !it.arPins) } },
@@ -1488,7 +1490,7 @@ private fun FlyScreenBody(app: AppState) {
                         onToggleAmber = {
                             val amberShown = settings.look == com.dronesurvey.app.data.Appearance.AMBER && !app.surveyMode.night.value
                             setAppearance(app, if (amberShown) com.dronesurvey.app.data.Appearance.OUTDOOR else com.dronesurvey.app.data.Appearance.AMBER)
-                        })
+                        }, overlays = ov)
                     Sheet.AIRPORTS -> AirportListPanel(panel, airportsNear, if (t.position == null && airportOrigin != null) "from you" else "away",
                         onPick = { id -> airportSel = id; sheet = Sheet.AIRPORT }, onClose = { sheet = Sheet.NONE })
                     Sheet.AIRPORT -> {
@@ -1500,7 +1502,7 @@ private fun FlyScreenBody(app: AppState) {
                                 if (pos != null) { app.settings.update { it.copy(map = it.map.copy(follow = false)) }; mapFocus = System.currentTimeMillis() to pos }
                                 sheet = Sheet.NONE
                             },
-                            onHide = { app.settings.update { it.copy(arAirports = false) }; airportSel = null; sheet = Sheet.NONE },
+                            onHide = { app.settings.update { it.copy(arAirports = false, map = it.map.copy(showAirports = false)) }; airportSel = null; sheet = Sheet.NONE },
                             onClose = { airportSel = null; sheet = Sheet.NONE })
                     }
                     Sheet.ZONE_DETAIL -> {
