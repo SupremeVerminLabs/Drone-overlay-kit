@@ -52,6 +52,7 @@ import com.dronesurvey.app.fork.ScanMapData
 import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.app.ui.MapPanel
+import com.dronesurvey.app.ui.NoKeyboardWhile
 import com.dronesurvey.app.ui.Pack07
 import com.dronesurvey.app.ui.RailCell
 import com.dronesurvey.app.ui.RailColumn
@@ -385,6 +386,7 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
     val settings by app.settings.settings.collectAsState()
     var at by remember { mutableStateOf<LatLon?>(null) }
     var label by remember { mutableStateOf("") }
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; what was typed stays
     BackHandler { done(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Drop a pin", v.delayMs, v.fps) { done(false) }
@@ -403,7 +405,7 @@ private fun PinPage(app: AppState, v: ClientView, done: (sent: Boolean) -> Unit)
                     at?.let { client.pin(it, label.trim()) }; done(true)
                 }
             }
-            // last, so it's over the map; at the top left, clear of the card and as far above the keyboard as it goes
+            // last, so it's over the map; at the top left, clear of the card
             v.auto?.let { StopAutoButton(it, Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 12.dp, top = 8.dp)) { client.stopAuto() } }
         }
     }
@@ -422,6 +424,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
     var note by remember { mutableStateOf("") }
     val minFt = kotlin.math.ceil(PathRequest.MIN_AGL_M * FT_PER_M).toInt()
     val maxFt = kotlin.math.floor(PathRequest.MAX_AGL_M * FT_PER_M).toInt()
+    NoKeyboardWhile(v.auto != null)   // it could cover Stop; what was typed stays
     BackHandler { done() }
     Column(Modifier.fillMaxSize()) {
         PageHeader("Suggest a path", v.delayMs, v.fps, done)
@@ -431,7 +434,7 @@ private fun PathPage(app: AppState, v: ClientView, done: () -> Unit) {
                     labels = draft.mapIndexed { i, ll -> ll to "${i + 1}" } + v.pins.map { it.first to "P" }),
                 onMapTap = { ll: LatLon -> if (draft.size < PathRequest.MAX_POINTS) draft.add(ll); Unit })
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-                // Stop above the count: as far above the keyboard as it goes, and clear of the card
+                // Stop above the count, clear of the card
                 Column(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = if (v.auto == null) 12.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     v.auto?.let { StopAutoButton(it, Modifier) { client.stopAuto() } }
                     SpChip("${draft.size} of ${PathRequest.MAX_POINTS} points · ${Units.distance(pathLengthM(draft))}", DsIcons.Route,

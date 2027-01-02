@@ -1,10 +1,15 @@
 package com.dronesurvey.app
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.core.Authority
 import com.dronesurvey.core.PairInfo
@@ -15,8 +20,8 @@ import org.junit.runner.RunWith
 
 /**
  * The second phone's Stop (docs/COMPANION.md, "Co-pilot moves") on each of its pages: it shows while the main side runs an
- * automated move, whole and with nothing over it, and a press ends that move. Both sides on one emulator with the demo drone;
- * not two real phones, and the phone's keyboard isn't brought up here.
+ * automated move, whole and with nothing over it, and a press ends that move. The phone's keyboard goes away for it and can't
+ * come back until the move has ended. Both sides on one emulator with the demo drone; not two real phones.
  */
 @RunWith(AndroidJUnit4::class)
 class CompanionScreenStopTest : DemoAppTestBase() {
@@ -26,6 +31,11 @@ class CompanionScreenStopTest : DemoAppTestBase() {
     }
     private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun tap(tag: String) { node(tag).performClick() }
+    private fun keyboard(): Boolean {
+        var up = false
+        scenario!!.onActivity { a -> up = ViewCompat.getRootWindowInsets(a.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        return up
+    }
     private fun bounds(tag: String): Rect = node(tag).fetchSemanticsNode().boundsInWindow
 
     @After fun forgetSticks() {
@@ -83,16 +93,27 @@ class CompanionScreenStopTest : DemoAppTestBase() {
 
     @Test fun stopOnThePinAndPathPages() {
         val app = join()
-        for ((open, controls) in listOf(
-            "companion-pin" to listOf("companion-back-to-watch", "companion-pin-label", "companion-send-pin"),
-            "companion-suggest" to listOf("companion-back-to-watch", "companion-path-count", "companion-path-note", "companion-send-path"),
+        for ((open, field, controls) in listOf(
+            Triple("companion-pin", "companion-pin-label", listOf("companion-back-to-watch", "companion-pin-label", "companion-send-pin")),
+            Triple("companion-suggest", "companion-path-note", listOf("companion-back-to-watch", "companion-path-count", "companion-path-note", "companion-send-path")),
         )) {
             waitFor("the $open button") { tagged(open).isNotEmpty() }
             tap(open)
             waitFor("the $open page") { tagged("companion-back-to-watch").isNotEmpty() }
             check(tagged("companion-stop-auto").isEmpty()) { "$open: Stop shows with nothing running" }
+            // the move starts while the co-pilot types: the keyboard goes, can't come back, and the text stays
+            node(field).performTextInput("Old shaft")
+            waitFor("the keyboard on $open") { keyboard() }
             startRun(app)
+            waitFor("the keyboard to go for Stop on $open") { tagged("companion-stop-auto").isNotEmpty() && !keyboard() }
+            tap(field)
+            Thread.sleep(1_500); compose.waitForIdle()
+            check(!keyboard()) { "$open: the keyboard came back during the move" }
             stopWorks(app, open, controls)
+            val typed = node(field).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+            check(typed == "Old shaft") { "$open: the move lost the typed text: '$typed'" }
+            tap(field)
+            waitFor("the keyboard again after the move on $open") { keyboard() }
             check(tagged("companion-back-to-watch").isNotEmpty()) { "$open: Stop closed the page" }
             tap("companion-back-to-watch")
         }
