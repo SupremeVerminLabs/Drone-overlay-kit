@@ -200,6 +200,8 @@ fun MenuPanel(
     onObstacles: () -> Unit = {},
     /** Sensor check: compass, IMU, gimbal readings, the hover check, DJI's calibrations and the gimbal check. */
     onSensors: () -> Unit = {},
+    /** Flight check: on the ground, motors off; only watches. */
+    onFlightCheck: () -> Unit = {},
     /** Which game controller button does what. */
     onGamepad: () -> Unit = {},
     /** Other drones heard through their Remote ID; [remoteIdOn]: listening is switched on. */
@@ -273,6 +275,7 @@ fun MenuPanel(
             MenuItem(FlightIcons.Signal, "Flight status", "Link, GPS, battery, home", tag = "menu-flight-status", onClick = onFlightStatus),
             MenuItem(DsIcons.Switch, "Open DJI Fly", "Hands the remote over to DJI's app", tag = "menu-djifly", onClick = onDjiFly),
             MenuItem(DsIcons.Compass, "Sensor check", "Compass, motion sensors, gimbal", tag = "menu-sensors", onClick = onSensors),
+            MenuItem(DsIcons.Checklist, "Flight check", "On the ground, motors off; only watches", tag = "menu-flight-check", onClick = onFlightCheck),
             MenuItem(DsIcons.Drone, "Obstacle sensors", "3D view, distances only", tag = "menu-obstacles", onClick = onObstacles),
             MenuItem(DsIcons.Battery, "Battery power", if (powerOn) "On · live watts, graph" else "Off · watts from the battery", tag = "menu-power", onClick = onPower),
             MenuItem(DsIcons.Switch, "Free the remote", "For DJI Fly", checked = freeRemote, onClick = onToggleFreeRemote),

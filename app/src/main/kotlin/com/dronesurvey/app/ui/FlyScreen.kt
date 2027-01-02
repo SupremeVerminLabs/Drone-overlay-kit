@@ -113,7 +113,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE, QUICK_START }
+private enum class Sheet { NONE, FLIGHT_DETAILS, MENU, LAYERS, KML, SAFETY, ABOUT, ZONES, OFFLINE, CAMERA, SURVEY, SURVEY_LOGGING, ZONE_DETAIL, AR_LAYERS, AIRPORTS, AIRPORT, MISSION, BUILDER, STICKS, LEG, QR_SCAN, REVIEW, COMPANION, COMPANION_PATH, COMPANION_MOVE, COMPANION_STICKS, WEATHER, AIRSPACE, CHECKLIST, FLIGHT_LOG, GUIDE, TFR, TRAFFIC, REMOTE_ID, GAMEPAD, LIVE, MAVLINK, INSPECT, INSPECT_MARK, POWER, SENSORS, FULL_SURVEY, MEASURE, OBSTACLES, RETRACE, QUICK_START, FLIGHT_CHECK }
 
 /** Panels about one passing thing (a tapped zone, a scan, a request, a leg about to start): not reopened by [SheetSaver]. */
 private val passingSheets = setOf(Sheet.ZONE_DETAIL, Sheet.AIRPORT, Sheet.QR_SCAN, Sheet.INSPECT_MARK, Sheet.LEG, Sheet.RETRACE, Sheet.STICKS,
@@ -136,7 +136,7 @@ private const val NOTICE_STALE_MS = 6000L
  * strip away so the panel gets their room: nobody changes photo mode while pairing a phone (Vermin, Dec 31).
  */
 private val cameraSheets = setOf(Sheet.NONE, Sheet.CAMERA, Sheet.MEASURE, Sheet.INSPECT, Sheet.INSPECT_MARK, Sheet.STICKS, Sheet.LEG,
-    Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE)
+    Sheet.COMPANION_MOVE, Sheet.COMPANION_STICKS, Sheet.RETRACE, Sheet.FULL_SURVEY, Sheet.SURVEY, Sheet.SURVEY_LOGGING, Sheet.GUIDE, Sheet.FLIGHT_CHECK)
 private fun railFolds(sheet: Sheet, confirming: Boolean) = !confirming && sheet !in cameraSheets
 
 private fun flightActionCount(t: Telemetry, switching: Boolean): Int = when {
@@ -1421,7 +1421,7 @@ private fun FlyScreenBody(app: AppState) {
                         onChecklist = { sheet = Sheet.CHECKLIST }, onWeather = { sheet = Sheet.WEATHER }, onAirspace = { sheet = Sheet.AIRSPACE },
                         onFlightLog = { sheet = Sheet.FLIGHT_LOG }, onGuide = { sheet = Sheet.GUIDE },
                         powerOn = settings.powerTab, onPower = { sheet = Sheet.POWER },
-                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onObstacles = { sheet = Sheet.OBSTACLES }, onSensors = { sheet = Sheet.SENSORS },
+                        onTfr = { sheet = Sheet.TFR }, onTraffic = { sheet = Sheet.TRAFFIC }, onObstacles = { sheet = Sheet.OBSTACLES }, onSensors = { sheet = Sheet.SENSORS }, onFlightCheck = { sheet = Sheet.FLIGHT_CHECK },
                         onRemoteId = { sheet = Sheet.REMOTE_ID }, remoteIdOn = settings.remoteIdListen, onGamepad = { sheet = Sheet.GAMEPAD },
                         onLiveStream = { sheet = Sheet.LIVE }, liveOn = liveState.streaming,
                         onMavlink = { sheet = Sheet.MAVLINK }, mavlinkOn = mavlinkState.sending,
@@ -1441,6 +1441,7 @@ private fun FlyScreenBody(app: AppState) {
                     Sheet.TRAFFIC -> TrafficPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.OBSTACLES -> ObstaclePanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.SENSORS -> SensorCheckPanel(panel, app, settings.map.takeoffAboveGroundM, onMessage = toast, onClose = { sheet = Sheet.NONE })
+                    Sheet.FLIGHT_CHECK -> FlightCheckPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.REMOTE_ID -> RemoteIdPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.LIVE -> LiveStreamPanel(panel, app, onClose = { sheet = Sheet.NONE })
                     Sheet.MAVLINK -> MavlinkPanel(panel, app, onClose = { sheet = Sheet.NONE })

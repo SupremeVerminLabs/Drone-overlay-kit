@@ -110,6 +110,9 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 - **Flight check:** watches the remote, link, position, video, gimbal and last photo on the ground and says what it saw,
   what failed and what it can't know; notes 30 s you fly by hand; and replays made-up data to practise on. Results stay on
   the phone and nothing is sent to the drone. Menu › Aircraft › Flight check ([docs/FLIGHT_CHECK.md](docs/FLIGHT_CHECK.md)).
+
+  ![The ground check in demo mode: six tiles for remote sticks, link, position, video, gimbal and photo, each saying what was seen](docs/images/phone-flight-check.jpg)
+
 - **Switch with DJI Fly mid-flight:** hand the remote to DJI Fly and come back, for the things only DJI Fly does.
 - **Obstacle sensors in 3D:** what the drone's own sensors see, drawn round it as distances (Menu › Aircraft › Obstacle
   sensors).

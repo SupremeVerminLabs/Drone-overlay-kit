@@ -27,7 +27,7 @@ class MenuGroupsTest : DemoAppTestBase() {
         MenuCategory.SAFETY to listOf("menu-checklist", "menu-weather", "menu-airspace", "menu-tfr", "menu-traffic", "menu-remote-id"),
         MenuCategory.INSPECT to listOf("menu-inspect", "menu-measure"),
         MenuCategory.SHARE to listOf("menu-companion", "menu-live", "menu-mavlink"),
-        MenuCategory.AIRCRAFT to listOf("menu-djifly", "menu-flight-status", "menu-sensors", "menu-obstacles", "menu-power"),
+        MenuCategory.AIRCRAFT to listOf("menu-djifly", "menu-flight-status", "menu-sensors", "menu-flight-check", "menu-obstacles", "menu-power"),
         MenuCategory.RECORDS to listOf("menu-survey", "menu-survey-logging", "menu-flight-log", "menu-models"),
         MenuCategory.SETTINGS to listOf("menu-night", "menu-gamepad", "menu-guide", "menu-demo-low-battery", "menu-local-data", "menu-crash-reports"),
     )

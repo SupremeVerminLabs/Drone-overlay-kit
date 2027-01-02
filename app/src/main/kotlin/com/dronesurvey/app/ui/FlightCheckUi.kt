@@ -399,7 +399,7 @@ private fun CopyPage(modifier: Modifier, app: AppState, s: CheckSession, onClose
     val fields = remember(s, withNote) { CheckSessions.exportFields(s, withNote) }
     val size = remember(s, withNote) { CheckSessions.exportJson(s, withNote).toByteArray().size }
     val off = if (local) LocalData.blocked(FlightCheckStore.SHARING) else null
-    CenterPanel("What a copy holds", onClose, modifier.demoBorder(s.from != DataFrom.REAL).testTag("fc-copy-panel"), tag = CheckSessions.size(size), tagColor = p.accent, footer = {
+    CenterPanel("What a copy holds", onClose, modifier.demoBorder(s.from != DataFrom.REAL).testTag("fc-copy-panel"), tag = CheckSessions.size(size), tagColor = p.accent, pageKey = off, footer = {
         Column {
             (off ?: problem)?.let { CLine(it, p.caution, 12, bold = true, modifier = Modifier.testTag("fc-copy-problem")); Gap(4.dp) }
             DsButton("Share this copy", DsIcons.File, Modifier.fillMaxWidth().testTag("fc-share"), style = BtnStyle.ACCENT, width = null, enabled = off == null) {
