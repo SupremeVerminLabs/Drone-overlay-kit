@@ -13,7 +13,9 @@ import com.dronesurvey.core.CompanionMode
 import com.dronesurvey.core.CompanionWire
 import com.dronesurvey.core.LatLon
 import com.dronesurvey.core.MoveDir
+import com.dronesurvey.core.CoPilot
 import com.dronesurvey.core.MoveRequest
+import com.dronesurvey.core.MoveStep
 import com.dronesurvey.core.Msg
 import com.dronesurvey.core.PairInfo
 import com.dronesurvey.core.PathRequest
@@ -43,8 +45,15 @@ import java.net.Socket
 /** A path this phone sent, and what the pilot did with it. */
 data class SentPath(val request: PathRequest, val state: String = "sending", val why: String? = null)
 
-/** A move this phone asked for, and what the pilot did with it: sending, received, flying or declined. */
-data class SentMove(val request: MoveRequest, val state: String = "sending", val why: String? = null)
+/**
+ * A move this phone asked for, and what the pilot did with it: sending, received, flying or declined; [step] is the exact word
+ * (core MoveStep), since [stepAtMs]. [untilMs]: when the request stops being valid. Times are elapsed realtime.
+ */
+data class SentMove(val request: MoveRequest, val state: String = "sending", val why: String? = null,
+                    val step: MoveStep = MoveStep.REQUESTED, val stepAtMs: Long = 0, val untilMs: Long = 0) {
+    /** What this phone may say about it now: silence becomes "Not confirmed" ([autoOffAtMs]: when the main phone's automated move ended). */
+    fun stepNow(nowMs: Long, running: Boolean, autoOffAtMs: Long): MoveStep = MoveStep.now(step, nowMs - maxOf(stepAtMs, autoOffAtMs), untilMs - nowMs, running)
+}
 
 /** What the second phone's screen shows. */
 data class ClientView(
@@ -80,6 +89,11 @@ data class ClientView(
     /** The pilot lets this phone ask for short moves. */
     val movesAllowed: Boolean = false,
     val move: SentMove? = null,
+    /** A move that was still open when the link dropped: how it ended isn't known here. Cleared by the next ask. */
+    val lostMove: SentMove? = null,
+    /** When the last flight numbers came, and when the main phone's automated move ended (elapsed realtime; 0: not yet). */
+    val numbersAtMs: Long = 0,
+    val autoOffAtMs: Long = 0,
     /** Joined the main phone's link and waits for the pilot to tap Allow there. */
     val waiting: Boolean = false,
     /** What the join is doing right now ("Joining the main phone's Wi-Fi"), while connecting. */
@@ -224,6 +238,13 @@ class CompanionClient(private val ctx: android.content.Context) {
         }
     }
 
+    /** Maker and model ("Samsung SM-G781B"): what the pilot reads on the sharing sign. Not the owner's own name for the phone. */
+    private fun phoneName(): String {
+        val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: return "Second phone"
+        val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        return (if (maker.isBlank() || model.startsWith(maker, ignoreCase = true)) model else "$maker $model").take(30)
+    }
+
     private data class Opened(val s: Socket, val input: DataInputStream, val out: DataOutputStream, val fp: String)
 
     /** Why the last dial failed in a way trying another address won't fix (the main phone's key didn't match). */
@@ -244,7 +265,7 @@ class CompanionClient(private val ctx: android.content.Context) {
             dialProblem = null
             val o = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 16 * 1024))
             val i = DataInputStream(BufferedInputStream(s.getInputStream(), 128 * 1024))
-            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to (Build.MODEL ?: "Second phone").take(30), "version" to BuildConfig.VERSION_NAME,
+            if (runCatching { CompanionWire.write(o, CompanionWire.msg("hello", "code" to p.code, "name" to phoneName(), "version" to BuildConfig.VERSION_NAME,
                     "live" to 1, "id" to myId, "key" to prefs.getString("key.$fp", null))) }.isFailure) {
                 runCatching { s.close() }; continue
             }
@@ -278,10 +299,18 @@ class CompanionClient(private val ctx: android.content.Context) {
     private fun onMessage(m: Map<String, Any?>) {
         when (Msg.str(m, "t")) {
             "tel" -> _view.update { it.copy(telemetry = TelemetryWire.decode(m), zoom = TelemetryWire.zoom(m), zoomSteps = TelemetryWire.zoomSteps(m), crop = TelemetryWire.crop(m),
-                auto = TelemetryWire.auto(m), movesAllowed = TelemetryWire.moves(m)) }
+                auto = TelemetryWire.auto(m), movesAllowed = TelemetryWire.moves(m), numbersAtMs = SystemClock.elapsedRealtime(),
+                autoOffAtMs = if (it.auto != null && TelemetryWire.auto(m) == null) SystemClock.elapsedRealtime() else it.autoOffAtMs) }
             "move_state" -> _view.update { v ->
                 val mv = v.move
-                if (mv == null || mv.request.id != Msg.str(m, "id")) v else v.copy(move = mv.copy(state = Msg.str(m, "state") ?: mv.state, why = Msg.str(m, "why")))
+                val step = MoveStep.of(Msg.str(m, "step"), Msg.str(m, "state"))
+                // only this phone's current request, and never back from an end to something open
+                if (mv == null || step == null || mv.request.id != Msg.str(m, "id") || !mv.step.open) v
+                else {
+                    val now = SystemClock.elapsedRealtime()
+                    v.copy(move = mv.copy(state = Msg.str(m, "state") ?: mv.state, why = Msg.str(m, "why")?.take(200), step = step,
+                        stepAtMs = if (step == mv.step) mv.stepAtMs else now, untilMs = Msg.num(m, "left")?.toLong()?.let { now + it.coerceIn(0, CoPilot.REQUEST_TTL_MS) } ?: mv.untilMs))
+                }
             }
             "ping" -> send(CompanionWire.msg("pong", "echo" to Msg.num(m, "ms")))
             "pong" -> Msg.num(m, "echo")?.toLong()?.let { sent -> _view.update { it.copy(delayMs = ((System.currentTimeMillis() - sent) / 2).coerceAtLeast(0)) } }
@@ -358,12 +387,19 @@ class CompanionClient(private val ctx: android.content.Context) {
     /** Stop: ends the automated move running on the main phone, and nothing else. */
     fun stopAuto() = send(CompanionWire.msg("stop_auto", "ms" to System.currentTimeMillis()))
 
-    /** Asks for one short move. The pilot flies it with a hold on the main phone, or declines it. */
+    /** Asks for one short move, never a second while one is open. The pilot flies it with a hold on the main phone, or declines it. */
     fun requestMove(dir: MoveDir, amount: Double) {
+        val now = SystemClock.elapsedRealtime()
+        if (_view.value.let { v -> v.move?.stepNow(now, v.auto != null, v.autoOffAtMs)?.open == true }) return
         val r = MoveRequest("m" + System.currentTimeMillis().toString(36), dir, amount, "this phone")
-        send(r.toMsg())
-        _view.update { it.copy(move = SentMove(r)) }
+        // with the time it was sent, like the camera asks, so time on the way counts against the 20 s
+        send(CompanionFrame.Json(r.toMsg().msg + ("ms" to System.currentTimeMillis())))
+        _view.update { it.copy(move = SentMove(r, stepAtMs = now, untilMs = now + CoPilot.REQUEST_TTL_MS), lostMove = null) }
     }
+
+    /** Takes back the request that waits for the pilot. It can't end an approved move: that's Stop. */
+    fun cancelMove() { _view.value.move?.takeIf { it.step.waiting }?.let { send(CompanionWire.msg("move_cancel", "id" to it.request.id)) } }
+
     // ---------------------------------------------------------------- sticks (the main phone's guard decides everything)
 
     @Volatile private var pad = StickPositions.CENTRE
@@ -417,7 +453,7 @@ class CompanionClient(private val ctx: android.content.Context) {
         close()
         live.reset()
         _view.update { it.copy(connected = false, connecting = false, waiting = false, step = null, holder = CameraHolder.MAIN, frame = null, picture = PictureMode.LIGHT, pictureWhy = null, auto = null,
-            movesAllowed = false, move = null, sticks = SticksView(), error = why, liveShowing = false) }
+            movesAllowed = false, move = null, lostMove = it.move?.takeIf { m -> m.step.open } ?: it.lostMove, numbersAtMs = 0, autoOffAtMs = 0, sticks = SticksView(), error = why, liveShowing = false) }
         val p = lastPair
         if (!rejoin || p == null || !_view.value.active || retryJob?.isActive == true) return
         retryJob = scope.launch {

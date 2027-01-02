@@ -956,6 +956,12 @@ SS8. **Real hover (low, open field, pilot's thumbs on the sticks):** 20 ft up, g
      in the air before SS1 to SS7 pass, and don't push the sticks to the edge: full stick is your Top speed across and 9 mph up
      or down, and the app has no floor that stops it above the ground.
 
+SS10. **Assist (demo, two phones):** turn on "Second phone can ask for short moves". On the second phone open Assist, pick Forward and
+     ask. The main phone's sign names the phone and the move; the card counts down. Try Decline, Cancel request, waiting out the
+     20 s, Revoke, and Hold to fly then STOP from the second phone: each shows its own word there, and only the hold moves the drone.
+SS11. **Lost link (demo, two phones):** ask for a move, then turn the second phone's Wi-Fi off. The request leaves the main phone within
+     3 s. Wi-Fi on again: the second phone comes back on Watch with "Not confirmed", and the request doesn't come back.
+
 ## Return along my path (demo first, then DJI's simulator, props off; never a real automated flight yet)
 
 RT1. **Demo:** turn it on (Automated sticks › Return along my path), let the demo drone circle for a minute, then Return home ›

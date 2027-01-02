@@ -289,6 +289,8 @@ whole flight flow. The pretend drone has a Mavic Air 2's limits (wind, gimbal ti
 
 - **Second phone:** a second phone with the same app joins over Wi-Fi to watch, drop pins and suggest a path, and can
   always press Stop ([docs/COMPANION.md](docs/COMPANION.md)). Its QR code sizes itself to fit the sharing panel.
+- **Second phone pages:** Watch, Camera and Assist, with who flies and STOP always on screen. Assist asks the pilot for one short
+  move at a time and says how it ended; the pilot sees who is sharing and can revoke everything with one tap. Demo-tested only.
 - **Second phone camera:** its camera taps show the pilot one quiet suggestion line; the pilot taps Give camera control
   once (only while the camera is still), and from then on its tilt, zoom and shutter go straight to the drone, paused
   while the pilot moves the camera. The pilot takes it back with one tap.
