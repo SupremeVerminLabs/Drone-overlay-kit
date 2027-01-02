@@ -6,7 +6,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -121,19 +120,23 @@ class CompanionScreenStopTest : DemoAppTestBase() {
         leave(app, "stopOnThePinAndPathPages")
     }
 
-    @Test fun stopStaysOnTheMovePageWhenItScrolls() {
+    /** Stop keeps its one place on Watch, Camera and both sets of Assist's directions, and works from there. */
+    @Test fun stopStaysPutOnWatchCameraAndAssist() {
         val app = join()
         compose.runOnUiThread { app.companion.setMovesAllowed(true) }
-        waitFor("the Move button") { tagged("companion-move").isNotEmpty() }
-        tap("companion-move")
-        waitFor("the Move page") { tagged("companion-move-fwd").isNotEmpty() }
+        waitFor("the Assist page") { tagged("companion-tab-assist").isNotEmpty() }
+        tap("companion-tab-assist")
+        waitFor("the directions") { tagged("companion-move-fwd").isNotEmpty() }
         startRun(app)
-        waitFor("Stop on the Move page") { tagged("companion-stop-auto").isNotEmpty() }
+        waitFor("Stop on Assist") { tagged("companion-stop-auto").isNotEmpty() }
         val before = bounds("companion-stop-auto")
-        node("companion-move-tr").performScrollTo(); compose.waitForIdle()
-        check(bounds("companion-stop-auto") == before) { "Stop moved with the page: $before to ${bounds("companion-stop-auto")}" }
-        stopWorks(app, "companion-move", listOf("companion-back-to-watch", "companion-move-tr"))
-        leave(app, "stopStaysOnTheMovePageWhenItScrolls")
+        for (to in listOf("companion-tab-watch", "companion-tab-camera", "companion-tab-assist", "companion-move-more")) {
+            tap(to); compose.waitForIdle()
+            check(tagged("companion-stop-auto").isNotEmpty() && bounds("companion-stop-auto") == before) { "Stop moved or went away after $to" }
+        }
+        waitFor("the turns") { tagged("companion-move-tr").isNotEmpty() }
+        stopWorks(app, "companion-assist", listOf("companion-tab-assist", "companion-map-small", "companion-who-flies", "companion-move-tr", "companion-move-ask"))
+        leave(app, "stopStaysPutOnWatchCameraAndAssist")
     }
 
     /** Asking for the sticks puts the pad up, but Give back sticks can't end another run: Stop has to show until the run is its own. */

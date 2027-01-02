@@ -50,7 +50,6 @@ import com.dronesurvey.app.ui.DsIcons
 import com.dronesurvey.app.ui.FitText
 import com.dronesurvey.app.ui.LocalPalette
 import com.dronesurvey.app.ui.Pack07
-import com.dronesurvey.app.ui.RailDivider
 import com.dronesurvey.app.ui.batteryColor
 import com.dronesurvey.core.Geo
 import com.dronesurvey.core.LatLon
@@ -279,42 +278,6 @@ internal fun ZoomSteps(steps: List<String>, current: String?, enabled: Boolean, 
                 .semantics { contentDescription = "Zoom ${z}x" + if (isNow) ", in use" else "" }, contentAlignment = Alignment.Center) {
                 FitText("${z}×", fg, 17f, minSp = 10f)
             }
-        }
-    }
-}
-
-/** Full remote camera's column (S5, S5b): the mode now, the shutter (or Stop rec), and Switch. 51 x 192. */
-@Composable
-internal fun CameraColumn(photo: Boolean, recording: Boolean, enabled: Boolean, onShutter: () -> Unit, onSwitch: () -> Unit) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(8.dp)
-    Column(Modifier.width(51.dp).height(Pack07.RAIL_H).clip(shape).background(p.surface.copy(alpha = 0.94f)).border(p.controlBorder + 0.5.dp, p.border, shape),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        val fg = if (enabled) p.text else p.disabledText
-        Column(Modifier.fillMaxWidth().height(52.dp).semantics(mergeDescendants = true) { contentDescription = if (photo) "Photo mode" else "Video mode" },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(if (photo) DsIcons.Camera else DsIcons.Video, null, Modifier.size(19.dp), tint = fg)
-            FitText(if (photo) "Photo" else "Video", fg, 12f, Modifier.padding(horizontal = 2.dp), minSp = 9f, align = TextAlign.Center)
-        }
-        RailDivider()
-        val label = when { photo -> "Shoot"; recording -> "Stop rec"; else -> "Record" }
-        Column(Modifier.fillMaxWidth().height(86.dp).clickable(enabled = enabled, onClick = onShutter).testTag("companion-shutter")
-            .semantics(mergeDescendants = true) { contentDescription = when { photo -> "Take a photo"; recording -> "Stop recording"; else -> "Start recording" } },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(40.dp).clip(CircleShape).border(3.dp, fg, CircleShape), contentAlignment = Alignment.Center) {
-                val c = if (!enabled) p.disabledText else if (photo) p.text else p.rec
-                if (recording) Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(c)) else Box(Modifier.size(28.dp).clip(CircleShape).background(c))
-            }
-            FitText(label, fg, 12f, Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), minSp = 8.5f, align = TextAlign.Center)
-        }
-        RailDivider()
-        val canSwitch = enabled && !recording
-        val sw = if (canSwitch) p.accent else p.disabledText
-        Column(Modifier.fillMaxWidth().weight(1f).clickable(enabled = canSwitch, onClick = onSwitch).testTag("companion-cammode")
-            .semantics(mergeDescendants = true) { contentDescription = if (photo) "Switch to video" else "Switch to photo" },
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(DsIcons.Switch, null, Modifier.size(19.dp), tint = sw)
-            FitText("Switch", sw, 12f, Modifier.padding(horizontal = 2.dp), minSp = 8.5f, align = TextAlign.Center)
         }
     }
 }

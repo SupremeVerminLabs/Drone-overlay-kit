@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dronesurvey.app.companion.CompanionChip
-import com.dronesurvey.app.companion.GuestHome
+import com.dronesurvey.app.companion.CompanionScreen
 import com.dronesurvey.app.companion.MoveAskPanel
 import com.dronesurvey.app.ui.WithPalette
 import com.dronesurvey.core.Authority
@@ -77,15 +76,11 @@ class GuestHomeTest : DemoAppTestBase() {
         scenario!!.onActivity { a ->
             a.setContent {
                 WithPalette(app) {
-                    val v by app.companionClient.view.collectAsState()
                     val h by app.companion.view.collectAsState()
-                    when {
-                        pilotSide -> Box(Modifier.fillMaxSize()) {
-                            CompanionChip(h, Modifier.padding(start = 12.dp, top = 8.dp), onCamera = { app.companion.cameraButton() }, onRevoke = { app.companion.revoke() }) {}
-                            h.move?.let { MoveAskPanel(Modifier.align(Alignment.BottomCenter).width(456.dp), it, onFly = { app.companion.flyMove() }, onDecline = { app.companion.declineMove() }, onClose = {}) }
-                        }
-                        v.connected -> GuestHome(app, v, v.note, onPin = {}, onPath = {}, live = {})
-                        else -> Text("no link")
+                    if (!pilotSide) CompanionScreen(app)
+                    else Box(Modifier.fillMaxSize()) {
+                        CompanionChip(h, Modifier.padding(start = 12.dp, top = 8.dp), onCamera = { app.companion.cameraButton() }, onRevoke = { app.companion.revoke() }) {}
+                        h.move?.let { MoveAskPanel(Modifier.align(Alignment.BottomCenter).width(456.dp), it, onFly = { app.companion.flyMove() }, onDecline = { app.companion.declineMove() }, onClose = {}) }
                     }
                 }
             }

@@ -956,7 +956,7 @@ SS8. **Real hover (low, open field, pilot's thumbs on the sticks):** 20 ft up, g
      in the air before SS1 to SS7 pass, and don't push the sticks to the edge: full stick is your Top speed across and 9 mph up
      or down, and the app has no floor that stops it above the ground.
 SS9. **Stop on every page (demo, two phones):** start a leg on the main phone. On the second phone the red STOP shows while you
-     watch, and on Drop pin, Suggest path and Move (also scrolled down). On Drop pin and Suggest path be typing when the
+     watch, on Camera and Assist, and on Drop pin and Suggest path. On Drop pin and Suggest path be typing when the
      move starts: the keyboard goes away by itself and STOP shows whole. Press STOP on each page: the move ends.
 
 SS10. **Assist (demo, two phones):** turn on "Second phone can ask for short moves". On the second phone open Assist, pick Forward and
