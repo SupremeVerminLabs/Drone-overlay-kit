@@ -5,7 +5,7 @@ paths:
   - core/src/main/kotlin/com/dronesurvey/core/AutoSticks.kt
   - core/src/test/kotlin/com/dronesurvey/core/AutoStick*Test.kt
 started: 2027-01-02T01:21Z
-heartbeat: 2027-01-02T01:21Z
+heartbeat: 2027-01-02T01:45Z
 ttl: 12h
-pr:
+pr: 288
 note: coordinated by v13 (msgs to v13)

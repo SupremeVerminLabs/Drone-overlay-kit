@@ -25,7 +25,7 @@ paths:
   - planner/test/windowsUi.test.ts
   - docs/images/planner-*.jpg (only pictures this PR retakes)
 started: 2027-01-02T01:15Z
-heartbeat: 2027-01-02T01:38Z
+heartbeat: 2027-01-02T01:45Z
 ttl: 12h
-pr:
+pr: 289
 note: looks only, no core, IPC, format or transfer change; the phone redesign is v21 to v24's
