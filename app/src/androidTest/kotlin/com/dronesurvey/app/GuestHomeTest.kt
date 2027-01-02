@@ -80,7 +80,7 @@ class GuestHomeTest : DemoAppTestBase() {
                     if (!pilotSide) CompanionScreen(app)
                     else Box(Modifier.fillMaxSize()) {
                         CompanionChip(h, Modifier.padding(start = 12.dp, top = 8.dp), onCamera = { app.companion.cameraButton() }, onRevoke = { app.companion.revoke() }) {}
-                        h.move?.let { MoveAskPanel(Modifier.align(Alignment.BottomCenter).width(456.dp), it, onFly = { app.companion.flyMove() }, onDecline = { app.companion.declineMove() }, onClose = {}) }
+                        h.move?.let { MoveAskPanel(Modifier.align(Alignment.BottomCenter).width(456.dp), it, onFly = { app.companion.flyMove(it.request.id) }, onDecline = { app.companion.declineMove() }, onClose = {}) }
                     }
                 }
             }
@@ -219,7 +219,10 @@ class GuestHomeTest : DemoAppTestBase() {
         armAndHover()
         ask(MoveDir.LEFT)
         var no: String? = "not run"
-        compose.runOnUiThread { no = app.companion.flyMove() }
+        // a hold made on an older card never flies the request that waits now
+        compose.runOnUiThread { no = app.companion.flyMove("an-older-request") }
+        check(no != null && app.sticks.runningLabel() == null && app.companion.view.value.move != null) { "a hold on an older card flew or dropped the new request: $no" }
+        compose.runOnUiThread { no = app.companion.flyMove(app.companion.view.value.move!!.request.id) }
         check(no == null) { "the move didn't start: $no" }
         waitFor("moving again", ms = 15_000) { client.move?.step == MoveStep.MOVING }
         for (t in listOf("companion-tab-camera", "companion-tab-watch", "companion-tab-assist")) { tap(t); check(tagged("companion-stop-auto").isNotEmpty()) { "no STOP on $t" } }

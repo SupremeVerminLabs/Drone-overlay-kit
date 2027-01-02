@@ -1721,7 +1721,7 @@ private fun FlyScreenBody(app: AppState) {
                         if (mv == null) LaunchedEffect(Unit) { sheet = Sheet.NONE }
                         // the hold counts as a flight command from this phone, like starting a leg: the camera comes back here
                         else com.dronesurvey.app.companion.MoveAskPanel(panel, mv,
-                            onFly = { app.companion.mainActed(); app.companion.flyMove().also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
+                            onFly = { app.companion.mainActed(); app.companion.flyMove(mv.request.id).also { e -> if (e != null) toast(e) else sheet = Sheet.NONE } },
                             onDecline = { app.companion.declineMove(); sheet = Sheet.NONE }, onClose = { sheet = Sheet.NONE })
                     }
                     Sheet.COMPANION_STICKS -> {

@@ -157,6 +157,8 @@ class GuestAssistTest {
         // STOP or the pilot's sticks while moving: nothing is claimed until the release is known
         assertEquals(listOf(MoveStep.MOVING, MoveStep.STOPPED), steps(Authority.WARN to true, Authority.TRACK to true, Authority.CANCELING to true, Authority.LOCKED to false))
         assertEquals(listOf(MoveStep.MOVING, MoveStep.STOPPED), steps(Authority.TRACK to true, Authority.LAND_FIRST to false))
+        // stopped, and the lockout already cleared before the next look
+        assertEquals(listOf(MoveStep.MOVING, MoveStep.STOPPED), steps(Authority.TRACK to true, Authority.CANCELING to true, Authority.DISARMED to false))
         // the release was never confirmed
         assertEquals(listOf(MoveStep.MOVING, MoveStep.UNCONFIRMED), steps(Authority.TRACK to true, Authority.CANCELING to true, Authority.UNKNOWN to true, Authority.LOCKED to false))
     }

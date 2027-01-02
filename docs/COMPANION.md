@@ -301,7 +301,7 @@ refused while the main phone's app isn't on screen.
 On the main phone the sign says "Asks: ...". Tapping it opens the move card: who asks, the way and distance with an arrow, how
 long it stays valid, **Decline** and **Hold to fly**. The hold:
 
-- works the move out from where the drone is at that moment (a request older than 20 s is dropped);
+- works the move out from where the drone is at that moment (a request older than 20 s is dropped, and the hold counts only for the request on that card);
 - needs automated sticks switched on; it arms them if needed, then starts the usual 5 second warning with beeps;
 - then runs it as one supervised leg (`Motion.Nudge`): at most 1 m/s across and up or down, 20°/s turning, stopping within
   0.5 m; the corridor, progress and time checks of a leg; the 400 ft ceiling (there is no floor: a move down can reach

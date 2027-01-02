@@ -741,9 +741,10 @@ class CompanionHost(private val app: AppState, private val ctx: android.content.
      * The pilot's hold on the waiting move: works it out from where the drone is now and hands it to automated sticks, which
      * arm if needed and start the usual 5 second warning. Returns why not, or null.
      */
-    fun flyMove(): String? {
+    fun flyMove(id: String): String? {
         expireMove()
-        val a = desk.waiting ?: return "No move waiting. Ask again."
+        // the hold approves the request on the card it was made on: if that one was taken back and another came, nothing flies
+        val a = desk.waiting?.takeIf { it.request.id == id } ?: return "That move isn't waiting any more."
         if (!_view.value.movesAllowed) return "Moves from the second phone are off."
         val spec = CoPilot.spec(a.request, app.telemetry.value) ?: return "The drone's position, height or heading isn't known."
         app.sticks.startNudge(spec, a.request.from)?.let { return it }

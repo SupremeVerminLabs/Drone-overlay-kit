@@ -122,18 +122,21 @@ class MoveFollow(val id: String) {
     var step = MoveStep.APPROVED
         private set
     private var engaged = false
+    /** Seen being canceled: it can't be called done any more, even if the lockout was already cleared. */
+    private var cut = false
 
     /** The new step, or null while nothing changed. [running]: the guard is still running this move. */
     fun next(auth: Authority, running: Boolean): MoveStep? {
         if (!step.open) return null
         if (auth.motionCapable) engaged = true
+        if (auth == Authority.CANCELING) cut = true
         val s = when {
             auth == Authority.UNKNOWN -> MoveStep.UNCONFIRMED
             auth == Authority.LOCKED || auth == Authority.LAND_FIRST -> MoveStep.STOPPED
             running -> if (auth == Authority.TRACK || auth == Authority.BRAKE || auth == Authority.RELEASE) MoveStep.MOVING else step
             auth == Authority.ARRIVED || auth == Authority.CAPTURED -> MoveStep.DONE
             // disarmed after the sticks were on: only an arrival gets there without a lockout. Before that: canceled in the warning
-            auth == Authority.DISARMED || auth == Authority.ARMED || auth == Authority.OFF -> if (engaged) MoveStep.DONE else MoveStep.STOPPED
+            auth == Authority.DISARMED || auth == Authority.ARMED || auth == Authority.OFF -> if (engaged && !cut) MoveStep.DONE else MoveStep.STOPPED
             else -> step
         }
         if (s == step) return null
