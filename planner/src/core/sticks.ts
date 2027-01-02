@@ -19,6 +19,9 @@ export const TURN_DEG_S = 20;
 /** Gimbal tilt rate used to show the wheel turning. An assumption for the picture only: the app sets the angle directly. */
 export const GIMBAL_DEG_S = 30;
 
+/** Slower than this (m/s, and degrees a second for turning) counts as not pushed: the words and the arrows both go by it. */
+export const MIN_MS = 0.05, MIN_YAW_DEG_S = 0.5;
+
 /** Stick mode: which stick does what. Mode 2 (left = throttle and yaw) is DJI's default. */
 export type StickMode = 1 | 2 | 3;
 
@@ -85,6 +88,12 @@ export function sticksForMode(pitch: number, roll: number, throttle: number, yaw
     case 3: return { left: { x: roll, y: pitch }, right: { x: yaw, y: throttle } };
     default: return { left: { x: yaw, y: throttle }, right: { x: roll, y: pitch } };
   }
+}
+
+/** Which way each stick is pushed, however little: -1, 0 or 1 each way. */
+export function pushes(s: Sticks, mode: StickMode): { left: StickPos; right: StickPos } {
+  const dir = (v: number, min: number) => (Math.abs(v) >= min ? Math.sign(v) : 0);
+  return sticksForMode(dir(s.forwardMs, MIN_MS), dir(s.rightMs, MIN_MS), dir(s.upMs, MIN_MS), dir(s.yawDegS, MIN_YAW_DEG_S), mode);
 }
 
 function build(forwardMs: number, rightMs: number, upMs: number, yawDegS: number, gimbalDeg: number, gimbalDegS: number,
